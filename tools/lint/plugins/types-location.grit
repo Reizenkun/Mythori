@@ -23,6 +23,7 @@ or {
       JsImport(),
       TsImportEqualsDeclaration()
     } as $import where {
+      not $import <: within TsModuleBlock(),
       $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
     }
   },
