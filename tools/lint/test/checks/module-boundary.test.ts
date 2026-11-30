@@ -26,6 +26,7 @@ const FILES = {
     '',
   ].join('\n'),
   'packages/machine/vite.config.ts': "import { claim } from '@mythori/data';\n",
+  'packages/data/src/queue/tools/view.tsx': "import { run } from '@mythori/machine';\n",
   'packages/machine/src/spawn/index.cjs': "const data = require('../../../data/package.json');\n",
 };
 
@@ -36,6 +37,7 @@ test('each import of the other module is reported with its line, both ways', () 
     { path: 'packages/data/src/queue/index.ts', line: 2, message: MESSAGE },
     { path: 'packages/data/src/queue/index.ts', line: 6, message: MESSAGE },
     { path: 'packages/data/src/queue/index.ts', line: 7, message: MESSAGE },
+    { path: 'packages/data/src/queue/tools/view.tsx', line: 1, message: MESSAGE },
     { path: 'packages/machine/src/spawn/index.ts', line: 1, message: MESSAGE },
     { path: 'packages/machine/src/spawn/index.ts', line: 2, message: MESSAGE },
     { path: 'packages/machine/src/spawn/index.ts', line: 4, message: MESSAGE },

@@ -13,7 +13,7 @@ const MODULE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['machine', 'data'],
 ];
 
-const MODULE_SCRIPT = /\.[cm]?[jt]s$/;
+const MODULE_SCRIPT = /\.[cm]?[jt]sx?$/;
 
 const MESSAGE =
   'data and machine do not import each other: they talk by requests and a stream of events.';
