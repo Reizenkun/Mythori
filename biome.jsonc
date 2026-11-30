@@ -1,0 +1,45 @@
+{
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!**/*.md"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "html": {
+    // Without full support a binding used only in markup is reported as unused.
+    "experimentalFullSupportEnabled": true,
+    "formatter": { "enabled": true, "indentScriptAndStyle": true }
+  },
+  "linter": {
+    "rules": {
+      "style": {
+        "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 600 } }
+      },
+      "complexity": {
+        "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 60 } },
+        "useMaxParams": { "level": "error", "options": { "max": 4 } }
+      }
+    }
+  },
+  "overrides": [
+    {
+      // A group of short tests is one long callback, so the function limits would
+      // forbid it. The file limit still holds here.
+      "includes": ["**/test/**", "**/*.{test,spec}.{js,cjs,mjs,ts,cts,mts}"],
+      "linter": {
+        "rules": {
+          "complexity": { "noExcessiveLinesPerFunction": "off", "useMaxParams": "off" }
+        }
+      }
+    },
+    {
+      // Files moved in unchanged that do not yet meet the function limits.
+      // A file leaves this list when it is split; no file is ever added for new code.
+      "includes": [],
+      "linter": {
+        "rules": {
+          "complexity": { "noExcessiveLinesPerFunction": "off", "useMaxParams": "off" }
+        }
+      }
+    }
+  ]
+}
