@@ -26,8 +26,9 @@ const WRITTEN_FORMS = [
 ];
 
 // The sign as CSS escapes it, read only where CSS may stand: in a script '\b7' is a backspace
-// and a 7.
-const STYLE_FORMS = [/\\0{0,4}b7(?![0-9a-f])/i, /\\0{0,2}2022(?![0-9a-f])/i];
+// and a 7. CSS ends an escape after six digits whatever follows, and a shorter one where its
+// digits end.
+const STYLE_FORMS = [/\\(?:0000b7|0{0,3}b7(?![0-9a-f]))/i, /\\(?:002022|0?2022(?![0-9a-f]))/i];
 const STYLE_EXTENSIONS = ['.css', '.svelte'];
 
 const MESSAGE =
@@ -62,9 +63,11 @@ const BLOCK_COMMENT_CLOSE = '*/';
 const MARKUP_COMMENT_OPEN = '<!--';
 const MARKUP_COMMENT_CLOSE = '-->';
 
-// '//' and '/*' open a comment only after whitespace or at a line's start, so that a URL such
-// as https://x or a glob such as './*.svelte' is no comment.
-const OPENS_COMMENT_AFTER = /\s/;
+// A comment opens at the text's start or after these, so that a URL such as https://x, a glob
+// such as './*.svelte' and a style path such as url(//x.test/a.png) are no comments. A block
+// comment also opens straight after '{' or '(', as in {/* note */} or f(/* note */ x).
+const OPENS_LINE_COMMENT_AFTER = /\s/;
+const OPENS_BLOCK_COMMENT_AFTER = /[\s{(]/;
 
 export function checkMiddleDot(repository: Repository): Violation[] {
   const violations: Violation[] = [];
@@ -121,14 +124,13 @@ function commentEndAt(text: string, index: number, marks: CommentMarks): number 
     return endAfter(text, MARKUP_COMMENT_CLOSE, index + MARKUP_COMMENT_OPEN.length);
   }
   const previous = text.charAt(index - 1);
-  const isAfterWhitespace = index === 0 || OPENS_COMMENT_AFTER.test(previous);
-  if (!isAfterWhitespace) {
-    return undefined;
-  }
-  if (marks.hasBlockComments && text.startsWith(BLOCK_COMMENT_OPEN, index)) {
+  const isAtStart = index === 0;
+  const canOpenBlock = isAtStart || OPENS_BLOCK_COMMENT_AFTER.test(previous);
+  if (marks.hasBlockComments && canOpenBlock && text.startsWith(BLOCK_COMMENT_OPEN, index)) {
     return endAfter(text, BLOCK_COMMENT_CLOSE, index + BLOCK_COMMENT_OPEN.length);
   }
-  if (marks.hasLineComments && text.startsWith(LINE_COMMENT_OPEN, index)) {
+  const canOpenLine = isAtStart || OPENS_LINE_COMMENT_AFTER.test(previous);
+  if (marks.hasLineComments && canOpenLine && text.startsWith(LINE_COMMENT_OPEN, index)) {
     return lineEnd(text, index);
   }
   return undefined;

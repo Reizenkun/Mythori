@@ -5,9 +5,13 @@ const MAX_SCRIPT_LINES = 100;
 
 const SVELTE_EXTENSION = '.svelte';
 
-// `<script`, its attributes and `>`. A quoted value is taken whole, since it may hold a '>' as
-// in generics="T extends Row<string>".
-const OPENING_TAG = /<script\b(?:[^>"']|"[^"]*"|'[^']*')*>/;
+// A markup comment, or `<script` with its attributes and `>`, whichever stands first. A quoted
+// value is taken whole, since it may hold a '>' as in generics="T extends Row<string>". A plain
+// character of an attribute is never '<': else the search ran over the rest of a line from
+// every '<script' on it, seconds on a long one.
+const COMMENT_OR_OPENING_TAG = /<!--|<script\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g;
+const COMMENT_OPEN = '<!--';
+const COMMENT_CLOSE = '-->';
 
 // The first one after the opening tag ends the block, as a browser and Svelte read it.
 const CLOSING_TAG = '</script>';
@@ -56,11 +60,11 @@ function longScripts(path: string, text: string): Violation[] {
 }
 
 function nextScript(text: string, from: number): Script | undefined {
-  const opening = OPENING_TAG.exec(text.slice(from));
+  const opening = nextOpeningTag(text, from);
   if (opening === null) {
     return undefined;
   }
-  const start = from + opening.index;
+  const start = opening.index;
   const openingEnd = start + opening[0].length;
   const closingStart = text.indexOf(CLOSING_TAG, openingEnd);
   if (closingStart === -1) {
@@ -69,12 +73,32 @@ function nextScript(text: string, from: number): Script | undefined {
   return { start, openingEnd, closingStart };
 }
 
+// A tag inside a markup comment opens no script, so a comment that stands first is passed
+// over. The search goes on after a script's closing tag, so a '<!--' inside a script is no
+// comment.
+function nextOpeningTag(text: string, from: number): RegExpExecArray | null {
+  let found = searchAt(text, from);
+  while (found !== null && found[0] === COMMENT_OPEN) {
+    const commentEnd = text.indexOf(COMMENT_CLOSE, found.index + COMMENT_OPEN.length);
+    const searchFrom = commentEnd === -1 ? text.length : commentEnd + COMMENT_CLOSE.length;
+    found = searchAt(text, searchFrom);
+  }
+  return found;
+}
+
+// The pattern is global so that a search starts at an offset without copying the text.
+function searchAt(text: string, from: number): RegExpExecArray | null {
+  COMMENT_OR_OPENING_TAG.lastIndex = from;
+  return COMMENT_OR_OPENING_TAG.exec(text);
+}
+
 // The tags' own lines are left out, so an opening tag spread over several lines, as a long
-// generics attribute makes it, does not count as code.
+// generics attribute makes it, does not count as code. The line breaks are counted inside the
+// block only, so a file of many scripts is read once.
 function scriptLines(text: string, script: Script): number {
-  const openingEndLine = lineAt(text, script.openingEnd - 1);
-  const closingLine = lineAt(text, script.closingStart);
-  return Math.max(0, closingLine - openingEndLine - 1);
+  const block = text.slice(script.openingEnd - 1, script.closingStart);
+  const lineBreaks = block.split('\n').length - 1;
+  return Math.max(0, lineBreaks - 1);
 }
 
 // A final line break ends the last line; it does not open another.

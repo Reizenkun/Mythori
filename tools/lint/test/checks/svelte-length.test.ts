@@ -58,6 +58,21 @@ const CAUGHT_FILES = {
     '</script>',
     ...repeated(198, MARKUP),
   ]),
+  // A '<!--' inside a script opens no comment that could hide the next script.
+  'apps/web/src/lib/components/module-open.svelte': textOf([
+    '<script module>',
+    "  const open = '<!--';",
+    '</script>',
+    '<script lang="ts">',
+    ...repeated(101, CODE),
+    '</script>',
+  ]),
+  'apps/web/src/lib/components/less-than.svelte': textOf([
+    '<p>a < b</p>',
+    '<script>',
+    ...repeated(101, CODE),
+    '</script>',
+  ]),
 };
 
 const PASSING_FILES = {
@@ -80,6 +95,32 @@ const PASSING_FILES = {
   'apps/web/src/lib/components/one-line.svelte': textOf(['<script>let a = 1;</script>', MARKUP]),
   'apps/web/src/lib/tools/state.svelte.ts': textOf(repeated(400, CODE)),
   'apps/web/src/lib/tools/page.ts': textOf(["const tag = '<script>';", ...repeated(150, CODE)]),
+  // A tag inside a markup comment opens no script.
+  'apps/web/src/lib/components/noted.svelte': textOf([
+    '<!-- <script> is optional -->',
+    '<script lang="ts">',
+    ...repeated(100, CODE),
+    '</script>',
+    '<p>x</p>',
+  ]),
+  'apps/web/src/lib/components/old.svelte': textOf([
+    '<!--',
+    '<script lang="ts">',
+    '  let old = 1;',
+    '</script>',
+    '-->',
+    '<script>',
+    ...repeated(100, CODE),
+    '</script>',
+  ]),
+  'apps/web/src/lib/components/unclosed-comment.svelte': textOf([
+    '<script>',
+    ...repeated(3, CODE),
+    '</script>',
+    '<p>a</p>',
+    '<!-- never closed <script>',
+    '<p>b</p>',
+  ]),
 };
 
 // An exact comparison proves both halves: each long script and each long file is reported, in
@@ -94,5 +135,33 @@ test('a script over 100 lines and a .svelte file over 300 lines are reported', (
     { path: 'packages/shared/src/widget.svelte', message: fileMessage(301) },
     { path: 'apps/web/src/routes/+layout.svelte', line: 1, message: scriptMessage(101) },
     { path: 'apps/web/src/routes/+layout.svelte', message: fileMessage(301) },
+    {
+      path: 'apps/web/src/lib/components/module-open.svelte',
+      line: 4,
+      message: scriptMessage(101),
+    },
+    { path: 'apps/web/src/lib/components/less-than.svelte', line: 2, message: scriptMessage(101) },
   ]);
+});
+
+// A line built to make the search scan it again from every tag. A pattern that took seconds on
+// such a line fails this test; it does not hang the run.
+const HOSTILE_REPETITIONS = 20_000;
+const SEARCH_LIMIT_MS = 100;
+
+test.each([
+  ['comments before one script', `${'<!-- c --> '.repeat(HOSTILE_REPETITIONS)}<script></script>`],
+  [
+    'commented tags before one script',
+    `${'<!-- <script> --> '.repeat(HOSTILE_REPETITIONS)}<script></script>`,
+  ],
+  ['tags with an unclosed quote', '<script a="x '.repeat(HOSTILE_REPETITIONS)],
+  ['tags without an end', '<script a b c '.repeat(HOSTILE_REPETITIONS)],
+  ['comments and scripts in turn', '<!-- c --><script></script>'.repeat(HOSTILE_REPETITIONS)],
+])('a line of %s is searched at once', (_, line) => {
+  const start = performance.now();
+  const violations = checkSvelteLength(repositoryOf({ 'apps/web/src/lib/hostile.svelte': line }));
+  const elapsedMs = performance.now() - start;
+  expect(violations).toEqual([]);
+  expect(elapsedMs).toBeLessThan(SEARCH_LIMIT_MS);
 });
