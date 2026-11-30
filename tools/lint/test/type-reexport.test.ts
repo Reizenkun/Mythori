@@ -71,6 +71,50 @@ const FILES: Record<string, string> = {
     'export { type /* c */ Row as /* d */ Two };',
     "export { type /* c */ Row as /* d */ Three } from '../types/queue.ts';",
   ),
+  'packages/data/src/queue/tools/equals-type.ts': lines(
+    "import Row = require('../types/queue.ts');",
+    'export { type Row };',
+  ),
+  'packages/data/src/queue/tools/equals-type-clause.ts': lines(
+    "import Row = require('../types/queue.ts');",
+    'export type { Row };',
+  ),
+  'packages/data/src/queue/tools/type-equals.ts': lines(
+    "import type Row = require('../types/queue.ts');",
+    'export { type Row as Renamed };',
+    'export type { Row };',
+  ),
+  'packages/data/src/queue/tools/equals-qualified.ts': lines(
+    "import * as queue from '../types/queue.ts';",
+    'import Row = queue.Row;',
+    'export { type Row };',
+    'export type { Row as Again };',
+  ),
+  'packages/data/src/queue/types/again-equals.ts': lines(
+    "import Row = require('./queue.ts');",
+    'export { type Row };',
+  ),
+  'packages/data/src/queue/types/again-type-equals.ts': lines(
+    "import type Row = require('./queue.ts');",
+    'export { type Row };',
+    'export type { Row as Again };',
+  ),
+  'packages/data/src/queue/types/again-qualified.ts': lines(
+    "import * as queue from './queue.ts';",
+    'import Row = queue.Row;',
+    'export type { Row };',
+  ),
+  'packages/data/src/queue/tools/ambient.d.ts': lines(
+    "import Row = require('../types/queue.ts');",
+    'export { type Row };',
+  ),
+  'packages/data/src/queue/tools/member-name.ts': lines(
+    "import * as queue from '../types/queue.ts';",
+    'import Other = queue.Row;',
+    'type Row = string;',
+    'export { type Row };',
+    'export const other: Other | Row = 1;',
+  ),
   'packages/data/src/model/tools/via-index.ts': lines(
     "export * from '../../queue/index.ts';",
     "export * as queue from '../../queue/index.ts';",
@@ -124,6 +168,9 @@ const FILES: Record<string, string> = {
     "export * from './types/queue.ts';",
     "import type { Row as Imported } from './types/queue.ts';",
     'export type { Imported };',
+    "import Row = require('./types/queue.ts');",
+    'export { type Row };',
+    'export type { Row as Again };',
   ),
   'packages/data/src/queue/types/index.ts': lines(REEXPORT),
   'packages/shared/src/index.ts': lines(
@@ -134,6 +181,21 @@ const FILES: Record<string, string> = {
     "export * from '@mythori/shared';",
   ),
   'packages/data/src/queue/types/sub/index.ts': lines("export * from './other.ts';"),
+  'packages/data/src/queue/tools/es-value.ts': lines(
+    "import { EventEmitter } from 'node:events';",
+    'export { EventEmitter };',
+  ),
+  'packages/data/src/queue/tools/equals-require.ts': lines(
+    "import EventEmitter = require('node:events');",
+    'export { EventEmitter };',
+  ),
+  'packages/data/src/queue/types/member-name.ts': lines(
+    "import * as queue from './queue.ts';",
+    'import Other = queue.Row;',
+    'type Row = string;',
+    'export { type Row };',
+    'export const other: Other | Row = 1;',
+  ),
 };
 
 const REEXPORTED_CAUGHT = [
@@ -156,6 +218,17 @@ const REEXPORTED_CAUGHT = [
   'packages/data/src/queue/tools/noted.ts:5',
   'packages/data/src/queue/tools/commented.ts:9',
   'packages/data/src/queue/tools/commented.ts:10',
+  'packages/data/src/queue/tools/equals-type.ts:2',
+  'packages/data/src/queue/tools/equals-type-clause.ts:2',
+  'packages/data/src/queue/tools/type-equals.ts:2',
+  'packages/data/src/queue/tools/type-equals.ts:3',
+  'packages/data/src/queue/tools/equals-qualified.ts:3',
+  'packages/data/src/queue/tools/equals-qualified.ts:4',
+  'packages/data/src/queue/types/again-equals.ts:2',
+  'packages/data/src/queue/types/again-type-equals.ts:2',
+  'packages/data/src/queue/types/again-type-equals.ts:3',
+  'packages/data/src/queue/types/again-qualified.ts:3',
+  'packages/data/src/queue/tools/ambient.d.ts:2',
 ];
 
 const STAR_CAUGHT = [
@@ -199,10 +272,13 @@ const STAR_CAUGHT = [
   'apps/web/src/lib/components/barrel.svelte:2',
 ];
 
-// The one declaration of this tree stands beside a re-export; any other declaration message
-// here is a re-export misread.
+// The two declarations of this tree stand beside a re-export and an import of another name; any
+// other declaration message here is a re-export misread.
 const EXPECTED: Places = {
-  declared: ['packages/shared/src/schemas/settings.ts:1'],
+  declared: [
+    'packages/data/src/queue/tools/member-name.ts:4',
+    'packages/shared/src/schemas/settings.ts:1',
+  ],
   reexported: [...REEXPORTED_CAUGHT].sort(),
   star: [...STAR_CAUGHT].sort(),
 };

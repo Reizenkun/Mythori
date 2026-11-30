@@ -14,7 +14,10 @@ or {
         $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?",
         $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
       },
-      $program <: contains JsImport() as $import where {
+      $program <: contains or {
+        JsImport(),
+        TsImportEqualsDeclaration()
+      } as $import where {
         $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
       }
     }
