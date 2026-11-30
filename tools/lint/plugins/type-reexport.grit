@@ -9,11 +9,7 @@ or {
     $specifier <: r"(?s)type\s+\S+(?:\s+as\s.*)?"
   },
   JsExportFromClause() as $star where {
-    $star <: r"(?s)\*.*",
-    or {
-      $star <: r"(?s).*from\s*['\x22](?:[^'\x22]*/)?types/[^'\x22]*['\x22].*",
-      $filename <: r".*[\\/]types[\\/][^\\/]+"
-    }
+    $star <: r"(?s)\*.*from\s*['\x22](?:(?:[^'\x22]*/)?types/[^'\x22]*|(?:[^'\x22]*/)?index\.ts|[@a-zA-Z][^'\x22]*)['\x22].*"
   },
   or {
     JsExportNamedShorthandSpecifier(name=$local),

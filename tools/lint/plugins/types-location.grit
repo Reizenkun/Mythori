@@ -22,6 +22,18 @@ or {
     not $program <: contains JsImport() as $import where {
       $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
     }
+  },
+  or {
+    TsTypeAliasDeclaration(),
+    TsInterfaceDeclaration(),
+    TsModuleDeclaration()
+  } as $ambient where {
+    $filename <: r".*\.d\.[cm]?ts",
+    not $ambient <: within TsModuleBlock(),
+    $program <: contains JsImport() as $import where { not $import <: within TsModuleBlock() },
+    not $program <: contains JsExport() as $explicit where {
+      not $explicit <: within TsModuleBlock()
+    }
   }
 } as $declared where {
   register_diagnostic(span=$declared, message="An exported type is declared in a types/ folder: of its part, page, src/lib or package.", severity="error")

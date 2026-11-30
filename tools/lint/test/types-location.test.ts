@@ -57,6 +57,18 @@ const FILES: Record<string, string> = {
   ),
   'apps/backend/src/packages/data/src/start.ts': lines(DECLARATION),
   'packages/data/src/queue/tools/lint/types/row.ts': lines(DECLARATION),
+  'packages/data/src/model/tools/ambient.d.ts': lines(
+    "import type { Other } from '../types/other.ts';",
+    'interface Implicit { id: Other }',
+    'type AlsoImplicit = 1;',
+    'declare namespace Group {',
+    '  type Inner = 2;',
+    '}',
+    'declare global {',
+    '  interface Window { x: 1 }',
+    '}',
+    'declare const value: number;',
+  ),
 
   'packages/data/src/queue/types/queue.ts': lines(DECLARATION),
   'packages/data/src/queue/tools/plan.ts': lines(
@@ -101,6 +113,28 @@ const FILES: Record<string, string> = {
     "export { type as other } from './both.ts';",
     "export { type as third, value } from './both.ts';",
   ),
+  'packages/data/src/model/tools/closed.d.ts': lines(
+    "import type { Other } from '../types/other.ts';",
+    'interface Hidden { id: Other }',
+    'export {};',
+  ),
+  'packages/data/src/model/tools/script.d.ts': lines(
+    'interface ImportMetaEnv { readonly name: string }',
+    'type Global = 1;',
+  ),
+  'packages/data/src/model/types/ambient.d.ts': lines(
+    "import type { Other } from '../types/other.ts';",
+    'interface Implicit { id: Other }',
+  ),
+  'packages/data/src/model/tools/plain.ts': lines(
+    "import type { Other } from '../types/other.ts';",
+    'interface Local { id: Other }',
+    'export const value: Local | undefined = undefined;',
+  ),
+  'apps/web/src/app.d.ts': lines(
+    'declare global { namespace App { interface Locals { name: string } } }',
+    'export {};',
+  ),
 };
 
 const DECLARED_CAUGHT = [
@@ -130,6 +164,9 @@ const DECLARED_CAUGHT = [
   'packages/data/src/queue/tools/listed.ts:3',
   'apps/backend/src/packages/data/src/start.ts:1',
   'packages/data/src/queue/tools/lint/types/row.ts:1',
+  'packages/data/src/model/tools/ambient.d.ts:2',
+  'packages/data/src/model/tools/ambient.d.ts:3',
+  'packages/data/src/model/tools/ambient.d.ts:4',
 ];
 
 // No file of this tree re-exports a type, so a re-export message here is a declaration misread.

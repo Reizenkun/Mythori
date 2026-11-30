@@ -1,0 +1,6 @@
+language js
+
+JsExportFromClause() as $star where {
+  $star <: r"(?s)\*.*",
+  register_diagnostic(span=$star, message="A type is re-exported only in index.ts: other files import it from types/.", severity="error")
+}

@@ -35,7 +35,6 @@ const FILES: Record<string, string> = {
     "export * from '../types/queue.ts';",
     "export * as queue from '../types/queue.ts';",
   ),
-  'packages/data/src/queue/types/all.ts': lines("export * from './queue.ts';"),
   'packages/data/src/queue/types/relay.ts': lines(
     "import type { Row } from './queue.ts';",
     'export type { Row };',
@@ -51,6 +50,17 @@ const FILES: Record<string, string> = {
     "  import type { Row } from '../types/api.ts';",
     '  export type { Row };',
     '</script>',
+  ),
+  'packages/data/src/model/tools/via-index.ts': lines(
+    "export * from '../../queue/index.ts';",
+    "export * as queue from '../../queue/index.ts';",
+    "export * from '@mythori/shared';",
+    "export * from 'zod';",
+    "export * from './both.ts';",
+    "export * as both from '../reindex.ts';",
+    "export * from '$lib/tools/api/client.ts';",
+    "export * from '$lib/types/api.ts';",
+    "export * from './index.ts';",
   ),
 
   'packages/data/src/queue/index.ts': lines(
@@ -69,6 +79,10 @@ const FILES: Record<string, string> = {
     "export * from './both.ts';",
     "export * as both from './both.ts';",
   ),
+  'packages/data/src/model/index.ts': lines(
+    "export * from '../queue/index.ts';",
+    "export * from '@mythori/shared';",
+  ),
 };
 
 const REEXPORTED_CAUGHT = [
@@ -84,12 +98,17 @@ const REEXPORTED_CAUGHT = [
   'apps/web/src/lib/components/card.svelte:2',
   'packages/data/src/queue/tools/star.ts:1',
   'packages/data/src/queue/tools/star.ts:2',
-  'packages/data/src/queue/types/all.ts:1',
   'packages/data/src/queue/types/relay.ts:2',
   'packages/data/src/queue/tools/relay.ts:2',
   'packages/machine/src/spawn/tools/forward.ts:1',
   'tools/lint/src/forward.ts:1',
   'apps/web/src/lib/components/relay.svelte:3',
+  'packages/data/src/model/tools/via-index.ts:1',
+  'packages/data/src/model/tools/via-index.ts:2',
+  'packages/data/src/model/tools/via-index.ts:3',
+  'packages/data/src/model/tools/via-index.ts:4',
+  'packages/data/src/model/tools/via-index.ts:8',
+  'packages/data/src/model/tools/via-index.ts:9',
 ];
 
 // The one declaration of this tree stands beside a re-export; any other declaration message
