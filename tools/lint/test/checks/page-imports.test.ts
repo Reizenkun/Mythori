@@ -16,7 +16,23 @@ const FILES = {
     "import Button from '$lib/components/button.svelte';",
     "import Row from './details/components/row.svelte';",
   ),
-  'apps/web/src/routes/work/+page.ts': "export { load } from './details/tools/load.ts';\n",
+  'apps/web/src/routes/work/+page.ts': [
+    "export { load } from './details/tools/load.ts';",
+    "const parts = import.meta.glob('../settings/components/*.svelte');",
+    `const view = import(\`../settings/\${name}.svelte\`);`,
+    "import { x } from '$lib/../routes/settings/tools/x.ts';",
+    "import { y } from '/src/routes/settings/tools/y.ts';",
+    // A recursive glob takes in the child pages, or every page.
+    "const below = import.meta.glob('./**/*.svelte');",
+    "const all = import.meta.glob('../**/*.svelte');",
+    "const own = import.meta.glob('./components/*.svelte');",
+    "import raw from './tools/x.ts?raw';",
+    "import { api } from '$lib/tools/api.ts';",
+    "import { client } from '/src/lib/tools/api.ts';",
+    "import { page } from '$app/state';",
+    "import logo from '/static/x.png';",
+    '',
+  ].join('\n'),
   'apps/web/src/routes/work/details/+page.svelte': scriptOf(
     "import JobList from '../components/job-list.svelte';",
     "import Row from './components/row.svelte';",
@@ -35,7 +51,11 @@ test('a page is reported, with the line, for each import from the folder of anot
   expect(violations).toEqual([
     { path: 'apps/web/src/routes/work/+page.svelte', line: 3, message: MESSAGE },
     { path: 'apps/web/src/routes/work/+page.svelte', line: 5, message: MESSAGE },
-    { path: 'apps/web/src/routes/work/+page.ts', line: 1, message: MESSAGE },
+    ...[1, 2, 3, 4, 5, 6, 7].map((line) => ({
+      path: 'apps/web/src/routes/work/+page.ts',
+      line,
+      message: MESSAGE,
+    })),
     { path: 'apps/web/src/routes/work/details/+page.svelte', line: 2, message: MESSAGE },
     { path: 'apps/web/src/routes/work/tools/load.mts', line: 1, message: MESSAGE },
   ]);
