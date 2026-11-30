@@ -4,14 +4,14 @@ or {
   or {
     JsExportNamedFromClause() as $clause where { $clause <: r"(?s)type\b.*" },
     JsExportNamedFromSpecifier() as $specifier where {
-      $specifier <: r"(?s)type(?:\s|/\*.*?\*/|//[^\n]*)+[^\s/]+(?:(?:\s|/\*.*?\*/|//[^\n]*)+as(?:\s|/\*.*?\*/|//[^\n]*).*)?"
+      $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?"
     },
     or {
       JsExportNamedShorthandSpecifier(name=$local),
       JsExportNamedSpecifier(local_name=$local)
     } as $specifier where {
       or {
-        $specifier <: r"(?s)type(?:\s|/\*.*?\*/|//[^\n]*)+[^\s/]+(?:(?:\s|/\*.*?\*/|//[^\n]*)+as(?:\s|/\*.*?\*/|//[^\n]*).*)?",
+        $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?",
         $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
       },
       $program <: contains JsImport() as $import where {

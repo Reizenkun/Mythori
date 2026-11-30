@@ -59,6 +59,18 @@ const FILES: Record<string, string> = {
     "export { type /* c */ as kind } from './both.ts';",
     "export { type /* a */ Third as /* b */ Fourth } from '../types/queue.ts';",
   ),
+  'packages/data/src/queue/tools/commented.ts': lines(
+    "import { type } from './both.ts';",
+    "import type { Row } from '../types/queue.ts';",
+    'export { type /* c */ as /* d */ kind };',
+    "export { type /* c */ as /* d */ kind2 } from './both.ts';",
+    'export {',
+    '  type // a /*',
+    '  as /* b */ other,',
+    '};',
+    'export { type /* c */ Row as /* d */ Two };',
+    "export { type /* c */ Row as /* d */ Three } from '../types/queue.ts';",
+  ),
   'packages/data/src/model/tools/via-index.ts': lines(
     "export * from '../../queue/index.ts';",
     "export * as queue from '../../queue/index.ts';",
@@ -134,6 +146,8 @@ const REEXPORTED_CAUGHT = [
   'packages/data/src/queue/tools/noted.ts:2',
   'packages/data/src/queue/tools/noted.ts:3',
   'packages/data/src/queue/tools/noted.ts:5',
+  'packages/data/src/queue/tools/commented.ts:9',
+  'packages/data/src/queue/tools/commented.ts:10',
 ];
 
 const STAR_CAUGHT = [

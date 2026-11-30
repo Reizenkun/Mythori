@@ -113,6 +113,16 @@ const FILES: Record<string, string> = {
     'export { /* lead */ type Row as Lead /* trail */ };',
     'export { type Row/* c */as Tight };',
   ),
+  'packages/shared/src/commented.ts': lines(
+    'type Row = string;',
+    'const type = 1;',
+    'export { type /* c */ as /* d */ kind };',
+    'export {',
+    '  type // a /*',
+    '  as /* b */ other,',
+    '};',
+    'export { type /* c */ Row as /* d */ Two };',
+  ),
 
   'packages/data/src/queue/types/queue.ts': lines(DECLARATION),
   'packages/data/src/queue/tools/plan.ts': lines(
@@ -248,6 +258,7 @@ const DECLARED_CAUGHT = [
   'packages/shared/src/row.ts:6',
   'packages/shared/src/row.ts:10',
   'packages/shared/src/row.ts:11',
+  'packages/shared/src/commented.ts:8',
 ];
 
 // No file of this tree re-exports a type, so a re-export message here is a declaration misread.
