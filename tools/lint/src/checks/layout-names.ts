@@ -44,6 +44,19 @@ const CHILD_PAGE_MESSAGE =
 // Any file SvelteKit serves begins with it: +page, +layout, +error, +server.
 const SVELTEKIT_FILE_PREFIX = '+';
 
+// SvelteKit's default extensions of a route file: apps/web sets no others.
+const SVELTEKIT_EXTENSIONS = ['.svelte', '.js', '.ts'];
+
+// SvelteKit skips a + file whose name holds one of these, so a page's test may be +page.test.ts.
+const SKIPPED_BY_SVELTEKIT = ['.test.', '.spec.', '.stories.'];
+
+const DECLARATION_SUFFIX = '.d.ts';
+
+// SvelteKit's own names of a route file, which it skips as a declaration such as +page.d.ts.
+const COMPONENT_NAME = /^\+(?:page(?:@.*)?|layout(?:@.*)?|error)$/;
+const MODULE_NAME =
+  /^\+(?:server|page(?:@[a-zA-Z0-9_-]*)?(?:\.server)?|layout(?:@[a-zA-Z0-9_-]*)?(?:\.server)?)$/;
+
 const ROUTE_FILE_PLACE_MESSAGE =
   'A route file does not lie inside components/, tools/, types/ or test/: SvelteKit would serve that folder as a page.';
 
@@ -63,8 +76,7 @@ function checkRouteFilePlaces(paths: readonly string[]): Violation[] {
   const violations: Violation[] = [];
   for (const path of paths) {
     const isUnderRoutes = path.startsWith(`${ROOT_PAGE}/`);
-    const isSvelteKitFile = posix.basename(path).startsWith(SVELTEKIT_FILE_PREFIX);
-    if (!isUnderRoutes || !isSvelteKitFile) {
+    if (!isUnderRoutes || !isReadAsRouteFile(posix.basename(path))) {
       continue;
     }
     const folderBelowRoutes = posix.dirname(path).slice(ROOT_PAGE.length + 1);
@@ -75,6 +87,30 @@ function checkRouteFilePlaces(paths: readonly string[]): Violation[] {
     }
   }
   return violations;
+}
+
+// The file is read as SvelteKit reads routes/: what it does not skip, it serves as a route or
+// stops the build on as a reserved name.
+function isReadAsRouteFile(name: string): boolean {
+  const hasRouteExtension = SVELTEKIT_EXTENSIONS.some((extension) => name.endsWith(extension));
+  if (!name.startsWith(SVELTEKIT_FILE_PREFIX) || !hasRouteExtension) {
+    return false;
+  }
+  const isSkipped = SKIPPED_BY_SVELTEKIT.some((mark) => name.includes(mark));
+  if (isSkipped) {
+    return false;
+  }
+  return !isRouteDeclaration(name);
+}
+
+function isRouteDeclaration(name: string): boolean {
+  if (!name.endsWith(DECLARATION_SUFFIX)) {
+    return false;
+  }
+  const declared = name.slice(0, -DECLARATION_SUFFIX.length);
+  const extension = SVELTEKIT_EXTENSIONS.find((candidate) => declared.endsWith(candidate));
+  const routeName = extension === undefined ? declared : declared.slice(0, -extension.length);
+  return COMPONENT_NAME.test(routeName) || MODULE_NAME.test(routeName);
 }
 
 function checkParts(root: Folder): Violation[] {

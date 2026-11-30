@@ -30,6 +30,7 @@ const CAUGHT: Violation[] = [
   { path: 'apps/web/src/routes/work/test/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
   { path: 'apps/web/src/routes/tools/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
   { path: 'apps/web/src/routes/work/tools/api/+server.ts', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/work/types/+props.d.ts', message: ROUTE_FILE_PLACE_MESSAGE },
 ];
 
 // The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended;
@@ -39,6 +40,8 @@ const BREAKING = [
   'apps/web/src/routes/work/test/+page.svelte',
   'apps/web/src/routes/tools/+page.svelte',
   'apps/web/src/routes/work/tools/api/+server.ts',
+  // SvelteKit stops the build on a + file of a name it does not know, a declaration too.
+  'apps/web/src/routes/work/types/+props.d.ts',
   'packages/data/src/queue/helpers.ts',
   'apps/web/src/lib/index.ts',
   'apps/web/src/routes/work/helpers.ts',
@@ -72,6 +75,14 @@ const PASSES = [
   'apps/web/src/routes/+error.svelte',
   'apps/web/src/routes/components/filtered-list.svelte',
   'apps/web/src/routes/tools/helpers.ts',
+  // + files that SvelteKit skips: tests, stories, a route's declarations, other extensions.
+  'apps/web/src/routes/work/test/+page.test.ts',
+  'apps/web/src/routes/test/+layout.test.ts',
+  'apps/web/src/routes/work/test/+server.spec.ts',
+  'apps/web/src/routes/work/components/+page.stories.svelte',
+  'apps/web/src/routes/work/types/+page.d.ts',
+  'apps/web/src/routes/work/types/+page.svelte.d.ts',
+  'apps/web/src/routes/work/components/+notes.md',
   'apps/web/src/routes/work/+page.svelte',
   'apps/web/src/routes/work/+page.server.ts',
   'apps/web/src/routes/work/+page@(group).svelte',
