@@ -10,7 +10,8 @@
   "scripts": {
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces",
-    "lint": "biome check --error-on-warnings"
+    "lint": "biome check --error-on-warnings",
+    "check:linux": "git archive --format=tar HEAD | wsl.exe -d Ubuntu-24.04 -- bash scripts/check-linux.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
