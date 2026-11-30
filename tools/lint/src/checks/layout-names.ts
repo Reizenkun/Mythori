@@ -41,9 +41,40 @@ const PAGE_FILE_MESSAGE =
 const CHILD_PAGE_MESSAGE =
   'A folder inside a page is components/, tools/, types/, test/ or a child page with a +page, +layout or +error file.';
 
+// Any file SvelteKit serves begins with it: +page, +layout, +error, +server.
+const SVELTEKIT_FILE_PREFIX = '+';
+
+const ROUTE_FILE_PLACE_MESSAGE =
+  'A route file does not lie inside components/, tools/, types/ or test/: SvelteKit would serve that folder as a page.';
+
 export function checkLayoutNames(repository: Repository): Violation[] {
   const root = treeOf(repository.paths);
-  return [...checkParts(root), ...checkSharedFolder(root), ...checkPages(root)];
+  return [
+    ...checkParts(root),
+    ...checkSharedFolder(root),
+    ...checkPages(root),
+    ...checkRouteFilePlaces(repository.paths),
+  ];
+}
+
+// The page check does not descend into a page's own folders, so a route file there is looked
+// for on its own, at any depth.
+function checkRouteFilePlaces(paths: readonly string[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const path of paths) {
+    const isUnderRoutes = path.startsWith(`${ROOT_PAGE}/`);
+    const isSvelteKitFile = posix.basename(path).startsWith(SVELTEKIT_FILE_PREFIX);
+    if (!isUnderRoutes || !isSvelteKitFile) {
+      continue;
+    }
+    const folderBelowRoutes = posix.dirname(path).slice(ROOT_PAGE.length + 1);
+    const folders = folderBelowRoutes.split('/');
+    const isInsidePageFolder = folders.some((folder) => INTERFACE_FOLDERS.includes(folder));
+    if (isInsidePageFolder) {
+      violations.push({ path, message: ROUTE_FILE_PLACE_MESSAGE });
+    }
+  }
+  return violations;
 }
 
 function checkParts(root: Folder): Violation[] {

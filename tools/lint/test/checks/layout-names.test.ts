@@ -10,6 +10,8 @@ const PAGE_FILE_MESSAGE =
   "A page's folder holds only +page, +layout and +error files, components/, tools/, types/, test/ and child pages.";
 const CHILD_PAGE_MESSAGE =
   'A folder inside a page is components/, tools/, types/, test/ or a child page with a +page, +layout or +error file.';
+const ROUTE_FILE_PLACE_MESSAGE =
+  'A route file does not lie inside components/, tools/, types/ or test/: SvelteKit would serve that folder as a page.';
 
 const CAUGHT: Violation[] = [
   { path: 'packages/data/src/queue/helpers.ts', message: PART_MESSAGE },
@@ -20,10 +22,23 @@ const CAUGHT: Violation[] = [
   { path: 'apps/web/src/routes/work/+server.ts', message: PAGE_FILE_MESSAGE },
   { path: 'apps/web/src/routes/work/parts', message: CHILD_PAGE_MESSAGE },
   { path: 'apps/web/src/routes/drafts', message: CHILD_PAGE_MESSAGE },
+  {
+    path: 'apps/web/src/routes/drafts/components/+page.svelte',
+    message: ROUTE_FILE_PLACE_MESSAGE,
+  },
+  { path: 'apps/web/src/routes/work/components/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/work/test/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/tools/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/work/tools/api/+server.ts', message: ROUTE_FILE_PLACE_MESSAGE },
 ];
 
-// The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended.
+// The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended;
+// only a route file inside one of a page's own folders is reported on its own.
 const BREAKING = [
+  'apps/web/src/routes/work/components/+page.svelte',
+  'apps/web/src/routes/work/test/+page.svelte',
+  'apps/web/src/routes/tools/+page.svelte',
+  'apps/web/src/routes/work/tools/api/+server.ts',
   'packages/data/src/queue/helpers.ts',
   'apps/web/src/lib/index.ts',
   'apps/web/src/routes/work/helpers.ts',
@@ -56,6 +71,7 @@ const PASSES = [
   'apps/web/src/routes/+page.svelte',
   'apps/web/src/routes/+error.svelte',
   'apps/web/src/routes/components/filtered-list.svelte',
+  'apps/web/src/routes/tools/helpers.ts',
   'apps/web/src/routes/work/+page.svelte',
   'apps/web/src/routes/work/+page.server.ts',
   'apps/web/src/routes/work/+page@(group).svelte',
