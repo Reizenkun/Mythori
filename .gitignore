@@ -3,3 +3,4 @@ docs/
 specs/
 node_modules/
 .svelte-kit/
+apps/web/build/
