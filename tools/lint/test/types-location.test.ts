@@ -184,6 +184,11 @@ const FILES: Record<string, string> = {
     'interface First { id: string }',
     "export { value } from './plain.ts';",
   ),
+  'packages/data/src/model/tools/alias.d.ts': lines(
+    'declare namespace N { interface B { id: string } }',
+    'import A = N.B;',
+    'interface GlobalOne { id: string }',
+  ),
 };
 
 const DECLARED_CAUGHT = [

@@ -35,7 +35,7 @@ or {
     },
     $program <: contains or {
       JsImport(),
-      TsImportEqualsDeclaration(),
+      TsImportEqualsDeclaration(module_reference=TsExternalModuleReference()),
       JsExport()
     } as $sign where { not $sign <: within TsModuleBlock() },
     not $program <: contains JsExport(export_clause=or {
