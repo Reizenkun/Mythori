@@ -110,6 +110,7 @@ test('the repository check runs every check', () => {
     'apps/web/src/routes/work/+page.ts': "import '../settings/+page.ts';\n",
     'packages/data/src/queue/index.ts': "import '@mythori/machine';\n",
     'apps/web/src/lib/tools/api.ts': "import '@tauri-apps/api';\n",
+    'apps/web/src/lib/components/long.svelte': '<p>long</p>\n'.repeat(301),
   };
   const violations = checkRepository(repositoryOf(files));
   expect(violations.map((violation) => violation.path)).toEqual([
@@ -118,6 +119,7 @@ test('the repository check runs every check', () => {
     'apps/web/src/routes/work/+page.ts',
     'packages/data/src/queue/index.ts',
     'apps/web/src/lib/tools/api.ts',
+    'apps/web/src/lib/components/long.svelte',
   ]);
 });
 
