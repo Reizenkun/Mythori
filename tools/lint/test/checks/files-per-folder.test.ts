@@ -17,7 +17,7 @@ function violationsOf(files: Record<string, string>): Violation[] {
   return checkFilesPerFolder(repositoryOf(files));
 }
 
-test.each(['.ts', '.js', '.mjs', '.cjs', '.svelte'])(
+test.each(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.svelte'])(
   'a folder of nine files is reported once, by its path, when one %s file is among them',
   (extension) => {
     const files = filesOf(FOLDER, [`claim${extension}`, ...namesOf(8, '.json')]);

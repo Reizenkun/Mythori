@@ -4,7 +4,7 @@ import type { Repository, Violation } from '../types/repository.ts';
 const MAX_FILES_PER_FOLDER = 8;
 
 // A folder of data or assets has no code to group, so only a folder of code is counted.
-const SOURCE_EXTENSIONS = ['.ts', '.js', '.mjs', '.cjs', '.svelte'];
+const SOURCE_EXTENSIONS = ['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.svelte'];
 
 export function checkFilesPerFolder(repository: Repository): Violation[] {
   const violations: Violation[] = [];
