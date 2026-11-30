@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkFilesPerFolder } from './checks/files-per-folder.ts';
+import { checkLayoutNames } from './checks/layout-names.ts';
 import type { Repository, Violation } from './types/repository.ts';
 
 const WALKED_FOLDERS = ['apps', 'packages', 'tools'];
@@ -8,7 +9,10 @@ const WALKED_FOLDERS = ['apps', 'packages', 'tools'];
 // Installed packages and build output: no one writes them, so no rule of the layout holds there.
 const SKIPPED_FOLDERS = ['node_modules', 'build', 'dist', 'target'];
 
-const CHECKS: ReadonlyArray<(repository: Repository) => Violation[]> = [checkFilesPerFolder];
+const CHECKS: ReadonlyArray<(repository: Repository) => Violation[]> = [
+  checkFilesPerFolder,
+  checkLayoutNames,
+];
 
 // The walk reads the disk, not git, so it works in a plain copy of the repository too.
 export function readRepository(root: string): Repository {

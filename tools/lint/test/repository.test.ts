@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { checkRepository, readRepository } from '../src/repository.ts';
+import { repositoryOf } from './checks/repository-of.ts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -46,6 +47,12 @@ test('the reader lists the real tree and nothing below node_modules', () => {
   expect(paths).toContain('tools/lint/package.json');
   const installed = paths.filter((path) => path.split('/').includes('node_modules'));
   expect(installed).toEqual([]);
+});
+
+// The real tree breaks no rule, so it cannot show that a check is left out of the list.
+test('the repository check runs the check of names at the top of src/lib', () => {
+  const violations = checkRepository(repositoryOf({ 'apps/web/src/lib/index.ts': '' }));
+  expect(violations.map((violation) => violation.path)).toEqual(['apps/web/src/lib/index.ts']);
 });
 
 test('the repository meets its own checks', () => {

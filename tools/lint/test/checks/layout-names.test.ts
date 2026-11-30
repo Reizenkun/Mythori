@@ -1,0 +1,83 @@
+import { expect, test } from 'vitest';
+import { checkLayoutNames } from '../../src/checks/layout-names.ts';
+import type { Violation } from '../../src/types/repository.ts';
+import { repositoryOf } from './repository-of.ts';
+
+const PART_MESSAGE =
+  "A part's folder holds only index.ts, routes.ts, store/, tools/, types/ and test/.";
+const SHARED_MESSAGE = 'src/lib holds only components/, tools/, types/ and test/.';
+const PAGE_FILE_MESSAGE =
+  "A page's folder holds only +page, +layout and +error files, components/, tools/, types/, test/ and child pages.";
+const CHILD_PAGE_MESSAGE =
+  'A folder inside a page is components/, tools/, types/, test/ or a child page with a +page, +layout or +error file.';
+
+const CAUGHT: Violation[] = [
+  { path: 'packages/data/src/queue/helpers.ts', message: PART_MESSAGE },
+  { path: 'packages/machine/src/spawn/lib', message: PART_MESSAGE },
+  { path: 'apps/web/src/lib/index.ts', message: SHARED_MESSAGE },
+  { path: 'apps/web/src/lib/assets', message: SHARED_MESSAGE },
+  { path: 'apps/web/src/routes/work/helpers.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+server.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/parts', message: CHILD_PAGE_MESSAGE },
+  { path: 'apps/web/src/routes/drafts', message: CHILD_PAGE_MESSAGE },
+];
+
+// The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended.
+const BREAKING = [
+  'packages/data/src/queue/helpers.ts',
+  'apps/web/src/lib/index.ts',
+  'apps/web/src/routes/work/helpers.ts',
+  'apps/web/src/routes/work/+server.ts',
+  'packages/machine/src/spawn/lib/x.ts',
+  'packages/machine/src/spawn/lib/y.ts',
+  'apps/web/src/lib/assets/x.svg',
+  'apps/web/src/lib/assets/y.svg',
+  'apps/web/src/routes/work/parts/x.ts',
+  'apps/web/src/routes/work/parts/inner/helpers.ts',
+  'apps/web/src/routes/drafts/components/+page.svelte',
+];
+
+const PASSES = [
+  'packages/data/src/index.ts',
+  'packages/machine/src/start.ts',
+  'packages/data/src/queue/index.ts',
+  'packages/data/src/queue/routes.ts',
+  'packages/data/src/queue/store/claim.ts',
+  'packages/data/src/queue/tools/dispatcher/run.ts',
+  'packages/data/src/queue/types/queue.ts',
+  'packages/data/src/queue/test/claim.test.ts',
+  'packages/machine/src/spawn/index.ts',
+  'apps/web/src/lib/components/button.svelte',
+  'apps/web/src/lib/tools/api/client.ts',
+  'apps/web/src/lib/types/api.ts',
+  'apps/web/src/lib/test/api.test.ts',
+  'apps/web/src/routes/+layout.svelte',
+  'apps/web/src/routes/+layout.ts',
+  'apps/web/src/routes/+page.svelte',
+  'apps/web/src/routes/+error.svelte',
+  'apps/web/src/routes/components/filtered-list.svelte',
+  'apps/web/src/routes/work/+page.svelte',
+  'apps/web/src/routes/work/+page.server.ts',
+  'apps/web/src/routes/work/+page@(group).svelte',
+  'apps/web/src/routes/work/components/inner/row.svelte',
+  'apps/web/src/routes/work/tools/counters.svelte.ts',
+  'apps/web/src/routes/work/types/job.ts',
+  'apps/web/src/routes/work/test/counters.test.ts',
+  'apps/web/src/routes/work/details/+page.svelte',
+  'apps/web/src/routes/work/[id]/+page.svelte',
+  'apps/web/src/routes/(group)/work/+page.svelte',
+  'apps/web/src/routes/settings/profile/+page.svelte',
+  'apps/web/src/routes/settings/profile/components/form.svelte',
+];
+
+function byPath(left: Violation, right: Violation): number {
+  return left.path.localeCompare(right.path);
+}
+
+// An exact comparison proves both halves: every entry outside the shape is reported once, and
+// no entry the layout allows is.
+test('the check reports exactly the entries outside the shape of a part, a page or src/lib', () => {
+  const files = Object.fromEntries([...BREAKING, ...PASSES].map((path) => [path, '']));
+  const violations = checkLayoutNames(repositoryOf(files));
+  expect(violations.sort(byPath)).toEqual([...CAUGHT].sort(byPath));
+});

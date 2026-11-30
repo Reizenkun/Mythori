@@ -1,0 +1,159 @@
+import { posix } from 'node:path';
+import type { Repository, Violation } from '../types/repository.ts';
+
+interface Folder {
+  path: string;
+  files: string[];
+  folders: Map<string, Folder>;
+}
+
+interface Shape {
+  files: readonly string[];
+  folders: readonly string[];
+  message: string;
+}
+
+const PART_ROOTS = ['packages/data/src', 'packages/machine/src'];
+const SHARED_FOLDER = 'apps/web/src/lib';
+const ROOT_PAGE = 'apps/web/src/routes';
+
+// What a page or src/lib holds for itself, as opposed to its child pages.
+const INTERFACE_FOLDERS = ['components', 'tools', 'types', 'test'];
+
+// The '@' admits a page that resets its layout, such as +page@(group).svelte.
+const ROUTE_FILE = /^\+(page|layout|error)[.@]/;
+
+const PART_SHAPE: Shape = {
+  files: ['index.ts', 'routes.ts'],
+  folders: ['store', 'tools', 'types', 'test'],
+  message: "A part's folder holds only index.ts, routes.ts, store/, tools/, types/ and test/.",
+};
+
+const SHARED_SHAPE: Shape = {
+  files: [],
+  folders: INTERFACE_FOLDERS,
+  message: 'src/lib holds only components/, tools/, types/ and test/.',
+};
+
+const PAGE_FILE_MESSAGE =
+  "A page's folder holds only +page, +layout and +error files, components/, tools/, types/, test/ and child pages.";
+
+const CHILD_PAGE_MESSAGE =
+  'A folder inside a page is components/, tools/, types/, test/ or a child page with a +page, +layout or +error file.';
+
+export function checkLayoutNames(repository: Repository): Violation[] {
+  const root = treeOf(repository.paths);
+  return [...checkParts(root), ...checkSharedFolder(root), ...checkPages(root)];
+}
+
+function checkParts(root: Folder): Violation[] {
+  const violations: Violation[] = [];
+  for (const partRoot of PART_ROOTS) {
+    const parts = folderAt(root, partRoot)?.folders.values() ?? [];
+    for (const part of parts) {
+      violations.push(...entriesOutside(part, PART_SHAPE));
+    }
+  }
+  return violations;
+}
+
+function checkSharedFolder(root: Folder): Violation[] {
+  const shared = folderAt(root, SHARED_FOLDER);
+  if (shared === undefined) {
+    return [];
+  }
+  return entriesOutside(shared, SHARED_SHAPE);
+}
+
+function checkPages(root: Folder): Violation[] {
+  const rootPage = folderAt(root, ROOT_PAGE);
+  if (rootPage === undefined) {
+    return [];
+  }
+  return checkPage(rootPage);
+}
+
+function checkPage(page: Folder): Violation[] {
+  const violations: Violation[] = [];
+  for (const name of page.files) {
+    const isRouteFile = ROUTE_FILE.test(name);
+    if (!isRouteFile) {
+      violations.push({ path: posix.join(page.path, name), message: PAGE_FILE_MESSAGE });
+    }
+  }
+  for (const [name, folder] of page.folders) {
+    if (INTERFACE_FOLDERS.includes(name)) {
+      continue;
+    }
+    if (!holdsRouteFile(folder)) {
+      violations.push({ path: folder.path, message: CHILD_PAGE_MESSAGE });
+      continue;
+    }
+    violations.push(...checkPage(folder));
+  }
+  return violations;
+}
+
+// A route file inside components/ or another folder of the page's own does not make a page.
+function holdsRouteFile(folder: Folder): boolean {
+  const hasOwnRouteFile = folder.files.some((name) => ROUTE_FILE.test(name));
+  if (hasOwnRouteFile) {
+    return true;
+  }
+  for (const [name, child] of folder.folders) {
+    const isChildPage = !INTERFACE_FOLDERS.includes(name);
+    if (isChildPage && holdsRouteFile(child)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function entriesOutside(folder: Folder, shape: Shape): Violation[] {
+  const violations: Violation[] = [];
+  for (const name of folder.files) {
+    if (!shape.files.includes(name)) {
+      violations.push({ path: posix.join(folder.path, name), message: shape.message });
+    }
+  }
+  for (const [name, child] of folder.folders) {
+    if (!shape.folders.includes(name)) {
+      violations.push({ path: child.path, message: shape.message });
+    }
+  }
+  return violations;
+}
+
+function treeOf(paths: readonly string[]): Folder {
+  const root: Folder = { path: '', files: [], folders: new Map() };
+  for (const path of paths) {
+    let folder = root;
+    for (const name of posix.dirname(path).split('/')) {
+      folder = childOf(folder, name);
+    }
+    folder.files.push(posix.basename(path));
+  }
+  return root;
+}
+
+function childOf(folder: Folder, name: string): Folder {
+  const existing = folder.folders.get(name);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const child: Folder = { path: posix.join(folder.path, name), files: [], folders: new Map() };
+  folder.folders.set(name, child);
+  return child;
+}
+
+function folderAt(root: Folder, path: string): Folder | undefined {
+  let folder = root;
+  for (const name of path.split('/')) {
+    const child = folder.folders.get(name);
+    if (child === undefined) {
+      return undefined;
+    }
+    folder = child;
+  }
+  return folder;
+}
