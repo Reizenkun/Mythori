@@ -69,7 +69,10 @@ const FILES = {
     '<script type="module">import { invoke } from \'@tauri-apps/api/core\';</script>',
   ),
   'apps/web/src/lib/tools/api/client.mts': textOf("import { invoke } from '@tauri-apps/api/core';"),
-  'apps/web/src/lib/tools/api/legacy.cjs': textOf('const shell = window.__TAURI__;'),
+  'apps/web/src/lib/tools/api/legacy.cjs': textOf(
+    'const shell = window.__TAURI__;',
+    "const api = require('@tauri-apps/api');",
+  ),
   'apps/web/src/lib/test/setup.ts': textOf(MOCKS_IMPORT),
   'apps/web/src/routes/work/test/shell-stub.ts': textOf(MOCKS_IMPORT),
   'apps/web/src/lib/tools/api/mocked.ts': textOf(MOCKS_IMPORT),
@@ -82,6 +85,7 @@ const FILES = {
   'apps/web/src/routes/work/components/test/fake.ts': textOf(MOCKS_IMPORT),
   'apps/web/src/routes/work/tools/test/fake.ts': textOf(MOCKS_IMPORT),
   'apps/web/src/test/setup.ts': textOf(MOCKS_IMPORT),
+  'apps/web/src/lib/types/shell.d.ts': textOf('/// <reference types="@tauri-apps/api" />'),
 };
 
 // An exact comparison proves both halves: every reach into the shell outside its folder is
@@ -107,6 +111,7 @@ test('each import, call and global of the shell outside src/lib/tools/shell is r
     { path: 'apps/web/src/app.html', line: 2, message: CALL },
     { path: 'apps/web/src/app.html', line: 2, message: GLOBAL },
     { path: 'apps/web/src/lib/tools/api/client.mts', line: 1, message: IMPORT },
+    { path: 'apps/web/src/lib/tools/api/legacy.cjs', line: 2, message: IMPORT },
     { path: 'apps/web/src/lib/tools/api/legacy.cjs', line: 1, message: GLOBAL },
     { path: 'apps/web/src/lib/tools/api/mocked.ts', line: 1, message: IMPORT },
     { path: 'apps/web/src/lib/tools/api/test/fake-shell.ts', line: 1, message: IMPORT },
@@ -114,5 +119,6 @@ test('each import, call and global of the shell outside src/lib/tools/shell is r
     { path: 'apps/web/src/routes/work/components/test/fake.ts', line: 1, message: IMPORT },
     { path: 'apps/web/src/routes/work/tools/test/fake.ts', line: 1, message: IMPORT },
     { path: 'apps/web/src/test/setup.ts', line: 1, message: IMPORT },
+    { path: 'apps/web/src/lib/types/shell.d.ts', line: 1, message: IMPORT },
   ]);
 });
