@@ -5,8 +5,9 @@ const DECLARED_MESSAGE =
   'An exported type is declared in a types/ folder: of its part, page, src/lib or package.';
 const REEXPORTED_MESSAGE =
   'A type is re-exported only in index.ts: other files import it from types/.';
+const STAR_MESSAGE = 'An export * is written only in index.ts, whatever it passes on.';
 
-type Places = { declared: string[]; reexported: string[] };
+type Places = { declared: string[]; reexported: string[]; star: string[] };
 
 function lines(...rows: string[]): string {
   return `${rows.join('\n')}\n`;
@@ -86,6 +87,16 @@ const FILES: Record<string, string> = {
     "export * from './state.svelte.ts';",
     "export * from './index.svelte.ts';",
   ),
+  'packages/data/src/queue/tools/values.ts': lines(
+    "export { value } from './both.ts';",
+    "export * from './both.ts';",
+    "export * as both from './both.ts';",
+    "export /* c */ * from './both.ts';",
+  ),
+  'packages/data/src/queue/types/all.ts': lines("export * from './queue.ts';"),
+  'packages/data/src/queue/types/sub/deep.ts': lines("export * from './other.ts';"),
+  'packages/data/src/queue/types/sub/up.ts': lines("export * as all from '../queue.ts';"),
+  'packages/shared/src/schemas/types/nested/barrel.ts': lines("export * from './settings.ts';"),
 
   'packages/data/src/queue/index.ts': lines(
     "export type { Row } from './types/queue.ts';",
@@ -98,54 +109,68 @@ const FILES: Record<string, string> = {
   'packages/shared/src/index.ts': lines(
     "export type { Settings } from './schemas/types/settings.ts';",
   ),
-  'packages/data/src/queue/tools/values.ts': lines(
-    "export { value } from './both.ts';",
-    "export * from './both.ts';",
-    "export * as both from './both.ts';",
-  ),
   'packages/data/src/model/index.ts': lines(
     "export * from '../queue/index.ts';",
     "export * from '@mythori/shared';",
   ),
+  'packages/data/src/queue/types/sub/index.ts': lines("export * from './other.ts';"),
 };
 
 const REEXPORTED_CAUGHT = [
   'packages/data/src/queue/tools/forward.ts:1',
   'packages/data/src/queue/tools/forward.ts:2',
   'packages/data/src/queue/tools/forward.ts:3',
-  'packages/data/src/queue/tools/forward.ts:4',
   'packages/data/src/queue/types/again.ts:1',
   'packages/data/src/queue/tools/reindex.ts:1',
   'packages/shared/src/schemas/settings.ts:2',
   'apps/backend/src/routes.ts:1',
   'apps/web/src/lib/tools/events.ts:1',
   'apps/web/src/lib/components/card.svelte:2',
-  'packages/data/src/queue/tools/star.ts:1',
-  'packages/data/src/queue/tools/star.ts:2',
   'packages/data/src/queue/types/relay.ts:2',
   'packages/data/src/queue/tools/relay.ts:2',
   'packages/machine/src/spawn/tools/forward.ts:1',
   'tools/lint/src/forward.ts:1',
   'apps/web/src/lib/components/relay.svelte:3',
+  'packages/data/src/queue/tools/noted.ts:2',
+  'packages/data/src/queue/tools/noted.ts:3',
+  'packages/data/src/queue/tools/noted.ts:5',
+];
+
+const STAR_CAUGHT = [
+  'packages/data/src/queue/tools/forward.ts:4',
+  'packages/data/src/queue/tools/star.ts:1',
+  'packages/data/src/queue/tools/star.ts:2',
   'packages/data/src/model/tools/via-index.ts:1',
   'packages/data/src/model/tools/via-index.ts:2',
   'packages/data/src/model/tools/via-index.ts:3',
   'packages/data/src/model/tools/via-index.ts:4',
+  'packages/data/src/model/tools/via-index.ts:5',
+  'packages/data/src/model/tools/via-index.ts:6',
   'packages/data/src/model/tools/via-index.ts:7',
   'packages/data/src/model/tools/via-index.ts:8',
   'packages/data/src/model/tools/via-index.ts:9',
-  'packages/data/src/queue/tools/noted.ts:2',
-  'packages/data/src/queue/tools/noted.ts:3',
-  'packages/data/src/queue/tools/noted.ts:5',
   'apps/web/src/lib/tools/events/stream.ts:1',
   'apps/web/src/lib/tools/events/stream.ts:2',
   'apps/web/src/lib/tools/events/stream.ts:3',
+  'apps/web/src/lib/tools/events/stream.ts:4',
+  'apps/web/src/lib/tools/events/stream.ts:5',
+  'apps/web/src/lib/tools/events/stream.ts:6',
   'apps/web/src/lib/tools/events/stream.ts:7',
   'apps/web/src/lib/tools/events/stream.ts:8',
   'apps/web/src/lib/tools/events/stream.ts:9',
   'apps/web/src/lib/tools/events/stream.ts:10',
   'apps/web/src/lib/tools/events/stream.ts:11',
+  'apps/web/src/lib/tools/events/stream.ts:12',
+  'apps/web/src/lib/tools/events/stream.ts:13',
+  'apps/web/src/lib/tools/events/stream.ts:14',
   'apps/web/src/lib/tools/events/stream.ts:15',
+  'packages/data/src/queue/tools/values.ts:2',
+  'packages/data/src/queue/tools/values.ts:3',
+  'packages/data/src/queue/tools/values.ts:4',
+  'packages/data/src/queue/types/all.ts:1',
+  'packages/data/src/queue/types/sub/deep.ts:1',
+  'packages/data/src/queue/types/sub/up.ts:1',
+  'packages/shared/src/schemas/types/nested/barrel.ts:1',
 ];
 
 // The one declaration of this tree stands beside a re-export; any other declaration message
@@ -153,10 +178,11 @@ const REEXPORTED_CAUGHT = [
 const EXPECTED: Places = {
   declared: ['packages/shared/src/schemas/settings.ts:1'],
   reexported: [...REEXPORTED_CAUGHT].sort(),
+  star: [...STAR_CAUGHT].sort(),
 };
 
 function placesOf(parent?: string): Places {
-  const places: Places = { declared: [], reexported: [] };
+  const places: Places = { declared: [], reexported: [], star: [] };
   for (const diagnostic of lintTree(FILES, parent)) {
     const place = `${diagnostic.path}:${diagnostic.line}`;
     if (diagnostic.message === DECLARED_MESSAGE) {
@@ -165,13 +191,17 @@ function placesOf(parent?: string): Places {
     if (diagnostic.message === REEXPORTED_MESSAGE) {
       places.reexported.push(place);
     }
+    if (diagnostic.message === STAR_MESSAGE) {
+      places.star.push(place);
+    }
   }
   places.declared.sort();
   places.reexported.sort();
+  places.star.sort();
   return places;
 }
 
-let places: Places = { declared: [], reexported: [] };
+let places: Places = { declared: [], reexported: [], star: [] };
 
 beforeAll(() => {
   places = placesOf();
@@ -179,7 +209,7 @@ beforeAll(() => {
 
 // Exact comparisons prove both halves: every caught line is reported with its message, and no
 // line of a file that keeps the rule is.
-test('the plugins report exactly the types re-exported outside an index.ts', () => {
+test('the plugins report exactly the type re-exports and the export * outside an index.ts', () => {
   expect(places).toEqual(EXPECTED);
 });
 
