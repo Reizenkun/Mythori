@@ -1,0 +1,15 @@
+language js
+
+file(name=$name, body=$body) where {
+  $name <: r".*\.(?:test|spec)\.[cm]?[jt]s",
+  $name <: not or {
+    r".*[\\/]packages[\\/](?:data|machine)[\\/]src[\\/][^\\/]+[\\/]test[\\/].*",
+    r".*[\\/]apps[\\/]web[\\/]src[\\/]lib[\\/]test[\\/].*",
+    and { r".*[\\/]apps[\\/]web[\\/]src[\\/]routes[\\/](?:.*[\\/])?test[\\/].*",
+    not r".*[\\/]routes[\\/](?:.*[\\/])?(?:components|tools|types|test)[\\/](?:.*[\\/])?test[\\/].*" },
+    and { r".*[\\/](?:apps|packages|tools)[\\/][^\\/]+[\\/]test[\\/].*",
+    not r".*[\\/]packages[\\/](?:data|machine)[\\/].*",
+    not r".*[\\/]apps[\\/]web[\\/].*" }
+  },
+  register_diagnostic(span=$body, message="A test file lies in the test/ folder of its part, page, src/lib or package.", severity="error")
+}
