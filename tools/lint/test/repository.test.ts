@@ -8,6 +8,12 @@ import { repositoryOf } from './checks/repository-of.ts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
+// The module boundary reads the name of each module from its manifest.
+const MODULE_MANIFESTS = {
+  'packages/data/package.json': '{ "name": "@mythori/data" }',
+  'packages/machine/package.json': '{ "name": "@mythori/machine" }',
+};
+
 function inTree<T>(files: Record<string, string>, use: (root: string) => T): T {
   const root = mkdtempSync(join(tmpdir(), 'mythori-repository-'));
   try {
@@ -64,6 +70,7 @@ test('the checks see a part, a page and a folder named like tool output or with 
   ]);
   const files = {
     ...Object.fromEntries(crowded),
+    ...MODULE_MANIFESTS,
     'packages/machine/src/build/helpers.ts': '',
     'apps/web/src/routes/build/helpers.ts': '',
     'packages/data/src/queue/.cache/x.ts': '',
@@ -96,11 +103,21 @@ test('the repository check runs every check', () => {
     `packages/shared/src/schemas/file-${i}.ts`,
     '',
   ]);
-  const files = { ...Object.fromEntries(crowded), 'apps/web/src/lib/index.ts': '' };
+  const files = {
+    ...Object.fromEntries(crowded),
+    ...MODULE_MANIFESTS,
+    'apps/web/src/lib/index.ts': '',
+    'apps/web/src/routes/work/+page.ts': "import '../settings/+page.ts';\n",
+    'packages/data/src/queue/index.ts': "import '@mythori/machine';\n",
+    'apps/web/src/lib/tools/api.ts': "import '@tauri-apps/api';\n",
+  };
   const violations = checkRepository(repositoryOf(files));
   expect(violations.map((violation) => violation.path)).toEqual([
     'packages/shared/src/schemas',
     'apps/web/src/lib/index.ts',
+    'apps/web/src/routes/work/+page.ts',
+    'packages/data/src/queue/index.ts',
+    'apps/web/src/lib/tools/api.ts',
   ]);
 });
 

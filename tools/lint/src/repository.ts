@@ -2,6 +2,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkFilesPerFolder } from './checks/files-per-folder.ts';
 import { checkLayoutNames } from './checks/layout-names.ts';
+import { checkModuleBoundary } from './checks/module-boundary.ts';
+import { checkPageImports } from './checks/page-imports.ts';
+import { checkShellAccess } from './checks/shell-access.ts';
 import type { Repository, Violation } from './types/repository.ts';
 
 const WALKED_FOLDERS = ['apps', 'packages', 'tools'];
@@ -15,6 +18,9 @@ const GENERATED_FOLDERS = ['apps/web/.svelte-kit', 'apps/web/build'];
 const CHECKS: ReadonlyArray<(repository: Repository) => Violation[]> = [
   checkFilesPerFolder,
   checkLayoutNames,
+  checkPageImports,
+  checkModuleBoundary,
+  checkShellAccess,
 ];
 
 // The walk reads the disk, not git, so it works in a plain copy of the repository too.
