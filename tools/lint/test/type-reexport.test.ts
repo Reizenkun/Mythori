@@ -31,6 +31,27 @@ const NESTED_NAMESPACE = lines(
   '}',
   'export type { Row };',
 );
+const AMBIENT_MODULE = lines(
+  "declare module '@mythori/elsewhere' {",
+  "  import type { Row } from '@mythori/shared';",
+  '  export type { Row };',
+  '}',
+);
+const AMBIENT_MODULE_SPECIFIER = lines(
+  "declare module '@mythori/elsewhere' {",
+  "  import type { Row } from '@mythori/shared';",
+  '  export { type Row };',
+  '}',
+);
+const SEPARATE_MODULES = lines(
+  "declare module 'one' {",
+  "  import type { Row } from '@mythori/shared';",
+  '}',
+  "declare module 'two' {",
+  '  type Row = string;',
+  '  export type { Row };',
+  '}',
+);
 
 const FILES: Record<string, string> = {
   'packages/data/src/queue/tools/forward.ts': lines(
@@ -143,6 +164,11 @@ const FILES: Record<string, string> = {
     '}',
     'export type { Row };',
   ),
+  'packages/data/src/queue/types/ambient-module.d.ts': AMBIENT_MODULE,
+  'packages/data/src/queue/tools/ambient-module.d.ts': AMBIENT_MODULE,
+  'packages/data/src/queue/types/ambient-module-specifier.d.ts': AMBIENT_MODULE_SPECIFIER,
+  'packages/data/src/queue/tools/ambient-module-specifier.d.ts': AMBIENT_MODULE_SPECIFIER,
+  'packages/data/src/queue/tools/separate-modules.d.ts': SEPARATE_MODULES,
   'packages/data/src/model/tools/via-index.ts': lines(
     "export * from '../../queue/index.ts';",
     "export * as queue from '../../queue/index.ts';",
@@ -226,6 +252,7 @@ const FILES: Record<string, string> = {
   ),
   'packages/data/src/queue/types/local.ts': NESTED_GLOBAL,
   'packages/data/src/queue/types/local-namespace.ts': NESTED_NAMESPACE,
+  'packages/data/src/queue/types/separate-modules.d.ts': SEPARATE_MODULES,
 };
 
 const REEXPORTED_CAUGHT = [
@@ -259,6 +286,10 @@ const REEXPORTED_CAUGHT = [
   'packages/data/src/queue/types/again-type-equals.ts:3',
   'packages/data/src/queue/types/again-qualified.ts:3',
   'packages/data/src/queue/tools/ambient.d.ts:2',
+  'packages/data/src/queue/types/ambient-module.d.ts:3',
+  'packages/data/src/queue/tools/ambient-module.d.ts:3',
+  'packages/data/src/queue/types/ambient-module-specifier.d.ts:3',
+  'packages/data/src/queue/tools/ambient-module-specifier.d.ts:3',
 ];
 
 const STAR_CAUGHT = [
@@ -303,7 +334,7 @@ const STAR_CAUGHT = [
 ];
 
 // Each declaration of this tree stands beside a re-export, or an import that does not bind its
-// name at the top level; any other declaration message here is a re-export misread.
+// name in the export's own scope; any other declaration message here is a re-export misread.
 const DECLARED_CAUGHT = [
   'packages/shared/src/schemas/settings.ts:1',
   'packages/data/src/queue/tools/member-name.ts:4',
@@ -312,6 +343,7 @@ const DECLARED_CAUGHT = [
   'packages/data/src/queue/tools/nested-global.ts:6',
   'packages/data/src/queue/tools/nested-namespace.ts:6',
   'packages/data/src/queue/tools/nested-module.ts:5',
+  'packages/data/src/queue/tools/separate-modules.d.ts:6',
 ];
 
 const EXPECTED: Places = {
