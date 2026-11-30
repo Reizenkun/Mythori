@@ -44,8 +44,17 @@ function writeTree(folder: string, files: Record<string, string>): void {
 }
 
 function runBiome(folder: string): BiomeReport {
-  const args = [BIOME_SCRIPT, 'lint', '--reporter=json', '--max-diagnostics=none', folder];
-  const result = spawnSync(process.execPath, args, { cwd: REPOSITORY_ROOT, encoding: 'utf8' });
+  const biomeArguments = [
+    BIOME_SCRIPT,
+    'lint',
+    '--reporter=json',
+    '--max-diagnostics=none',
+    folder,
+  ];
+  const result = spawnSync(process.execPath, biomeArguments, {
+    cwd: REPOSITORY_ROOT,
+    encoding: 'utf8',
+  });
   if (result.error !== undefined) {
     throw new Error(`Biome did not start: ${result.error.message}`);
   }

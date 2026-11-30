@@ -1,15 +1,28 @@
 language js
 
 file(name=$name, body=$body) where {
-  $name <: r".*\.(?:test|spec)\.[cm]?[jt]s",
-  $name <: not or {
-    r".*[\\/]packages[\\/](?:data|machine)[\\/]src[\\/][^\\/]+[\\/]test[\\/].*",
-    r".*[\\/]apps[\\/]web[\\/]src[\\/]lib[\\/]test[\\/].*",
-    and { r".*[\\/]apps[\\/]web[\\/]src[\\/]routes[\\/](?:.*[\\/])?test[\\/].*",
-    not r".*[\\/]routes[\\/](?:.*[\\/])?(?:components|tools|types|test)[\\/](?:.*[\\/])?test[\\/].*" },
-    and { r".*[\\/](?:apps|packages|tools)[\\/][^\\/]+[\\/]test[\\/].*",
-    not r".*[\\/]packages[\\/](?:data|machine)[\\/].*",
-    not r".*[\\/]apps[\\/]web[\\/].*" }
+  $name <: r".*\.(?:test|spec)\.[cm]?[jt]sx?",
+  not and {
+    $name <: r".*?[\\/]((?:apps|packages|tools)[\\/][^\\/]+)[\\/](.*)"($package, $inside),
+    or {
+      and {
+        $package <: r"packages[\\/](?:data|machine)",
+        $inside <: r"src[\\/][^\\/]+[\\/]test[\\/].*"
+      },
+      and {
+        $package <: r"apps[\\/]web",
+        $inside <: or {
+          r"src[\\/]lib[\\/]test[\\/].*",
+          and { r"src[\\/]routes[\\/](?:.*[\\/])?test[\\/].*",
+          not r"src[\\/]routes[\\/](?:.*[\\/])?(?:components|tools|types|test)[\\/](?:.*[\\/])?test[\\/].*" }
+        }
+      },
+      and {
+        $package <: not r"packages[\\/](?:data|machine)",
+        $package <: not r"apps[\\/]web",
+        $inside <: r"test[\\/].*"
+      }
+    }
   },
   register_diagnostic(span=$body, message="A test file lies in the test/ folder of its part, page, src/lib or package.", severity="error")
 }

@@ -13,6 +13,12 @@ const CAUGHT = [
   'apps/web/src/routes/work/tools/test/counters.test.ts',
   'apps/web/test/page.test.ts',
   'tools/lint/src/walk.test.ts',
+  'apps/backend/src/tools/start/test/start.test.ts',
+  'packages/shared/src/tools/x/test/a.test.ts',
+  'apps/backend/src/packages/x/test/b.test.ts',
+  'tools/lint/src/apps/x/test/c.test.ts',
+  'packages/shared/src/view.test.tsx',
+  'loose.test.ts',
 ];
 
 const PASSES = [
@@ -27,6 +33,8 @@ const PASSES = [
   'apps/web/src/routes/work/details/test/row.test.ts',
   'tools/lint/test/checks/layout.test.ts',
   'packages/data/src/queue/tools/claim.ts',
+  'apps/backend/test/tools/start/test/deep.test.ts',
+  'packages/shared/test/view.test.tsx',
 ];
 
 let reportedPaths: string[] = [];
