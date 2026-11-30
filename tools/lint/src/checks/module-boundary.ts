@@ -6,7 +6,8 @@ interface Module {
   name: string;
 }
 
-// Each module and the one it must not import.
+// data may live on a server while machine stays on the user's computer, so neither imports
+// the other: they talk only by requests and a stream of events.
 const MODULE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['data', 'machine'],
   ['machine', 'data'],

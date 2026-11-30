@@ -3,12 +3,13 @@ import type { Repository, Violation } from '../types/repository.ts';
 
 const INTERFACE_SOURCE = 'apps/web/src/';
 const SHELL_FOLDER = 'apps/web/src/lib/tools/shell/';
-const INTERFACE_SCRIPT = /\.(?:ts|js|svelte)$/;
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]s$/;
+const INTERFACE_FILE = /\.(?:[cm]?[jt]sx?|svelte|html)$/;
 const SHELL_PACKAGE_PREFIX = '@tauri-apps/';
 
-// A test stands in for the shell with its mocks, so that one package is open to tests.
+// A test stands in for the shell with its mocks, so that one package is open to the files of a
+// test/ folder of the interface: the tests and their helpers.
 const TEST_MOCKS_PACKAGE = '@tauri-apps/api/mocks';
+const TEST_FOLDER = 'test';
 
 const INVOKE_CALL = /\binvoke\s*(?:<[^()]*>)?\s*\(/;
 const SHELL_GLOBAL = /\b__TAURI[A-Z_]*__\b/;
@@ -34,17 +35,18 @@ export function checkShellAccess(repository: Repository): Violation[] {
 }
 
 function isChecked(path: string): boolean {
-  const isInterfaceScript = path.startsWith(INTERFACE_SOURCE) && INTERFACE_SCRIPT.test(path);
+  const isInterfaceFile = path.startsWith(INTERFACE_SOURCE) && INTERFACE_FILE.test(path);
   const isShellFile = path.startsWith(SHELL_FOLDER);
-  return isInterfaceScript && !isShellFile;
+  return isInterfaceFile && !isShellFile;
 }
 
 function shellImports(path: string, text: string): Violation[] {
-  const isTest = TEST_FILE.test(path);
+  const folders = path.slice(INTERFACE_SOURCE.length).split('/').slice(0, -1);
+  const isInTestFolder = folders.includes(TEST_FOLDER);
   const violations: Violation[] = [];
   for (const { specifier, line } of importSpecifiers(text)) {
     const isShellPackage = specifier.startsWith(SHELL_PACKAGE_PREFIX);
-    const isTestMock = isTest && specifier === TEST_MOCKS_PACKAGE;
+    const isTestMock = isInTestFolder && specifier === TEST_MOCKS_PACKAGE;
     if (isShellPackage && !isTestMock) {
       violations.push({ path, line, message: IMPORT_MESSAGE });
     }
