@@ -20,6 +20,7 @@ readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @m
 
 start_time=''
 home_names_before=''
+steps_pid=''
 
 fail() {
   local code=$1
@@ -44,9 +45,18 @@ home_names() {
   find "$REAL_HOME" -mindepth 1 -maxdepth 1 ! -name mythori-check -printf '%f\n' | LC_ALL=C sort
 }
 
+scope_state() {
+  systemctl --user is-active "$SCOPE" 2>&1
+}
+
+# Empty when the scope does not exist.
+scope_cgroup() {
+  systemctl --user show --property=ControlGroup --value "$SCOPE"
+}
+
 refuse_live_scope() {
   local state
-  state=$(systemctl --user is-active "$SCOPE" 2>&1) || true
+  state=$(scope_state) || true
   case $state in
     inactive) ;;
     active | activating | deactivating)
@@ -108,8 +118,8 @@ run_step() {
 }
 
 # The three commands, inside the run's systemd scope. HOME already points into the run's
-# folder here, so $WORK is not that folder: the run starts the steps in it, and the paths
-# below are relative to it.
+# folder here, so $WORK is not that folder: the run starts the steps in it, and the path
+# below is relative to it.
 run_steps() {
   local cgroup
   cgroup=$(< /proc/self/cgroup)
@@ -117,7 +127,6 @@ run_steps() {
   if [[ $cgroup != */"$SCOPE" ]]; then
     fail 1 "the steps are not inside $SCOPE (cgroup $cgroup): their processes could not be told from others"
   fi
-  echo "$cgroup" > scope-cgroup
   cd repo
   run_step npm ci
   run_step npm run typecheck "${PACKAGES[@]}"
@@ -144,11 +153,10 @@ scope_processes() {
   done
 }
 
-wait_for_empty_scope() {
-  local cgroup=$1
-  local tenths=$2
+wait_for_inactive_scope() {
+  local tenths=$1
   local waited=0
-  while ((waited < tenths)) && [[ -n $(scope_pids "$cgroup") ]]; do
+  while ((waited < tenths)) && [[ $(scope_state) != inactive ]]; do
     sleep 0.1
     waited=$((waited + 1))
   done
@@ -156,8 +164,10 @@ wait_for_empty_scope() {
 
 stop_scope() {
   local cgroup=$1
-  echo 1 > "/sys/fs/cgroup$cgroup/cgroup.kill"
-  wait_for_empty_scope "$cgroup" "$STOP_WAIT_TENTHS"
+  if [[ -n $cgroup ]]; then
+    echo 1 > "/sys/fs/cgroup$cgroup/cgroup.kill"
+  fi
+  wait_for_inactive_scope "$STOP_WAIT_TENTHS"
 }
 
 prove_folder_removed() {
@@ -169,29 +179,37 @@ prove_folder_removed() {
 }
 
 prove_no_processes() {
-  local cgroup=$1
-  local killed=$2
-  local still_running
-  still_running=$(scope_processes "$cgroup")
-  if [[ -z $killed && -z $still_running ]]; then
+  local killed=$1
+  local state
+  state=$(scope_state)
+  if [[ $state == inactive && -z $killed ]]; then
     echo 'check-linux: processes left by the run: none'
     return 0
   fi
-  print_each 'processes left by the run' "$killed"
-  print_each 'processes still running after the kill' "$still_running"
+  if [[ $state == inactive ]]; then
+    print_each 'processes left by the run' "$killed"
+    return 1
+  fi
+  echo "check-linux: processes left by the run: not proven (systemctl said: $state)"
+  print_each 'processes still running after the kill' "$(scope_processes "$(scope_cgroup)")"
   return 1
 }
 
 prove_home_unchanged() {
   local names_after gone changed
+  local scan_status=0
   names_after=$(home_names)
   gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
-  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" 2> /dev/null)
-  if [[ $names_after == "$home_names_before" && -z $changed ]]; then
+  # -xdev: a filesystem mounted inside the home folder is not scanned.
+  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time") || scan_status=$?
+  if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && -z $changed ]]; then
     echo 'check-linux: home folder unchanged: yes'
     return 0
   fi
   echo 'check-linux: home folder unchanged: NO'
+  if [[ $scan_status -ne 0 ]]; then
+    echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
+  fi
   print_each 'gone from the home folder' "$gone"
   print_each 'changed in the home folder' "$changed"
   return 1
@@ -199,26 +217,30 @@ prove_home_unchanged() {
 
 clean_up() {
   local status=$1
-  local cgroup=''
-  local found
+  local cgroup
+  local found=''
   local is_clean=yes
   # The cleanup runs to its end: a failed step or a second signal must not leave the folder.
   set +e
   trap '' HUP INT TERM
   cd /
-  if [[ -f $WORK/scope-cgroup ]]; then
-    cgroup=$(< "$WORK/scope-cgroup")
+  # Still set only when a signal ended the wait: the child is not reaped, so its pid is
+  # nobody else's, and it ends here whether it is still systemd-run or already the steps.
+  if [[ -n $steps_pid ]]; then
+    kill -KILL "$steps_pid" 2> /dev/null
+    wait "$steps_pid" 2> /dev/null
   fi
   # Processes that are just ending are not leftovers.
-  wait_for_empty_scope "$cgroup" "$SETTLE_TENTHS"
-  found=$(scope_processes "$cgroup")
-  if [[ -n $found ]]; then
+  wait_for_inactive_scope "$SETTLE_TENTHS"
+  if [[ $(scope_state) != inactive ]]; then
+    cgroup=$(scope_cgroup)
+    found=$(scope_processes "$cgroup")
     print_each 'stopping a process left by the run' "$found"
     stop_scope "$cgroup"
   fi
   rm -rf "$WORK"
   prove_folder_removed || is_clean=no
-  prove_no_processes "$cgroup" "$found" || is_clean=no
+  prove_no_processes "$found" || is_clean=no
   prove_home_unchanged || is_clean=no
   if [[ $status -eq 0 && $is_clean == yes ]]; then
     echo 'check-linux: result: passed'
@@ -238,12 +260,12 @@ main() {
     fail 2 'standard input is a terminal: start the check with npm run check:linux'
   fi
   refuse_live_scope
+  start_time="@$(date +%s.%N)"
+  home_names_before=$(home_names) || fail 2 "could not list the home folder $REAL_HOME"
   if ! mkdir "$WORK"; then
     fail 2 "$WORK exists: another run is going, or one was killed." \
       "If no run is going, remove it: wsl.exe -d ${WSL_DISTRO_NAME:-<distribution>} -- rm -rf $WORK"
   fi
-  start_time="@$(date +%s.%N)"
-  home_names_before=$(home_names)
   # Set only after this run made the folder, so it never removes another run's folder.
   trap 'clean_up $?' EXIT
   for signal in HUP INT TERM; do
@@ -257,7 +279,9 @@ main() {
   # In the background: during `wait` bash handles a trapped signal at once, while a
   # foreground command would hold it until the command ends.
   systemd-run --user --scope --quiet --collect --unit="$SCOPE" -- bash "$SCRIPT" steps < /dev/null &
-  wait $! || status=$?
+  steps_pid=$!
+  wait "$steps_pid" || status=$?
+  steps_pid=''
   if [[ $status -ne 0 ]]; then
     fail 1 "the steps ended with exit $status"
   fi
