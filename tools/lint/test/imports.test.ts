@@ -78,6 +78,37 @@ test.each([
   ["requireAll('./x'); reimport('./y'); exports.from('q');", []],
   ['import(path); require(name); import.meta.glob(pattern);', []],
   ["createRequire(import.meta.url)('./x.cjs');", []],
+  ["import.meta.glob(['../[id]/components/*.svelte']);", [at('../[id]/components/*.svelte', 1)]],
+  [
+    "import.meta.glob(['./[id]/x.ts', '../settings/tools/*.ts']);",
+    [at('./[id]/x.ts', 1), at('../settings/tools/*.ts', 1)],
+  ],
+  [
+    "import.meta.glob([ // see [docs]\n  '../settings/tools/*.ts']);",
+    [at('../settings/tools/*.ts', 2)],
+  ],
+  [
+    "import.meta.glob(['./tools/[ab].ts', '../settings/x.ts']);",
+    [at('./tools/[ab].ts', 1), at('../settings/x.ts', 1)],
+  ],
+  [
+    `import.meta.glob([ /* a ] b */ './a.ts' /* c */ , // d\n  \`./b/\${n}.ts\`,\n]);`,
+    [at('./a.ts', 1), at(`./b/\${n}.ts`, 2)],
+  ],
+  ["import.meta.glob('../[id]/x.ts', { query: '?raw' });", [at('../[id]/x.ts', 1)]],
+  [
+    "import.meta.glob(['./a.ts'], { import: 'default' }); const other = ['./not-a-glob.ts'];",
+    [at('./a.ts', 1)],
+  ],
+  // A reference path and a file URL are read against the file, whatever they begin with.
+  ['/// <reference path="details/types/x.d.ts" />', [at('./details/types/x.d.ts', 1)]],
+  ["new URL('details/tools/worker.ts', import.meta.url);", [at('./details/tools/worker.ts', 1)]],
+  [
+    "new URL('/src/routes/settings/x.ts', import.meta.url); new URL('https://x.test/a', import.meta.url); new URL('../a.ts', import.meta.url);",
+    [at('/src/routes/settings/x.ts', 1), at('https://x.test/a', 1), at('../a.ts', 1)],
+  ],
+  ['/// <reference types="vite/client" />', [at('vite/client', 1)]],
+  ["import x from 'details/x.ts';", [at('details/x.ts', 1)]],
 ])('the reader reads %j', (text, expected) => {
   expect(importSpecifiers(text)).toEqual(expected);
 });
@@ -96,6 +127,27 @@ test('a line of many line comments after a from is read at once', () => {
   const elapsedMs = performance.now() - start;
   expect(specifiers).toEqual([]);
   expect(elapsedMs).toBeLessThan(READ_LIMIT_MS);
+});
+
+// Texts that made the reader scan on from every token to the end; each took seconds.
+const HOSTILE_REPETITIONS = 16_000;
+const HOSTILE_LIMIT_MS = 1000;
+
+test.each([
+  ['comment lines that each end in from', '// data comes from\n'.repeat(HOSTILE_REPETITIONS), 0],
+  ['comment lines that each end in import', '// we import\n'.repeat(HOSTILE_REPETITIONS), 0],
+  ['glob lists that never close', 'import.meta.glob([ '.repeat(HOSTILE_REPETITIONS), 0],
+  [
+    'a glob list with a comment line before every path',
+    `import.meta.glob([\n${"  // see [docs]\n  './a.ts',\n".repeat(HOSTILE_REPETITIONS)}]);`,
+    HOSTILE_REPETITIONS,
+  ],
+])('the reader reads %s at once', (_, text, count) => {
+  const start = performance.now();
+  const specifiers = importSpecifiers(text);
+  const elapsedMs = performance.now() - start;
+  expect(specifiers).toHaveLength(count);
+  expect(elapsedMs).toBeLessThan(HOSTILE_LIMIT_MS);
 });
 
 test.each([

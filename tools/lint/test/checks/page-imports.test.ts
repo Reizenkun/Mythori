@@ -31,6 +31,14 @@ const FILES = {
     "import { client } from '/src/lib/tools/api.ts';",
     "import { page } from '$app/state';",
     "import logo from '/static/x.png';",
+    "import.meta.glob(['../[id]/components/*.svelte']);",
+    'import.meta.glob([ // see [docs]',
+    "  '../settings/tools/*.ts']);",
+    "import.meta.glob(['./tools/[ab].ts', '../settings/x.ts']);",
+    '/// <reference path="details/types/x.d.ts" />',
+    "new URL('details/tools/worker.ts', import.meta.url);",
+    "import.meta.glob('./{components,tools}/*.ts');",
+    "import.meta.glob('./{components,details}/*.ts');",
     '',
   ].join('\n'),
   'apps/web/src/routes/work/details/+page.svelte': scriptOf(
@@ -51,7 +59,7 @@ test('a page is reported, with the line, for each import from the folder of anot
   expect(violations).toEqual([
     { path: 'apps/web/src/routes/work/+page.svelte', line: 3, message: MESSAGE },
     { path: 'apps/web/src/routes/work/+page.svelte', line: 5, message: MESSAGE },
-    ...[1, 2, 3, 4, 5, 6, 7].map((line) => ({
+    ...[1, 2, 3, 4, 5, 6, 7, 14, 16, 17, 18, 19, 21].map((line) => ({
       path: 'apps/web/src/routes/work/+page.ts',
       line,
       message: MESSAGE,

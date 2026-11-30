@@ -65,10 +65,17 @@ function pageOf(path: string): string {
   const folders = path.slice(ROUTES_FOLDER.length).split('/').slice(0, -1);
   const pageFolders: string[] = [];
   for (const folder of folders) {
-    if (INTERFACE_FOLDERS.includes(folder)) {
+    if (isPageOwnFolder(folder)) {
       break;
     }
     pageFolders.push(folder);
   }
   return pageFolders.join('/');
+}
+
+// A glob's brace list, such as {components,tools}, stays in the page when every name in it does.
+function isPageOwnFolder(folder: string): boolean {
+  const isBraceList = folder.startsWith('{') && folder.endsWith('}');
+  const names = isBraceList ? folder.slice(1, -1).split(',') : [folder];
+  return names.every((name) => INTERFACE_FOLDERS.includes(name));
 }
