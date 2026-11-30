@@ -19,6 +19,8 @@ const CAUGHT = [
   'tools/lint/src/apps/x/test/c.test.ts',
   'packages/shared/src/view.test.tsx',
   'loose.test.ts',
+  'packages/data/src/queue/tools/lint/test/claim.test.ts',
+  'apps/backend/src/packages/data/src/queue/test/nested.test.ts',
 ];
 
 const PASSES = [
@@ -37,13 +39,18 @@ const PASSES = [
   'packages/shared/test/view.test.tsx',
 ];
 
+const FILES = Object.fromEntries([...CAUGHT, ...PASSES].map((path) => [path, 'export {};\n']));
+
+function reportedPathsOf(parent?: string): string[] {
+  return lintTree(FILES, parent)
+    .map((diagnostic) => diagnostic.path)
+    .sort();
+}
+
 let reportedPaths: string[] = [];
 
 beforeAll(() => {
-  const files = Object.fromEntries([...CAUGHT, ...PASSES].map((path) => [path, 'export {};\n']));
-  reportedPaths = lintTree(files)
-    .map((diagnostic) => diagnostic.path)
-    .sort();
+  reportedPaths = reportedPathsOf();
 });
 
 // An exact comparison proves both halves: every misplaced test is reported, and no file that
@@ -51,3 +58,11 @@ beforeAll(() => {
 test('the plugin reports exactly the test files that lie outside a test folder of the layout', () => {
   expect(reportedPaths).toEqual([...CAUGHT].sort());
 });
+
+// A clone may lie below any folder, one named like a folder of the layout too.
+test.each(['tools/clone', 'packages/clone'])(
+  'the plugin reports the same test files when the repository lies below %s',
+  (parent) => {
+    expect(reportedPathsOf(parent)).toEqual(reportedPaths);
+  },
+);

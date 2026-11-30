@@ -2,7 +2,20 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": { "includes": ["**", "!**/*.md"] },
   "plugins": [
-    "./tools/lint/plugins/test-location.grit",
+    {
+      // A later line wins. A test lies in the test/ folder of its package; data, machine and web
+      // are stricter: the test/ folder of the part, of src/lib, or of the page.
+      "path": "./tools/lint/plugins/test-location.grit",
+      "includes": [
+        "**",
+        "!{apps,packages,tools}/*/test/**",
+        "{packages/data,packages/machine,apps/web}/**",
+        "!packages/{data,machine}/src/*/test/**",
+        "!apps/web/src/lib/test/**",
+        "!apps/web/src/routes/**/test/**",
+        "apps/web/src/routes/**/{components,tools,types,test}/**/test/**"
+      ]
+    },
     // A file carried over unchanged is exempt until its own change: add it as a negated glob. The list only shrinks.
     { "path": "./tools/lint/plugins/types-location.grit", "includes": ["**"] }
   ],
