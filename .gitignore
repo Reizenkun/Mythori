@@ -4,3 +4,5 @@ specs/
 node_modules/
 .svelte-kit/
 apps/web/build/
+apps/shell/target/
+apps/shell/gen/
