@@ -50,9 +50,25 @@ test('the reader lists the real tree and nothing below node_modules', () => {
 });
 
 // The real tree breaks no rule, so it cannot show that a check is left out of the list.
-test('the repository check runs the check of names at the top of src/lib', () => {
-  const violations = checkRepository(repositoryOf({ 'apps/web/src/lib/index.ts': '' }));
-  expect(violations.map((violation) => violation.path)).toEqual(['apps/web/src/lib/index.ts']);
+test('the repository check runs every check', () => {
+  const crowded = Array.from({ length: 9 }, (_, i) => [`packages/shared/src/file-${i}.ts`, '']);
+  const files = {
+    ...Object.fromEntries(crowded),
+    'packages/data/package.json': '{ "name": "@mythori/data" }',
+    'packages/machine/package.json': '{ "name": "@mythori/machine" }',
+    'packages/data/src/queue/index.ts': "import '@mythori/machine';\n",
+    'apps/web/src/lib/index.ts': '',
+    'apps/web/src/lib/tools/api.ts': "import '@tauri-apps/api';\n",
+    'apps/web/src/routes/work/+page.ts': "import '../settings/+page.ts';\n",
+  };
+  const violations = checkRepository(repositoryOf(files));
+  expect(violations.map((violation) => violation.path).sort()).toEqual([
+    'apps/web/src/lib/index.ts',
+    'apps/web/src/lib/tools/api.ts',
+    'apps/web/src/routes/work/+page.ts',
+    'packages/data/src/queue/index.ts',
+    'packages/shared/src',
+  ]);
 });
 
 test('the repository meets its own checks', () => {
