@@ -9,8 +9,11 @@ import type { Repository, Violation } from './types/repository.ts';
 
 const WALKED_FOLDERS = ['apps', 'packages', 'tools'];
 
-// Installed packages and build output: no one writes them, so no rule of the layout holds there.
-const SKIPPED_FOLDERS = ['node_modules', 'build', 'dist', 'target'];
+// Installed packages: the name is npm's, so no part or page carries it.
+const INSTALLED_PACKAGES = 'node_modules';
+
+// Tool output, by its exact place. A part or a page of the same name lies elsewhere and is walked.
+const GENERATED_FOLDERS = ['apps/web/.svelte-kit', 'apps/web/build'];
 
 const CHECKS: ReadonlyArray<(repository: Repository) => Violation[]> = [
   checkFilesPerFolder,
@@ -49,13 +52,13 @@ function collectFiles(root: string, folder: string, paths: string[]): void {
       paths.push(path);
       continue;
     }
-    const isWalked = entry.isDirectory() && !isSkippedFolder(entry.name);
+    const isWalked = entry.isDirectory() && !isSkippedFolder(path, entry.name);
     if (isWalked) {
       collectFiles(root, path, paths);
     }
   }
 }
 
-function isSkippedFolder(name: string): boolean {
-  return name.startsWith('.') || SKIPPED_FOLDERS.includes(name);
+function isSkippedFolder(path: string, name: string): boolean {
+  return name === INSTALLED_PACKAGES || GENERATED_FOLDERS.includes(path);
 }

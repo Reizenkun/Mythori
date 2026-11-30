@@ -8,38 +8,86 @@ import { repositoryOf } from './checks/repository-of.ts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-function writeTree(root: string, files: Record<string, string>): void {
-  for (const [path, content] of Object.entries(files)) {
-    const filePath = join(root, path);
-    mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(filePath, content);
+// The module boundary reads the name of each module from its manifest.
+const MODULE_MANIFESTS = {
+  'packages/data/package.json': '{ "name": "@mythori/data" }',
+  'packages/machine/package.json': '{ "name": "@mythori/machine" }',
+};
+
+function inTree<T>(files: Record<string, string>, use: (root: string) => T): T {
+  const root = mkdtempSync(join(tmpdir(), 'mythori-repository-'));
+  try {
+    for (const [path, content] of Object.entries(files)) {
+      const filePath = join(root, path);
+      mkdirSync(dirname(filePath), { recursive: true });
+      writeFileSync(filePath, content);
+    }
+    return use(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
-test('the reader walks apps, packages and tools and skips installed packages and build output', () => {
-  const root = mkdtempSync(join(tmpdir(), 'mythori-repository-'));
-  try {
-    writeTree(root, {
-      'apps/web/src/app.ts': 'app',
-      'apps/web/.gitignore': 'ignore',
-      'apps/web/.svelte-kit/output/server.js': '',
-      'apps/web/build/index.js': '',
-      'packages/data/dist/index.js': '',
-      'packages/data/node_modules/zod/index.js': '',
-      'tools/sandbox/target/debug/main.js': '',
-      'tools/lint/package.json': '{}',
-      'docs/readme.ts': '',
-    });
+test('the reader walks apps, packages and tools and skips only node_modules and the generated folders of the interface', () => {
+  const files = {
+    'apps/web/src/app.ts': 'app',
+    'apps/web/.gitignore': 'ignore',
+    'apps/web/.svelte-kit/output/server.js': '',
+    'apps/web/build/index.js': '',
+    'apps/web/src/routes/build/+page.svelte': '',
+    'apps/web/src/lib/.hidden/x.ts': '',
+    'packages/data/dist/index.js': '',
+    'packages/data/node_modules/zod/index.js': '',
+    'packages/data/src/queue/node_modules/x/index.js': '',
+    'packages/data/src/queue/.cache/x.ts': '',
+    'packages/machine/src/build/helpers.ts': '',
+    'tools/sandbox/target/debug/main.js': '',
+    'tools/lint/package.json': '{}',
+    'docs/readme.ts': '',
+  };
+  inTree(files, (root) => {
     const repository = readRepository(root);
     expect(repository.paths).toEqual([
       'apps/web/.gitignore',
       'apps/web/src/app.ts',
+      'apps/web/src/lib/.hidden/x.ts',
+      'apps/web/src/routes/build/+page.svelte',
+      'packages/data/dist/index.js',
+      'packages/data/src/queue/.cache/x.ts',
+      'packages/machine/src/build/helpers.ts',
       'tools/lint/package.json',
+      'tools/sandbox/target/debug/main.js',
     ]);
     expect(repository.read('apps/web/src/app.ts')).toBe('app');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
+});
+
+// A folder named like tool output is still a part, a page or a folder of one, and is checked.
+test('the checks see a part, a page and a folder named like tool output or with a leading dot', () => {
+  const crowded = Array.from({ length: 9 }, (_, i) => [
+    `packages/machine/src/build/tools/file-${i}.ts`,
+    '',
+  ]);
+  const files = {
+    ...Object.fromEntries(crowded),
+    ...MODULE_MANIFESTS,
+    'packages/machine/src/build/helpers.ts': '',
+    'apps/web/src/routes/build/helpers.ts': '',
+    'packages/data/src/queue/.cache/x.ts': '',
+    'apps/web/src/lib/.hidden/x.ts': '',
+    'tools/lint/package.json': '{}',
+  };
+  const paths = inTree(files, (root) => {
+    const violations = checkRepository(readRepository(root));
+    return violations.map((violation) => violation.path).sort();
+  });
+  expect(paths).toEqual([
+    'apps/web/src/lib/.hidden',
+    'apps/web/src/routes/build',
+    'packages/data/src/queue/.cache',
+    'packages/machine/src/build/helpers.ts',
+    'packages/machine/src/build/tools',
+  ]);
 });
 
 test('the reader lists the real tree and nothing below node_modules', () => {
@@ -51,23 +99,25 @@ test('the reader lists the real tree and nothing below node_modules', () => {
 
 // The real tree breaks no rule, so it cannot show that a check is left out of the list.
 test('the repository check runs every check', () => {
-  const crowded = Array.from({ length: 9 }, (_, i) => [`packages/shared/src/file-${i}.ts`, '']);
+  const crowded = Array.from({ length: 9 }, (_, i) => [
+    `packages/shared/src/schemas/file-${i}.ts`,
+    '',
+  ]);
   const files = {
     ...Object.fromEntries(crowded),
-    'packages/data/package.json': '{ "name": "@mythori/data" }',
-    'packages/machine/package.json': '{ "name": "@mythori/machine" }',
-    'packages/data/src/queue/index.ts': "import '@mythori/machine';\n",
+    ...MODULE_MANIFESTS,
     'apps/web/src/lib/index.ts': '',
-    'apps/web/src/lib/tools/api.ts': "import '@tauri-apps/api';\n",
     'apps/web/src/routes/work/+page.ts': "import '../settings/+page.ts';\n",
+    'packages/data/src/queue/index.ts': "import '@mythori/machine';\n",
+    'apps/web/src/lib/tools/api.ts': "import '@tauri-apps/api';\n",
   };
   const violations = checkRepository(repositoryOf(files));
-  expect(violations.map((violation) => violation.path).sort()).toEqual([
+  expect(violations.map((violation) => violation.path)).toEqual([
+    'packages/shared/src/schemas',
     'apps/web/src/lib/index.ts',
-    'apps/web/src/lib/tools/api.ts',
     'apps/web/src/routes/work/+page.ts',
     'packages/data/src/queue/index.ts',
-    'packages/shared/src',
+    'apps/web/src/lib/tools/api.ts',
   ]);
 });
 

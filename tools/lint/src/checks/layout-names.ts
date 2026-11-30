@@ -20,9 +20,6 @@ const ROOT_PAGE = 'apps/web/src/routes';
 // What a page or src/lib holds for itself, as opposed to its child pages.
 const INTERFACE_FOLDERS = ['components', 'tools', 'types', 'test'];
 
-// The '@' admits a page that resets its layout, such as +page@(group).svelte.
-const ROUTE_FILE = /^\+(page|layout|error)[.@]/;
-
 const PART_SHAPE: Shape = {
   files: ['index.ts', 'routes.ts'],
   folders: ['store', 'tools', 'types', 'test'],
@@ -41,9 +38,110 @@ const PAGE_FILE_MESSAGE =
 const CHILD_PAGE_MESSAGE =
   'A folder inside a page is components/, tools/, types/, test/ or a child page with a +page, +layout or +error file.';
 
+// Any file SvelteKit serves begins with it: +page, +layout, +error, +server.
+const SVELTEKIT_FILE_PREFIX = '+';
+
+// SvelteKit's default extensions of a route file: apps/web sets no others.
+const SVELTEKIT_EXTENSIONS = ['.svelte', '.js', '.ts'];
+const COMPONENT_EXTENSION = '.svelte';
+
+// SvelteKit skips a + file whose name holds one of these, so a page's test may be +page.test.ts.
+const SKIPPED_BY_SVELTEKIT = ['.test.', '.spec.', '.stories.'];
+
+const DECLARATION_SUFFIX = '.d.ts';
+
+// SvelteKit's own names of a route file, which it skips as a declaration such as +page.d.ts.
+// In a .svelte file the '@' names the layout a page or a layout resets to, such as
+// +page@(group).svelte.
+const COMPONENT_NAME = /^\+(?:page(?:@.*)?|layout(?:@.*)?|error)$/;
+// The '@' here only lets a declaration such as +page@x.d.ts be skipped: SvelteKit stops the
+// build on a module that names a layout.
+const MODULE_NAME =
+  /^\+(?:server|page(?:@[a-zA-Z0-9_-]*)?(?:\.server)?|layout(?:@[a-zA-Z0-9_-]*)?(?:\.server)?)$/;
+
+// SvelteKit serves it as an endpoint, not as a page, so it is no page's route file.
+const ENDPOINT_NAME = '+server';
+
+// Only a .svelte route file may name a layout.
+const NAMED_LAYOUT_MARK = '@';
+
+const ROUTE_FILE_PLACE_MESSAGE =
+  'A route file does not lie inside components/, tools/, types/ or test/: SvelteKit would serve that folder as a page.';
+
 export function checkLayoutNames(repository: Repository): Violation[] {
   const root = treeOf(repository.paths);
-  return [...checkParts(root), ...checkSharedFolder(root), ...checkPages(root)];
+  return [
+    ...checkParts(root),
+    ...checkSharedFolder(root),
+    ...checkPages(root),
+    ...checkRouteFilePlaces(repository.paths),
+  ];
+}
+
+// The page check does not descend into a page's own folders, so a route file there is looked
+// for on its own, at any depth.
+function checkRouteFilePlaces(paths: readonly string[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const path of paths) {
+    const isUnderRoutes = path.startsWith(`${ROOT_PAGE}/`);
+    if (!isUnderRoutes || !isReadAsRouteFile(posix.basename(path))) {
+      continue;
+    }
+    const folderBelowRoutes = posix.dirname(path).slice(ROOT_PAGE.length + 1);
+    const folders = folderBelowRoutes.split('/');
+    const isInsidePageFolder = folders.some((folder) => INTERFACE_FOLDERS.includes(folder));
+    if (isInsidePageFolder) {
+      violations.push({ path, message: ROUTE_FILE_PLACE_MESSAGE });
+    }
+  }
+  return violations;
+}
+
+// The file is read as SvelteKit reads routes/: what it does not skip, it serves as a route or
+// stops the build on as a reserved name.
+function isReadAsRouteFile(name: string): boolean {
+  const hasRouteExtension = SVELTEKIT_EXTENSIONS.some((extension) => name.endsWith(extension));
+  if (!name.startsWith(SVELTEKIT_FILE_PREFIX) || !hasRouteExtension) {
+    return false;
+  }
+  const isSkipped = SKIPPED_BY_SVELTEKIT.some((mark) => name.includes(mark));
+  if (isSkipped) {
+    return false;
+  }
+  return !isRouteDeclaration(name);
+}
+
+function isRouteDeclaration(name: string): boolean {
+  if (!name.endsWith(DECLARATION_SUFFIX)) {
+    return false;
+  }
+  const routeName = withoutExtension(name.slice(0, -DECLARATION_SUFFIX.length));
+  return COMPONENT_NAME.test(routeName) || MODULE_NAME.test(routeName);
+}
+
+// True for a file SvelteKit serves as a page, a layout or an error page.
+function isPageRouteFile(name: string): boolean {
+  if (!isReadAsRouteFile(name)) {
+    return false;
+  }
+  const routeName = withoutExtension(name);
+  if (name.endsWith(COMPONENT_EXTENSION)) {
+    return COMPONENT_NAME.test(routeName);
+  }
+  const isEndpoint = routeName === ENDPOINT_NAME;
+  const hasNamedLayout = routeName.includes(NAMED_LAYOUT_MARK);
+  if (isEndpoint || hasNamedLayout) {
+    return false;
+  }
+  return MODULE_NAME.test(routeName);
+}
+
+function withoutExtension(name: string): string {
+  const extension = SVELTEKIT_EXTENSIONS.find((candidate) => name.endsWith(candidate));
+  if (extension === undefined) {
+    return name;
+  }
+  return name.slice(0, -extension.length);
 }
 
 function checkParts(root: Folder): Violation[] {
@@ -76,8 +174,7 @@ function checkPages(root: Folder): Violation[] {
 function checkPage(page: Folder): Violation[] {
   const violations: Violation[] = [];
   for (const name of page.files) {
-    const isRouteFile = ROUTE_FILE.test(name);
-    if (!isRouteFile) {
+    if (!isPageRouteFile(name)) {
       violations.push({ path: posix.join(page.path, name), message: PAGE_FILE_MESSAGE });
     }
   }
@@ -96,7 +193,7 @@ function checkPage(page: Folder): Violation[] {
 
 // A route file inside components/ or another folder of the page's own does not make a page.
 function holdsRouteFile(folder: Folder): boolean {
-  const hasOwnRouteFile = folder.files.some((name) => ROUTE_FILE.test(name));
+  const hasOwnRouteFile = folder.files.some(isPageRouteFile);
   if (hasOwnRouteFile) {
     return true;
   }

@@ -10,6 +10,8 @@ const PAGE_FILE_MESSAGE =
   "A page's folder holds only +page, +layout and +error files, components/, tools/, types/, test/ and child pages.";
 const CHILD_PAGE_MESSAGE =
   'A folder inside a page is components/, tools/, types/, test/ or a child page with a +page, +layout or +error file.';
+const ROUTE_FILE_PLACE_MESSAGE =
+  'A route file does not lie inside components/, tools/, types/ or test/: SvelteKit would serve that folder as a page.';
 
 const CAUGHT: Violation[] = [
   { path: 'packages/data/src/queue/helpers.ts', message: PART_MESSAGE },
@@ -20,10 +22,37 @@ const CAUGHT: Violation[] = [
   { path: 'apps/web/src/routes/work/+server.ts', message: PAGE_FILE_MESSAGE },
   { path: 'apps/web/src/routes/work/parts', message: CHILD_PAGE_MESSAGE },
   { path: 'apps/web/src/routes/drafts', message: CHILD_PAGE_MESSAGE },
+  {
+    path: 'apps/web/src/routes/drafts/components/+page.svelte',
+    message: ROUTE_FILE_PLACE_MESSAGE,
+  },
+  { path: 'apps/web/src/routes/work/components/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/work/test/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/tools/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/work/tools/api/+server.ts', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/work/types/+props.d.ts', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/only-test', message: CHILD_PAGE_MESSAGE },
+  { path: 'apps/web/src/routes/only-declaration', message: CHILD_PAGE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.test.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.d.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.stories.svelte', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.whatever.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+error.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page@x.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+layout@.server.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page@group.server.js', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/only-named-module', message: CHILD_PAGE_MESSAGE },
 ];
 
-// The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended.
+// The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended;
+// only a route file inside one of a page's own folders is reported on its own.
 const BREAKING = [
+  'apps/web/src/routes/work/components/+page.svelte',
+  'apps/web/src/routes/work/test/+page.svelte',
+  'apps/web/src/routes/tools/+page.svelte',
+  'apps/web/src/routes/work/tools/api/+server.ts',
+  // SvelteKit stops the build on a + file of a name it does not know, a declaration too.
+  'apps/web/src/routes/work/types/+props.d.ts',
   'packages/data/src/queue/helpers.ts',
   'apps/web/src/lib/index.ts',
   'apps/web/src/routes/work/helpers.ts',
@@ -35,6 +64,20 @@ const BREAKING = [
   'apps/web/src/routes/work/parts/x.ts',
   'apps/web/src/routes/work/parts/inner/helpers.ts',
   'apps/web/src/routes/drafts/components/+page.svelte',
+  // A + file that SvelteKit does not serve as a page, a layout or an error page makes no page,
+  // and has no place at a page's top.
+  'apps/web/src/routes/only-test/+page.test.ts',
+  'apps/web/src/routes/only-declaration/+layout.d.ts',
+  'apps/web/src/routes/work/+page.test.ts',
+  'apps/web/src/routes/work/+page.d.ts',
+  'apps/web/src/routes/work/+page.stories.svelte',
+  'apps/web/src/routes/work/+page.whatever.ts',
+  'apps/web/src/routes/work/+error.ts',
+  // Only a .svelte file may name a layout: SvelteKit stops the build on a module that does.
+  'apps/web/src/routes/work/+page@x.ts',
+  'apps/web/src/routes/work/+layout@.server.ts',
+  'apps/web/src/routes/work/+page@group.server.js',
+  'apps/web/src/routes/only-named-module/+page@x.ts',
 ];
 
 const PASSES = [
@@ -56,9 +99,21 @@ const PASSES = [
   'apps/web/src/routes/+page.svelte',
   'apps/web/src/routes/+error.svelte',
   'apps/web/src/routes/components/filtered-list.svelte',
+  'apps/web/src/routes/tools/helpers.ts',
+  // + files that SvelteKit skips: tests, stories, a route's declarations, other extensions.
+  'apps/web/src/routes/work/test/+page.test.ts',
+  'apps/web/src/routes/test/+layout.test.ts',
+  'apps/web/src/routes/work/test/+server.spec.ts',
+  'apps/web/src/routes/work/components/+page.stories.svelte',
+  'apps/web/src/routes/work/types/+page.d.ts',
+  'apps/web/src/routes/work/types/+page.svelte.d.ts',
+  'apps/web/src/routes/work/components/+notes.md',
   'apps/web/src/routes/work/+page.svelte',
   'apps/web/src/routes/work/+page.server.ts',
   'apps/web/src/routes/work/+page@(group).svelte',
+  'apps/web/src/routes/work/+layout.server.ts',
+  'apps/web/src/routes/work/+layout@.svelte',
+  'apps/web/src/routes/work/+page.js',
   'apps/web/src/routes/work/components/inner/row.svelte',
   'apps/web/src/routes/work/tools/counters.svelte.ts',
   'apps/web/src/routes/work/types/job.ts',
