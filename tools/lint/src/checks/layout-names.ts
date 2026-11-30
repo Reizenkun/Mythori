@@ -51,13 +51,19 @@ const SKIPPED_BY_SVELTEKIT = ['.test.', '.spec.', '.stories.'];
 const DECLARATION_SUFFIX = '.d.ts';
 
 // SvelteKit's own names of a route file, which it skips as a declaration such as +page.d.ts.
-// The '@' admits a page or a layout that resets its layout, such as +page@(group).svelte.
+// In a .svelte file the '@' names the layout a page or a layout resets to, such as
+// +page@(group).svelte.
 const COMPONENT_NAME = /^\+(?:page(?:@.*)?|layout(?:@.*)?|error)$/;
+// The '@' here only lets a declaration such as +page@x.d.ts be skipped: SvelteKit stops the
+// build on a module that names a layout.
 const MODULE_NAME =
   /^\+(?:server|page(?:@[a-zA-Z0-9_-]*)?(?:\.server)?|layout(?:@[a-zA-Z0-9_-]*)?(?:\.server)?)$/;
 
 // SvelteKit serves it as an endpoint, not as a page, so it is no page's route file.
 const ENDPOINT_NAME = '+server';
+
+// Only a .svelte route file may name a layout.
+const NAMED_LAYOUT_MARK = '@';
 
 const ROUTE_FILE_PLACE_MESSAGE =
   'A route file does not lie inside components/, tools/, types/ or test/: SvelteKit would serve that folder as a page.';
@@ -122,7 +128,12 @@ function isPageRouteFile(name: string): boolean {
   if (name.endsWith(COMPONENT_EXTENSION)) {
     return COMPONENT_NAME.test(routeName);
   }
-  return routeName !== ENDPOINT_NAME && MODULE_NAME.test(routeName);
+  const isEndpoint = routeName === ENDPOINT_NAME;
+  const hasNamedLayout = routeName.includes(NAMED_LAYOUT_MARK);
+  if (isEndpoint || hasNamedLayout) {
+    return false;
+  }
+  return MODULE_NAME.test(routeName);
 }
 
 function withoutExtension(name: string): string {

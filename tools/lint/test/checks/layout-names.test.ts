@@ -38,6 +38,10 @@ const CAUGHT: Violation[] = [
   { path: 'apps/web/src/routes/work/+page.stories.svelte', message: PAGE_FILE_MESSAGE },
   { path: 'apps/web/src/routes/work/+page.whatever.ts', message: PAGE_FILE_MESSAGE },
   { path: 'apps/web/src/routes/work/+error.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page@x.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+layout@.server.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page@group.server.js', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/only-named-module', message: CHILD_PAGE_MESSAGE },
 ];
 
 // The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended;
@@ -69,6 +73,11 @@ const BREAKING = [
   'apps/web/src/routes/work/+page.stories.svelte',
   'apps/web/src/routes/work/+page.whatever.ts',
   'apps/web/src/routes/work/+error.ts',
+  // Only a .svelte file may name a layout: SvelteKit stops the build on a module that does.
+  'apps/web/src/routes/work/+page@x.ts',
+  'apps/web/src/routes/work/+layout@.server.ts',
+  'apps/web/src/routes/work/+page@group.server.js',
+  'apps/web/src/routes/only-named-module/+page@x.ts',
 ];
 
 const PASSES = [
