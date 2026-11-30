@@ -13,6 +13,25 @@ const INTERFACE_SOURCE = 'apps/web/src/';
 // a comma.
 const JOINING_SIGN = /[·•]/;
 
+// The sign as markup, a script or JSON writes it without the character: the screen shows the
+// sign all the same. Svelte reads a name only in its exact case, and the ';' as optional.
+const WRITTEN_FORMS = [
+  /&(?:middot|centerdot|CenterDot|bull|bullet)\b/,
+  /&#0*(?:183|8226)(?![0-9])/,
+  /&#x0*(?:b7|2022)(?![0-9a-f])/i,
+  /\\u(?:00b7|2022)/i,
+  /\\u\{0*(?:b7|2022)\}/i,
+  /\\xb7/i,
+];
+
+// The sign as CSS escapes it, read only where CSS may stand: in a script '\b7' is a backspace
+// and a 7.
+const STYLE_FORMS = [/\\0{0,4}b7(?![0-9a-f])/i, /\\0{0,2}2022(?![0-9a-f])/i];
+const STYLE_EXTENSIONS = ['.css', '.svelte'];
+
+// A test that needs the sign writes it in another form, so a test is read for the sign itself.
+const TEST_FILE = /\.(?:test|spec)\./;
+
 const MESSAGE =
   'The interface does not join parts with "·" or "•": use a line break, separate elements or a comma.';
 
@@ -25,9 +44,14 @@ const SCRIPT_MARKS: CommentMarks = {
 // A .svelte file is read as one text: markup, script and style are not told apart.
 const COMMENT_MARKS_BY_EXTENSION: Readonly<Record<string, CommentMarks>> = {
   '.ts': SCRIPT_MARKS,
+  '.mts': SCRIPT_MARKS,
+  '.cts': SCRIPT_MARKS,
   '.js': SCRIPT_MARKS,
+  '.mjs': SCRIPT_MARKS,
+  '.cjs': SCRIPT_MARKS,
   '.css': { hasLineComments: false, hasBlockComments: true, hasMarkupComments: false },
   '.html': { hasLineComments: false, hasBlockComments: false, hasMarkupComments: true },
+  '.svg': { hasLineComments: false, hasBlockComments: false, hasMarkupComments: true },
   '.json': { hasLineComments: false, hasBlockComments: false, hasMarkupComments: false },
   '.svelte': { hasLineComments: true, hasBlockComments: true, hasMarkupComments: true },
 };
@@ -45,18 +69,32 @@ const OPENS_COMMENT_AFTER = /\s/;
 export function checkMiddleDot(repository: Repository): Violation[] {
   const violations: Violation[] = [];
   for (const path of repository.paths) {
-    const marks = COMMENT_MARKS_BY_EXTENSION[posix.extname(path)];
-    if (!path.startsWith(INTERFACE_SOURCE) || marks === undefined) {
+    const extension = posix.extname(path);
+    const marks = COMMENT_MARKS_BY_EXTENSION[extension];
+    const isInterfaceText = path.startsWith(INTERFACE_SOURCE) && marks !== undefined;
+    if (!isInterfaceText) {
       continue;
     }
+    const forms = formsOf(path, extension);
     const lines = withoutComments(repository.read(path), marks).split('\n');
     for (const [index, content] of lines.entries()) {
-      if (JOINING_SIGN.test(content)) {
+      const hasSign = forms.some((form) => form.test(content));
+      if (hasSign) {
         violations.push({ path, line: index + 1, message: MESSAGE });
       }
     }
   }
   return violations;
+}
+
+function formsOf(path: string, extension: string): readonly RegExp[] {
+  if (TEST_FILE.test(posix.basename(path))) {
+    return [JOINING_SIGN];
+  }
+  if (STYLE_EXTENSIONS.includes(extension)) {
+    return [JOINING_SIGN, ...WRITTEN_FORMS, ...STYLE_FORMS];
+  }
+  return [JOINING_SIGN, ...WRITTEN_FORMS];
 }
 
 // A comment turns into spaces and keeps its line breaks, so every line keeps its number.
