@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { isInInterfaceTestFolder } from '../layout.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 interface CommentMarks {
@@ -29,9 +30,6 @@ const WRITTEN_FORMS = [
 const STYLE_FORMS = [/\\0{0,4}b7(?![0-9a-f])/i, /\\0{0,2}2022(?![0-9a-f])/i];
 const STYLE_EXTENSIONS = ['.css', '.svelte'];
 
-// A test that needs the sign writes it in another form, so a test is read for the sign itself.
-const TEST_FILE = /\.(?:test|spec)\./;
-
 const MESSAGE =
   'The interface does not join parts with "·" or "•": use a line break, separate elements or a comma.';
 
@@ -46,9 +44,11 @@ const COMMENT_MARKS_BY_EXTENSION: Readonly<Record<string, CommentMarks>> = {
   '.ts': SCRIPT_MARKS,
   '.mts': SCRIPT_MARKS,
   '.cts': SCRIPT_MARKS,
+  '.tsx': SCRIPT_MARKS,
   '.js': SCRIPT_MARKS,
   '.mjs': SCRIPT_MARKS,
   '.cjs': SCRIPT_MARKS,
+  '.jsx': SCRIPT_MARKS,
   '.css': { hasLineComments: false, hasBlockComments: true, hasMarkupComments: false },
   '.html': { hasLineComments: false, hasBlockComments: false, hasMarkupComments: true },
   '.svg': { hasLineComments: false, hasBlockComments: false, hasMarkupComments: true },
@@ -87,8 +87,10 @@ export function checkMiddleDot(repository: Repository): Violation[] {
   return violations;
 }
 
+// A test that needs the sign writes it in another form, so a file of the interface's tests, a
+// helper too, is read for the sign itself.
 function formsOf(path: string, extension: string): readonly RegExp[] {
-  if (TEST_FILE.test(posix.basename(path))) {
+  if (isInInterfaceTestFolder(path)) {
     return [JOINING_SIGN];
   }
   if (STYLE_EXTENSIONS.includes(extension)) {

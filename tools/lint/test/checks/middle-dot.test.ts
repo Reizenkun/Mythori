@@ -105,6 +105,17 @@ const FILES = {
     '  <text>a · b</text>',
     '</svg>',
   ),
+  // A file of the interface's tests, a helper too, is read for the sign itself only.
+  'apps/web/src/lib/test/setup.ts': textOf(
+    "export const expected = 'a \\u00B7 b';",
+    "export const shown = 'a · b';",
+  ),
+  'apps/web/src/routes/work/test/helpers/render.ts': textOf(
+    "export const markup = '<p>a &middot; b</p>';",
+  ),
+  'apps/web/src/lib/tools/format.test.ts': textOf("expect(text).toBe('a \\u00B7 b');"),
+  'apps/web/src/lib/components/chart.tsx': textOf("export const label = 'a · b';"),
+  'apps/web/src/lib/tools/legacy.jsx': textOf("export const label = 'a \\u00B7 b';"),
 };
 
 function violationAt(path: string, line: number): { path: string; line: number; message: string } {
@@ -139,5 +150,9 @@ test('a "·" or "•" outside a comment in the interface is reported at its line
     violationAt('apps/web/src/lib/test/format.test.ts', 1),
     violationAt('apps/web/src/lib/tools/load.mts', 1),
     violationAt('apps/web/src/lib/components/mark.svg', 2),
+    violationAt('apps/web/src/lib/test/setup.ts', 2),
+    violationAt('apps/web/src/lib/tools/format.test.ts', 1),
+    violationAt('apps/web/src/lib/components/chart.tsx', 1),
+    violationAt('apps/web/src/lib/tools/legacy.jsx', 1),
   ]);
 });
