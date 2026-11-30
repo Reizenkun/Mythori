@@ -11,6 +11,10 @@ readonly NODE_ROOT=/opt/mythori
 readonly NODE_BIN=$NODE_ROOT/node-v$NODE_VERSION-linux-x64/bin
 readonly REAL_HOME=$HOME
 readonly WORK=$REAL_HOME/mythori-check
+readonly SCOPE=mythori-check.scope
+SCRIPT=$(realpath "${BASH_SOURCE[0]}")
+readonly SCRIPT
+readonly SETTLE_TENTHS=20
 readonly STOP_WAIT_TENTHS=50
 readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @mythori/backend -w @mythori/lint)
 
@@ -38,6 +42,21 @@ print_each() {
 
 home_names() {
   find "$REAL_HOME" -mindepth 1 -maxdepth 1 ! -name mythori-check -printf '%f\n' | LC_ALL=C sort
+}
+
+refuse_live_scope() {
+  local state
+  state=$(systemctl --user is-active "$SCOPE" 2>&1) || true
+  case $state in
+    inactive) ;;
+    active | activating | deactivating)
+      fail 2 "processes of another run are alive: another run is going, or one was killed." \
+        "If no run is going, stop them: wsl.exe -d ${WSL_DISTRO_NAME:-<distribution>} -- systemctl --user stop $SCOPE"
+      ;;
+    *)
+      fail 2 "the run needs the systemd user manager to track its processes; systemctl said: $state"
+      ;;
+  esac
 }
 
 install_node() {
@@ -74,6 +93,7 @@ copy_commit() {
     fail 2 'the input is not a git archive: start the check with npm run check:linux'
   fi
   echo "check-linux: commit $commit; uncommitted changes are not part of this run"
+  echo "check-linux: the script itself runs from $SCRIPT, not from the commit"
   mkdir "$WORK/repo"
   tar -xf "$WORK/repo.tar" -C "$WORK/repo" || fail 1 'could not unpack the commit'
 }
@@ -87,43 +107,57 @@ run_step() {
   fi
 }
 
-# Prints "<pid> <command line>" for each process whose folder, program or command line
-# lies in the run's folder. The match is bash's own: an external grep given the path
-# would find itself.
-run_processes() {
-  local entry pid cwd exe cmdline
+# The three commands, inside the run's systemd scope. HOME already points into the run's
+# folder here, so $WORK is not that folder: the run starts the steps in it, and the paths
+# below are relative to it.
+run_steps() {
+  local cgroup
+  cgroup=$(< /proc/self/cgroup)
+  cgroup=${cgroup#0::}
+  if [[ $cgroup != */"$SCOPE" ]]; then
+    fail 1 "the steps are not inside $SCOPE (cgroup $cgroup): their processes could not be told from others"
+  fi
+  echo "$cgroup" > scope-cgroup
+  cd repo
+  run_step npm ci
+  run_step npm run typecheck "${PACKAGES[@]}"
+  run_step npm test "${PACKAGES[@]}"
+}
+
+# The kernel's list of the scope's processes: whatever the steps started, in any folder
+# and under any name, stays in it.
+scope_pids() {
+  local cgroup=$1
+  if [[ -n $cgroup ]]; then
+    cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2> /dev/null
+  fi
+}
+
+# Prints "<pid> <command line>" for each process of the scope.
+scope_processes() {
+  local pid
   local -a args
-  for entry in /proc/[0-9]*; do
-    pid=${entry#/proc/}
-    if [[ $pid == "$$" || $pid == "$BASHPID" ]]; then
-      continue
-    fi
-    cwd=$(readlink "$entry/cwd" 2> /dev/null) || cwd=''
-    exe=$(readlink "$entry/exe" 2> /dev/null) || exe=''
+  for pid in $(scope_pids "$1"); do
     args=()
-    mapfile -d '' -t args 2> /dev/null < "$entry/cmdline" || true
-    cmdline=${args[*]}
-    if [[ $cwd == *"$WORK"* || $exe == *"$WORK"* || $cmdline == *"$WORK"* ]]; then
-      echo "$pid $cmdline"
-    fi
+    mapfile -d '' -t args 2> /dev/null < "/proc/$pid/cmdline" || continue
+    echo "$pid ${args[*]}"
   done
 }
 
-stop_processes() {
-  local found=$1
-  local line
+wait_for_empty_scope() {
+  local cgroup=$1
+  local tenths=$2
   local waited=0
-  local -a pids=()
-  print_each 'stopping a process left by the run' "$found"
-  while IFS= read -r line; do
-    pids+=("${line%% *}")
-  done <<< "$found"
-  kill -TERM "${pids[@]}" 2> /dev/null
-  while ((waited < STOP_WAIT_TENTHS)) && kill -0 "${pids[@]}" 2> /dev/null; do
+  while ((waited < tenths)) && [[ -n $(scope_pids "$cgroup") ]]; do
     sleep 0.1
     waited=$((waited + 1))
   done
-  kill -KILL "${pids[@]}" 2> /dev/null
+}
+
+stop_scope() {
+  local cgroup=$1
+  echo 1 > "/sys/fs/cgroup$cgroup/cgroup.kill"
+  wait_for_empty_scope "$cgroup" "$STOP_WAIT_TENTHS"
 }
 
 prove_folder_removed() {
@@ -135,9 +169,10 @@ prove_folder_removed() {
 }
 
 prove_no_processes() {
-  local killed=$1
+  local cgroup=$1
+  local killed=$2
   local still_running
-  still_running=$(run_processes)
+  still_running=$(scope_processes "$cgroup")
   if [[ -z $killed && -z $still_running ]]; then
     echo 'check-linux: processes left by the run: none'
     return 0
@@ -164,19 +199,26 @@ prove_home_unchanged() {
 
 clean_up() {
   local status=$1
+  local cgroup=''
   local found
   local is_clean=yes
   # The cleanup runs to its end: a failed step or a second signal must not leave the folder.
   set +e
   trap '' HUP INT TERM
   cd /
-  found=$(run_processes)
+  if [[ -f $WORK/scope-cgroup ]]; then
+    cgroup=$(< "$WORK/scope-cgroup")
+  fi
+  # Processes that are just ending are not leftovers.
+  wait_for_empty_scope "$cgroup" "$SETTLE_TENTHS"
+  found=$(scope_processes "$cgroup")
   if [[ -n $found ]]; then
-    stop_processes "$found"
+    print_each 'stopping a process left by the run' "$found"
+    stop_scope "$cgroup"
   fi
   rm -rf "$WORK"
   prove_folder_removed || is_clean=no
-  prove_no_processes "$found" || is_clean=no
+  prove_no_processes "$cgroup" "$found" || is_clean=no
   prove_home_unchanged || is_clean=no
   if [[ $status -eq 0 && $is_clean == yes ]]; then
     echo 'check-linux: result: passed'
@@ -190,9 +232,12 @@ clean_up() {
 }
 
 main() {
+  local signal
+  local status=0
   if [[ -t 0 ]]; then
     fail 2 'standard input is a terminal: start the check with npm run check:linux'
   fi
+  refuse_live_scope
   if ! mkdir "$WORK"; then
     fail 2 "$WORK exists: another run is going, or one was killed." \
       "If no run is going, remove it: wsl.exe -d ${WSL_DISTRO_NAME:-<distribution>} -- rm -rf $WORK"
@@ -201,16 +246,27 @@ main() {
   home_names_before=$(home_names)
   # Set only after this run made the folder, so it never removes another run's folder.
   trap 'clean_up $?' EXIT
-  trap 'exit 1' HUP INT TERM
+  for signal in HUP INT TERM; do
+    trap "fail 1 'interrupted by $signal'" "$signal"
+  done
   cd "$WORK"
   ensure_node
   mkdir "$WORK/home" "$WORK/tmp"
   export HOME="$WORK/home" TMPDIR="$WORK/tmp"
   copy_commit
-  cd "$WORK/repo"
-  run_step npm ci
-  run_step npm run typecheck "${PACKAGES[@]}"
-  run_step npm test "${PACKAGES[@]}"
+  # In the background: during `wait` bash handles a trapped signal at once, while a
+  # foreground command would hold it until the command ends.
+  systemd-run --user --scope --quiet --collect --unit="$SCOPE" -- bash "$SCRIPT" steps < /dev/null &
+  wait $! || status=$?
+  if [[ $status -ne 0 ]]; then
+    fail 1 "the steps ended with exit $status"
+  fi
 }
 
-main "$@"
+# The run starts this script again inside its systemd scope with the one argument
+# `steps`, to run the three commands there; nobody else passes it.
+if [[ $# -eq 1 && $1 == steps ]]; then
+  run_steps
+else
+  main
+fi
