@@ -1,0 +1,37 @@
+language js
+
+or {
+  or {
+    JsExport(export_clause=or {
+      TsTypeAliasDeclaration(),
+      TsInterfaceDeclaration(),
+      JsExportDefaultDeclarationClause(declaration=TsInterfaceDeclaration())
+    }),
+    JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" },
+    or {
+      JsExportNamedSpecifier(),
+      JsExportNamedShorthandSpecifier()
+    } as $specifier where { $specifier <: r"(?s)type\s.*" }
+  } as $declared where {
+    $filename <: not or {
+      r".*[\\/]packages[\\/](?:data|machine)[\\/]src[\\/][^\\/]+[\\/]types[\\/].*",
+      r".*[\\/]apps[\\/]web[\\/]src[\\/]lib[\\/]types[\\/].*",
+      and { r".*[\\/]apps[\\/]web[\\/]src[\\/]routes[\\/](?:.*[\\/])?types[\\/].*",
+      not r".*[\\/]routes[\\/](?:.*[\\/])?(?:components|tools|types|test)[\\/](?:.*[\\/])?types[\\/].*" },
+      and { r".*[\\/](?:apps|packages|tools)[\\/][^\\/]+[\\/](?:.*[\\/])?types[\\/].*",
+      not r".*[\\/]packages[\\/](?:data|machine)[\\/].*",
+      not r".*[\\/]apps[\\/]web[\\/].*" }
+    },
+    register_diagnostic(span=$declared, message="An exported type is declared in a types/ folder: of its part, page, src/lib or package.", severity="error")
+  },
+  or {
+    or {
+      JsExportNamedFromClause(),
+      JsExportFromClause()
+    } as $clause where { $clause <: r"(?s)type\b.*" },
+    JsExportNamedFromSpecifier() as $specifier where { $specifier <: r"(?s)type\s.*" }
+  } as $reexported where {
+    $filename <: not r".*[\\/]index\.ts",
+    register_diagnostic(span=$reexported, message="A type is re-exported only in index.ts: other files import it from types/.", severity="error")
+  }
+}
