@@ -5,21 +5,24 @@ const MAX_SCRIPT_LINES = 100;
 
 const SVELTE_EXTENSION = '.svelte';
 
-// A markup comment, or `<script` with its attributes and `>`, whichever stands first. A quoted
-// value is taken whole, since it may hold a '>' as in generics="T extends Row<string>". A plain
-// character of an attribute is never '<': else the search ran over the rest of a line from
-// every '<script' on it, seconds on a long one.
-const COMMENT_OR_OPENING_TAG = /<!--|<script\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g;
+// A markup comment, or `<script` with its attributes and `>`, whichever stands first. Svelte's
+// tag name ends at whitespace, '/' or '>', so <script-panel> is no script. A quoted value is
+// taken whole, since it may hold a '>' as in generics="T extends Row<string>". A plain character
+// of an attribute is never '<': else the search ran over the rest of a line from every
+// '<script' on it, seconds on a long one.
+const COMMENT_OR_OPENING_TAG = /<!--|<script(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/g;
 const COMMENT_OPEN = '<!--';
 const COMMENT_CLOSE = '-->';
 
-// The first one after the opening tag ends the block, as a browser and Svelte read it.
-const CLOSING_TAG = '</script>';
+// The first one after the opening tag ends the block, as Svelte's parser reads it: whitespace,
+// line breaks too, may stand before the '>'.
+const CLOSING_TAG = /<\/script\s*>/g;
 
 interface Script {
   start: number;
   openingEnd: number;
   closingStart: number;
+  closingEnd: number;
 }
 
 // Biome counts the script and the style of a .svelte file one by one, never the whole file.
@@ -54,7 +57,7 @@ function longScripts(path: string, text: string): Violation[] {
         message: `A <script> block is at most ${MAX_SCRIPT_LINES} lines: this one has ${lineCount}. Move state and logic into a .svelte.ts module.`,
       });
     }
-    script = nextScript(text, script.closingStart + CLOSING_TAG.length);
+    script = nextScript(text, script.closingEnd);
   }
   return violations;
 }
@@ -66,11 +69,17 @@ function nextScript(text: string, from: number): Script | undefined {
   }
   const start = opening.index;
   const openingEnd = start + opening[0].length;
-  const closingStart = text.indexOf(CLOSING_TAG, openingEnd);
-  if (closingStart === -1) {
+  CLOSING_TAG.lastIndex = openingEnd;
+  const closing = CLOSING_TAG.exec(text);
+  if (closing === null) {
     return undefined;
   }
-  return { start, openingEnd, closingStart };
+  return {
+    start,
+    openingEnd,
+    closingStart: closing.index,
+    closingEnd: closing.index + closing[0].length,
+  };
 }
 
 // A tag inside a markup comment opens no script, so a comment that stands first is passed

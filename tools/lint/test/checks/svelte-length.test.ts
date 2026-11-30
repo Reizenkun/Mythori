@@ -73,6 +73,27 @@ const CAUGHT_FILES = {
     ...repeated(101, CODE),
     '</script>',
   ]),
+  // Svelte closes a script at '</script', whitespace, line breaks too, and '>'.
+  'apps/web/src/lib/components/spaced.svelte': textOf([
+    '<script>',
+    ...repeated(101, CODE),
+    '</script >',
+  ]),
+  'apps/web/src/lib/components/broken.svelte': textOf([
+    '<script>',
+    ...repeated(101, CODE),
+    '</script',
+    '>',
+  ]),
+  'apps/web/src/lib/components/spaced-then-closed.svelte': textOf([
+    '<script>',
+    ...repeated(101, CODE),
+    '</script >',
+    MARKUP,
+    '<script module>',
+    ...repeated(5, CODE),
+    '</script>',
+  ]),
 };
 
 const PASSING_FILES = {
@@ -121,6 +142,13 @@ const PASSING_FILES = {
     '<!-- never closed <script>',
     '<p>b</p>',
   ]),
+  // An element whose name begins with 'script' is no script.
+  'apps/web/src/lib/components/panel.svelte': textOf([
+    '<script-panel>',
+    ...repeated(101, MARKUP),
+    '</script-panel>',
+    '<script>let a = 1;</script>',
+  ]),
 };
 
 // An exact comparison proves both halves: each long script and each long file is reported, in
@@ -141,6 +169,13 @@ test('a script over 100 lines and a .svelte file over 300 lines are reported', (
       message: scriptMessage(101),
     },
     { path: 'apps/web/src/lib/components/less-than.svelte', line: 2, message: scriptMessage(101) },
+    { path: 'apps/web/src/lib/components/spaced.svelte', line: 1, message: scriptMessage(101) },
+    { path: 'apps/web/src/lib/components/broken.svelte', line: 1, message: scriptMessage(101) },
+    {
+      path: 'apps/web/src/lib/components/spaced-then-closed.svelte',
+      line: 1,
+      message: scriptMessage(101),
+    },
   ]);
 });
 
