@@ -73,6 +73,15 @@ const FILES = {
   'apps/web/src/lib/test/setup.ts': textOf(MOCKS_IMPORT),
   'apps/web/src/routes/work/test/shell-stub.ts': textOf(MOCKS_IMPORT),
   'apps/web/src/lib/tools/api/mocked.ts': textOf(MOCKS_IMPORT),
+  'apps/web/src/routes/work/test/helpers/stub.ts': textOf(MOCKS_IMPORT),
+  'apps/web/src/routes/work/details/test/stub.ts': textOf(MOCKS_IMPORT),
+  // A test/ folder that is neither a page's own nor src/lib/test holds no test: production code
+  // may import it.
+  'apps/web/src/lib/tools/api/test/fake-shell.ts': textOf(MOCKS_IMPORT),
+  'apps/web/src/lib/components/test/fake.svelte': textOf('<script>', MOCKS_IMPORT, '</script>'),
+  'apps/web/src/routes/work/components/test/fake.ts': textOf(MOCKS_IMPORT),
+  'apps/web/src/routes/work/tools/test/fake.ts': textOf(MOCKS_IMPORT),
+  'apps/web/src/test/setup.ts': textOf(MOCKS_IMPORT),
 };
 
 // An exact comparison proves both halves: every reach into the shell outside its folder is
@@ -100,5 +109,10 @@ test('each import, call and global of the shell outside src/lib/tools/shell is r
     { path: 'apps/web/src/lib/tools/api/client.mts', line: 1, message: IMPORT },
     { path: 'apps/web/src/lib/tools/api/legacy.cjs', line: 1, message: GLOBAL },
     { path: 'apps/web/src/lib/tools/api/mocked.ts', line: 1, message: IMPORT },
+    { path: 'apps/web/src/lib/tools/api/test/fake-shell.ts', line: 1, message: IMPORT },
+    { path: 'apps/web/src/lib/components/test/fake.svelte', line: 2, message: IMPORT },
+    { path: 'apps/web/src/routes/work/components/test/fake.ts', line: 1, message: IMPORT },
+    { path: 'apps/web/src/routes/work/tools/test/fake.ts', line: 1, message: IMPORT },
+    { path: 'apps/web/src/test/setup.ts', line: 1, message: IMPORT },
   ]);
 });
