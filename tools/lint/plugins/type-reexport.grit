@@ -1,0 +1,36 @@
+language js
+
+or {
+  or {
+    JsExportNamedFromClause() as $clause where { $clause <: r"(?s)type\b.*" },
+    JsExportNamedFromSpecifier() as $specifier where {
+      $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?"
+    },
+    or {
+      JsExportNamedShorthandSpecifier(name=$local),
+      JsExportNamedSpecifier(local_name=$local)
+    } as $specifier where {
+      or {
+        $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?",
+        $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
+      },
+      $program <: contains or {
+        JsImport(),
+        TsImportEqualsDeclaration()
+      } as $import where {
+        or {
+          not $import <: within TsModuleBlock(),
+          and { $import <: within TsModuleBlock() as $block, $specifier <: within $block }
+        },
+        $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
+      }
+    }
+  } as $reexported where {
+    $filename <: not r".*[\\/]index\.ts",
+    register_diagnostic(span=$reexported, message="A type is re-exported only in index.ts: other files import it from types/.", severity="error")
+  },
+  JsExportFromClause() as $star where {
+    $filename <: not r".*[\\/]index\.ts",
+    register_diagnostic(span=$star, message="An export * is written only in index.ts, whatever it passes on.", severity="error")
+  }
+}

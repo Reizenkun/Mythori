@@ -1,0 +1,6 @@
+language js
+
+file(name=$name, body=$body) where {
+  $name <: r".*\.(?:test|spec)\.[cm]?[jt]sx?",
+  register_diagnostic(span=$body, message="A test file lies in the test/ folder of its part, page, src/lib or package.", severity="error")
+}

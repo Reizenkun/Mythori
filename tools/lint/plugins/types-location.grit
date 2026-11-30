@@ -1,0 +1,58 @@
+language js
+
+or {
+  JsExport(export_clause=or {
+    TsTypeAliasDeclaration(),
+    TsInterfaceDeclaration(),
+    JsExportDefaultDeclarationClause(declaration=TsInterfaceDeclaration()),
+    TsExportDeclareClause(declaration=or {
+      TsTypeAliasDeclaration(),
+      TsInterfaceDeclaration(),
+      TsModuleDeclaration()
+    })
+  }),
+  or {
+    JsExportNamedShorthandSpecifier(name=$local),
+    JsExportNamedSpecifier(local_name=$local)
+  } as $specifier where {
+    or {
+      $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?",
+      $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
+    },
+    not $program <: contains or {
+      JsImport(),
+      TsImportEqualsDeclaration()
+    } as $import where {
+      or {
+        not $import <: within TsModuleBlock(),
+        and { $import <: within TsModuleBlock() as $block, $specifier <: within $block }
+      },
+      $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
+    }
+  },
+  or {
+    TsTypeAliasDeclaration(),
+    TsInterfaceDeclaration(),
+    TsModuleDeclaration()
+  } as $ambient where {
+    $filename <: r".*\.d\.[cm]?ts",
+    not $ambient <: within or {
+      TsModuleBlock(),
+      JsExport()
+    },
+    $program <: contains or {
+      JsImport(),
+      TsImportEqualsDeclaration(module_reference=TsExternalModuleReference()),
+      JsExport()
+    } as $sign where { not $sign <: within TsModuleBlock() },
+    not $program <: contains JsExport(export_clause=or {
+      JsExportNamedClause(),
+      JsExportNamedFromClause(),
+      JsExportFromClause(),
+      JsExportDefaultExpressionClause(),
+      TsExportAssignmentClause()
+    }) as $closing where { not $closing <: within TsModuleBlock() }
+  }
+} as $declared where {
+  register_diagnostic(span=$declared, message="An exported type is declared in a types/ folder: of its part, page, src/lib or package.", severity="error")
+}

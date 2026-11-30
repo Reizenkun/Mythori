@@ -1,6 +1,39 @@
 {
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": { "includes": ["**", "!**/*.md"] },
+  "plugins": [
+    {
+      // A later line wins. A test lies in the test/ folder of its package; data, machine and web
+      // are stricter: the test/ folder of the part, of src/lib, or of the page.
+      "path": "./tools/lint/plugins/test-location.grit",
+      "includes": [
+        "**",
+        "!{apps,packages,tools}/*/test/**",
+        "{packages/data,packages/machine,apps/web}/**",
+        "!packages/{data,machine}/src/*/test/**",
+        "!apps/web/src/lib/test/**",
+        "!apps/web/src/routes/**/test/**",
+        "apps/web/src/routes/**/{components,tools,types,test}/**/test/**"
+      ]
+    },
+    // A file carried over unchanged is exempt from a types rule until its own change: add it as
+    // a negated glob at the end of each of the two entries below that reports it. The lists
+    // only shrink.
+    {
+      // The same shape as for test/.
+      "path": "./tools/lint/plugins/types-location.grit",
+      "includes": [
+        "**",
+        "!{apps,packages,tools}/*/**/types/**",
+        "{packages/data,packages/machine,apps/web}/**",
+        "!packages/{data,machine}/src/*/types/**",
+        "!apps/web/src/lib/types/**",
+        "!apps/web/src/routes/**/types/**",
+        "apps/web/src/routes/**/{components,tools,types,test}/**/types/**"
+      ]
+    },
+    { "path": "./tools/lint/plugins/type-reexport.grit", "includes": ["**"] }
+  ],
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "javascript": { "formatter": { "quoteStyle": "single" } },
   "css": { "parser": { "tailwindDirectives": true } },
