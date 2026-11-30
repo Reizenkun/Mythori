@@ -2,3 +2,4 @@
 docs/
 specs/
 node_modules/
+.svelte-kit/
