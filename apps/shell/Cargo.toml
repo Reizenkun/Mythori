@@ -6,6 +6,11 @@ publish = false
 
 [dependencies]
 tauri = { version = "=2.12.7", features = [] }
+tauri-plugin-mcp-bridge = { version = "=0.13.2", optional = true }
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }
+
+[features]
+# Lets agents drive the window in development. A release build with it fails to compile.
+dev-bridge = ["dep:tauri-plugin-mcp-bridge"]
