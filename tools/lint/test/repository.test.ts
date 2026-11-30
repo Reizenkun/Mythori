@@ -91,9 +91,17 @@ test('the reader lists the real tree and nothing below node_modules', () => {
 });
 
 // The real tree breaks no rule, so it cannot show that a check is left out of the list.
-test('the repository check runs the check of names at the top of src/lib', () => {
-  const violations = checkRepository(repositoryOf({ 'apps/web/src/lib/index.ts': '' }));
-  expect(violations.map((violation) => violation.path)).toEqual(['apps/web/src/lib/index.ts']);
+test('the repository check runs every check', () => {
+  const crowded = Array.from({ length: 9 }, (_, i) => [
+    `packages/shared/src/schemas/file-${i}.ts`,
+    '',
+  ]);
+  const files = { ...Object.fromEntries(crowded), 'apps/web/src/lib/index.ts': '' };
+  const violations = checkRepository(repositoryOf(files));
+  expect(violations.map((violation) => violation.path)).toEqual([
+    'packages/shared/src/schemas',
+    'apps/web/src/lib/index.ts',
+  ]);
 });
 
 test('the repository meets its own checks', () => {

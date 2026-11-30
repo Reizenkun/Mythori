@@ -31,6 +31,18 @@ test.each(['.ts', '.js', '.mjs', '.cjs', '.svelte'])(
   },
 );
 
+test.each([
+  ['packages/shared/src/schemas', '.ts'],
+  ['packages/data/src/queue/store', '.ts'],
+  ['packages/machine/src/spawn/tools', '.ts'],
+  ['apps/backend/src', '.ts'],
+  ['apps/web/src/lib/components', '.svelte'],
+  ['tools/lint/src/checks', '.ts'],
+])('a folder of nine files is reported in every package: %s', (folder, extension) => {
+  const violations = violationsOf(filesOf(folder, namesOf(9, extension)));
+  expect(violations.map((violation) => violation.path)).toEqual([folder]);
+});
+
 test('a folder of eight files is not reported', () => {
   expect(violationsOf(filesOf(FOLDER, namesOf(8, '.ts')))).toEqual([]);
 });
