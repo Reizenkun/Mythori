@@ -62,6 +62,23 @@ const FILES: Record<string, string> = {
     "export * from '$lib/types/api.ts';",
     "export * from './index.ts';",
   ),
+  'apps/web/src/lib/tools/events/stream.ts': lines(
+    "export * from '$lib/tools/api';",
+    "export * from '../api';",
+    "export * as api from '$lib/tools/api/index.ts';",
+    "export * from './parse.ts';",
+    "export * from '../api/client.ts';",
+    "export * from './row.svelte';",
+    "export * from '$lib/tools/api/client.ts';",
+    "export * from '~/tools/x.ts';",
+    "export * from '#internal/x.ts';",
+    "export * from '..';",
+    "export * from './index.js';",
+    "export * from './types.ts';",
+    'export * from "../api/client.ts";',
+    "export * from './state.svelte.ts';",
+    "export * from './index.svelte.ts';",
+  ),
 
   'packages/data/src/queue/index.ts': lines(
     "export type { Row } from './types/queue.ts';",
@@ -107,8 +124,18 @@ const REEXPORTED_CAUGHT = [
   'packages/data/src/model/tools/via-index.ts:2',
   'packages/data/src/model/tools/via-index.ts:3',
   'packages/data/src/model/tools/via-index.ts:4',
+  'packages/data/src/model/tools/via-index.ts:7',
   'packages/data/src/model/tools/via-index.ts:8',
   'packages/data/src/model/tools/via-index.ts:9',
+  'apps/web/src/lib/tools/events/stream.ts:1',
+  'apps/web/src/lib/tools/events/stream.ts:2',
+  'apps/web/src/lib/tools/events/stream.ts:3',
+  'apps/web/src/lib/tools/events/stream.ts:7',
+  'apps/web/src/lib/tools/events/stream.ts:8',
+  'apps/web/src/lib/tools/events/stream.ts:9',
+  'apps/web/src/lib/tools/events/stream.ts:10',
+  'apps/web/src/lib/tools/events/stream.ts:11',
+  'apps/web/src/lib/tools/events/stream.ts:15',
 ];
 
 // The one declaration of this tree stands beside a re-export; any other declaration message

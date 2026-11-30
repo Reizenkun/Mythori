@@ -13,6 +13,7 @@ function lines(...rows: string[]): string {
 }
 
 const DECLARATION = 'export type Row = { id: string };';
+const IMPORT = "import type { Other } from '../types/other.ts';";
 
 const FILES: Record<string, string> = {
   'packages/data/src/queue/tools/claim.ts': lines(
@@ -68,6 +69,36 @@ const FILES: Record<string, string> = {
     '  interface Window { x: 1 }',
     '}',
     'declare const value: number;',
+  ),
+  'packages/data/src/model/tools/made.d.ts': lines(
+    IMPORT,
+    'interface Hidden { id: Other }',
+    'export declare function make(): Hidden;',
+  ),
+  'packages/data/src/model/tools/global-name.d.ts': lines(
+    IMPORT,
+    'interface Shape { id: Other }',
+    'export as namespace Lib;',
+  ),
+  'packages/data/src/model/tools/beside.d.ts': lines(
+    'interface First { id: string }',
+    'export interface Second { id: string }',
+  ),
+  'packages/data/src/model/tools/default-shape.d.ts': lines(
+    'interface First { id: string }',
+    'export default interface Second { id: string }',
+  ),
+  'packages/data/src/model/tools/required.d.ts': lines(
+    "import fs = require('node:fs');",
+    'interface First { id: string }',
+  ),
+  'packages/data/src/model/tools/side.d.ts': lines("import './plain.ts';", 'type First = 1;'),
+  'packages/data/src/model/tools/nested-export.d.ts': lines(
+    IMPORT,
+    'interface First { id: Other }',
+    "declare module 'virtual' {",
+    '  export {};',
+    '}',
   ),
 
   'packages/data/src/queue/types/queue.ts': lines(DECLARATION),
@@ -135,6 +166,24 @@ const FILES: Record<string, string> = {
     'declare global { namespace App { interface Locals { name: string } } }',
     'export {};',
   ),
+  'packages/data/src/model/tools/default-value.d.ts': lines(
+    'interface First { id: string }',
+    'declare const value: number;',
+    'export default value;',
+  ),
+  'packages/data/src/model/tools/assigned.d.ts': lines(
+    'interface First { id: string }',
+    'declare const value: number;',
+    'export = value;',
+  ),
+  'packages/data/src/model/tools/starred.d.ts': lines(
+    'interface First { id: string }',
+    "export * from './plain.ts';",
+  ),
+  'packages/data/src/model/tools/named-from.d.ts': lines(
+    'interface First { id: string }',
+    "export { value } from './plain.ts';",
+  ),
 };
 
 const DECLARED_CAUGHT = [
@@ -167,6 +216,15 @@ const DECLARED_CAUGHT = [
   'packages/data/src/model/tools/ambient.d.ts:2',
   'packages/data/src/model/tools/ambient.d.ts:3',
   'packages/data/src/model/tools/ambient.d.ts:4',
+  'packages/data/src/model/tools/made.d.ts:2',
+  'packages/data/src/model/tools/global-name.d.ts:2',
+  'packages/data/src/model/tools/beside.d.ts:1',
+  'packages/data/src/model/tools/beside.d.ts:2',
+  'packages/data/src/model/tools/default-shape.d.ts:1',
+  'packages/data/src/model/tools/default-shape.d.ts:2',
+  'packages/data/src/model/tools/required.d.ts:2',
+  'packages/data/src/model/tools/side.d.ts:2',
+  'packages/data/src/model/tools/nested-export.d.ts:2',
 ];
 
 // No file of this tree re-exports a type, so a re-export message here is a declaration misread.

@@ -29,11 +29,22 @@ or {
     TsModuleDeclaration()
   } as $ambient where {
     $filename <: r".*\.d\.[cm]?ts",
-    not $ambient <: within TsModuleBlock(),
-    $program <: contains JsImport() as $import where { not $import <: within TsModuleBlock() },
-    not $program <: contains JsExport() as $explicit where {
-      not $explicit <: within TsModuleBlock()
-    }
+    not $ambient <: within or {
+      TsModuleBlock(),
+      JsExport()
+    },
+    $program <: contains or {
+      JsImport(),
+      TsImportEqualsDeclaration(),
+      JsExport()
+    } as $sign where { not $sign <: within TsModuleBlock() },
+    not $program <: contains JsExport(export_clause=or {
+      JsExportNamedClause(),
+      JsExportNamedFromClause(),
+      JsExportFromClause(),
+      JsExportDefaultExpressionClause(),
+      TsExportAssignmentClause()
+    }) as $closing where { not $closing <: within TsModuleBlock() }
   }
 } as $declared where {
   register_diagnostic(span=$declared, message="An exported type is declared in a types/ folder: of its part, page, src/lib or package.", severity="error")
