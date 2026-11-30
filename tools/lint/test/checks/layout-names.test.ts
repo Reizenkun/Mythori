@@ -31,6 +31,13 @@ const CAUGHT: Violation[] = [
   { path: 'apps/web/src/routes/tools/+page.svelte', message: ROUTE_FILE_PLACE_MESSAGE },
   { path: 'apps/web/src/routes/work/tools/api/+server.ts', message: ROUTE_FILE_PLACE_MESSAGE },
   { path: 'apps/web/src/routes/work/types/+props.d.ts', message: ROUTE_FILE_PLACE_MESSAGE },
+  { path: 'apps/web/src/routes/only-test', message: CHILD_PAGE_MESSAGE },
+  { path: 'apps/web/src/routes/only-declaration', message: CHILD_PAGE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.test.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.d.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.stories.svelte', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+page.whatever.ts', message: PAGE_FILE_MESSAGE },
+  { path: 'apps/web/src/routes/work/+error.ts', message: PAGE_FILE_MESSAGE },
 ];
 
 // The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended;
@@ -53,6 +60,15 @@ const BREAKING = [
   'apps/web/src/routes/work/parts/x.ts',
   'apps/web/src/routes/work/parts/inner/helpers.ts',
   'apps/web/src/routes/drafts/components/+page.svelte',
+  // A + file that SvelteKit does not serve as a page, a layout or an error page makes no page,
+  // and has no place at a page's top.
+  'apps/web/src/routes/only-test/+page.test.ts',
+  'apps/web/src/routes/only-declaration/+layout.d.ts',
+  'apps/web/src/routes/work/+page.test.ts',
+  'apps/web/src/routes/work/+page.d.ts',
+  'apps/web/src/routes/work/+page.stories.svelte',
+  'apps/web/src/routes/work/+page.whatever.ts',
+  'apps/web/src/routes/work/+error.ts',
 ];
 
 const PASSES = [
@@ -86,6 +102,9 @@ const PASSES = [
   'apps/web/src/routes/work/+page.svelte',
   'apps/web/src/routes/work/+page.server.ts',
   'apps/web/src/routes/work/+page@(group).svelte',
+  'apps/web/src/routes/work/+layout.server.ts',
+  'apps/web/src/routes/work/+layout@.svelte',
+  'apps/web/src/routes/work/+page.js',
   'apps/web/src/routes/work/components/inner/row.svelte',
   'apps/web/src/routes/work/tools/counters.svelte.ts',
   'apps/web/src/routes/work/types/job.ts',
