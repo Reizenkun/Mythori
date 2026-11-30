@@ -2,12 +2,18 @@
   "name": "mythori",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "apps/*", "tools/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tools/*"
+  ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm run test --workspaces"
+    "test": "npm run test --workspaces",
+    "lint": "biome check --error-on-warnings"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@types/node": "24.19.4",
     "typescript": "7.0.2",
     "vite": "8.3.5",
