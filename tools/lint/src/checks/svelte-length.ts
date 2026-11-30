@@ -69,7 +69,8 @@ function nextScript(text: string, from: number): Script | undefined {
   return { start, openingEnd, closingStart };
 }
 
-// The lines strictly between the line where the opening tag ends and the line of the closing tag.
+// The tags' own lines are left out, so an opening tag spread over several lines, as a long
+// generics attribute makes it, does not count as code.
 function scriptLines(text: string, script: Script): number {
   const openingEndLine = lineAt(text, script.openingEnd - 1);
   const closingLine = lineAt(text, script.closingStart);
