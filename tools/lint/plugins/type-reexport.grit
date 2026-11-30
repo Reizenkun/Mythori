@@ -1,0 +1,33 @@
+language js
+
+or {
+  or {
+    JsExportNamedFromClause(),
+    JsExportFromClause()
+  } as $clause where { $clause <: r"(?s)type\b.*" },
+  JsExportNamedFromSpecifier() as $specifier where {
+    $specifier <: r"(?s)type\s+\S+(?:\s+as\s.*)?"
+  },
+  JsExportFromClause() as $star where {
+    $star <: r"(?s)\*.*",
+    or {
+      $star <: r"(?s).*from\s*['\x22](?:[^'\x22]*/)?types/[^'\x22]*['\x22].*",
+      $filename <: r".*[\\/]types[\\/][^\\/]+"
+    }
+  },
+  or {
+    JsExportNamedShorthandSpecifier(name=$local),
+    JsExportNamedSpecifier(local_name=$local)
+  } as $specifier where {
+    or {
+      $specifier <: r"(?s)type\s+\S+(?:\s+as\s.*)?",
+      $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
+    },
+    $program <: contains JsImport() as $import where {
+      $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
+    }
+  }
+} as $reexported where {
+  $filename <: not r".*[\\/]index\.ts",
+  register_diagnostic(span=$reexported, message="A type is re-exported only in index.ts: other files import it from types/.", severity="error")
+}

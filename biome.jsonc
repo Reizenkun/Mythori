@@ -16,8 +16,21 @@
         "apps/web/src/routes/**/{components,tools,types,test}/**/test/**"
       ]
     },
-    // A file carried over unchanged is exempt until its own change: add it as a negated glob. The list only shrinks.
-    { "path": "./tools/lint/plugins/types-location.grit", "includes": ["**"] }
+    {
+      // The same shape for types/. A file carried over unchanged is exempt until its own change:
+      // add it at the end as a negated glob. The list only shrinks.
+      "path": "./tools/lint/plugins/types-location.grit",
+      "includes": [
+        "**",
+        "!{apps,packages,tools}/*/**/types/**",
+        "{packages/data,packages/machine,apps/web}/**",
+        "!packages/{data,machine}/src/*/types/**",
+        "!apps/web/src/lib/types/**",
+        "!apps/web/src/routes/**/types/**",
+        "apps/web/src/routes/**/{components,tools,types,test}/**/types/**"
+      ]
+    },
+    "./tools/lint/plugins/type-reexport.grit"
   ],
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "javascript": { "formatter": { "quoteStyle": "single" } },

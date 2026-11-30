@@ -6,12 +6,13 @@ const DECLARED_MESSAGE =
 const REEXPORTED_MESSAGE =
   'A type is re-exported only in index.ts: other files import it from types/.';
 
+type Places = { declared: string[]; reexported: string[] };
+
 function lines(...rows: string[]): string {
   return `${rows.join('\n')}\n`;
 }
 
 const DECLARATION = 'export type Row = { id: string };';
-const REEXPORT = "export type { Row } from './queue.ts';";
 
 const FILES: Record<string, string> = {
   'packages/data/src/queue/tools/claim.ts': lines(
@@ -28,7 +29,7 @@ const FILES: Record<string, string> = {
   'packages/data/src/queue/store/index.ts': lines(DECLARATION),
   'packages/machine/src/spawn.ts': lines(DECLARATION),
   'packages/machine/types/spawn.ts': lines(DECLARATION),
-  'packages/shared/src/schemas/settings.ts': lines(DECLARATION, REEXPORT),
+  'packages/shared/src/schemas/settings.ts': lines(DECLARATION),
   'apps/backend/src/start.ts': lines(DECLARATION),
   'tools/lint/src/walk.ts': lines(DECLARATION),
   'apps/web/src/lib/tools/api.ts': lines(DECLARATION),
@@ -39,6 +40,23 @@ const FILES: Record<string, string> = {
     `  ${DECLARATION}`,
     '</script>',
   ),
+  'packages/data/src/queue/tools/ambient.ts': lines(
+    'export declare type Ambient = { id: string };',
+    'export declare interface Shape { id: string }',
+    'export declare namespace Group {',
+    '  type Inner = 1;',
+    '}',
+    'export declare const value: number;',
+    'export declare function run(): void;',
+  ),
+  'packages/shared/src/ambient.d.ts': lines('export declare type Ambient = { id: string };'),
+  'packages/data/src/queue/tools/listed.ts': lines(
+    'type Listed = { id: string };',
+    'type Second = { id: string };',
+    'export type { Listed, Second };',
+  ),
+  'apps/backend/src/packages/data/src/start.ts': lines(DECLARATION),
+  'packages/data/src/queue/tools/lint/types/row.ts': lines(DECLARATION),
 
   'packages/data/src/queue/types/queue.ts': lines(DECLARATION),
   'packages/data/src/queue/tools/plan.ts': lines(
@@ -66,34 +84,22 @@ const FILES: Record<string, string> = {
     '',
     '<p>{name}</p>',
   ),
-
-  'packages/data/src/queue/tools/forward.ts': lines(
-    "export type { Row } from '../types/queue.ts';",
-    "export { type Row as QueueRow } from '../types/queue.ts';",
-    "export { value, type Row as Mixed } from './both.ts';",
-    "export type * from '../types/queue.ts';",
+  'packages/data/src/queue/types/ambient.ts': lines(
+    'export declare type Ambient = { id: string };',
   ),
-  'packages/data/src/queue/types/again.ts': lines(REEXPORT),
-  'packages/data/src/queue/tools/reindex.ts': lines(REEXPORT),
-  'apps/backend/src/routes.ts': lines(REEXPORT),
-  'apps/web/src/lib/tools/events.ts': lines(REEXPORT),
-  'apps/web/src/lib/components/card.svelte': lines(
-    '<script lang="ts" module>',
-    `  ${REEXPORT}`,
-    '</script>',
+  'packages/data/src/queue/types/listed.ts': lines(
+    'type Listed = { id: string };',
+    'export type { Listed };',
   ),
-
-  'packages/data/src/queue/index.ts': lines(
-    "export type { Row } from './types/queue.ts';",
-    "export { type Row as QueueRow } from './types/queue.ts';",
-  ),
-  'packages/data/src/queue/types/index.ts': lines(REEXPORT),
-  'packages/shared/src/index.ts': lines(
-    "export type { Settings } from './schemas/types/settings.ts';",
-  ),
-  'packages/data/src/queue/tools/values.ts': lines(
-    "export { value } from './both.ts';",
-    "export * from './both.ts';",
+  'apps/backend/src/tools/start/types/start.ts': lines(DECLARATION),
+  'apps/backend/src/apps/web/types/start.ts': lines(DECLARATION),
+  'apps/backend/src/packages/data/src/queue/types/start.ts': lines(DECLARATION),
+  'packages/data/src/queue/tools/named-type.ts': lines(
+    'const type = 1;',
+    'export { type as kind };',
+    'export { type };',
+    "export { type as other } from './both.ts';",
+    "export { type as third, value } from './both.ts';",
   ),
 };
 
@@ -116,45 +122,47 @@ const DECLARED_CAUGHT = [
   'apps/web/src/routes/work/+page.ts:1',
   'apps/web/src/routes/work/tools/types/row.ts:1',
   'apps/web/src/routes/work/components/list.svelte:2',
+  'packages/data/src/queue/tools/ambient.ts:1',
+  'packages/data/src/queue/tools/ambient.ts:2',
+  'packages/data/src/queue/tools/ambient.ts:3',
+  'packages/shared/src/ambient.d.ts:1',
+  'packages/data/src/queue/tools/listed.ts:3',
+  'packages/data/src/queue/tools/listed.ts:3',
+  'apps/backend/src/packages/data/src/start.ts:1',
+  'packages/data/src/queue/tools/lint/types/row.ts:1',
 ];
 
-const REEXPORTED_CAUGHT = [
-  'packages/data/src/queue/tools/forward.ts:1',
-  'packages/data/src/queue/tools/forward.ts:2',
-  'packages/data/src/queue/tools/forward.ts:3',
-  'packages/data/src/queue/tools/forward.ts:4',
-  'packages/data/src/queue/types/again.ts:1',
-  'packages/data/src/queue/tools/reindex.ts:1',
-  'packages/shared/src/schemas/settings.ts:2',
-  'apps/backend/src/routes.ts:1',
-  'apps/web/src/lib/tools/events.ts:1',
-  'apps/web/src/lib/components/card.svelte:2',
-];
+// No file of this tree re-exports a type, so a re-export message here is a declaration misread.
+const EXPECTED: Places = { declared: [...DECLARED_CAUGHT].sort(), reexported: [] };
 
-const declared: string[] = [];
-const reexported: string[] = [];
-
-beforeAll(() => {
-  const diagnostics = lintTree(FILES);
-  for (const diagnostic of diagnostics) {
+function placesOf(parent?: string): Places {
+  const places: Places = { declared: [], reexported: [] };
+  for (const diagnostic of lintTree(FILES, parent)) {
     const place = `${diagnostic.path}:${diagnostic.line}`;
     if (diagnostic.message === DECLARED_MESSAGE) {
-      declared.push(place);
+      places.declared.push(place);
     }
     if (diagnostic.message === REEXPORTED_MESSAGE) {
-      reexported.push(place);
+      places.reexported.push(place);
     }
   }
-  declared.sort();
-  reexported.sort();
+  places.declared.sort();
+  places.reexported.sort();
+  return places;
+}
+
+let places: Places = { declared: [], reexported: [] };
+
+beforeAll(() => {
+  places = placesOf();
 });
 
-// Exact comparisons prove both halves: every caught line is reported, and no line of a file
-// that keeps the rule is.
-test('the plugin reports exactly the exported types declared outside a types folder', () => {
-  expect(declared).toEqual([...DECLARED_CAUGHT].sort());
+// Exact comparisons prove both halves: every caught line is reported with its message, and no
+// line of a file that keeps the rule is.
+test('the plugins report exactly the exported types declared outside a types folder', () => {
+  expect(places).toEqual(EXPECTED);
 });
 
-test('the plugin reports exactly the types re-exported outside an index.ts', () => {
-  expect(reexported).toEqual([...REEXPORTED_CAUGHT].sort());
+test('the plugins report the same types when the repository lies below types/clone', () => {
+  expect(placesOf('types/clone')).toEqual(EXPECTED);
 });

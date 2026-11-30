@@ -1,0 +1,132 @@
+import { beforeAll, expect, test } from 'vitest';
+import { lintTree } from './lint-tree.ts';
+
+const DECLARED_MESSAGE =
+  'An exported type is declared in a types/ folder: of its part, page, src/lib or package.';
+const REEXPORTED_MESSAGE =
+  'A type is re-exported only in index.ts: other files import it from types/.';
+
+type Places = { declared: string[]; reexported: string[] };
+
+function lines(...rows: string[]): string {
+  return `${rows.join('\n')}\n`;
+}
+
+const REEXPORT = "export type { Row } from './queue.ts';";
+
+const FILES: Record<string, string> = {
+  'packages/data/src/queue/tools/forward.ts': lines(
+    "export type { Row } from '../types/queue.ts';",
+    "export { type Row as QueueRow } from '../types/queue.ts';",
+    "export { value, type Row as Mixed } from './both.ts';",
+    "export type * from '../types/queue.ts';",
+  ),
+  'packages/data/src/queue/types/again.ts': lines(REEXPORT),
+  'packages/data/src/queue/tools/reindex.ts': lines(REEXPORT),
+  'packages/shared/src/schemas/settings.ts': lines('export type Row = { id: string };', REEXPORT),
+  'apps/backend/src/routes.ts': lines(REEXPORT),
+  'apps/web/src/lib/tools/events.ts': lines(REEXPORT),
+  'apps/web/src/lib/components/card.svelte': lines(
+    '<script lang="ts" module>',
+    `  ${REEXPORT}`,
+    '</script>',
+  ),
+  'packages/data/src/queue/tools/star.ts': lines(
+    "export * from '../types/queue.ts';",
+    "export * as queue from '../types/queue.ts';",
+  ),
+  'packages/data/src/queue/types/all.ts': lines("export * from './queue.ts';"),
+  'packages/data/src/queue/types/relay.ts': lines(
+    "import type { Row } from './queue.ts';",
+    'export type { Row };',
+  ),
+  'packages/data/src/queue/tools/relay.ts': lines(
+    "import { type Row as Held, value } from '../types/queue.ts';",
+    'export { type Held, value };',
+  ),
+  'packages/machine/src/spawn/tools/forward.ts': lines(REEXPORT),
+  'tools/lint/src/forward.ts': lines(REEXPORT),
+  'apps/web/src/lib/components/relay.svelte': lines(
+    '<script lang="ts" module>',
+    "  import type { Row } from '../types/api.ts';",
+    '  export type { Row };',
+    '</script>',
+  ),
+
+  'packages/data/src/queue/index.ts': lines(
+    "export type { Row } from './types/queue.ts';",
+    "export { type Row as QueueRow } from './types/queue.ts';",
+    "export * from './types/queue.ts';",
+    "import type { Row as Imported } from './types/queue.ts';",
+    'export type { Imported };',
+  ),
+  'packages/data/src/queue/types/index.ts': lines(REEXPORT),
+  'packages/shared/src/index.ts': lines(
+    "export type { Settings } from './schemas/types/settings.ts';",
+  ),
+  'packages/data/src/queue/tools/values.ts': lines(
+    "export { value } from './both.ts';",
+    "export * from './both.ts';",
+    "export * as both from './both.ts';",
+  ),
+};
+
+const REEXPORTED_CAUGHT = [
+  'packages/data/src/queue/tools/forward.ts:1',
+  'packages/data/src/queue/tools/forward.ts:2',
+  'packages/data/src/queue/tools/forward.ts:3',
+  'packages/data/src/queue/tools/forward.ts:4',
+  'packages/data/src/queue/types/again.ts:1',
+  'packages/data/src/queue/tools/reindex.ts:1',
+  'packages/shared/src/schemas/settings.ts:2',
+  'apps/backend/src/routes.ts:1',
+  'apps/web/src/lib/tools/events.ts:1',
+  'apps/web/src/lib/components/card.svelte:2',
+  'packages/data/src/queue/tools/star.ts:1',
+  'packages/data/src/queue/tools/star.ts:2',
+  'packages/data/src/queue/types/all.ts:1',
+  'packages/data/src/queue/types/relay.ts:2',
+  'packages/data/src/queue/tools/relay.ts:2',
+  'packages/machine/src/spawn/tools/forward.ts:1',
+  'tools/lint/src/forward.ts:1',
+  'apps/web/src/lib/components/relay.svelte:3',
+];
+
+// The one declaration of this tree stands beside a re-export; any other declaration message
+// here is a re-export misread.
+const EXPECTED: Places = {
+  declared: ['packages/shared/src/schemas/settings.ts:1'],
+  reexported: [...REEXPORTED_CAUGHT].sort(),
+};
+
+function placesOf(parent?: string): Places {
+  const places: Places = { declared: [], reexported: [] };
+  for (const diagnostic of lintTree(FILES, parent)) {
+    const place = `${diagnostic.path}:${diagnostic.line}`;
+    if (diagnostic.message === DECLARED_MESSAGE) {
+      places.declared.push(place);
+    }
+    if (diagnostic.message === REEXPORTED_MESSAGE) {
+      places.reexported.push(place);
+    }
+  }
+  places.declared.sort();
+  places.reexported.sort();
+  return places;
+}
+
+let places: Places = { declared: [], reexported: [] };
+
+beforeAll(() => {
+  places = placesOf();
+});
+
+// Exact comparisons prove both halves: every caught line is reported with its message, and no
+// line of a file that keeps the rule is.
+test('the plugins report exactly the types re-exported outside an index.ts', () => {
+  expect(places).toEqual(EXPECTED);
+});
+
+test('the plugins report the same re-exports when the repository lies below types/clone', () => {
+  expect(placesOf('types/clone')).toEqual(EXPECTED);
+});
