@@ -109,6 +109,14 @@ const FILES: Record<string, string> = {
   'packages/data/src/queue/types/sub/deep.ts': lines("export * from './other.ts';"),
   'packages/data/src/queue/types/sub/up.ts': lines("export * as all from '../queue.ts';"),
   'packages/shared/src/schemas/types/nested/barrel.ts': lines("export * from './settings.ts';"),
+  'packages/machine/src/spawn/tools/barrel.ts': lines("export * from './kill.ts';"),
+  'apps/backend/src/barrel.ts': lines("export * from './start.ts';"),
+  'tools/lint/src/barrel.ts': lines("export * from './walk.ts';"),
+  'apps/web/src/lib/components/barrel.svelte': lines(
+    '<script lang="ts" module>',
+    "  export * from '../tools/api.ts';",
+    '</script>',
+  ),
 
   'packages/data/src/queue/index.ts': lines(
     "export type { Row } from './types/queue.ts';",
@@ -185,6 +193,10 @@ const STAR_CAUGHT = [
   'packages/data/src/queue/types/sub/deep.ts:1',
   'packages/data/src/queue/types/sub/up.ts:1',
   'packages/shared/src/schemas/types/nested/barrel.ts:1',
+  'packages/machine/src/spawn/tools/barrel.ts:1',
+  'apps/backend/src/barrel.ts:1',
+  'tools/lint/src/barrel.ts:1',
+  'apps/web/src/lib/components/barrel.svelte:2',
 ];
 
 // The one declaration of this tree stands beside a re-export; any other declaration message
