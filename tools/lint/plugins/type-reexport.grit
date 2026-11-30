@@ -2,33 +2,28 @@ language js
 
 or {
   or {
-    JsExportNamedFromClause(),
-    JsExportFromClause()
-  } as $clause where { $clause <: r"(?s)type\b.*" },
-  JsExportNamedFromSpecifier() as $specifier where {
-    $specifier <: r"(?s)type\s+\S+(?:\s+as\s.*)?"
+    JsExportNamedFromClause() as $clause where { $clause <: r"(?s)type\b.*" },
+    JsExportNamedFromSpecifier() as $specifier where {
+      $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?"
+    },
+    or {
+      JsExportNamedShorthandSpecifier(name=$local),
+      JsExportNamedSpecifier(local_name=$local)
+    } as $specifier where {
+      or {
+        $specifier <: r"(?s)type(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+[^\s/]+(?:(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n)+as(?:\s|/\*(?:[^*]|\*+[^*/])*\*+/|//[^\n]*\n).*)?",
+        $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
+      },
+      $program <: contains JsImport() as $import where {
+        $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
+      }
+    }
+  } as $reexported where {
+    $filename <: not r".*[\\/]index\.ts",
+    register_diagnostic(span=$reexported, message="A type is re-exported only in index.ts: other files import it from types/.", severity="error")
   },
   JsExportFromClause() as $star where {
-    $star <: r"(?s)\*.*",
-    not and {
-      $star <: r"(?s).*from\s*['\x22]\.\.?/[^'\x22]*\.(?:[cm]?[jt]sx?|svelte)['\x22].*",
-      not $star <: r"(?s).*from\s*['\x22](?:[^'\x22]*/)?types/[^'\x22]*['\x22].*",
-      not $star <: r"(?s).*from\s*['\x22](?:[^'\x22]*/)?index\.[^'\x22/]*['\x22].*"
-    }
-  },
-  or {
-    JsExportNamedShorthandSpecifier(name=$local),
-    JsExportNamedSpecifier(local_name=$local)
-  } as $specifier where {
-    or {
-      $specifier <: r"(?s)type\s+\S+(?:\s+as\s.*)?",
-      $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
-    },
-    $program <: contains JsImport() as $import where {
-      $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
-    }
+    $filename <: not r".*[\\/]index\.ts",
+    register_diagnostic(span=$star, message="An export * is written only in index.ts, whatever it passes on.", severity="error")
   }
-} as $reexported where {
-  $filename <: not r".*[\\/]index\.ts",
-  register_diagnostic(span=$reexported, message="A type is re-exported only in index.ts: other files import it from types/.", severity="error")
 }
