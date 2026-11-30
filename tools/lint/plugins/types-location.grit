@@ -16,7 +16,7 @@ or {
     JsExportNamedSpecifier(local_name=$local)
   } as $specifier where {
     or {
-      $specifier <: r"(?s)type\s+\S+(?:\s+as\s.*)?",
+      $specifier <: r"(?s)type(?:\s|/\*.*?\*/|//[^\n]*)+[^\s/]+(?:(?:\s|/\*.*?\*/|//[^\n]*)+as(?:\s|/\*.*?\*/|//[^\n]*).*)?",
       $specifier <: within JsExportNamedClause() as $clause where { $clause <: r"(?s)type\b.*" }
     },
     not $program <: contains JsImport() as $import where {

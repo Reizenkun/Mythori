@@ -51,6 +51,13 @@ const FILES: Record<string, string> = {
     '  export type { Row };',
     '</script>',
   ),
+  'packages/data/src/queue/tools/noted.ts': lines(
+    "import type { Row } from '../types/queue.ts';",
+    'export { type /* public */ Row };',
+    "export { type /* public */ Other } from '../types/queue.ts';",
+    "export { type /* c */ as kind } from './both.ts';",
+    "export { type /* a */ Third as /* b */ Fourth } from '../types/queue.ts';",
+  ),
   'packages/data/src/model/tools/via-index.ts': lines(
     "export * from '../../queue/index.ts';",
     "export * as queue from '../../queue/index.ts';",
@@ -127,6 +134,9 @@ const REEXPORTED_CAUGHT = [
   'packages/data/src/model/tools/via-index.ts:7',
   'packages/data/src/model/tools/via-index.ts:8',
   'packages/data/src/model/tools/via-index.ts:9',
+  'packages/data/src/queue/tools/noted.ts:2',
+  'packages/data/src/queue/tools/noted.ts:3',
+  'packages/data/src/queue/tools/noted.ts:5',
   'apps/web/src/lib/tools/events/stream.ts:1',
   'apps/web/src/lib/tools/events/stream.ts:2',
   'apps/web/src/lib/tools/events/stream.ts:3',
