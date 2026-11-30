@@ -27,6 +27,7 @@ const FILES = {
     "import FilteredList from './components/filtered-list.svelte';",
   ),
   'apps/web/src/routes/settings/components/form.svelte': '',
+  'apps/web/src/routes/work/tools/load.mts': "import { x } from '../../settings/tools/x.ts';\n",
 };
 
 test('a page is reported, with the line, for each import from the folder of another page', () => {
@@ -36,5 +37,6 @@ test('a page is reported, with the line, for each import from the folder of anot
     { path: 'apps/web/src/routes/work/+page.svelte', line: 5, message: MESSAGE },
     { path: 'apps/web/src/routes/work/+page.ts', line: 1, message: MESSAGE },
     { path: 'apps/web/src/routes/work/details/+page.svelte', line: 2, message: MESSAGE },
+    { path: 'apps/web/src/routes/work/tools/load.mts', line: 1, message: MESSAGE },
   ]);
 });

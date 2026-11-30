@@ -2,7 +2,7 @@ import { importSpecifiers, resolveSpecifier } from '../imports.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 const ROUTES_FOLDER = 'apps/web/src/routes/';
-const PAGE_SCRIPT = /\.(?:ts|js|svelte)$/;
+const PAGE_SCRIPT = /\.(?:[cm]?[jt]sx?|svelte)$/;
 
 // The folders a page holds for itself; any other folder is a child page.
 const INTERFACE_FOLDERS = ['components', 'tools', 'types', 'test'];
@@ -26,7 +26,11 @@ function importsOfOtherPages(path: string, text: string): Violation[] {
   const violations: Violation[] = [];
   for (const { specifier, line } of importSpecifiers(text)) {
     const target = resolveSpecifier(path, specifier);
-    if (target === undefined || !target.startsWith(ROUTES_FOLDER)) {
+    if (target === undefined) {
+      continue;
+    }
+    const isInRoutes = target.startsWith(ROUTES_FOLDER);
+    if (!isInRoutes) {
       continue;
     }
     if (pageOf(target) !== page) {
