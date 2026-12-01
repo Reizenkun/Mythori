@@ -56,7 +56,7 @@ fn main() {
         .expect("the configuration is unsafe to start");
 
     // Registered first, so that a second copy leaves before it starts anything of its own.
-    let single_instance = tauri_plugin_single_instance::init(|app, _args, _folder| {
+    let single_instance = tauri_plugin_single_instance::init(|app, _arguments, _folder| {
         show_main_window(app);
     });
     let builder = tauri::Builder::default()

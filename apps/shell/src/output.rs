@@ -10,7 +10,7 @@ use crate::journal::write_note;
 pub const PORT_LINE_PREFIX: &[u8] = b"MYTHORI_PORT=";
 // Output is read at most this many bytes at a time, so a line that never ends cannot fill the
 // shell's memory. A port line is far shorter.
-pub const CHUNK_LIMIT: u64 = 8192;
+pub const CHUNK_LIMIT_BYTES: u64 = 8192;
 // 65535 has five digits; zeros in front of the port count among them.
 const PORT_DIGITS_MAX: usize = 5;
 const OUTPUT_THREAD: &str = "backend-output";
@@ -51,15 +51,18 @@ pub fn classify(line: &[u8]) -> Piece {
     }
 }
 
-// A piece is a line, or one chunk of a line longer than CHUNK_LIMIT. Only a whole line can be the
-// port line: a chunk of a longer one is stray whatever it holds.
+// A piece is a line, or one chunk of a line longer than CHUNK_LIMIT_BYTES. Only a whole line can be
+// the port line: a chunk of a longer one is stray whatever it holds.
 pub fn next_piece(
     reader: &mut impl BufRead,
     is_mid_line: &mut bool,
     chunk: &mut Vec<u8>,
 ) -> io::Result<Option<Piece>> {
     chunk.clear();
-    let read = reader.by_ref().take(CHUNK_LIMIT).read_until(b'\n', chunk)?;
+    let read = reader
+        .by_ref()
+        .take(CHUNK_LIMIT_BYTES)
+        .read_until(b'\n', chunk)?;
     if read == 0 {
         return Ok(None);
     }
@@ -160,7 +163,7 @@ mod tests {
     }
 
     fn chunk_of(byte: u8) -> Vec<u8> {
-        let length = usize::try_from(CHUNK_LIMIT).expect("a chunk's length fits in memory");
+        let length = usize::try_from(CHUNK_LIMIT_BYTES).expect("a chunk's length fits in memory");
         vec![byte; length]
     }
 
@@ -255,7 +258,7 @@ mod tests {
         let pieces = pieces(output);
 
         let elapsed = started.elapsed();
-        let chunks = usize::try_from(LONG_OUTPUT_BYTES / CHUNK_LIMIT).expect("a count fits");
+        let chunks = usize::try_from(LONG_OUTPUT_BYTES / CHUNK_LIMIT_BYTES).expect("a count fits");
         assert_eq!(pieces.len(), chunks);
         assert!(pieces.iter().all(|piece| *piece == Piece::Stray));
         assert!(elapsed < LONG_OUTPUT_LIMIT, "read in {elapsed:?}");

@@ -12,7 +12,7 @@ const NO_PLAIN_FOLDER: &str = "the program's folder has no plain Windows path";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackendProgram {
     pub program: PathBuf,
-    pub args: Vec<OsString>,
+    pub arguments: Vec<OsString>,
 }
 
 // Tauri gives the resource folder with the \\?\ prefix, and the backend starts from the folder's
@@ -29,7 +29,7 @@ pub fn installed_program(resource_folder: &Path) -> Result<BackendProgram, Launc
     let script = runtime.join(BACKEND_FOLDER).join(BACKEND_FILE);
     Ok(BackendProgram {
         program: runtime.join(NODE_FILE),
-        args: vec![script.into_os_string()],
+        arguments: vec![script.into_os_string()],
     })
 }
 
@@ -44,7 +44,7 @@ pub fn development_program() -> BackendProgram {
         .join("main.ts");
     BackendProgram {
         program: PathBuf::from("node"),
-        args: vec![entry.into_os_string()],
+        arguments: vec![entry.into_os_string()],
     }
 }
 
@@ -64,7 +64,7 @@ mod tests {
         let program = installed_program(Path::new(r"C:\x")).expect("a plain folder was refused");
         assert_eq!(program.program, Path::new(r"C:\x\runtime\node.exe"));
         assert_eq!(
-            program.args,
+            program.arguments,
             [OsString::from(r"C:\x\runtime\backend\backend.mjs")]
         );
     }
@@ -75,7 +75,7 @@ mod tests {
             installed_program(Path::new(r"\\?\C:\x")).expect("a verbatim disk folder was refused");
         assert_eq!(program.program, Path::new(r"C:\x\runtime\node.exe"));
         assert_eq!(
-            program.args,
+            program.arguments,
             [OsString::from(r"C:\x\runtime\backend\backend.mjs")]
         );
     }
@@ -102,8 +102,8 @@ mod tests {
     fn the_development_program_points_at_an_existing_entry() {
         let program = development_program();
         assert_eq!(program.program, Path::new("node"));
-        let [entry] = program.args.as_slice() else {
-            panic!("not one argument: {:?}", program.args);
+        let [entry] = program.arguments.as_slice() else {
+            panic!("not one argument: {:?}", program.arguments);
         };
         let entry = Path::new(entry);
         assert!(entry.is_file(), "{}", entry.display());

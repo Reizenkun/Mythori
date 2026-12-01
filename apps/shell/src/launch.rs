@@ -91,7 +91,7 @@ pub fn exit_detail(status: ExitStatus) -> String {
 
 fn spawn(program: &BackendProgram, stderr: Stdio) -> io::Result<Child> {
     Command::new(&program.program)
-        .args(&program.args)
+        .args(&program.arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(stderr)
@@ -131,7 +131,8 @@ fn start(plan: &LaunchPlan<'_>, child: &mut Child, token: &str) -> Result<(u16, 
         }
         Ok(PortReport::Ended) | Err(RecvTimeoutError::Disconnected) => return Err(Halt::Exited),
         Err(RecvTimeoutError::Timeout) => {
-            let detail = format!("the backend gave no port within {:?}", plan.port_deadline);
+            let seconds = plan.port_deadline.as_secs_f64();
+            let detail = format!("the backend gave no port within {seconds} s");
             return Err(Halt::Failed(launch_failure(FailureCode::Silent, detail)));
         }
     };
@@ -203,7 +204,7 @@ mod tests {
     fn stand_in(script: &str) -> BackendProgram {
         BackendProgram {
             program: PathBuf::from("node"),
-            args: vec![OsString::from("-e"), OsString::from(script)],
+            arguments: vec![OsString::from("-e"), OsString::from(script)],
         }
     }
 
@@ -355,6 +356,7 @@ mod tests {
             .expect_err("a silent stand-in started");
 
         assert_eq!(failure.code, FailureCode::Silent);
+        assert_eq!(failure.detail, "the backend gave no port within 0.3 s");
         assert!(started.elapsed() >= SILENCE_DEADLINE);
         assert!(
             is_empty_within(&job, END_LIMIT),
@@ -384,7 +386,7 @@ mod tests {
         let journal = open_journal(&folder);
         let missing = BackendProgram {
             program: folder.path().join("missing.exe"),
-            args: Vec::new(),
+            arguments: Vec::new(),
         };
 
         let failure = launch_with(&missing, &job, &journal, PORT_DEADLINE)
