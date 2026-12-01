@@ -37,6 +37,13 @@ async function modificationTimes(paths: string[]): Promise<number[]> {
   return times;
 }
 
+async function expectNoProgramOlderThanItsManifest(): Promise<void> {
+  for (const program of programList()) {
+    const [programTime, manifestTime] = await modificationTimes([program, manifestPath(program)]);
+    expect(programTime).toBeGreaterThanOrEqual(manifestTime ?? Number.POSITIVE_INFINITY);
+  }
+}
+
 async function expectNoDraftLeft(): Promise<void> {
   const names = await readdir(folder);
   expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
@@ -100,11 +107,24 @@ describe('ensureUtf8Manifests', () => {
     for (const time of await modificationTimes(programList())) {
       expect(time).toBeGreaterThan(OLD_DATE.getTime());
     }
+    await expectNoProgramOlderThanItsManifest();
+  });
+
+  test('sets the time of a program left older than a manifest already in place', async () => {
+    for (const program of programList()) {
+      await writeFile(manifestPath(program), UTF8_MANIFEST_TEXT, 'utf8');
+    }
+    await setProgramTimesToOldDate();
+    await ensureUtf8Manifests(programs);
+    await expectNoProgramOlderThanItsManifest();
+    const files = [...programList(), ...programList().map(manifestPath)];
+    const before = await modificationTimes(files);
+    await ensureUtf8Manifests(programs);
+    expect(await modificationTimes(files)).toEqual(before);
   });
 
   test('touches no file when every manifest is already in place', async () => {
     await ensureUtf8Manifests(programs);
-    await setProgramTimesToOldDate();
     const files = [...programList(), ...programList().map(manifestPath)];
     const before = await modificationTimes(files);
     await ensureUtf8Manifests(programs);
@@ -114,14 +134,20 @@ describe('ensureUtf8Manifests', () => {
 
   test('replaces a manifest with other text and moves only its own program', async () => {
     await ensureUtf8Manifests(programs);
+    const others = [programs.initdb, programs.pgCtl];
+    const otherFiles = [...others, ...others.map(manifestPath)];
+    const otherTimesBefore = await modificationTimes(otherFiles);
+    // An old time, so a program left untouched cannot pass the order check below by accident.
+    await utimes(programs.postgres, OLD_DATE, OLD_DATE);
     await writeFile(manifestPath(programs.postgres), 'another manifest');
-    await setProgramTimesToOldDate();
     await ensureUtf8Manifests(programs);
     expect(await readFile(manifestPath(programs.postgres), 'utf8')).toBe(UTF8_MANIFEST_TEXT);
-    const [initdbTime, postgresTime, pgCtlTime] = await modificationTimes(programList());
-    expect(postgresTime).toBeGreaterThan(OLD_DATE.getTime());
-    expect(initdbTime).toBe(OLD_DATE.getTime());
-    expect(pgCtlTime).toBe(OLD_DATE.getTime());
+    const [postgresTime, manifestTime] = await modificationTimes([
+      programs.postgres,
+      manifestPath(programs.postgres),
+    ]);
+    expect(postgresTime).toBeGreaterThanOrEqual(manifestTime ?? Number.POSITIVE_INFINITY);
+    expect(await modificationTimes(otherFiles)).toEqual(otherTimesBefore);
     await expectNoDraftLeft();
   });
 });
