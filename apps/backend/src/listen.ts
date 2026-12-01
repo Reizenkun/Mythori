@@ -27,8 +27,8 @@ export function listenLoopback(app: AnyElysia): Promise<ListeningServer> {
       const { raw } = info as unknown as NodeAdapterInfo;
       raw.ready().then(() => {
         // A server listening on a TCP port always gives its address as an object.
-        const { port } = raw.node.server.address() as AddressInfo;
-        resolve({ port, close: () => raw.close(true) });
+        const { port, address } = raw.node.server.address() as AddressInfo;
+        resolve({ port, address, close: () => raw.close(true) });
       }, reject);
     });
   });

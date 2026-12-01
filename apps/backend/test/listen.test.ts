@@ -28,3 +28,10 @@ test('listening leaves the signals that end the process to Node', async () => {
   expect(process.listenerCount('SIGINT')).toBe(sigintListeners);
   expect(process.listenerCount('SIGTERM')).toBe(sigtermListeners);
 });
+
+test('listens on the loopback address only', async () => {
+  // A connection to 127.0.0.1 also opens on a server bound to every address, so the socket's own
+  // address is what shows the binding.
+  server = await listenLoopback(buildApp({ ...LOCAL }));
+  expect(server.address).toBe('127.0.0.1');
+});

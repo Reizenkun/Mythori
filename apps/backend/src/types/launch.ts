@@ -31,5 +31,7 @@ export type GuardVerdict =
 
 export interface ListeningServer {
   port: number;
+  /** The address the listening socket is bound to, as the socket itself reports it. */
+  address: string;
   close(): Promise<void>;
 }
