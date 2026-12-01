@@ -1,0 +1,99 @@
+import { modelField } from '@mythori/shared/schemas/model-choices.ts';
+import {
+  serviceKind,
+  serviceStatus,
+  structuredMode,
+} from '@mythori/shared/schemas/model-services.ts';
+import {
+  boolean,
+  check,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { workspaces } from './accounts.ts';
+import { oneOf, timestamptz, word } from './columns.ts';
+
+export const modelServices = pgTable(
+  'model_services',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    name: text('name').notNull(),
+    kind: word('kind', serviceKind.options).notNull(),
+    baseUrl: text('base_url'),
+    keyCipher: text('key_cipher'),
+    keyHint: text('key_hint'),
+    headers: jsonb('headers').$type<Record<string, string>>().notNull().default({}),
+    structuredMode: word('structured_mode', structuredMode.options),
+    enabled: boolean('enabled').notNull().default(true),
+    status: word('status', serviceStatus.options).notNull().default('unchecked'),
+    statusDetail: text('status_detail'),
+    checkedAt: timestamptz('checked_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    check('model_services_kind_check', oneOf(table.kind, serviceKind.options)),
+    check(
+      'model_services_structured_mode_check',
+      oneOf(table.structuredMode, structuredMode.options),
+    ),
+    check('model_services_status_check', oneOf(table.status, serviceStatus.options)),
+  ],
+);
+
+export const modelServiceModels = pgTable(
+  'model_service_models',
+  {
+    serviceId: uuid('service_id')
+      .notNull()
+      .references(() => modelServices.id, { onDelete: 'cascade' }),
+    modelId: text('model_id').notNull(),
+    info: jsonb('info').notNull(),
+    listVersion: integer('list_version').notNull(),
+    fetchedAt: timestamptz('fetched_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.serviceId, table.modelId] })],
+);
+
+export const modelChoices = pgTable(
+  'model_choices',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    field: word('field', modelField.options).notNull(),
+    // No cascade: a chosen service is refused deletion until the choice is cleared, so a choice
+    // never empties without a word.
+    serviceId: uuid('service_id').references(() => modelServices.id),
+    modelId: text('model_id'),
+    params: jsonb('params').notNull().default({}),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.field] }),
+    check('model_choices_field_check', oneOf(table.field, modelField.options)),
+  ],
+);
+
+export const roleHolds = pgTable(
+  'role_holds',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    field: word('field', modelField.options).notNull(),
+    reason: text('reason').notNull(),
+    detail: text('detail'),
+    since: timestamptz('since').notNull().defaultNow(),
+    retryAt: timestamptz('retry_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.field] }),
+    check('role_holds_field_check', oneOf(table.field, modelField.options)),
+  ],
+);

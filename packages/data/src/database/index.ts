@@ -1,2 +1,18 @@
 export { openLocalDatabase, openServerDatabase } from './store/open.ts';
-export type { Database, LocalDatabaseSetup, LogSink, OpenDatabase } from './types/database.ts';
+export { users, workspaces } from './store/schema/accounts.ts';
+export { events } from './store/schema/events.ts';
+export {
+  modelChoices,
+  modelServiceModels,
+  modelServices,
+  roleHolds,
+} from './store/schema/model-services.ts';
+export { settings } from './store/schema/settings.ts';
+export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';
+export type {
+  Database,
+  LocalDatabaseSetup,
+  LogSink,
+  OpenDatabase,
+  Transaction,
+} from './types/database.ts';

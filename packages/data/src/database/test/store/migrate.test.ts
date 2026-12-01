@@ -210,7 +210,7 @@ describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   });
 
   test("reads the program's own migrations without error", async () => {
-    expect(readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER })).toEqual([]);
+    expect(readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER }).length).toBeGreaterThan(0);
     await apply(await newDatabase(), MIGRATIONS_FOLDER);
   });
 });
