@@ -43,7 +43,10 @@ function isOrigin(text: string): boolean {
   return new URL(text).origin === text;
 }
 
-/** Reads the first line of standard input and leaves the rest of the stream unread. */
+/**
+ * Reads the first line of standard input. Text that came after the newline in the same chunk is
+ * dropped, and the stream is not read further: nothing reads standard input after the line.
+ */
 export function readLaunchLine(stdin: NodeJS.ReadableStream): Promise<LaunchLine> {
   return new Promise((resolve, reject) => {
     let text = '';
