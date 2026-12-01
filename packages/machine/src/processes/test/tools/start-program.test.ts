@@ -1,10 +1,13 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { startProgram } from '../../tools/start-program.ts';
 import { exitCode, firstLine } from '../program-output.ts';
+import { startForTest, stopStartedPrograms } from '../started-programs.ts';
+
+afterEach(stopStartedPrograms);
 
 describe('startProgram', () => {
   test('gives the id of the program it started and lets its output be read', async () => {
-    const program = await startProgram(process.execPath, ['-e', 'console.log(process.pid)']);
+    const program = await startForTest(process.execPath, ['-e', 'console.log(process.pid)']);
     expect(await firstLine(program.child.stdout)).toBe(String(program.processId));
     expect(await exitCode(program.child)).toBe(0);
   });
