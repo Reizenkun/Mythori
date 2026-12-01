@@ -1,5 +1,5 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { eventsRoutes } from '../routes.ts';
 import { EventHub } from '../tools/hub.ts';
 import type { EventInput } from '../types/events.ts';
@@ -75,6 +75,10 @@ function hasId(id: number): (frames: readonly string[]) => boolean {
   return (frames) => idsOf(frames).includes(id);
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('GET /api/events', () => {
   test('answers an idle stream at once, as an event stream', async () => {
     const { app } = served();
@@ -84,6 +88,18 @@ describe('GET /api/events', () => {
     expect(client.response.headers.get('content-type')).toBe('text/event-stream');
     expect(elapsedMs).toBeLessThan(RESPONSE_LIMIT_MS);
     client.close();
+  });
+
+  test('answers a store that cannot be read at connect with an error, not an event stream', async () => {
+    const { app, store, listenerCount } = served();
+    vi.spyOn(store, 'bounds').mockRejectedValue(new Error('the database is down'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const client = await open(app);
+    await client.frames.until(() => false);
+    expect(client.response.status).toBe(500);
+    expect(client.response.headers.get('content-type')).not.toBe('text/event-stream');
+    expect(warn).not.toHaveBeenCalled();
+    expect(listenerCount()).toBe(0);
   });
 
   test('sends a ping, a reset, a stored and a fleeting event in their wire shape', async () => {

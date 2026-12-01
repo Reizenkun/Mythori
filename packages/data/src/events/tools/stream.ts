@@ -182,13 +182,15 @@ export async function* streamEvents(
   const { signal } = request;
   const inbox = new Inbox(hub, request.scope);
   try {
-    // Elysia sends the response's headers with the first frame: without one at once, a client
-    // waits up to PING_MS for them.
-    yield pingFrame();
+    // Elysia builds the response only at the first frame, so a store that cannot be read here
+    // becomes an error answer instead of an event stream that closes at once.
+    const before = await hub.store.bounds();
     if (signal.aborted) {
       return;
     }
-    const before = await hub.store.bounds();
+    // Elysia sends the response's headers with the first frame: without one at once, a client
+    // waits up to PING_MS for them.
+    yield pingFrame();
     if (signal.aborted) {
       return;
     }

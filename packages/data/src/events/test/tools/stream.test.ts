@@ -126,18 +126,24 @@ afterEach(() => {
 });
 
 describe('streamEvents: the start', () => {
-  test('the first frame is a ping, sent before the store is read', async () => {
+  test('the first frame is a ping, sent once the store has been read', async () => {
     const store = new MemoryEventStore();
     const bounds = vi.spyOn(store, 'bounds');
-    const frames = streamEvents(new EventHub(store), {
-      scope: SCOPE,
-      lastEventId: null,
-      signal: new AbortController().signal,
-    });
+    const frames = openFrames(new EventHub(store), null);
     const first = await frames.next();
     expect(first.value).toMatchObject({ kind: 'ping' });
-    expect(bounds).not.toHaveBeenCalled();
+    expect(bounds).toHaveBeenCalledTimes(1);
     await frames.return(undefined);
+  });
+
+  test('a store that cannot be read at connect fails the first read and leaves no listener', async () => {
+    const store = new MemoryEventStore();
+    const failure = new Error('the database is down');
+    vi.spyOn(store, 'bounds').mockRejectedValue(failure);
+    const hub = new EventHub(store);
+    const listenerCount = countListeners(hub);
+    await expect(openFrames(hub, null).next()).rejects.toBe(failure);
+    expect(listenerCount()).toBe(0);
   });
 
   test('a connection without the header gets no event stored before it, and one published after', async () => {
