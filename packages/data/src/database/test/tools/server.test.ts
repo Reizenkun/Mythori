@@ -81,6 +81,13 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     expect(isProcessAlive(server.processId)).toBe(false);
     expect(await readPostmasterFile(clusterFolder)).toBeNull();
     await expect(server.exited).resolves.toBeUndefined();
+
+    const nextLogs: string[] = [];
+    const next = await start(await findFreePort(), nextLogs);
+    const nextLog = nextLogs.join('');
+    expect(nextLog).toContain('database system was shut down at');
+    expect(nextLog).not.toContain('automatic recovery in progress');
+    await stopServer(programs, next);
   });
 
   test('a second server on the same folder fails while the first runs', async () => {
@@ -116,7 +123,9 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     await expect(killed.exited).resolves.toBeUndefined();
     await expect(stopServer(programs, killed)).rejects.toThrow('had already exited');
 
-    const restarted = await start(await findFreePort());
+    const restartLogs: string[] = [];
+    const restarted = await start(await findFreePort(), restartLogs);
+    expect(restartLogs.join('')).toContain('automatic recovery in progress');
     const file = await readPostmasterFile(clusterFolder);
     expect(file?.processId).toBe(restarted.processId);
     expect(restarted.processId).not.toBe(killed.processId);
