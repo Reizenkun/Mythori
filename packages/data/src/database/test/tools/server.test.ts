@@ -1,0 +1,231 @@
+import type * as fs from 'node:fs/promises';
+import { createServer, type Server } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { createCluster } from '../../tools/cluster.ts';
+import { databasePlaces } from '../../tools/data-folder.ts';
+import { findFreePort } from '../../tools/free-port.ts';
+import { postgresPrograms } from '../../tools/postgres-programs.ts';
+import {
+  isReady,
+  parsePostmasterFile,
+  readPostmasterFile,
+  startServer,
+  stopServer,
+} from '../../tools/server.ts';
+import type { PostgresPrograms, RunningServer } from '../../types/database.ts';
+import { isProcessAlive, killTree } from '../kill-tree.ts';
+import {
+  DATABASE_TEST_TIMEOUT_MS,
+  removeTemporaryDataFolders,
+  temporaryDataFolder,
+} from '../temporary-data-folder.ts';
+
+/** Runs while a read of postmaster.pid holds its text and has not yet returned it. */
+type PostmasterReadPause = (text: string) => Promise<void>;
+
+const postmasterRead = vi.hoisted(() => ({ pause: null as PostmasterReadPause | null }));
+
+// Lets a test act between the moment the lock file is read and the moment the tool sees it.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  const readFile = actual.readFile as (...args: unknown[]) => Promise<string | Buffer>;
+  return {
+    ...actual,
+    readFile: async (...args: unknown[]): Promise<string | Buffer> => {
+      const content = await readFile(...args);
+      const pause = postmasterRead.pause;
+      const isPostmasterFile = String(args[0]).endsWith('postmaster.pid');
+      if (pause === null || !isPostmasterFile) {
+        return content;
+      }
+      await pause(String(content));
+      return content;
+    },
+  };
+});
+
+// Long enough for the exit of a killed process to reach the tool's listeners.
+const EXIT_NOTICE_MS = 100;
+
+let programs: PostgresPrograms;
+let clusterFolder: string;
+const startedServers: RunningServer[] = [];
+
+async function start(port: number, logs: string[] = []): Promise<RunningServer> {
+  const server = await startServer({
+    programs,
+    clusterFolder,
+    port,
+    onLog: (text) => {
+      logs.push(text);
+    },
+  });
+  startedServers.push(server);
+  return server;
+}
+
+function holdPort(port: number): Promise<Server> {
+  return new Promise((resolve, reject) => {
+    const listener = createServer();
+    listener.on('error', reject);
+    listener.listen({ port, host: '127.0.0.1', exclusive: true }, () => {
+      resolve(listener);
+    });
+  });
+}
+
+beforeAll(async () => {
+  programs = await postgresPrograms();
+  const places = databasePlaces(await temporaryDataFolder());
+  await createCluster(programs, places);
+  clusterFolder = places.clusterFolder;
+}, DATABASE_TEST_TIMEOUT_MS);
+
+afterEach(async () => {
+  for (const server of startedServers) {
+    if (server.isRunning()) {
+      await stopServer(programs, server);
+    }
+  }
+  startedServers.length = 0;
+}, DATABASE_TEST_TIMEOUT_MS);
+
+afterAll(removeTemporaryDataFolders, DATABASE_TEST_TIMEOUT_MS);
+
+describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('start, then stop', async () => {
+    const logs: string[] = [];
+    const server = await start(await findFreePort(), logs);
+    expect(server.isRunning()).toBe(true);
+    expect(isProcessAlive(server.processId)).toBe(true);
+    expect(await readPostmasterFile(clusterFolder)).toMatchObject({
+      processId: server.processId,
+      status: 'ready',
+    });
+    expect(logs.join('')).not.toBe('');
+
+    await stopServer(programs, server);
+    expect(server.isRunning()).toBe(false);
+    expect(isProcessAlive(server.processId)).toBe(false);
+    expect(await readPostmasterFile(clusterFolder)).toBeNull();
+    await expect(server.exited).resolves.toBeUndefined();
+
+    const nextLogs: string[] = [];
+    const next = await start(await findFreePort(), nextLogs);
+    const nextLog = nextLogs.join('');
+    expect(nextLog).toContain('database system was shut down at');
+    expect(nextLog).not.toContain('automatic recovery in progress');
+    await stopServer(programs, next);
+  });
+
+  test('a second server on the same folder fails while the first runs', async () => {
+    const first = await start(await findFreePort());
+    const second = start(await findFreePort());
+    await expect(second).rejects.toThrow('postmaster.pid');
+    await expect(second).rejects.toThrow('before it was ready');
+    expect(isProcessAlive(first.processId)).toBe(true);
+  });
+
+  test('a port held by a listening socket fails, and a free port then works', async () => {
+    const port = await findFreePort();
+    const holder = await holdPort(port);
+    try {
+      await expect(start(port)).rejects.toThrow('127.0.0.1');
+    } finally {
+      holder.close();
+    }
+    const server = await start(await findFreePort());
+    expect(server.isRunning()).toBe(true);
+  });
+
+  test('a postgres program that does not exist fails with not found', async () => {
+    const missing = { ...programs, postgres: 'mythori-no-such-postgres' };
+    const startup = startServer({ programs: missing, clusterFolder, port: 0, onLog: () => {} });
+    await expect(startup).rejects.toThrow('could not start');
+    await expect(startup).rejects.toThrow('not found');
+  });
+
+  test('a killed server cannot be stopped, and a new start does not take its file for ready', async () => {
+    const killed = await start(await findFreePort());
+    await killTree(killed.processId);
+    await expect(killed.exited).resolves.toBeUndefined();
+    await expect(stopServer(programs, killed)).rejects.toThrow('had already exited');
+
+    const restartLogs: string[] = [];
+    const restarted = await start(await findFreePort(), restartLogs);
+    expect(restartLogs.join('')).toContain('automatic recovery in progress');
+    const file = await readPostmasterFile(clusterFolder);
+    expect(file?.processId).toBe(restarted.processId);
+    expect(restarted.processId).not.toBe(killed.processId);
+  });
+
+  test('a server that ends while its lock file is read is not taken for ready', async () => {
+    const spawnedAtSeconds = Math.floor(Date.now() / 1000);
+    let killedProcessId: number | null = null;
+    postmasterRead.pause = async (text) => {
+      const file = parsePostmasterFile(text);
+      // Only the file of the server this test is starting: ready, and written since the spawn.
+      if (file === null || !isReady(file, file.processId, spawnedAtSeconds)) {
+        return;
+      }
+      postmasterRead.pause = null;
+      killedProcessId = file.processId;
+      await killTree(file.processId);
+      await delay(EXIT_NOTICE_MS);
+    };
+    try {
+      await expect(start(await findFreePort())).rejects.toThrow('before it was ready');
+    } finally {
+      postmasterRead.pause = null;
+    }
+    expect(killedProcessId).not.toBeNull();
+  });
+});
+
+const SPAWN_SECOND = 1_700_000_000;
+
+function postmasterText(
+  firstLine: string,
+  status: string | null,
+  lineEnd = '\n',
+  startedAt = String(SPAWN_SECOND),
+): string {
+  const lines = [firstLine, '/data', startedAt, '5432', '', '127.0.0.1', '  1234  5678'];
+  if (status !== null) {
+    lines.push(status);
+  }
+  return lines.map((line) => `${line}${lineEnd}`).join('');
+}
+
+function readyStartedAt(secondsAfterSpawn: number): string {
+  return postmasterText('123', 'ready', '\n', String(SPAWN_SECOND + secondsAfterSpawn));
+}
+
+describe('parsePostmasterFile and isReady', () => {
+  test.each<[string, boolean, string | null]>([
+    ['no file', false, null],
+    ['empty text', false, ''],
+    ['one line', false, '123'],
+    ['seven lines', false, postmasterText('123', null)],
+    ['eight lines, starting', false, postmasterText('123', 'starting')],
+    ['ready padded with three spaces', true, postmasterText('123', 'ready   ')],
+    ['the same with CRLF line ends', true, postmasterText('123', 'ready   ', '\r\n')],
+    ['stopping', false, postmasterText('123', 'stopping')],
+    ['standby padded with one space', false, postmasterText('123', 'standby ')],
+    ['another process, 999', false, postmasterText('999', 'ready')],
+    ['another process, 1234', false, postmasterText('1234', 'ready')],
+    ['the process id between spaces', true, postmasterText(' 123 ', 'ready')],
+    ['a negative process id', false, postmasterText('-123', 'ready')],
+    ['a process id that is not a number', false, postmasterText('abc', 'ready')],
+    ['a stale file of a server with this id, 3 s before the spawn', false, readyStartedAt(-3)],
+    ['started 2 s before the spawn', true, readyStartedAt(-2)],
+    ["started in the spawn's second", true, readyStartedAt(0)],
+    ['started 1 s after the spawn', true, readyStartedAt(1)],
+    ['a start time that is not a number', false, postmasterText('123', 'ready', '\n', 'abc')],
+    ['fewer than three lines', false, '123\n/data\n'],
+  ])('%s: ready is %s', (_name, expected, text) => {
+    const file = text === null ? null : parsePostmasterFile(text);
+    expect(isReady(file, 123, SPAWN_SECOND)).toBe(expected);
+  });
+});

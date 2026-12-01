@@ -16,13 +16,13 @@ export function lastLines(text: string): string {
   return lines.slice(-REASON_LINES).join('\n');
 }
 
-function startError(program: string, error: NodeJS.ErrnoException): Error {
+export function startError(program: string, error: NodeJS.ErrnoException): Error {
   const isMissing = error.code === 'ENOENT';
   const reason = isMissing ? 'not found' : error.message;
   return new Error(`could not start ${program}: ${reason}`, { cause: error });
 }
 
-function exitError(program: string, ending: string, output: string): Error {
+export function exitError(program: string, ending: string, output: string): Error {
   const reason = lastLines(output);
   const name = basename(program);
   if (reason === '') {
