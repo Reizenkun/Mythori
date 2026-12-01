@@ -33,6 +33,19 @@ readonly SCRIPT
 readonly SETTLE_TENTHS=20
 readonly STOP_WAIT_TENTHS=50
 readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @mythori/backend -w @mythori/lint)
+# What the npm of NODE_VERSION answers to a dry run of the install when nothing is left
+# to add, change or remove. A new npm with another answer fails a complete install here;
+# then this text is replaced by the new answer.
+readonly INSTALL_COMPLETE='{
+  "add": [],
+  "added": 0,
+  "audited": 0,
+  "change": [],
+  "changed": 0,
+  "funding": 0,
+  "remove": [],
+  "removed": 0
+}'
 
 start_time=''
 home_names_before=''
@@ -363,9 +376,35 @@ run_step() {
   fi
 }
 
-# The three commands, inside the run's systemd scope. HOME already points into the run's
-# folder here, so $WORK is not that folder: the run starts the steps in it, and the path
-# below is relative to it.
+# npm ci exits 0 when an optional package could not be downloaded or unpacked, and leaves
+# it out. npm is asked instead of comparing the lock file by hand, because npm alone knows
+# which packages this machine should get. --ignore-scripts keeps the root package's
+# scripts from running a second time and writing into the answer; --offline keeps the
+# question off the network.
+prove_install_complete() {
+  local answer
+  local status=0
+  answer=$(npm ci --dry-run --json --offline --no-audit --no-fund --ignore-scripts < /dev/null) ||
+    status=$?
+  if [[ $status -eq 0 && $answer == "$INSTALL_COMPLETE" ]]; then
+    echo 'check-linux: install complete: yes'
+    return
+  fi
+  echo 'check-linux: install complete: NO'
+  if [[ $status -ne 0 ]]; then
+    fail 1 'FAILED: npm could not say whether the install is complete' \
+      "(npm ci --dry-run, exit $status); its error is above"
+  fi
+  print_each 'npm would still' "$answer"
+  fail 1 'FAILED: npm ci exited 0, but a dry run of the same install did not answer that nothing' \
+    'is left to add, change or remove (its answer is above; nothing above means npm printed' \
+    'nothing). npm leaves out an optional package it could not download or unpack and reports' \
+    'no error: run the check again'
+}
+
+# The three commands and the proof that the install is whole, inside the run's systemd
+# scope. HOME already points into the run's folder here, so $WORK is not that folder: the
+# run starts the steps in it, and the path below is relative to it.
 run_steps() {
   local cgroup
   cgroup=$(< /proc/self/cgroup)
@@ -375,6 +414,7 @@ run_steps() {
   fi
   cd repo
   run_step npm ci
+  prove_install_complete
   run_step npm run typecheck "${PACKAGES[@]}"
   run_step npm test "${PACKAGES[@]}"
 }
