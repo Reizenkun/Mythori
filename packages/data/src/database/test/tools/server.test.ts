@@ -84,6 +84,9 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
 
 // The test's own limit: a stop that waits for a pg_ctl that never ends must fail it, not hang it.
 const NEVER_ENDING_STOP_TEST_MS = 30_000;
+// pg_ctl counts its wait in sleeps of 100 ms, and on Windows each lasts to the next 15.6 ms tick
+// of the timer: measured, 50 of them took 5,469 ms, so a wait runs up to 1.16 times its seconds.
+const MEASURED_WORST_SLEEP_STRETCH = 1.16;
 
 function busyError(): NodeJS.ErrnoException {
   return Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
@@ -282,8 +285,10 @@ describe('stopServer and a pg_ctl that never ends', () => {
     await expect(stop).rejects.toThrow('was cut off');
     expect(isProcessAlive(server.processId)).toBe(false);
     expect(pgCtl.stops).toHaveLength(2);
+    // Each limit lets pg_ctl's own wait run out first, at its slowest measured stretch.
     for (const pgCtlStop of pgCtl.stops) {
-      expect(pgCtlStop.limitMs).toBeGreaterThan(pgCtlStop.waitSeconds * MS_PER_SECOND);
+      const slowestOwnWaitMs = pgCtlStop.waitSeconds * MS_PER_SECOND * MEASURED_WORST_SLEEP_STRETCH;
+      expect(pgCtlStop.limitMs).toBeGreaterThan(slowestOwnWaitMs);
     }
   });
 });
