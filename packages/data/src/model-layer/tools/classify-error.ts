@@ -1,0 +1,200 @@
+// Sorts every way a model call can go wrong into one class with one reaction.
+// Only `refusal` may move a scene to the restricted model: a malformed or
+// schema-breaking answer is a formatting problem, not a content decision.
+
+import type { Classified } from '../types/classify-error.ts';
+import { namedPerMinute, refusalWaitMs } from './service-gate.ts';
+
+/** Gemini's block reasons, as the API spells them: in lower case «safety» names a parameter as well (`safety_identifier`). */
+const BLOCK_REASONS = /PROHIBITED_CONTENT|SAFETY|BLOCKLIST|SPII/;
+/** Other services' words for a refusal. «Flagged» only of what was sent: an account flagged for review is the user's to settle. */
+const POLICY_WORDS =
+  /content[_ ]policy|content[_-]filter|blockReason|responsible ai|moderation|flagged_input|(?:prompt|input|request|content|message|text|output)s? (?:was|were|has been|have been|is|are) flagged/i;
+
+const isPolicyText = (text: string) => BLOCK_REASONS.test(text) || POLICY_WORDS.test(text);
+
+/** A request longer than the model takes. «Context» alone is no sign: it names a parameter (`context_management`) or a place («not supported in this context»). */
+const CONTEXT_EXCEEDED =
+  /context[_ ]?(?:length|window|limit|size)|maximum context|too long|maximum.*tokens|token limit/i;
+
+/** Classifies a finished response by its finish reason, before looking at the text. */
+export function classifyFinish(
+  finishReason: string | undefined,
+  raw?: string | null,
+): Classified | null {
+  if (finishReason === 'content-filter')
+    return { errorClass: 'refusal', detail: `finish: ${raw ?? finishReason}` };
+  if (raw === 'refusal' || (raw && isPolicyText(raw)))
+    return { errorClass: 'refusal', detail: `finish: ${raw}` };
+  if (finishReason === 'length')
+    return { errorClass: 'truncated', detail: 'output hit the token limit' };
+  return null;
+}
+
+interface ApiErrorLike {
+  statusCode?: number;
+  responseBody?: string;
+  responseHeaders?: Record<string, string>;
+  message?: string;
+  cause?: unknown;
+  name?: string;
+  code?: string;
+  /** What a failed validation looked at. */
+  value?: unknown;
+  /** What a failed parse looked at. */
+  text?: unknown;
+}
+
+type ErrorChain = [ApiErrorLike, ...ApiErrorLike[]];
+
+/** An error and what caused it: the SDK's own says «Invalid JSON response», its cause what came back. */
+function chainOf(error: unknown): ErrorChain {
+  const chain: ApiErrorLike[] = [];
+  for (let e = error; e && typeof e === 'object' && chain.length < 5; e = (e as ApiErrorLike).cause)
+    chain.push(e as ApiErrorLike);
+  const [outer, ...causes] = chain;
+  return outer === undefined ? [{}] : [outer, ...causes];
+}
+
+/** The status inside a response that came with HTTP 200 and an `error` in place of the answer, as gateways pass on a provider's failure. */
+function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
+  for (const e of chain) {
+    const code = (e.value as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+    if (typeof code === 'number') return code;
+  }
+  return undefined;
+}
+
+/**
+ * The service's words: the body of an error answer and each error's message.
+ * An error that could not read an answer holds it (`value`, `text`) and
+ * repeats it in its message, as a body that came with HTTP 200 is the answer
+ * too: the model's own words, which may say «safety» or «flagged» in a line of
+ * the game. Of such an answer only the `error` a gateway put in its place is
+ * the service's.
+ */
+function serviceWords(chain: ErrorChain): string {
+  const outer = chain[0];
+  const words = [outer.statusCode === 200 ? '' : (outer.responseBody ?? '')];
+  for (const e of chain) {
+    const holdsAnswer = e.value !== undefined || e.text !== undefined;
+    if (!holdsAnswer) words.push(e.message ?? '');
+    const embedded = (e.value as { error?: unknown } | null | undefined)?.error;
+    if (embedded !== undefined) words.push(JSON.stringify(embedded));
+  }
+  return words.join(' ');
+}
+
+/** Classifies a thrown error (HTTP failures, network problems). */
+export function classifyThrown(error: unknown): Classified {
+  const chain = chainOf(error);
+  const outer = chain[0];
+  // A failure that came with HTTP 200 has its status inside, if any: 200 itself says nothing.
+  const status = embeddedStatus(chain) ?? (outer.statusCode === 200 ? undefined : outer.statusCode);
+  const body = serviceWords(chain);
+  const isRefusalStatus = !status || status === 400 || status === 403 || status === 451;
+  if (isPolicyText(body) && isRefusalStatus)
+    return { errorClass: 'refusal', detail: body.slice(0, 300) };
+  // Money, not load: retrying cannot help, the user has to act. OpenAI reports
+  // an exhausted quota as 429, so the body decides before the status. A 429
+  // that only points to the billing page is a limit: OpenAI's and Gemini's free
+  // tiers say a payment method there raises it.
+  const saysNoMoney =
+    /insufficient[_ ](?:quota|balance|funds|credits?)|payment required|out of credits/i.test(body);
+  const pointsToBilling = status !== 429 && /billing/i.test(body);
+  const isBilling = status === 402 || saysNoMoney || pointsToBilling;
+  if (isBilling)
+    return {
+      errorClass: 'fatal_config',
+      detail: `billing: ${(outer.message ?? `HTTP ${status}`).slice(0, 200)}`,
+    };
+  if (status === 429) {
+    const said = (outer.responseBody ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return {
+      errorClass: 'rate_limit',
+      detail: said ? `HTTP 429: ${said}` : 'HTTP 429',
+      retryAfterMs: refusalWaitMs(outer.responseHeaders, body),
+      perMinute: namedPerMinute(body),
+    };
+  }
+  if (status === 401 || status === 403)
+    return { errorClass: 'fatal_config', detail: `HTTP ${status}: the key was rejected` };
+  if (status === 404)
+    return { errorClass: 'fatal_config', detail: 'HTTP 404: the model or endpoint does not exist' };
+  if (status === 400 && CONTEXT_EXCEEDED.test(body)) {
+    return { errorClass: 'truncated', detail: 'request exceeds the model context' };
+  }
+  if (status && status >= 500) return { errorClass: 'transient', detail: `HTTP ${status}` };
+  // The connection gave up waiting, as Bun's fetch does after six minutes without
+  // a byte: asking again would wait as long, so it is a timeout like the call's own.
+  if (!status && chain.some((c) => c.name === 'TimeoutError'))
+    return {
+      errorClass: 'timeout',
+      detail: (outer.message ?? 'the connection timed out').slice(0, 300),
+    };
+  if (
+    !status &&
+    /timeout|ECONNRESET|ETIMEDOUT|socket|network|fetch failed|aborted|terminated/i.test(
+      `${outer.name} ${outer.code} ${body}`,
+    )
+  ) {
+    return { errorClass: 'transient', detail: (outer.message ?? 'network error').slice(0, 300) };
+  }
+  if (status === 400) return { errorClass: 'fatal_config', detail: body.slice(0, 300) };
+  if (status === 413)
+    return { errorClass: 'truncated', detail: 'HTTP 413: the request is too large' };
+  // Asked again the same way, a request turned down as it stands is turned down again; 408 and 409 are the 4xx the AI SDK itself retries.
+  const isRequestRefused =
+    status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409;
+  if (isRequestRefused)
+    return { errorClass: 'fatal_config', detail: `HTTP ${status}: ${body.slice(0, 280)}` };
+  return { errorClass: 'transient', detail: (outer.message ?? String(error)).slice(0, 300) };
+}
+
+/**
+ * The request option the service turned down: the processing tier (Flex,
+ * Priority: the model does not offer it, or it has no room right now) or the
+ * reasoning effort the model does not take, Claude's thinking and effort and
+ * Gemini's thinkingConfig included. Only meaningful for a call that set that
+ * option.
+ */
+export function optionRefused(error: unknown): 'tier' | 'reasoning' | null {
+  const e = (error ?? {}) as ApiErrorLike;
+  const status = e.statusCode;
+  const body = `${e.responseBody ?? ''} ${e.message ?? ''}`;
+  if (status === 429)
+    return /flex|service[_ ]tier|resource unavailable/i.test(body) ? 'tier' : null;
+  // A key, an account or a model turned down (401, 403, 404) is turned down
+  // without the option too, and a request too long may count its reasoning tokens.
+  const isRequestRefused = status === 400 || status === 422;
+  if (!isRequestRefused || CONTEXT_EXCEEDED.test(body)) return null;
+  if (/service[_ ]tier|flex/i.test(body)) return 'tier';
+  return /reasoning|thinking|effort/i.test(body) ? 'reasoning' : null;
+}
+
+/** Parses model text that should be JSON and tells invalid JSON from a schema mismatch. */
+export function parseStructured<T>(
+  text: string,
+  schema: {
+    safeParse(
+      v: unknown,
+    ):
+      | { success: true; data: T }
+      | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
+  },
+): { ok: true; data: T } | { ok: false; classified: Classified } {
+  const json = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return { ok: false, classified: { errorClass: 'invalid_json', detail: json.slice(0, 200) } };
+  }
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return { ok: true, data: parsed.data };
+  const detail = parsed.error.issues
+    .slice(0, 10)
+    .map((i) => `${i.path.map(String).join('.')}: ${i.message}`)
+    .join('; ');
+  return { ok: false, classified: { errorClass: 'schema_violation', detail } };
+}

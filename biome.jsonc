@@ -29,7 +29,9 @@
         "!packages/{data,machine}/src/*/types/**",
         "!apps/web/src/lib/types/**",
         "!apps/web/src/routes/**/types/**",
-        "apps/web/src/routes/**/{components,tools,types,test}/**/types/**"
+        "apps/web/src/routes/**/{components,tools,types,test}/**/types/**",
+        "!packages/shared/src/schemas/api.ts",
+        "!packages/shared/src/schemas/translation.ts"
       ]
     },
     { "path": "./tools/lint/plugins/type-reexport.grit", "includes": ["**"] }
@@ -73,6 +75,11 @@
           "complexity": { "noExcessiveLinesPerFunction": "off", "useMaxParams": "off" }
         }
       }
+    },
+    {
+      // A test file moved in over the file limit; it leaves this entry when it is split.
+      "includes": ["packages/data/src/model-layer/test/tools/model-list.test.ts"],
+      "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
     }
   ]
 }
