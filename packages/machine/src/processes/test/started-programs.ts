@@ -1,6 +1,6 @@
 import { startProgram } from '../tools/start-program.ts';
+import { stopTree } from '../tools/stop-tree.ts';
 import type { StartedProgram } from '../types/processes.ts';
-import { exitCode } from './program-output.ts';
 
 const startedPrograms: StartedProgram[] = [];
 
@@ -19,14 +19,9 @@ export function startIdleProgram(): Promise<StartedProgram> {
   return startForTest(process.execPath, ['-e', 'setTimeout(() => {}, 30_000)']);
 }
 
-/** For afterEach: stops every program the test started that has not ended. */
+/** For afterEach: stops every program the test started, with every process it started. */
 export async function stopStartedPrograms(): Promise<void> {
   for (const program of startedPrograms.splice(0)) {
-    const hasEnded = program.child.exitCode !== null || program.child.signalCode !== null;
-    if (hasEnded) {
-      continue;
-    }
-    process.kill(program.processId, 'SIGKILL');
-    await exitCode(program.child);
+    await stopTree(program);
   }
 }
