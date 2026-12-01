@@ -15,6 +15,8 @@ tauri = { version = "=2.12.7", features = [] }
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 getrandom = "=0.4.3"
+dunce = "=1.0.5"
+serde_json = "=1.0.154"
 # The published version accepts a connection from any web page; this commit refuses a browser's
 # handshake. The line goes back to crates.io with the first release that holds the check.
 tauri-plugin-mcp-bridge = { git = "https://github.com/hypothesi/mcp-server-tauri", rev = "519313fc669437fa01dc6f7466a312e8f94b418d", optional = true }
