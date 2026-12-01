@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { parseStructured } from '../../tools/classify-error.ts';
+import { classifyThrown, optionRefused, parseStructured } from '../../tools/classify-error.ts';
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
 
 describe('a fence around an answer', () => {
@@ -81,5 +81,68 @@ describe('a fence around an answer', () => {
     expect(read(`${fence}json\n{"a":"one"}\n${fence}`)).toMatchObject({
       errorClass: 'schema_violation',
     });
+  });
+});
+
+describe('the words of a request longer than the model takes', () => {
+  const http = (statusCode: number, responseBody: string) => ({
+    statusCode,
+    responseBody,
+    message: '',
+  });
+
+  // «maximum», then anything up to «tokens» on the same line, began again at
+  // every «maximum» and read the rest of the line from each: a body of 40,000
+  // of them took 4.7 seconds to class, and as long to tell a refused option.
+  const hostile = [
+    ['«maximum» over and over', 'maximum '.repeat(40_000)],
+    ['«maximum» on line after line', 'maximum\n'.repeat(40_000)],
+    ['«maximum tok» over and over', 'maximum tok'.repeat(40_000)],
+    ['«tokens» over and over', 'tokens '.repeat(40_000)],
+  ];
+
+  test.each(hostile)('%s: classed in time, as a request turned down', (_, body) => {
+    let errorClass: string | undefined;
+    const took = elapsedMs(() => {
+      errorClass = classifyThrown(http(400, body)).errorClass;
+    });
+    expect(took).toBeLessThan(HOSTILE_LIMIT_MS);
+    expect(errorClass).toBe('fatal_config');
+  });
+
+  test.each(hostile)('%s: read in time, and no option refused', (_, body) => {
+    let refused: ReturnType<typeof optionRefused> | undefined;
+    const took = elapsedMs(() => {
+      refused = optionRefused(http(400, body));
+    });
+    expect(took).toBeLessThan(HOSTILE_LIMIT_MS);
+    expect(refused).toBeNull();
+  });
+
+  test.each([
+    'maximum context length is 128000 tokens',
+    "This model's maximum prompt length is 4096 tokens",
+    'max_tokens is above the maximum number of output tokens',
+    'MAXIMUM NUMBER OF TOKENS EXCEEDED',
+    'maximumtokens',
+    'the maximum is 4096 tokens\nplease shorten',
+    'first maximum, second maximum, then tokens',
+    'tokens, maximum, tokens',
+  ])('%j is a request too long, and no refused option', (body) => {
+    expect(classifyThrown(http(400, body)).errorClass).toBe('truncated');
+    expect(optionRefused(http(400, `${body} reasoning`))).toBeNull();
+  });
+
+  test.each([
+    'maximum\nallowed tokens',
+    'maximum\r\nallowed tokens',
+    'tokens above the maximum',
+    'maximum of 4096 token',
+    'at most 4096 tokens',
+    'the maximum reasoning effort is high',
+    'reasoning tokens: the maximum is 100',
+  ])('%j is no request too long', (body) => {
+    expect(classifyThrown(http(400, body)).errorClass).toBe('fatal_config');
+    expect(optionRefused(http(400, `${body} reasoning`))).toBe('reasoning');
   });
 });

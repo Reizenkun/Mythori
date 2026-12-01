@@ -13,9 +13,26 @@ const POLICY_WORDS =
 
 const isPolicyText = (text: string) => BLOCK_REASONS.test(text) || POLICY_WORDS.test(text);
 
+const CONTEXT_WORDS =
+  /context[_ ]?(?:length|window|limit|size)|maximum context|too long|token limit/i;
+
+/**
+ * «maximum», then «tokens» further on the same line. Each line is looked at
+ * once, from its first «maximum» on: one pattern for both words began again at
+ * every «maximum» and read the rest of the line from each, and a body of
+ * 40,000 of them took 4.7 seconds.
+ */
+function saysMaximumTokens(text: string): boolean {
+  for (const [fromMaximum] of text.matchAll(/maximum.*/gi)) {
+    if (/tokens/i.test(fromMaximum)) return true;
+  }
+  return false;
+}
+
 /** A request longer than the model takes. «Context» alone is no sign: it names a parameter (`context_management`) or a place («not supported in this context»). */
-const CONTEXT_EXCEEDED =
-  /context[_ ]?(?:length|window|limit|size)|maximum context|too long|maximum.*tokens|token limit/i;
+function isContextExceeded(text: string): boolean {
+  return CONTEXT_WORDS.test(text) || saysMaximumTokens(text);
+}
 
 /** Classifies a finished response by its finish reason, before looking at the text. */
 export function classifyFinish(
@@ -121,7 +138,7 @@ export function classifyThrown(error: unknown): Classified {
     return { errorClass: 'fatal_config', detail: `HTTP ${status}: the key was rejected` };
   if (status === 404)
     return { errorClass: 'fatal_config', detail: 'HTTP 404: the model or endpoint does not exist' };
-  if (status === 400 && CONTEXT_EXCEEDED.test(body)) {
+  if (status === 400 && isContextExceeded(body)) {
     return { errorClass: 'truncated', detail: 'request exceeds the model context' };
   }
   if (status && status >= 500) return { errorClass: 'transient', detail: `HTTP ${status}` };
@@ -167,7 +184,7 @@ export function optionRefused(error: unknown): 'tier' | 'reasoning' | null {
   // A key, an account or a model turned down (401, 403, 404) is turned down
   // without the option too, and a request too long may count its reasoning tokens.
   const isRequestRefused = status === 400 || status === 422;
-  if (!isRequestRefused || CONTEXT_EXCEEDED.test(body)) return null;
+  if (!isRequestRefused || isContextExceeded(body)) return null;
   if (/service[_ ]tier|flex/i.test(body)) return 'tier';
   return /reasoning|thinking|effort/i.test(body) ? 'reasoning' : null;
 }
