@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runProgram } from '../run-program.ts';
+import { runProgram, windowsSystemProgram } from '../run-program.ts';
 
 const OWNER_ONLY_FOLDER_MODE = 0o700;
 const OWNER_ONLY_FILE_MODE = 0o600;
@@ -18,11 +18,7 @@ const AUDIT_PREFIX = 'S:';
 const ENTRY_FIELDS = 6;
 
 function icaclsPath(): string {
-  const systemRoot = process.env.SystemRoot;
-  if (systemRoot === undefined) {
-    throw new Error('SystemRoot is not set, so icacls cannot be found');
-  }
-  return join(systemRoot, 'System32', 'icacls.exe');
+  return windowsSystemProgram('icacls.exe');
 }
 
 function isOwnerOnlyEntry(entry: string): boolean {

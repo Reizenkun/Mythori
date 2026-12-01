@@ -69,6 +69,7 @@ function failingReads(shouldFail: (read: number) => boolean): PostmasterReadPaus
 
 // Long enough for the exit of a killed process to reach the tool's listeners.
 const EXIT_NOTICE_MS = 100;
+const MS_PER_SECOND = 1000;
 
 let programs: PostgresPrograms;
 let clusterFolder: string;
@@ -184,7 +185,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
 
   test('a killed server cannot be stopped, and a new start does not take its file for ready', async () => {
     const killed = await start();
-    await killTree(killed.processId);
+    await killTree(killed.processId, killed.spawnedAtSeconds * MS_PER_SECOND);
     await expect(killed.exited).resolves.toBeUndefined();
     await expect(stopServer(programs, killed)).rejects.toThrow('had already exited');
 
@@ -197,7 +198,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
   });
 
   test('a server that ends while its lock file is read is not taken for ready', async () => {
-    const spawnedAtSeconds = Math.floor(Date.now() / 1000);
+    const spawnedAtSeconds = Math.floor(Date.now() / MS_PER_SECOND);
     let killedProcessId: number | null = null;
     postmasterRead.pause = async (text) => {
       const file = parsePostmasterFile(text);
@@ -207,7 +208,8 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       }
       postmasterRead.pause = null;
       killedProcessId = file.processId;
-      await killTree(file.processId);
+      // The server this test is starting: spawned no earlier than the second noted before.
+      await killTree(file.processId, spawnedAtSeconds * MS_PER_SECOND);
       await delay(EXIT_NOTICE_MS);
       return undefined;
     };

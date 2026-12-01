@@ -11,7 +11,7 @@ import type {
   ServerStart,
 } from '../types/database.ts';
 import { findFreePort } from './free-port.ts';
-import { KILL_DEADLINE_MS, killTree } from './kill-tree.ts';
+import { KILL_DEADLINE_MS, killTree, plainWholeNumber } from './kill-tree.ts';
 import { exitError, runProgram, startError } from './run-program.ts';
 
 /** How much of PostgreSQL's last output a failed start keeps for its error. */
@@ -85,17 +85,6 @@ interface ServerProcess {
   tail(): string;
   /** When the server last printed, by performance.now(); the spawn counts as its first output. */
   lastOutputAt(): number;
-}
-
-/** A line that holds a whole number written plainly, or null. */
-function plainWholeNumber(line: string | undefined): number | null {
-  const trimmed = (line ?? '').trim();
-  const value = Number(trimmed);
-  const isPlainNumber = String(value) === trimmed;
-  if (!isPlainNumber || !Number.isInteger(value)) {
-    return null;
-  }
-  return value;
 }
 
 /** What postmaster.pid says, or null when its first line is not a process id. */
@@ -199,6 +188,7 @@ function runningServer(
     processId,
     port: start.port,
     clusterFolder: start.clusterFolder,
+    spawnedAtSeconds: server.spawnedAtSeconds,
     exited: server.exited,
     isRunning: server.isRunning,
   };
@@ -373,7 +363,7 @@ async function bringDown(programs: PostgresPrograms, server: RunningServer): Pro
   if (!server.isRunning()) {
     return { ending: ENDED_ON_ITS_OWN, reason };
   }
-  await killTree(server.processId);
+  await killTree(server.processId, server.spawnedAtSeconds * MS_PER_SECOND);
   await server.exited;
   return { ending: 'was killed', reason };
 }

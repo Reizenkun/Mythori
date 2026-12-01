@@ -12,6 +12,13 @@ export interface DatabasePlaces {
   passwordFile: string;
 }
 
+/** One process in the system's process table: its id, its parent's id and its creation in Unix milliseconds. */
+export interface ProcessRow {
+  id: number;
+  parent: number;
+  createdMs: number;
+}
+
 /** Receives what PostgreSQL prints, in pieces as they arrive: a piece may hold several lines or part of one. */
 export type LogSink = (text: string) => void;
 
@@ -40,6 +47,8 @@ export interface RunningServer {
   processId: number;
   port: number;
   clusterFolder: string;
+  /** The second the server's process was spawned, by this process's clock. */
+  spawnedAtSeconds: number;
   /** Resolves when the server's process has ended, however it ended. */
   exited: Promise<void>;
   isRunning(): boolean;

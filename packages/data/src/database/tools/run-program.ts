@@ -1,8 +1,17 @@
 import { spawn } from 'node:child_process';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 
 /** How many lines of a failed program's output its error carries: the reason is at the end. */
 export const REASON_LINES = 10;
+
+/** The path of a program that lies under System32; an error when SystemRoot is not set. */
+export function windowsSystemProgram(relativePath: string): string {
+  const systemRoot = process.env.SystemRoot;
+  if (systemRoot === undefined) {
+    throw new Error(`SystemRoot is not set, so ${relativePath} cannot be found`);
+  }
+  return join(systemRoot, 'System32', relativePath);
+}
 
 /** The last non-blank lines of a program's output, without carriage returns. */
 export function lastLines(text: string): string {
