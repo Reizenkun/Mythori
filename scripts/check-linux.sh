@@ -17,7 +17,6 @@ readonly INSTALL_STEP_SECONDS=600
 readonly INSTALL_STOP_SECONDS=10
 readonly PGDG_SOURCE=/etc/apt/sources.list.d/pgdg.sources
 readonly PGDG_SETUP=/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
-readonly CLUSTER_CONFIG=/etc/postgresql-common/createcluster.conf
 readonly CLUSTER_SETTING='create_main_cluster = false'
 readonly CLUSTER_DROP_IN=/etc/postgresql-common/createcluster.d/mythori-check.conf
 readonly APT_OPTIONS=(-y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
@@ -121,7 +120,7 @@ run_as_root() {
   sudo -n systemd-run --wait --pipe --collect --expand-environment=no \
     --unit="$INSTALL_UNIT" \
     -p RuntimeMaxSec="$INSTALL_STEP_SECONDS" -p TimeoutStopSec="$INSTALL_STOP_SECONDS" \
-    -E DEBIAN_FRONTEND=noninteractive -E UCF_FORCE_CONFFOLD=1 \
+    -E DEBIAN_FRONTEND=noninteractive \
     -- "$@" < /dev/null || status=$?
   state=$(install_unit_state) || true
   if [[ $state != inactive ]]; then
@@ -174,22 +173,6 @@ write_cluster_drop_in() {
   distribution_changes+=("wrote $CLUSTER_DROP_IN: $CLUSTER_SETTING")
 }
 
-# The first version of this install appended the setting to the package's own config
-# file; a locally edited config makes the package ask on every upgrade.
-undo_cluster_config_edit() {
-  local last_line line_count
-  if [[ ! -f $CLUSTER_CONFIG ]]; then
-    return
-  fi
-  last_line=$(tail -n 1 "$CLUSTER_CONFIG")
-  if [[ $last_line != "$CLUSTER_SETTING" ]]; then
-    return
-  fi
-  line_count=$(wc -l < "$CLUSTER_CONFIG")
-  run_as_root sed -i "${line_count}d" "$CLUSTER_CONFIG"
-  distribution_changes+=("removed the line '$CLUSTER_SETTING' from $CLUSTER_CONFIG")
-}
-
 add_pgdg_source() {
   if [[ ! -x $PGDG_SETUP ]]; then
     run_as_root apt-get update
@@ -212,7 +195,6 @@ install_postgres() {
   echo "check-linux: installing PostgreSQL $POSTGRES_MAJOR from apt.postgresql.org"
   packages_before=$(installed_packages) || fail 1 'dpkg-query could not list the installed packages'
   write_cluster_drop_in
-  undo_cluster_config_edit
   run_as_root dpkg --force-confdef --force-confold --configure -a
   add_pgdg_source
   run_as_root apt-get install "${APT_OPTIONS[@]}" "postgresql-$POSTGRES_MAJOR"
