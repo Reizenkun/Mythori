@@ -1,0 +1,279 @@
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { getModelCapabilities } from '@ai-sdk/anthropic/internal';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createOpenAI } from '@ai-sdk/openai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import type { ReasoningEffort } from '@mythori/shared/schemas/api.ts';
+import type { ModelThinking } from '../types/model-list.ts';
+import type {
+  CallParams,
+  OptionValue,
+  ProviderConfig,
+  ProviderKind,
+  ProviderOptions,
+} from '../types/provider-factory.ts';
+import { gateModel } from './service-gate.ts';
+
+/**
+ * OpenAI-compatible endpoints get only `response_format: json_object` from the
+ * AI SDK, without the schema, and models then invent their own shape. For
+ * them the schema goes into the system prompt instead.
+ */
+export function defaultStructuredMode(
+  provider: Pick<ProviderConfig, 'kind' | 'structuredMode'>,
+): 'native' | 'prompt' {
+  if (provider.structuredMode) return provider.structuredMode;
+  return provider.kind === 'openai-compatible' || provider.kind === 'openrouter'
+    ? 'prompt'
+    : 'native';
+}
+
+export const DEFAULT_BASE_URLS: Record<ProviderKind, string | null> = {
+  anthropic: 'https://api.anthropic.com/v1',
+  openai: 'https://api.openai.com/v1',
+  google: 'https://generativelanguage.googleapis.com/v1beta',
+  openrouter: 'https://openrouter.ai/api/v1',
+  'openai-compatible': null,
+  'github-copilot': null,
+};
+
+/** Builds an AI SDK language model for one provider entry and model id. `fetch` is for tests. */
+export function createLanguageModel(
+  provider: ProviderConfig,
+  modelId: string,
+  fetch?: typeof globalThis.fetch,
+) {
+  const baseURL = provider.baseUrl || DEFAULT_BASE_URLS[provider.kind] || undefined;
+  const model = modelOf(provider, modelId, baseURL, fetch);
+  // A service's limit is the account's: every model on the same address and key shares one gate.
+  gateModel(model, `${provider.kind}|${baseURL ?? ''}|${provider.apiKey ?? ''}`);
+  return model;
+}
+
+function modelOf(
+  provider: ProviderConfig,
+  modelId: string,
+  baseURL: string | undefined,
+  fetch?: typeof globalThis.fetch,
+) {
+  const apiKey = provider.apiKey ?? undefined;
+  const headers = provider.headers;
+  switch (provider.kind) {
+    case 'anthropic':
+      return createAnthropic({ apiKey, baseURL, headers, fetch })(modelId);
+    case 'openai':
+      return createOpenAI({ apiKey, baseURL, headers, fetch })(modelId);
+    case 'google':
+      return createGoogleGenerativeAI({ apiKey, baseURL, headers, fetch })(modelId);
+    case 'openrouter':
+    case 'openai-compatible':
+      if (!baseURL) throw new Error(`Provider "${provider.name}" needs a base URL`);
+      // A fixed internal name: it is also the providerOptions key that carries
+      // extra body fields such as service_tier.
+      return createOpenAICompatible({
+        name: COMPATIBLE_NAME,
+        baseURL,
+        apiKey,
+        headers,
+        includeUsage: true,
+        fetch,
+      })(modelId);
+    case 'github-copilot':
+      // The Copilot subscription runs only the extraction agent, through the Copilot SDK.
+      throw new Error(
+        `Provider "${provider.name}" (GitHub Copilot) can only run the extraction agent`,
+      );
+  }
+}
+
+const COMPATIBLE_NAME = 'vn';
+
+const OPTION_FIELDS = {
+  tier: new Set(['serviceTier', 'service_tier']),
+  reasoning: new Set([
+    'reasoningEffort',
+    'reasoning_effort',
+    'thinking',
+    'effort',
+    'thinkingConfig',
+  ]),
+};
+
+/** The same providerOptions without one option (the tier or how much the model thinks); the very same object when they do not set it. */
+export function withoutOption<T extends ProviderOptions | undefined>(
+  options: T,
+  option: keyof typeof OPTION_FIELDS,
+): T | undefined {
+  const fields = OPTION_FIELDS[option];
+  if (!options || !Object.values(options).some((o) => Object.keys(o).some((f) => fields.has(f))))
+    return options;
+  const kept = Object.entries(options)
+    .map(
+      ([provider, o]) =>
+        [provider, Object.fromEntries(Object.entries(o).filter(([f]) => !fields.has(f)))] as const,
+    )
+    .filter(([, o]) => Object.keys(o).length > 0);
+  return kept.length ? (Object.fromEntries(kept) as T) : undefined;
+}
+
+/**
+ * What each level asks of a Claude or a Gemini model; «none» is below.
+ *
+ * `level` is Claude's effort (Claude 4.6 and later think adaptively, and take
+ * no budget on Opus 4.7 and later) and Gemini's thinkingLevel (Gemini 3 and
+ * later). Claude has no effort below low. Gemini's least level differs by
+ * model (minimal on Gemini 3 Flash, low on the Pro models), and a level a
+ * model refuses goes out again with no thinkingConfig, at the model's own
+ * default, the most on Gemini 3 Pro: so low, which every Gemini 3 model
+ * takes, is the least sent. Gemini 3 Pro refuses medium the same way.
+ *
+ * `budget`, in tokens, is for a model that thinks on a budget (Claude 4.5
+ * and older, Gemini 2.5): what the cost estimate counts the level to think a
+ * line (10, 40, 120, 300 tokens) over the
+ * 40 lines of a translation chunk, so the estimate never counts less than
+ * such a model may think; minimal rises to 1024, the least Anthropic takes.
+ * The budget counts against the output limit on both APIs, so the request's
+ * limit grows by it and the answer keeps the step's: the Anthropic SDK adds
+ * it to max_tokens itself, thinkingRoom does it for Gemini, and gives a
+ * model that thinks by a level the same room.
+ */
+const THINKING: Record<
+  Exclude<ReasoningEffort, 'none'>,
+  { level: 'low' | 'medium' | 'high'; budget: number }
+> = {
+  minimal: { level: 'low', budget: 1024 },
+  low: { level: 'low', budget: 1600 },
+  medium: { level: 'medium', budget: 4800 },
+  high: { level: 'high', budget: 12_000 },
+};
+
+/**
+ * How a Claude model thinks by the AI SDK's table of ids (getModelCapabilities),
+ * for a model the service's list says nothing of: an id the table does not
+ * know as Claude's is taken to think on a budget, and the efforts are the
+ * levels THINKING sends.
+ */
+function tableThinking(modelId: string): ModelThinking {
+  const model = getModelCapabilities(modelId);
+  return {
+    adaptive: model.supportsAdaptiveThinking,
+    enabled: !model.supportsAdaptiveThinking,
+    disabled: !model.rejectsThinkingDisabled,
+    betweenTools: model.supportsBetweenToolsThinking,
+    efforts: ['low', 'medium', 'high'],
+  };
+}
+
+/**
+ * Thinking off as the model takes it: `disabled`, else `between_tools`
+ * (Sonnet 5.5). A model that takes neither always thinks (Opus 5.5, Fable),
+ * so it gets the least effort it takes instead.
+ */
+function thinkingOff(model: ModelThinking): Record<string, OptionValue> {
+  if (model.disabled) return { thinking: { type: 'disabled' } };
+  if (model.betweenTools) return { thinking: { type: 'between_tools' } };
+  const leastEffort =
+    ['low', 'medium', 'high'].find((effort) => model.efforts.includes(effort)) ?? 'low';
+  return { effort: leastEffort };
+}
+
+/**
+ * Claude's thinking: adaptive with the effort, or on a budget, as the
+ * service's list says the model takes it (`listed`), else as the SDK's table
+ * knows it. «none», and a model that cannot think, turn thinking off. While
+ * thinking, the SDK leaves the step's temperature out, as the API asks.
+ */
+function claudeThinking(
+  modelId: string,
+  reasoning: ReasoningEffort,
+  listed: ModelThinking | null | undefined,
+): Record<string, OptionValue> {
+  const model = listed ?? tableThinking(modelId);
+  const canThink = model.adaptive || model.enabled;
+  if (reasoning === 'none' || !canThink) return thinkingOff(model);
+  const { level, budget } = THINKING[reasoning];
+  if (model.adaptive) return { thinking: { type: 'adaptive' }, effort: level };
+  return { thinking: { type: 'enabled', budgetTokens: budget } };
+}
+
+/**
+ * Gemini's thinkingConfig: a budget for Gemini 2.5 (the SDK's docs: Gemini 3
+ * and later take a level instead), where 0 turns thinking off on the models
+ * that allow it; Gemini 3 and later cannot stop thinking, so «none» is their
+ * least level.
+ */
+function geminiThinking(modelId: string, reasoning: ReasoningEffort): Record<string, OptionValue> {
+  const isOnBudget = /(^|[/.])gemini-2(?:[.-]|$)/i.test(modelId);
+  const asked = reasoning === 'none' ? null : THINKING[reasoning];
+  if (isOnBudget) return { thinkingConfig: { thinkingBudget: asked?.budget ?? 0 } };
+  return { thinkingConfig: { thinkingLevel: asked?.level ?? THINKING.minimal.level } };
+}
+
+/** The largest budget among the levels sent as `level`: minimal and low both go out as low. */
+function levelRoom(level: OptionValue | undefined): number {
+  const budgets = Object.values(THINKING)
+    .filter((thinking) => thinking.level === level)
+    .map((thinking) => thinking.budget);
+  return Math.max(0, ...budgets);
+}
+
+/**
+ * The tokens a call's output limit grows by for the model's thinking, so the
+ * answer keeps the step's own limit; 0 when the options set no thinking.
+ * Gemini's budget is that room; the Anthropic SDK adds Claude's budget to
+ * max_tokens itself. A model that thinks by a level (Claude's effort,
+ * Gemini's thinkingLevel) is sent no budget, yet its thinking counts against
+ * the limit all the same, so it gets the level's budget (THINKING) as room:
+ * without it claude-haiku-5-5 at high spent the step's 8000 tokens on 5 of 9
+ * real 40-line chunks and gave no answer, and at medium came within 900
+ * tokens of the limit (measured 2026-11-12). OpenAI's max_output_tokens
+ * counts the reasoning too (its reasoning guide): an effort gets its level's
+ * budget. An OpenAI-compatible service gets none: whether its max_tokens
+ * counts the thinking is the service's own, and no document settles it for
+ * them all (OpenRouter's does).
+ */
+export function thinkingRoom(options: ProviderOptions | undefined): number {
+  const effort = options?.anthropic?.effort;
+  if (effort !== undefined) return levelRoom(effort);
+  const reasoning = options?.openai?.reasoningEffort;
+  const isOpenAiLevel = typeof reasoning === 'string' && reasoning in THINKING;
+  if (isOpenAiLevel) return THINKING[reasoning as keyof typeof THINKING].budget;
+  const config = options?.google?.thinkingConfig;
+  if (typeof config !== 'object') return 0;
+  if (typeof config.thinkingBudget === 'number') return config.thinkingBudget;
+  return levelRoom(config.thinkingLevel);
+}
+
+/** providerOptions for one call of `modelId`, in the shape each AI SDK provider expects. */
+export function providerOptionsFor(
+  provider: Pick<ProviderConfig, 'kind'>,
+  modelId: string,
+  params: CallParams,
+): ProviderOptions | undefined {
+  const tier = params.serviceTier && params.serviceTier !== 'default' ? params.serviceTier : null;
+  const effort = params.reasoning ?? null;
+  if (!tier && !effort) return undefined;
+  switch (provider.kind) {
+    case 'openai':
+      return {
+        openai: { ...(tier && { serviceTier: tier }), ...(effort && { reasoningEffort: effort }) },
+      };
+    case 'openrouter':
+    case 'openai-compatible':
+      // Unknown fields go into the body as written; the effort is the SDK's own
+      // option, which it sends as reasoning_effort (a raw field would be overwritten).
+      return {
+        [COMPATIBLE_NAME]: {
+          ...(tier && { service_tier: tier }),
+          ...(effort && { reasoningEffort: effort }),
+        },
+      };
+    // Anthropic and Google take no tier.
+    case 'anthropic':
+      return effort ? { anthropic: claudeThinking(modelId, effort, params.thinking) } : undefined;
+    case 'google':
+      return effort ? { google: geminiThinking(modelId, effort) } : undefined;
+    case 'github-copilot':
+      return undefined;
+  }
+}
