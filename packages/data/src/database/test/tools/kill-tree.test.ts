@@ -70,39 +70,65 @@ function endSurvivor(processId: number): void {
 afterEach(removeTemporaryDataFolders);
 
 const ROOT = 100;
-const ROOT_STARTED_MS = 1_700_000_000_000;
-const ROOT_GONE_MS = ROOT_STARTED_MS + 5_000;
-// Far outside the root's life, whatever the slop the tool allows around it.
-const LONG_BEFORE_MS = ROOT_STARTED_MS - 60_000;
-const LONG_AFTER_MS = ROOT_GONE_MS + 60_000;
+const CHILD = 200;
+const GRANDCHILD = 300;
+const MINUTE_MS = 60_000;
+const ROOT_CREATED_MS = 1_700_000_000_000;
+const ROOT_GONE_MS = ROOT_CREATED_MS + 60 * MINUTE_MS;
 
-function treeOf(rows: ProcessRow[]): number[] {
-  return descendantsIn(rows, ROOT, ROOT_STARTED_MS, ROOT_GONE_MS);
+function child(createdAfterRootMs: number): ProcessRow {
+  return { id: CHILD, parent: ROOT, createdMs: ROOT_CREATED_MS + createdAfterRootMs };
 }
 
+function grandchild(createdAfterRootMs: number): ProcessRow {
+  return { id: GRANDCHILD, parent: CHILD, createdMs: ROOT_CREATED_MS + createdAfterRootMs };
+}
+
+const AFTER_GONE_MS = ROOT_GONE_MS - ROOT_CREATED_MS;
+
 describe('descendantsIn', () => {
-  test('takes a child and its own child', () => {
-    const rows = [
-      { id: 200, parent: ROOT, createdMs: ROOT_STARTED_MS + 10 },
-      { id: 300, parent: 200, createdMs: ROOT_STARTED_MS + 20 },
-    ];
-    expect(treeOf(rows)).toEqual([200, 300]);
-  });
-
-  test('does not take a process with the root as parent created before the root started', () => {
-    expect(treeOf([{ id: 200, parent: ROOT, createdMs: LONG_BEFORE_MS }])).toEqual([]);
-  });
-
-  test('does not take a process created after the root was seen gone', () => {
-    expect(treeOf([{ id: 200, parent: ROOT, createdMs: LONG_AFTER_MS }])).toEqual([]);
-  });
-
-  test('ends its walk at a process that is its own parent or has none', () => {
-    const rows = [
-      { id: 400, parent: 400, createdMs: ROOT_STARTED_MS + 10 },
-      { id: 500, parent: 0, createdMs: ROOT_STARTED_MS + 10 },
-    ];
-    expect(treeOf(rows)).toEqual([]);
+  test.each<[string, ProcessRow[], number[]]>([
+    ['a child and its own child', [child(10), grandchild(20)], [CHILD, GRANDCHILD]],
+    ['a child created a minute before the root', [child(-MINUTE_MS)], []],
+    ['a child created 1.5 s before the root', [child(-1_500)], []],
+    ['a child created 1 ms before the root', [child(-1)], []],
+    ["a child created in the root's own millisecond", [child(0)], [CHILD]],
+    ['a child created 100 ms after the root was seen gone', [child(AFTER_GONE_MS + 100)], [CHILD]],
+    [
+      'a child created a minute after the root was seen gone',
+      [child(AFTER_GONE_MS + MINUTE_MS)],
+      [],
+    ],
+    [
+      'a child 30 min in, and a row naming it as parent created 10 min in',
+      [child(30 * MINUTE_MS), grandchild(10 * MINUTE_MS)],
+      [CHILD],
+    ],
+    [
+      'a grandchild created after the root was gone, its parent still in the table',
+      [child(10), grandchild(AFTER_GONE_MS + MINUTE_MS)],
+      [CHILD, GRANDCHILD],
+    ],
+    ["the grandchild's row before the child's", [grandchild(20), child(10)], [CHILD, GRANDCHILD]],
+    [
+      'a process that is its own parent, and one with none',
+      [
+        { id: 400, parent: 400, createdMs: ROOT_CREATED_MS + 10 },
+        { id: 500, parent: 0, createdMs: ROOT_CREATED_MS + 10 },
+      ],
+      [],
+    ],
+    [
+      'two processes that name each other as parent',
+      [
+        { id: 600, parent: 700, createdMs: ROOT_CREATED_MS + 10 },
+        { id: 700, parent: 600, createdMs: ROOT_CREATED_MS + 10 },
+      ],
+      [],
+    ],
+    ["a row with the root's own id", [{ id: ROOT, parent: ROOT, createdMs: ROOT_CREATED_MS }], []],
+  ])('%s', (_name, rows, expected) => {
+    expect(descendantsIn(rows, ROOT, ROOT_CREATED_MS, ROOT_GONE_MS)).toEqual(expected);
   });
 });
 

@@ -185,7 +185,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
 
   test('a killed server cannot be stopped, and a new start does not take its file for ready', async () => {
     const killed = await start();
-    await killTree(killed.processId, killed.spawnedAtSeconds * MS_PER_SECOND);
+    await killTree(killed.processId, killed.spawnedAtMs);
     await expect(killed.exited).resolves.toBeUndefined();
     await expect(stopServer(programs, killed)).rejects.toThrow('had already exited');
 
@@ -198,7 +198,8 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
   });
 
   test('a server that ends while its lock file is read is not taken for ready', async () => {
-    const spawnedAtSeconds = Math.floor(Date.now() / MS_PER_SECOND);
+    const startedAtMs = Date.now();
+    const spawnedAtSeconds = Math.floor(startedAtMs / MS_PER_SECOND);
     let killedProcessId: number | null = null;
     postmasterRead.pause = async (text) => {
       const file = parsePostmasterFile(text);
@@ -208,8 +209,8 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       }
       postmasterRead.pause = null;
       killedProcessId = file.processId;
-      // The server this test is starting: spawned no earlier than the second noted before.
-      await killTree(file.processId, spawnedAtSeconds * MS_PER_SECOND);
+      // The server this test is starting: spawned no earlier than the moment noted before.
+      await killTree(file.processId, startedAtMs);
       await delay(EXIT_NOTICE_MS);
       return undefined;
     };

@@ -40,10 +40,21 @@ export function exitError(program: string, ending: string, output: string): Erro
   return new Error(`${name} ${ending}:\n${reason}`);
 }
 
-/** Runs a program to its end; resolves with its output, rejects with the reason it failed. */
-export function runProgram(program: string, args: readonly string[]): Promise<string> {
+/**
+ * Runs a program to its end; resolves with its output, rejects with the reason it failed. With
+ * a limit, a program still running after it is stopped and rejects as any stopped program does.
+ */
+export function runProgram(
+  program: string,
+  args: readonly string[],
+  timeoutMs?: number,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(program, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      timeout: timeoutMs,
+    });
     let output = '';
     const collect = (chunk: string): void => {
       output += chunk;

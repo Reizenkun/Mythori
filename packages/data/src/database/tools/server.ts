@@ -76,7 +76,8 @@ interface ServerStop {
 /** A spawned server before it is ready: its process, how it ended, if it did, and its output. */
 interface ServerProcess {
   child: ChildProcessByStdio<null, Readable, Readable>;
-  spawnedAtSeconds: number;
+  /** Date.now() just before the spawn. */
+  spawnedAtMs: number;
   exited: Promise<void>;
   outputsEnded: Promise<void>;
   isRunning(): boolean;
@@ -131,7 +132,7 @@ export function isReady(
 function spawnServer(start: ServerStart): ServerProcess {
   const args = ['-D', start.clusterFolder, '-p', String(start.port)];
   args.push('-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=');
-  const spawnedAtSeconds = Math.floor(Date.now() / MS_PER_SECOND);
+  const spawnedAtMs = Date.now();
   let lastOutputAt = performance.now();
   const child = spawn(start.programs.postgres, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -168,7 +169,7 @@ function spawnServer(start: ServerStart): ServerProcess {
   });
   return {
     child,
-    spawnedAtSeconds,
+    spawnedAtMs,
     exited,
     outputsEnded,
     isRunning: () => isRunning,
@@ -188,7 +189,7 @@ function runningServer(
     processId,
     port: start.port,
     clusterFolder: start.clusterFolder,
-    spawnedAtSeconds: server.spawnedAtSeconds,
+    spawnedAtMs: server.spawnedAtMs,
     exited: server.exited,
     isRunning: server.isRunning,
   };
@@ -252,7 +253,8 @@ async function waitUntilReady(start: ServerStart, server: ServerProcess): Promis
     if (hasEndedSince) {
       continue;
     }
-    if (processId !== undefined && isReady(file, processId, server.spawnedAtSeconds)) {
+    const spawnedAtSeconds = Math.floor(server.spawnedAtMs / MS_PER_SECOND);
+    if (processId !== undefined && isReady(file, processId, spawnedAtSeconds)) {
       return processId;
     }
     const isSilent = performance.now() - server.lastOutputAt() > silenceMs;
@@ -363,7 +365,7 @@ async function bringDown(programs: PostgresPrograms, server: RunningServer): Pro
   if (!server.isRunning()) {
     return { ending: ENDED_ON_ITS_OWN, reason };
   }
-  await killTree(server.processId, server.spawnedAtSeconds * MS_PER_SECOND);
+  await killTree(server.processId, server.spawnedAtMs);
   await server.exited;
   return { ending: 'was killed', reason };
 }

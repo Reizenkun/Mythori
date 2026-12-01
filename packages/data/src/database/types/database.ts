@@ -47,8 +47,8 @@ export interface RunningServer {
   processId: number;
   port: number;
   clusterFolder: string;
-  /** The second the server's process was spawned, by this process's clock. */
-  spawnedAtSeconds: number;
+  /** Date.now() just before the server's process was spawned. */
+  spawnedAtMs: number;
   /** Resolves when the server's process has ended, however it ended. */
   exited: Promise<void>;
   isRunning(): boolean;
