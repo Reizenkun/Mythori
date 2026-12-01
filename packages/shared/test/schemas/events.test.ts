@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
-import { eventKinds, eventsReset, streamEvent } from '../../src/schemas/events.ts';
+import { eventKinds, eventsQuery, eventsReset, streamEvent } from '../../src/schemas/events.ts';
 import type { EventType, FleetingEventType, StoredEventType } from '../../src/types/events.ts';
 
 interface PayloadCase {
@@ -116,5 +116,22 @@ describe('eventsReset', () => {
 
   test('rejects any other reason', () => {
     expect(eventsReset.safeParse({ reason: 'stale' }).success).toBe(false);
+  });
+});
+
+describe('eventsQuery', () => {
+  test.each([
+    { name: 'no channels', query: {} },
+    { name: 'a string', query: { channels: 'work,project-1' } },
+    { name: 'a list of strings', query: { channels: ['work', 'project-1'] } },
+  ])('accepts $name', ({ query }) => {
+    expect(eventsQuery.safeParse(query).success).toBe(true);
+  });
+
+  test.each([
+    { name: 'a number', query: { channels: 7 } },
+    { name: 'a list holding a number', query: { channels: ['work', 7] } },
+  ])('refuses $name', ({ query }) => {
+    expect(eventsQuery.safeParse(query).success).toBe(false);
   });
 });

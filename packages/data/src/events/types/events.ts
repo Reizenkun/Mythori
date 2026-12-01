@@ -1,4 +1,5 @@
 import type { EventPayload, EventsResetReason, EventType } from '@mythori/shared/types/events.ts';
+import type { EventHub } from '../tools/hub.ts';
 
 /** An event as the code that publishes it writes it: the payload is the one of its type. */
 export interface EventInput<T extends EventType> {
@@ -63,4 +64,10 @@ export interface StreamRequest {
   /** The request's `Last-Event-ID` header as it came; null when it had none. */
   lastEventId: string | null;
   signal: AbortSignal;
+}
+
+/** What the events route serves a request from: the hub, and the workspace whose events it reads. */
+export interface EventsAccess {
+  hub: EventHub;
+  workspaceId: string;
 }

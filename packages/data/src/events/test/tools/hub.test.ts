@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import { EventHub } from '../../tools/hub.ts';
 import type { EventInput, HubEvent } from '../../types/events.ts';
 import { MemoryEventStore } from '../memory-store.ts';
+import { settle } from '../settle.ts';
 
 const WORKSPACE = { workspaceId: 'workspace-a', channel: WORK_CHANNEL };
 
@@ -14,14 +15,6 @@ function jobFailed(code: string): EventInput<'job.failed'> {
 
 function jobStarted(): EventInput<'job.started'> {
   return { ...WORKSPACE, type: 'job.started', payload: job };
-}
-
-// A macrotask runs after every promise reaction queued so far: once it has run, the hub has
-// done all it can without a new answer from the store.
-function settle(): Promise<void> {
-  return new Promise((resolve) => {
-    setImmediate(resolve);
-  });
 }
 
 function heldHub(): { store: MemoryEventStore; hub: EventHub; seen: HubEvent[] } {

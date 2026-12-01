@@ -5,6 +5,7 @@ import { MAX_PENDING, PAGE_SIZE, PING_MS, streamEvents } from '../../tools/strea
 import type { EventInput, EventScope, StreamFrame } from '../../types/events.ts';
 import { countListeners } from '../listener-count.ts';
 import { MemoryEventStore } from '../memory-store.ts';
+import { settle } from '../settle.ts';
 
 const WORKSPACE_ID = 'workspace-a';
 const SCOPE: EventScope = { workspaceId: WORKSPACE_ID, channels: [WORK_CHANNEL] };
@@ -33,14 +34,6 @@ async function publishMany(hub: EventHub, count: number): Promise<void> {
   for (let i = 0; i < count; i++) {
     await hub.publish(stored());
   }
-}
-
-// A macrotask runs after every promise reaction queued so far: once it has run, the stream has
-// done all it can without a new answer from the store or a new event.
-function settle(): Promise<void> {
-  return new Promise((resolve) => {
-    setImmediate(resolve);
-  });
 }
 
 function connect(hub: EventHub, lastEventId: string | null) {

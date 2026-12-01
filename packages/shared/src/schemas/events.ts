@@ -53,4 +53,7 @@ export const eventsReset = z.object({ reason: eventsResetReason });
 
 export const pingData = z.number();
 
-export const eventsQuery = z.object({ channels: z.string().optional() });
+// The server's query reader hands a comma list, an encoded comma and a repeated key over as a list.
+export const eventsQuery = z.object({
+  channels: z.union([z.string(), z.array(z.string())]).optional(),
+});
