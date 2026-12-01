@@ -8,10 +8,12 @@ const CLIENT_ENCODING = 'UTF8';
 const APPLICATION_NAME = 'mythori';
 
 /**
- * The connection to the local database. Every key is set, so that no PG* variable of the
- * environment replaces it: measured, PGSSLMODE=require breaks the connection unless ssl is
+ * The connection to the local database. pg takes a key over its PG* variable of the environment
+ * only when the key is neither missing nor empty nor false (ssl: when it is not missing), so each
+ * key here holds such a value: measured, PGSSLMODE=require breaks the connection unless ssl is
  * given, PGSSLNEGOTIATION=direct unless sslnegotiation is, and PGOPTIONS reaches the session
- * unless options is.
+ * unless options is. pg still reads PGCONNECT_TIMEOUT, PGBINARY and PGREPLICATION, for keys this
+ * connection leaves out.
  */
 export function localPoolConfig(port: number, password: string): PoolConfig {
   return {
