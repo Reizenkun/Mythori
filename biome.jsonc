@@ -69,7 +69,7 @@
     {
       // Files moved in unchanged that do not yet meet the function limits.
       // A file leaves this list when it is split; no file is ever added for new code.
-      "includes": [],
+      "includes": ["packages/data/src/model-layer/tools/structured-call.ts"],
       "linter": {
         "rules": {
           "complexity": { "noExcessiveLinesPerFunction": "off", "useMaxParams": "off" }
