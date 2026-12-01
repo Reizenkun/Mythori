@@ -4,20 +4,8 @@ import { createCluster, DATABASE_USER } from '../tools/cluster.ts';
 import { databasePlaces, readPassword } from '../tools/data-folder.ts';
 import { postgresPrograms } from '../tools/postgres-programs.ts';
 import { startServerOnFreePort, stopServer } from '../tools/server.ts';
-import type { PostgresPrograms, RunningServer } from '../types/database.ts';
+import type { TestServer } from '../types/test-server.ts';
 import { temporaryDataFolder } from './temporary-data-folder.ts';
-
-/** A PostgreSQL server of its own for a test file, in a temporary data folder. */
-interface TestServer {
-  programs: PostgresPrograms;
-  server: RunningServer;
-  password: string;
-  /** The connection string of one of the server's databases, the default one when none is named. */
-  connectionString(database?: string): string;
-  /** Creates a new empty database and returns its connection string. */
-  newDatabase(): Promise<string>;
-  stop(): Promise<void>;
-}
 
 let databases = 0;
 

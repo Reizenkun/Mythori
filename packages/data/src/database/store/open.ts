@@ -14,6 +14,9 @@ import type {
 import { connect, localPoolConfig } from './connect.ts';
 import { applyMigrations, MIGRATIONS_FOLDER } from './migrate.ts';
 
+/** The encoding a database must keep its text in, as PostgreSQL names it. */
+const TEXT_ENCODING = 'UTF8';
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -83,6 +86,18 @@ export async function openLocalDatabase(setup: LocalDatabaseSetup): Promise<Open
   return { db: drizzle({ client: pool }), close };
 }
 
+// The program keeps text of any language. A database in another encoding refuses the letters it
+// cannot hold, or, as SQL_ASCII, keeps bytes it never checks.
+async function refuseOtherEncoding(pool: Pool): Promise<void> {
+  const result = await pool.query('show server_encoding');
+  const encoding: unknown = result.rows[0]?.server_encoding;
+  if (encoding !== TEXT_ENCODING) {
+    throw new Error(
+      `the database's encoding is ${String(encoding)}, and the program needs ${TEXT_ENCODING}`,
+    );
+  }
+}
+
 /** Opens a server's database by its connection string and brings its tables up to date. */
 export async function openServerDatabase(
   connectionString: string,
@@ -94,6 +109,7 @@ export async function openServerDatabase(
   }
   const pool = await connect({ connectionString }, onLog);
   try {
+    await refuseOtherEncoding(pool);
     await applyMigrations(pool, MIGRATIONS_FOLDER, onLog);
   } catch (error) {
     await pool.end();

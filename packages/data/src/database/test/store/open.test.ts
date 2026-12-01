@@ -4,6 +4,7 @@ import { inspect } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { connect } from '../../store/connect.ts';
+import { MIGRATIONS_RECORD } from '../../store/migrate.ts';
 import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
 import { hasCluster } from '../../tools/cluster.ts';
 import { databasePlaces } from '../../tools/data-folder.ts';
@@ -16,6 +17,7 @@ import type {
   PostgresPrograms,
   RunningServer,
 } from '../../types/database.ts';
+import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   NON_LATIN_FOLDER_NAME,
@@ -66,6 +68,7 @@ vi.mock('../../store/migrate.ts', async (importOriginal) => {
 const RECOVERY_LINE = 'automatic recovery in progress';
 const SHUT_DOWN_LINE = 'database system was shut down at';
 const SECRET = 'sEcReT-Pa55-w0rd';
+const ASCII_DATABASE = 'ascii_text';
 
 let programs: PostgresPrograms;
 let places: DatabasePlaces;
@@ -128,7 +131,7 @@ describe('openLocalDatabase, as one story in one data folder', {
     expect(await hasCluster(places)).toBe(true);
     expect(await textOf(first, NON_LATIN_FOLDER_NAME)).toBe(NON_LATIN_FOLDER_NAME);
     const bookkeeping = await first.db.execute(
-      sql`select to_regclass('drizzle.__drizzle_migrations') as found`,
+      sql`select to_regclass(${MIGRATIONS_RECORD}) as found`,
     );
     expect(bookkeeping.rows[0]?.found).not.toBeNull();
     await first.db.execute(sql`create table kept (id integer primary key)`);
@@ -206,7 +209,7 @@ describe('openLocalDatabase, as one story in one data folder', {
 });
 
 describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
-  let testServer: Awaited<ReturnType<typeof startTestServer>>;
+  let testServer: TestServer;
 
   beforeAll(async () => {
     testServer = await startTestServer();
@@ -219,10 +222,18 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   async function bookkeepingRows(connectionString: string): Promise<number> {
     const pool = await connect({ connectionString }, () => {});
     try {
-      const result = await pool.query(
-        'select count(*)::int as rows from drizzle.__drizzle_migrations',
-      );
+      const result = await pool.query(`select count(*)::int as rows from ${MIGRATIONS_RECORD}`);
       return Number(result.rows[0].rows);
+    } finally {
+      await pool.end();
+    }
+  }
+
+  async function hasMigrationRecord(connectionString: string): Promise<boolean> {
+    const pool = await connect({ connectionString }, () => {});
+    try {
+      const result = await pool.query('select to_regclass($1) as found', [MIGRATIONS_RECORD]);
+      return result.rows[0].found !== null;
     } finally {
       await pool.end();
     }
@@ -233,7 +244,7 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const spawnsBefore = spawned.calls.length;
     const database = await openServerDatabase(connectionString, () => {});
     const result = await database.db.execute(
-      sql`select 1 as one, to_regclass('drizzle.__drizzle_migrations') as found`,
+      sql`select 1 as one, to_regclass(${MIGRATIONS_RECORD}) as found`,
     );
     expect(result.rows[0]?.one).toBe(1);
     expect(result.rows[0]?.found).not.toBeNull();
@@ -248,6 +259,22 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const rowsBefore = await bookkeepingRows(connectionString);
     await (await openServerDatabase(connectionString, () => {})).close();
     expect(await bookkeepingRows(connectionString)).toBe(rowsBefore);
+  });
+
+  test('refuses a database that does not hold text as UTF-8, before it migrates', async () => {
+    const admin = await connect({ connectionString: testServer.connectionString() }, () => {});
+    try {
+      await admin.query(
+        `create database ${ASCII_DATABASE} encoding 'SQL_ASCII' locale 'C' template template0`,
+      );
+    } finally {
+      await admin.end();
+    }
+    const connectionString = testServer.connectionString(ASCII_DATABASE);
+    await expect(openServerDatabase(connectionString, () => {})).rejects.toThrow(
+      "the database's encoding is SQL_ASCII, and the program needs UTF8",
+    );
+    expect(await hasMigrationRecord(connectionString)).toBe(false);
   });
 
   test('refuses a blank string', async () => {

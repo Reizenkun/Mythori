@@ -5,7 +5,13 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { connect } from '../../store/connect.ts';
-import { applyMigrations, MIGRATIONS_FOLDER, MIGRATIONS_LOCK_KEY } from '../../store/migrate.ts';
+import {
+  applyMigrations,
+  MIGRATIONS_FOLDER,
+  MIGRATIONS_LOCK_KEY,
+  MIGRATIONS_RECORD,
+} from '../../store/migrate.ts';
+import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   removeTemporaryDataFolders,
@@ -22,8 +28,12 @@ const MISSING_FILE = join(FIXTURES, 'missing-file');
 const WAITING_LINE = 'waiting for another program to finish';
 const POLL_MS = 20;
 const PROGRAMS_AT_ONCE = 4;
+// Where another drizzle program keeps its record by drizzle's defaults, with a moment newer
+// than every fixture migration.
+const FOREIGN_RECORD = 'drizzle.__drizzle_migrations';
+const FOREIGN_MOMENT = 3000;
 
-let testServer: Awaited<ReturnType<typeof startTestServer>>;
+let testServer: TestServer;
 const pools: Pool[] = [];
 
 async function poolOn(connectionString: string): Promise<Pool> {
@@ -44,7 +54,7 @@ async function apply(pool: Pool, folder: string, logs: string[] = []): Promise<v
 
 async function appliedMoments(pool: Pool): Promise<number[]> {
   const result = await pool.query(
-    'select created_at from drizzle.__drizzle_migrations order by created_at',
+    `select created_at from ${MIGRATIONS_RECORD} order by created_at`,
   );
   return result.rows.map((row) => Number(row.created_at));
 }
@@ -85,7 +95,7 @@ describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('an empty journal leaves only the bookkeeping table, with no row', async () => {
     const pool = await newDatabase();
     await apply(pool, NONE);
-    expect(await tableExists(pool, 'drizzle.__drizzle_migrations')).toBe(true);
+    expect(await tableExists(pool, MIGRATIONS_RECORD)).toBe(true);
     expect(await appliedMoments(pool)).toEqual([]);
   });
 
@@ -158,6 +168,25 @@ describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       holder.release(true);
     }
     expect(await appliedMoments(await poolOn(connectionString))).toEqual([1000, 2000]);
+  });
+
+  test("applies its steps beside another drizzle program's record, and leaves that record as it is", async () => {
+    const pool = await newDatabase();
+    await pool.query('create schema drizzle');
+    await pool.query(
+      `create table ${FOREIGN_RECORD} (id serial primary key, hash text not null, created_at bigint)`,
+    );
+    await pool.query(`insert into ${FOREIGN_RECORD} (hash, created_at) values ($1, $2)`, [
+      'another program',
+      FOREIGN_MOMENT,
+    ]);
+    await apply(pool, TWO_STEPS);
+    expect(await noteIds(pool)).toEqual([1, 2]);
+    expect(await appliedMoments(pool)).toEqual([1000, 2000]);
+    const foreign = await pool.query(`select id, hash, created_at from ${FOREIGN_RECORD}`);
+    expect(foreign.rows).toEqual([
+      { id: 1, hash: 'another program', created_at: String(FOREIGN_MOMENT) },
+    ]);
   });
 
   test('refuses a database a newer program changed, and leaves its tables as they are', async () => {
