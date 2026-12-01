@@ -93,8 +93,9 @@ async function setTimeAfterManifest(program: string, path: string): Promise<void
 async function ensureUtf8Manifest(program: string): Promise<void> {
   const path = manifestPath(program);
   let lastError: unknown;
+  let shouldWait = false;
   for (let attempt = 1; attempt <= MANIFEST_ATTEMPTS; attempt++) {
-    if (attempt > 1) {
+    if (shouldWait) {
       await setTimeout(MANIFEST_RETRY_MS);
     }
     const result = await attemptManifest(program, path);
@@ -103,12 +104,18 @@ async function ensureUtf8Manifest(program: string): Promise<void> {
     }
     if (result.outcome === 'in-place') {
       // Measured on Windows: a program that once started without a manifest ignores one
-      // added later, until the program's modification time changes. A call returns only when
-      // the manifest is in place and the program's time is not older than it.
+      // added later, until the program's modification time changes. Another caller may
+      // replace the manifest after its time was read here, so a call returns only from a
+      // look that found the manifest in place and the program's time not older than it.
       await setTimeAfterManifest(program, path);
-      return;
+      lastError = new Error(
+        `the modification time of ${program} could not be set after its manifest's`,
+      );
+      shouldWait = false;
+      continue;
     }
     lastError = result.error;
+    shouldWait = true;
   }
   throw lastError;
 }
