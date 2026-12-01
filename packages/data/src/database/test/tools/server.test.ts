@@ -74,11 +74,12 @@ let programs: PostgresPrograms;
 let clusterFolder: string;
 const startedServers: RunningServer[] = [];
 
-async function start(port: number, logs: string[] = []): Promise<RunningServer> {
-  const server = await startServer({
+// Through the port choice that tries again: another test file running at the same time may
+// take a free port before postgres binds it.
+async function start(logs: string[] = []): Promise<RunningServer> {
+  const server = await startServerOnFreePort({
     programs,
     clusterFolder,
-    port,
     onLog: (text) => {
       logs.push(text);
     },
@@ -118,7 +119,7 @@ afterAll(removeTemporaryDataFolders, DATABASE_TEST_TIMEOUT_MS);
 describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('start, then stop', async () => {
     const logs: string[] = [];
-    const server = await start(await findFreePort(), logs);
+    const server = await start(logs);
     expect(server.isRunning()).toBe(true);
     expect(isProcessAlive(server.processId)).toBe(true);
     expect(await readPostmasterFile(clusterFolder)).toMatchObject({
@@ -134,7 +135,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     await expect(server.exited).resolves.toBeUndefined();
 
     const nextLogs: string[] = [];
-    const next = await start(await findFreePort(), nextLogs);
+    const next = await start(nextLogs);
     const nextLog = nextLogs.join('');
     expect(nextLog).toContain('database system was shut down at');
     expect(nextLog).not.toContain('automatic recovery in progress');
@@ -142,20 +143,20 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
   });
 
   test('a server pg_ctl cannot stop is killed, and the stop says so', async () => {
-    const server = await start(await findFreePort());
+    const server = await start();
     const failing = { ...programs, pgCtl: process.execPath };
     await expect(stopServer(failing, server)).rejects.toThrow('was killed');
     expect(isProcessAlive(server.processId)).toBe(false);
     await expect(server.exited).resolves.toBeUndefined();
 
     const restartLogs: string[] = [];
-    await start(await findFreePort(), restartLogs);
+    await start(restartLogs);
     expect(restartLogs.join('')).toContain('automatic recovery in progress');
   });
 
   test('a second server on the same folder fails while the first runs', async () => {
-    const first = await start(await findFreePort());
-    const second = start(await findFreePort());
+    const first = await start();
+    const second = start();
     await expect(second).rejects.toThrow('postmaster.pid');
     await expect(second).rejects.toThrow('before it was ready');
     expect(isProcessAlive(first.processId)).toBe(true);
@@ -165,11 +166,12 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     const port = await findFreePort();
     const holder = await holdPort(port);
     try {
-      await expect(start(port)).rejects.toThrow('127.0.0.1');
+      const onHeldPort = startServer({ programs, clusterFolder, port, onLog: () => {} });
+      await expect(onHeldPort).rejects.toThrow('127.0.0.1');
     } finally {
       holder.close();
     }
-    const server = await start(await findFreePort());
+    const server = await start();
     expect(server.isRunning()).toBe(true);
   });
 
@@ -181,13 +183,13 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
   });
 
   test('a killed server cannot be stopped, and a new start does not take its file for ready', async () => {
-    const killed = await start(await findFreePort());
+    const killed = await start();
     await killTree(killed.processId);
     await expect(killed.exited).resolves.toBeUndefined();
     await expect(stopServer(programs, killed)).rejects.toThrow('had already exited');
 
     const restartLogs: string[] = [];
-    const restarted = await start(await findFreePort(), restartLogs);
+    const restarted = await start(restartLogs);
     expect(restartLogs.join('')).toContain('automatic recovery in progress');
     const file = await readPostmasterFile(clusterFolder);
     expect(file?.processId).toBe(restarted.processId);
@@ -210,7 +212,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       return undefined;
     };
     try {
-      await expect(start(await findFreePort())).rejects.toThrow('before it was ready');
+      await expect(start()).rejects.toThrow('before it was ready');
     } finally {
       postmasterRead.pause = null;
     }
@@ -220,7 +222,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
 
 describe('stopServer and its lock file', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('a read of the lock file that fails once does not keep the stop from its order', async () => {
-    const server = await start(await findFreePort());
+    const server = await start();
     postmasterRead.pause = failingReads((read) => read === 1);
     try {
       await stopServer(programs, server);
@@ -228,12 +230,12 @@ describe('stopServer and its lock file', { timeout: DATABASE_TEST_TIMEOUT_MS }, 
       postmasterRead.pause = null;
     }
     const nextLogs: string[] = [];
-    await start(await findFreePort(), nextLogs);
+    await start(nextLogs);
     expect(nextLogs.join('')).toContain('database system was shut down at');
   });
 
   test('a lock file that cannot be read at all is named as the reason of the kill', async () => {
-    const server = await start(await findFreePort());
+    const server = await start();
     postmasterRead.pause = failingReads(() => true);
     let stop: Promise<void>;
     try {
@@ -247,7 +249,7 @@ describe('stopServer and its lock file', { timeout: DATABASE_TEST_TIMEOUT_MS }, 
   });
 
   test('a lock file that names another process is named as the reason of the kill', async () => {
-    const server = await start(await findFreePort());
+    const server = await start();
     postmasterRead.pause = async (text) => {
       const lines = text.split('\n');
       lines[0] = String(server.processId + 1);
@@ -319,7 +321,7 @@ describe('startServerOnFreePort', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   });
 
   test('a failure for another reason is not tried again', async () => {
-    await start(await findFreePort());
+    await start();
     const chooser = portChooser([]);
     await expect(startOnChosenPort(chooser.choose)).rejects.toThrow('postmaster.pid');
     expect(chooser.calls()).toBe(1);
@@ -339,9 +341,13 @@ async function standbyClusterFolder(): Promise<string> {
 }
 
 async function startWithShortSilence(folder: string): Promise<RunningServer> {
-  const port = await findFreePort();
-  const setup = { programs, clusterFolder: folder, onLog: () => {} };
-  return startServer({ ...setup, port, startSilenceMs: STANDBY_SILENCE_MS });
+  const onLog = (): void => {};
+  return startServerOnFreePort({
+    programs,
+    clusterFolder: folder,
+    onLog,
+    startSilenceMs: STANDBY_SILENCE_MS,
+  });
 }
 
 describe('a start that stays silent', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
