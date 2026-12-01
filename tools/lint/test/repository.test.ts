@@ -28,8 +28,11 @@ function inTree<T>(files: Record<string, string>, use: (root: string) => T): T {
   }
 }
 
-test('the reader walks apps, packages and tools and skips only node_modules and the generated folders of the interface', () => {
+test('the reader walks apps, packages and tools and skips only node_modules and the generated folders', () => {
   const files = {
+    'apps/shell/target/debug/build/script.js': '',
+    'apps/shell/gen/schemas/schema.json': '{}',
+    'apps/shell/src/main.rs': '',
     'apps/web/src/app.ts': 'app',
     'apps/web/.gitignore': 'ignore',
     'apps/web/.svelte-kit/output/server.js': '',
@@ -48,6 +51,7 @@ test('the reader walks apps, packages and tools and skips only node_modules and 
   inTree(files, (root) => {
     const repository = readRepository(root);
     expect(repository.paths).toEqual([
+      'apps/shell/src/main.rs',
       'apps/web/.gitignore',
       'apps/web/src/app.ts',
       'apps/web/src/lib/.hidden/x.ts',
