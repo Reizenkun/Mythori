@@ -160,6 +160,16 @@ interface CallRequest {
 }
 
 /**
+ * The options of a request that asks the service for the schema itself.
+ * OpenAI's strict mode wants every field of a schema in `required`, and zod
+ * leaves an optional field out of it, so every schema with one would be
+ * refused as a wrong request; the schema reads the answer all the same.
+ */
+function withoutStrictSchema(options: ProviderOptions | undefined): ProviderOptions {
+  return { ...options, openai: { ...options?.openai, strictJsonSchema: false } };
+}
+
+/**
  * Asks the model once and reads its whole answer from the stream. The SDK
  * does not reject with the service's error: a request that failed rejects
  * with a NoOutputGeneratedError, and an error inside the stream ends it with
@@ -175,6 +185,9 @@ async function wholeAnswer<S extends z.ZodType>(
   const system = isShapeInPrompt
     ? `${opts.system}\n\n${shapeInstruction(opts.shown ?? opts.schema)}`
     : opts.system;
+  const providerOptions = isShapeInPrompt
+    ? request.providerOptions
+    : withoutStrictSchema(request.providerOptions);
   let failure: { error: unknown } | undefined;
   const stream = streamText({
     model: opts.model as LanguageModel,
@@ -184,7 +197,7 @@ async function wholeAnswer<S extends z.ZodType>(
     temperature: opts.temperature ?? DEFAULT_TEMPERATURE,
     maxOutputTokens: request.maxOutputTokens,
     maxRetries: 0,
-    ...(request.providerOptions ? { providerOptions: request.providerOptions } : {}),
+    ...(providerOptions ? { providerOptions } : {}),
     abortSignal: request.abortSignal,
     onError: ({ error }) => {
       failure ??= { error };
