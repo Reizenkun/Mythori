@@ -18,9 +18,12 @@ export const MIGRATIONS_LOCK_KEY = '7033906111210164';
 /**
  * The schema of the program's record of applied migrations. drizzle's default schema is shared by
  * every program that uses drizzle, and drizzle applies only the migrations newer than the newest
- * row of its record: another program's row there would make this one skip its own.
+ * row of its record: another program's row there would make this one skip its own. The name is
+ * one no role takes: PostgreSQL's default search_path begins with a schema named as the role, so
+ * a schema named as the program's own role would take every table that later migrations create
+ * without naming a schema.
  */
-export const MIGRATIONS_SCHEMA = 'mythori';
+export const MIGRATIONS_SCHEMA = 'mythori_migrations';
 const MIGRATIONS_TABLE = '__drizzle_migrations';
 /** The record of applied migrations, as SQL names it. */
 export const MIGRATIONS_RECORD = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
