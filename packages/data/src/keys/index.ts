@@ -1,2 +1,3 @@
 export { masterKeyFromText, randomMasterKey } from './tools/master-key.ts';
-export type { MasterKey } from './types/keys.ts';
+export { decryptServiceKey, encryptServiceKey, KeyUnreadableError } from './tools/service-key.ts';
+export type { EncryptedServiceKey, KeyUnreadableReason, MasterKey } from './types/keys.ts';
