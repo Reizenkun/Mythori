@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,8 @@ const HAS_FILE_MODES = process.platform !== 'win32';
 const SHARED_PERMISSION_BITS = 0o077;
 const OWNER_ONLY_MODE = 0o600;
 const READABLE_BY_ALL_MODE = 0o644;
+// An open that waits for the pipe's writer fails the test at this limit instead of hanging the run.
+const PIPE_REFUSAL_LIMIT_MS = 2000;
 
 const KEY_TEXTS: ReadonlyArray<readonly [string, string]> = [
   ['a newline', `${KEY_HEX}\n`],
@@ -121,6 +124,18 @@ describe('readMasterKeyFile', () => {
       await chmod(path, mode);
       expect((await readMasterKeyFile(path)).export()).toEqual(KEY_BYTES);
     },
+  );
+
+  test.runIf(HAS_FILE_MODES)(
+    'refuses a named pipe at the path at once, naming the path',
+    async () => {
+      const path = join(await newFolder(), KEY_FILE_NAME);
+      execFileSync('mkfifo', [path]);
+      const error = await refusalOf(path);
+      expect(error.message).toContain('not a regular file');
+      expect(error.message).toContain(path);
+    },
+    PIPE_REFUSAL_LIMIT_MS,
   );
 
   test.runIf(!HAS_FILE_MODES)('on Windows reads the file whatever mode it shows', async () => {

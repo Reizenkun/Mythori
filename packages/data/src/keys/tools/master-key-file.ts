@@ -1,7 +1,12 @@
-import type { Stats } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import type { MasterKey } from '../types/keys.ts';
 import { masterKeyFromText } from './master-key.ts';
+
+// A read-only open of a named pipe waits for a writer, forever when none comes, and the server
+// would wait with it. Without blocking the open returns at once and the pipe is refused as not a
+// regular file. A regular file reads the same either way; Windows has no such flag.
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
 
 // Windows keeps no such mode: Node reads 666, or 444 for a read-only file, whatever the file's
 // access list says, so the check would refuse every file there. On Windows the access list
@@ -19,7 +24,7 @@ const OCTAL_MODE_DIGITS = 4;
 export async function readMasterKeyFile(path: string): Promise<MasterKey> {
   let handle: FileHandle;
   try {
-    handle = await open(path, 'r');
+    handle = await open(path, OPEN_FLAGS);
   } catch (error) {
     throw unreadableFile(path, error);
   }
