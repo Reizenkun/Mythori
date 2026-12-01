@@ -1,0 +1,117 @@
+import { fileURLToPath } from 'node:url';
+import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import type { Pool, PoolClient } from 'pg';
+import type { LogSink } from '../types/database.ts';
+
+/** The program's own migrations, which come with it. */
+export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../migrations', import.meta.url));
+
+/**
+ * The advisory lock under which a program brings the tables up to date. Measured: of four
+ * programs migrating one database at once without it, two failed.
+ */
+export const MIGRATIONS_LOCK_KEY = '7033906111210164';
+
+const WAITING_LINE =
+  "waiting for another program to finish bringing the database's tables up to date\n";
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** The moment of the newest migration in the folder, or null when it holds none. */
+function newestMigrationIn(migrationsFolder: string): number | null {
+  let migrations: MigrationMeta[];
+  try {
+    migrations = readMigrationFiles({ migrationsFolder });
+  } catch (error) {
+    const reason = messageOf(error);
+    throw new Error(`could not read the migrations in ${migrationsFolder}: ${reason}`, {
+      cause: error,
+    });
+  }
+  let newest: number | null = null;
+  for (const migration of migrations) {
+    if (newest === null || migration.folderMillis > newest) {
+      newest = migration.folderMillis;
+    }
+  }
+  return newest;
+}
+
+async function takeLock(client: PoolClient, onLog: LogSink): Promise<void> {
+  const tried = await client.query('select pg_try_advisory_lock($1) as held', [
+    MIGRATIONS_LOCK_KEY,
+  ]);
+  const isHeld = tried.rows[0]?.held === true;
+  if (isHeld) {
+    return;
+  }
+  onLog(WAITING_LINE);
+  await client.query('select pg_advisory_lock($1)', [MIGRATIONS_LOCK_KEY]);
+}
+
+async function migrateOn(client: PoolClient, migrationsFolder: string): Promise<void> {
+  try {
+    await migrate(drizzle({ client }), { migrationsFolder });
+  } catch (error) {
+    // drizzle names the failed statement; the database's reason is in the cause.
+    const cause = error instanceof Error && error.cause !== undefined ? error.cause : null;
+    const reason = cause === null ? '' : `: ${messageOf(cause)}`;
+    throw new Error(
+      `could not bring the database's tables up to date: ${messageOf(error)}${reason}`,
+      {
+        cause: error,
+      },
+    );
+  }
+}
+
+function momentText(moment: number | null): string {
+  return moment === null ? 'none' : new Date(moment).toISOString();
+}
+
+// drizzle applies only migrations newer than the newest one the database has, and says nothing
+// when there are none: a database changed by a newer program would be used as it is.
+async function refuseNewerDatabase(
+  client: PoolClient,
+  newestInFolder: number | null,
+): Promise<void> {
+  const result = await client.query(
+    'select max(created_at) as newest from drizzle.__drizzle_migrations',
+  );
+  const newestApplied: unknown = result.rows[0]?.newest ?? null;
+  if (newestApplied === null) {
+    return;
+  }
+  const applied = Number(newestApplied);
+  const isNewer = newestInFolder === null || applied > newestInFolder;
+  if (isNewer) {
+    throw new Error(
+      `this database was changed by a newer version of the program: its newest change is ${momentText(applied)}, this program's newest is ${momentText(newestInFolder)}`,
+    );
+  }
+}
+
+/**
+ * Brings the database's tables up to date with the migrations of the folder, each applied once,
+ * also when several programs open the database at once; refuses a database a newer program changed.
+ */
+export async function applyMigrations(
+  pool: Pool,
+  migrationsFolder: string,
+  onLog: LogSink,
+): Promise<void> {
+  const newestInFolder = newestMigrationIn(migrationsFolder);
+  const client = await pool.connect();
+  try {
+    // The lock and the migration share one session; closing it frees the lock.
+    await takeLock(client, onLog);
+    await migrateOn(client, migrationsFolder);
+    await refuseNewerDatabase(client, newestInFolder);
+  } finally {
+    client.release(true);
+  }
+}

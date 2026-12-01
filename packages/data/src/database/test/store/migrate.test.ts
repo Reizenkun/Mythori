@@ -1,0 +1,187 @@
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+import type { Pool } from 'pg';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { connect } from '../../store/connect.ts';
+import { applyMigrations, MIGRATIONS_FOLDER, MIGRATIONS_LOCK_KEY } from '../../store/migrate.ts';
+import {
+  DATABASE_TEST_TIMEOUT_MS,
+  removeTemporaryDataFolders,
+  temporaryDataFolder,
+} from '../temporary-data-folder.ts';
+import { startTestServer } from '../test-server.ts';
+
+const FIXTURES = fileURLToPath(new URL('../fixtures/migrations/', import.meta.url));
+const NONE = join(FIXTURES, 'none');
+const FIRST_STEP_ONLY = join(FIXTURES, 'first-step-only');
+const TWO_STEPS = join(FIXTURES, 'two-steps');
+const BROKEN_SECOND = join(FIXTURES, 'broken-second');
+const MISSING_FILE = join(FIXTURES, 'missing-file');
+const WAITING_LINE = 'waiting for another program to finish';
+const POLL_MS = 20;
+const PROGRAMS_AT_ONCE = 4;
+
+let testServer: Awaited<ReturnType<typeof startTestServer>>;
+const pools: Pool[] = [];
+
+async function poolOn(connectionString: string): Promise<Pool> {
+  const pool = await connect({ connectionString }, () => {});
+  pools.push(pool);
+  return pool;
+}
+
+async function newDatabase(): Promise<Pool> {
+  return poolOn(await testServer.newDatabase());
+}
+
+async function apply(pool: Pool, folder: string, logs: string[] = []): Promise<void> {
+  await applyMigrations(pool, folder, (text) => {
+    logs.push(text);
+  });
+}
+
+async function appliedMoments(pool: Pool): Promise<number[]> {
+  const result = await pool.query(
+    'select created_at from drizzle.__drizzle_migrations order by created_at',
+  );
+  return result.rows.map((row) => Number(row.created_at));
+}
+
+async function noteIds(pool: Pool): Promise<number[]> {
+  const result = await pool.query('select id from notes order by id');
+  return result.rows.map((row) => Number(row.id));
+}
+
+async function tableExists(pool: Pool, name: string): Promise<boolean> {
+  const result = await pool.query('select to_regclass($1) as found', [name]);
+  return result.rows[0].found !== null;
+}
+
+async function advisoryLocks(pool: Pool): Promise<number> {
+  const result = await pool.query(
+    "select count(*)::int as locks from pg_locks where locktype = 'advisory'",
+  );
+  return Number(result.rows[0].locks);
+}
+
+beforeAll(async () => {
+  testServer = await startTestServer();
+}, DATABASE_TEST_TIMEOUT_MS);
+
+afterEach(async () => {
+  for (const pool of pools.splice(0)) {
+    await pool.end();
+  }
+});
+
+afterAll(async () => {
+  await testServer?.stop();
+  await removeTemporaryDataFolders();
+}, DATABASE_TEST_TIMEOUT_MS);
+
+describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('an empty journal leaves only the bookkeeping table, with no row', async () => {
+    const pool = await newDatabase();
+    await apply(pool, NONE);
+    expect(await tableExists(pool, 'drizzle.__drizzle_migrations')).toBe(true);
+    expect(await appliedMoments(pool)).toEqual([]);
+  });
+
+  test('applies two steps to an empty database', async () => {
+    const pool = await newDatabase();
+    await apply(pool, TWO_STEPS);
+    expect(await noteIds(pool)).toEqual([1, 2]);
+    expect(await appliedMoments(pool)).toEqual([1000, 2000]);
+  });
+
+  test('a second run changes nothing', async () => {
+    const pool = await newDatabase();
+    await apply(pool, TWO_STEPS);
+    await apply(pool, TWO_STEPS);
+    expect(await noteIds(pool)).toEqual([1, 2]);
+    expect(await appliedMoments(pool)).toEqual([1000, 2000]);
+  });
+
+  test('a later folder applies only the step the database lacks', async () => {
+    const pool = await newDatabase();
+    await apply(pool, FIRST_STEP_ONLY);
+    expect(await noteIds(pool)).toEqual([1]);
+    await apply(pool, TWO_STEPS);
+    expect(await noteIds(pool)).toEqual([1, 2]);
+    expect(await appliedMoments(pool)).toEqual([1000, 2000]);
+  });
+
+  test('a step that fails rolls the whole run back, and names its reason', async () => {
+    const pool = await newDatabase();
+    await expect(apply(pool, BROKEN_SECOND)).rejects.toThrow('nowhere');
+    expect(await tableExists(pool, 'notes')).toBe(false);
+    expect(await appliedMoments(pool)).toEqual([]);
+    await apply(pool, TWO_STEPS);
+    expect(await noteIds(pool)).toEqual([1, 2]);
+  });
+
+  test('four programs at once apply each step once, and leave no lock', async () => {
+    const connectionString = await testServer.newDatabase();
+    const programs: Pool[] = [];
+    for (let i = 0; i < PROGRAMS_AT_ONCE; i++) {
+      programs.push(await poolOn(connectionString));
+    }
+    await Promise.all(programs.map((pool) => apply(pool, TWO_STEPS)));
+    const pool = await poolOn(connectionString);
+    expect(await noteIds(pool)).toEqual([1, 2]);
+    expect(await appliedMoments(pool)).toEqual([1000, 2000]);
+    // A session's lock goes when its connection has closed on the server's side too.
+    while ((await advisoryLocks(pool)) > 0) {
+      await delay(POLL_MS);
+    }
+  });
+
+  test('waits, and says so, while another program holds the lock', async () => {
+    const connectionString = await testServer.newDatabase();
+    const holder = await (await poolOn(connectionString)).connect();
+    const logs: string[] = [];
+    let isSettled = false;
+    try {
+      await holder.query('select pg_advisory_lock($1)', [MIGRATIONS_LOCK_KEY]);
+      const running = apply(await poolOn(connectionString), TWO_STEPS, logs).finally(() => {
+        isSettled = true;
+      });
+      while (!logs.join('').includes(WAITING_LINE)) {
+        await delay(POLL_MS);
+      }
+      expect(isSettled).toBe(false);
+      await holder.query('select pg_advisory_unlock($1)', [MIGRATIONS_LOCK_KEY]);
+      await running;
+    } finally {
+      holder.release(true);
+    }
+    expect(await appliedMoments(await poolOn(connectionString))).toEqual([1000, 2000]);
+  });
+
+  test('refuses a database a newer program changed, and leaves its tables as they are', async () => {
+    const pool = await newDatabase();
+    await apply(pool, TWO_STEPS);
+    await expect(apply(pool, FIRST_STEP_ONLY)).rejects.toThrow('newer version');
+    expect(await noteIds(pool)).toEqual([1, 2]);
+    const more = await pool.query('select more from notes where id = 2');
+    expect(more.rows[0].more).toBe('y2');
+  });
+
+  test('names the folder when it holds no journal', async () => {
+    const pool = await newDatabase();
+    const folder = await temporaryDataFolder();
+    await expect(apply(pool, folder)).rejects.toThrow(folder);
+  });
+
+  test('names the file a journal lists that is not there', async () => {
+    const pool = await newDatabase();
+    await expect(apply(pool, MISSING_FILE)).rejects.toThrow('0000_first');
+  });
+
+  test("reads the program's own migrations without error", async () => {
+    expect(readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER })).toEqual([]);
+    await apply(await newDatabase(), MIGRATIONS_FOLDER);
+  });
+});
