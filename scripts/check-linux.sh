@@ -256,22 +256,21 @@ is_package_unit() {
 
 # The install stops and disables the unit, so it never runs beside a unit that someone
 # else wrote or changed: such a unit may run a server the clusters list does not show.
+# A pending reload (NeedDaemonReload) is not tested: between a package's unpack and its
+# setup systemd always reports one, and that is the state the next run must be able to
+# finish.
 refuse_foreign_unit() {
-  local load_state fragment drop_ins need_reload
+  local load_state fragment drop_ins
   load_state=$(unit_property LoadState) || fail 1 "could not read the load state of $POSTGRES_UNIT"
   if [[ $load_state == not-found ]]; then
     return
   fi
   fragment=$(unit_property FragmentPath) || fail 1 "could not read the unit file of $POSTGRES_UNIT"
   drop_ins=$(unit_property DropInPaths) || fail 1 "could not read the drop-ins of $POSTGRES_UNIT"
-  # Only with no reload pending does systemd hold in memory what the file says.
-  need_reload=$(unit_property NeedDaemonReload) ||
-    fail 1 "could not read whether $POSTGRES_UNIT needs a reload"
-  if [[ $load_state == loaded && $need_reload == no ]] && is_package_unit "$fragment" "$drop_ins"; then
+  if [[ $load_state == loaded ]] && is_package_unit "$fragment" "$drop_ins"; then
     return
   fi
-  echo "check-linux: $POSTGRES_UNIT: load state $load_state, file '$fragment'," \
-    "drop-ins '$drop_ins', NeedDaemonReload $need_reload"
+  echo "check-linux: $POSTGRES_UNIT: load state $load_state, file '$fragment', drop-ins '$drop_ins'"
   fail 1 "$POSTGRES_UNIT in this distribution is not the unit as the package postgresql-common" \
     'ships it. The install would stop and disable it, so the check does not install here.'
 }
