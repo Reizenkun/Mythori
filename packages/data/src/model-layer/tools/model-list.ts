@@ -422,7 +422,7 @@ const xaiDollars = (value: unknown): number | null => {
  * A list of language models beside the general one, in the form xAI keeps:
  * the prices, what each model takes in and its reasoning efforts; only the
  * general list, which also holds image and video models, has each model's
- * window. Prices are the base ones: past a request's long-context threshold
+ * window and output limit. Prices are the base ones: past a request's long-context threshold
  * (200K) xAI bills it at a higher rate. Null when the service keeps none.
  */
 async function languageModels(
@@ -436,14 +436,15 @@ async function languageModels(
     () => null,
   )) as { models?: XaiModel[] } | null;
   if (!Array.isArray(body?.models)) return null;
-  const windows = new Map(general.map((model) => [model.id, model.contextLength]));
+  const generalModels = new Map(general.map((model) => [model.id, model]));
   return entriesOf(body.models).map((model) => {
     const efforts = model.capabilities?.reasoning_effort;
+    const inGeneral = generalModels.get(model.id);
     return {
       id: model.id,
       name: null,
-      contextLength: windows.get(model.id) ?? null,
-      maxOutputTokens: null,
+      contextLength: inGeneral?.contextLength ?? null,
+      maxOutputTokens: inGeneral?.maxOutputTokens ?? null,
       pricing: {
         input: xaiDollars(model.prompt_text_token_price),
         output: xaiDollars(model.completion_text_token_price),
@@ -482,12 +483,13 @@ function modelsOf(provider: ProviderConfig, fetchImpl: Fetch): Promise<ModelInfo
  * reasoning effort; 3: a `pricing` without a price of text is no price; 4: that
  * a model reasons, from a list that names no effort; 5: prices per token or
  * per million by the list's own unit, not the kind of provider; 6: a negative
- * price is none; 7: how a Claude model thinks). A list stored by an
+ * price is none; 7: how a Claude model thinks; 8: the output limit the general
+ * list names is kept beside a list of language models). A list stored by an
  * older reader is fetched again by itself: the
  * user's services were last listed days before the app could read which
  * models take images, and showed none of it.
  */
-export const MODEL_LIST_VERSION = 7;
+export const MODEL_LIST_VERSION = 8;
 
 export async function listModels(
   provider: ProviderConfig,

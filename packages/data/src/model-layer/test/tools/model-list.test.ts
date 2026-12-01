@@ -683,6 +683,34 @@ describe('model lists', () => {
     ]);
   });
 
+  // Only the window was taken from the general list, and the output limit it named was lost.
+  test('beside a list of language models, a model keeps the output limit the general list names', async () => {
+    const prices = { prompt_text_token_price: 20000, completion_text_token_price: 60000 };
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://gateway.example/v1', apiKey: 'k' },
+      fakeFetch((url) => {
+        if (url.pathname === '/v1/language-models')
+          return {
+            body: {
+              models: [
+                { id: 'grok-4.7', ...prices },
+                { id: 'grok-new', ...prices },
+              ],
+            },
+          };
+        if (url.pathname === '/v1/models')
+          return {
+            body: { data: [{ id: 'grok-4.7', context_length: 500000, max_output_tokens: 8192 }] },
+          };
+        return undefined;
+      }),
+    );
+    expect(models).toMatchObject([
+      { id: 'grok-4.7', contextLength: 500000, maxOutputTokens: 8192 },
+      { id: 'grok-new', contextLength: null, maxOutputTokens: null },
+    ]);
+  });
+
   // xAI's general list came to hold an image model priced per picture (`pricing` as a list of sizes): the reader took that for a priced list and gave up the language models, with their images, efforts and prices.
   test('a price that names no price of text does not make a general list a priced one', async () => {
     const models = await listModels(
