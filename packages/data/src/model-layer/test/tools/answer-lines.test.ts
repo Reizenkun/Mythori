@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { linesRead } from '../../tools/answer-lines.ts';
+import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
 
 // glm-5.3 answered a 40-line chunk with JSON that could not be read about one
 // time in nine (24 of 209 first answers, 2026-11-11), and the whole request was
@@ -68,4 +69,83 @@ test('an answer with no line in it reads as nothing', () => {
   expect(linesRead('Here is the translation you asked for.')).toBeNull();
   expect(linesRead('')).toBeNull();
   expect(linesRead(undefined)).toBeNull();
+});
+
+// Three runs of optional space stood side by side after the text, and every
+// split of a long run between them was tried: a line without its brace
+// followed by 4,000 spaces took 8 seconds.
+const line = '{"n":1,"text":"a"';
+const spaces = ' '.repeat(4000);
+
+test.each([
+  ['a line without its brace, then spaces', line + spaces],
+  ['the same, then a field name', `${line + spaces}mergeWithNext`],
+  ['a comma, then spaces', `${line},${spaces}x`],
+  ['a comma and a quote, then spaces', `${line},"${spaces}x`],
+  ['the join field, then spaces', `${line} , mergeWithNext" : true${spaces}x`],
+])('%s: read in time and holds no line', (_, raw) => {
+  let lines: unknown;
+  const took = elapsedMs(() => {
+    lines = linesRead(raw);
+  });
+  expect(took).toBeLessThan(HOSTILE_LIMIT_MS);
+  expect(lines).toBeNull();
+});
+
+test.each([
+  ['compact', '{"n":1,"text":"a"}', [[1, 'a', null]]],
+  ['spaced', '{ "n" : 1 , "text" : "a" }', [[1, 'a', null]]],
+  ['broken over lines', '{\r\n\t"n":1,\r\n\t"text":"a"\r\n}', [[1, 'a', null]]],
+  ['a field begun', `${line},"}`, [[1, 'a', null]]],
+  ['a field begun, spaced', `${line} , " }`, [[1, 'a', null]]],
+  [
+    'pretty-printed with the join',
+    '{\n  "n": 1,\n  "text": "a",\n  "mergeWithNext": true\n}',
+    [[1, 'a', true]],
+  ],
+  ['the join', `${line},"mergeWithNext":true}`, [[1, 'a', true]]],
+  ['the join, spaced', `${line} , "mergeWithNext" : true }`, [[1, 'a', true]]],
+  ['the join without its comma', `${line}"mergeWithNext":true}`, [[1, 'a', true]]],
+  ['the join without its comma and quote', `${line}mergeWithNext":true}`, [[1, 'a', true]]],
+  ['the join without its quote', `${line},mergeWithNext":true}`, [[1, 'a', true]]],
+  ['the join after a space, without its quote', `${line} mergeWithNext":true}`, [[1, 'a', true]]],
+  ['the join after two spaces', `${line}  "mergeWithNext":true}`, [[1, 'a', true]]],
+  ['the join, then a field begun', `${line},"mergeWithNext":true,"}`, [[1, 'a', true]]],
+  ['the join, then a field begun, spaced', `${line},"mergeWithNext":true , " }`, [[1, 'a', true]]],
+  ['the join as false', `${line},"mergeWithNext":false}`, [[1, 'a', false]]],
+  ['escapes of a quote and a backslash', String.raw`{"n":1,"text":"a\"b\\"}`, [[1, 'a"b\\', null]]],
+  ['an escaped line break', String.raw`{"n":1,"text":"a\nb"}`, [[1, 'a\nb', null]]],
+  ['an empty text', '{"n":1,"text":""}', [[1, '', null]]],
+  [
+    'two lines side by side',
+    '{"n":1,"text":"a"}{"n":2,"text":"b"}',
+    [
+      [1, 'a', null],
+      [2, 'b', null],
+    ],
+  ],
+  ['a line without its brace before the next', `${line}   {"n":2,"text":"b"}`, [[2, 'b', null]]],
+])('%s is read as before', (_, raw, expected) => {
+  expect(read(raw)).toEqual(expected);
+});
+
+test.each([
+  ['a comma before the brace', `${line},}`],
+  ['a quote before the brace', `${line}"}`],
+  ['two commas', `${line},,"mergeWithNext":true}`],
+  ['a comma after the join', `${line},"mergeWithNext":true,}`],
+  ['the join as a string', `${line},"mergeWithNext":"true"}`],
+  ['the join in capitals', `${line},"mergeWithNext":True}`],
+  ['another field after the join', `${line},"mergeWithNext":true,"other":1}`],
+  ['another field', `${line},"other":1}`],
+  ['the join without both its quotes', `${line}mergeWithNext:true}`],
+  ['the text first', '{"text":"a","n":1}'],
+  ['the number as a string', '{"n":"1","text":"a"}'],
+  ['the join before the text', '{"n":1,"mergeWithNext":true,"text":"a"}'],
+  ['no brace', line],
+  ['no brace, then spaces', `${line}   `],
+  ['a raw line break in the text', '{"n":1,"text":"a\nb"}'],
+  ['the number 0', '{"n":0,"text":"a"}'],
+])('%s is not read, as before', (_, raw) => {
+  expect(read(raw)).toBeUndefined();
 });

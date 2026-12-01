@@ -22,9 +22,14 @@ import {
  * stand between the text and the closing brace: the field for a sentence that
  * goes on in the next line, with or without the comma and quote before it, or
  * the start of a field that was never written.
+ *
+ * Every run of optional space after the text stands before a sign that must
+ * be there. Three such runs stood side by side, every split of a long run
+ * between them was tried, and a line without its brace followed by 4,000
+ * spaces took 8 seconds.
  */
 const LINE =
-  /\{\s*"n"\s*:\s*(\d+)\s*,\s*"text"\s*:\s*("(?:[^"\\]|\\.)*")\s*(?:,?\s*"?mergeWithNext"\s*:\s*(true|false))?\s*(?:,\s*")?\s*\}/g;
+  /\{\s*"n"\s*:\s*(\d+)\s*,\s*"text"\s*:\s*("(?:[^"\\]|\\.)*")\s*(?:(?:,\s*)?"?mergeWithNext"\s*:\s*(true|false)\s*)?(?:,\s*"\s*)?\}/g;
 
 /** The text a JSON string holds, or null when it is no JSON string after all (a raw line break in it, a broken escape). */
 function textOf(literal: string): string | null {
