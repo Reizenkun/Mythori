@@ -17,7 +17,7 @@ const payloadCases: PayloadCase[] = [
   { type: 'job.ended', accepted: job, rejected: { id: 7, kind: 'translate' } },
   {
     type: 'job.failed',
-    accepted: { ...job, code: 'timeout', final: true },
+    accepted: { ...job, code: 'timeout', isFinal: true },
     rejected: { ...job, code: 'timeout' },
   },
   { type: 'job.split', accepted: { id: 7, halves: [8, 9] }, rejected: { id: 7, halves: [8] } },
@@ -79,7 +79,7 @@ describe('stored and fleeting events', () => {
     const stored: string[] = [];
     const fleeting: string[] = [];
     for (const [type, kind] of Object.entries(eventKinds)) {
-      if (kind.stored) {
+      if (kind.isStored) {
         stored.push(type);
       } else {
         fleeting.push(type);

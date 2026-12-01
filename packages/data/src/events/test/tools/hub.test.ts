@@ -10,7 +10,7 @@ const WORKSPACE = { workspaceId: 'workspace-a', channel: WORK_CHANNEL };
 const job = { id: 7, kind: 'translate', scope: 'scene' };
 
 function jobFailed(code: string): EventInput<'job.failed'> {
-  return { ...WORKSPACE, type: 'job.failed', payload: { ...job, code, final: false } };
+  return { ...WORKSPACE, type: 'job.failed', payload: { ...job, code, isFinal: false } };
 }
 
 function jobStarted(): EventInput<'job.started'> {

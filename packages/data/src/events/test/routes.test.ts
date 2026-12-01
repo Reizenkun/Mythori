@@ -21,7 +21,7 @@ function jobFailed(channel: string = WORK_CHANNEL): EventInput<'job.failed'> {
     workspaceId: WORKSPACE_ID,
     channel,
     type: 'job.failed',
-    payload: { ...job, code: 'timeout', final: false },
+    payload: { ...job, code: 'timeout', isFinal: false },
   };
 }
 
@@ -101,7 +101,7 @@ describe('GET /api/events', () => {
     expect(pingAt).toBeLessThanOrEqual(Date.now());
     expect(frames[1]).toBe('event: events.reset\ndata: {"reason":"unreadable"}');
     expect(frames[2]).toBe(
-      `id: 1\nevent: job.failed\ndata: {"id":1,"channel":"work","type":"job.failed","payload":{"id":7,"kind":"translate","scope":"scene","code":"timeout","final":false},"createdAt":${stored.createdAt}}`,
+      `id: 1\nevent: job.failed\ndata: {"id":1,"channel":"work","type":"job.failed","payload":{"id":7,"kind":"translate","scope":"scene","code":"timeout","isFinal":false},"createdAt":${stored.createdAt}}`,
     );
     expect(frames[3]).toBe(
       `event: job.started\ndata: {"id":null,"channel":"work","type":"job.started","payload":{"id":7,"kind":"translate","scope":"scene"},"createdAt":${fleeting.createdAt}}`,

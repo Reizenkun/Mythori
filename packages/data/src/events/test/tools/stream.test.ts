@@ -19,7 +19,7 @@ function stored(
     workspaceId,
     channel,
     type: 'job.failed',
-    payload: { ...job, code: 'timeout', final: false },
+    payload: { ...job, code: 'timeout', isFinal: false },
   };
 }
 

@@ -7,33 +7,36 @@ export const WORK_CHANNEL = 'work';
 
 const rowId = z.number().int().positive();
 
-const jobRef = z.object({ id: rowId, kind: z.string(), scope: z.string() });
+const jobIdentity = z.object({ id: rowId, kind: z.string(), scope: z.string() });
 
 // A stored event is written to the events table before it is sent, so a client that reconnects
 // is sent what it missed. A fleeting one reaches only the clients listening at that moment: the
 // screen rereads its snapshot on it instead.
 export const eventKinds = {
-  'job.started': { stored: false, payload: jobRef },
-  'job.progress': { stored: false, payload: jobRef },
-  'job.ended': { stored: false, payload: jobRef },
+  'job.started': { isStored: false, payload: jobIdentity },
+  'job.progress': { isStored: false, payload: jobIdentity },
+  'job.ended': { isStored: false, payload: jobIdentity },
   'job.failed': {
-    stored: true,
+    isStored: true,
     payload: z.object({
       id: rowId,
       kind: z.string(),
       scope: z.string(),
       code: z.string(),
-      final: z.boolean(),
+      isFinal: z.boolean(),
     }),
   },
-  'job.split': { stored: true, payload: z.object({ id: rowId, halves: z.tuple([rowId, rowId]) }) },
-  'run.state': { stored: true, payload: z.object({ runId: rowId, state: runState }) },
+  'job.split': {
+    isStored: true,
+    payload: z.object({ id: rowId, halves: z.tuple([rowId, rowId]) }),
+  },
+  'run.state': { isStored: true, payload: z.object({ runId: rowId, state: runState }) },
   'run.report': {
-    stored: true,
+    isStored: true,
     payload: z.object({ runId: rowId, report: z.record(z.string(), z.unknown()) }),
   },
-  'role.hold': { stored: true, payload: z.object({ field: modelField, reason: z.string() }) },
-  'role.released': { stored: true, payload: z.object({ field: modelField }) },
+  'role.hold': { isStored: true, payload: z.object({ field: modelField, reason: z.string() }) },
+  'role.released': { isStored: true, payload: z.object({ field: modelField }) },
 } as const;
 
 /** An event as the stream sends it; `id` is null for a fleeting one, `createdAt` is in ms. */
