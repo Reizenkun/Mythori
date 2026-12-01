@@ -1,5 +1,7 @@
-import { RequestContext } from '@mastra/core/request-context';
+import type { LanguageModel } from 'ai';
+import { Output, streamText } from 'ai';
 import type { z } from 'zod';
+import type { ProviderOptions } from '../types/provider-factory.ts';
 import type {
   CallSystem,
   CallUsage,
@@ -28,10 +30,11 @@ export const DEFAULT_OUTPUT_TOKENS = 8000;
  * How long a call waits for its answer. The answer comes whole, so a slow
  * model cannot be told from a service that holds the request and never
  * answers: the limit leaves a slow model room to write all it may (75 ms a
- * token), and never less than five minutes. Past six minutes it is moot: Bun's
- * fetch gives up on a request that long without a byte (a session's keep-alive
- * does not change it), and that ends the call as a timeout too. Work for a
- * model is cut to fit, as the parts of a long scene's analysis are.
+ * token), and never less than five minutes. Node's fetch gives up on a request
+ * that brings no byte for five minutes, before the answer starts or between two
+ * pieces of it, and that failure comes back as the connection's, not as this
+ * limit's. Work for a model is cut to fit, as the parts of a long scene's
+ * analysis are.
  */
 export function callTimeLimit(maxOutputTokens: number): number {
   return Math.max(5 * 60_000, maxOutputTokens * 75);
@@ -140,9 +143,76 @@ function deadline(limitMs: number): {
   return { expired, signal: limit.signal, clear: () => clearTimeout(timer) };
 }
 
+/** The model's whole answer as the stream ended it: how it finished, its text, and what the service said beside. */
+interface WholeAnswer {
+  finishReason: string;
+  providerMetadata: unknown;
+  text: string;
+  tokens: Pick<CallUsage, 'inputTokens' | 'cachedInputTokens' | 'outputTokens'>;
+  headers: Record<string, string> | undefined;
+}
+
+/** What one request of a call is sent beside the call's own options. */
+interface CallRequest {
+  providerOptions: ProviderOptions | undefined;
+  maxOutputTokens: number;
+  abortSignal: AbortSignal;
+}
+
+/**
+ * Asks the model once and reads its whole answer from the stream. The SDK
+ * does not reject with the service's error: a request that failed rejects
+ * with a NoOutputGeneratedError, and an error inside the stream ends it with
+ * the finish reason `error`. The service's own error reaches `onError` only
+ * (without one the SDK prints it to the console), so that is the one thrown.
+ */
+async function wholeAnswer<S extends z.ZodType>(
+  opts: StructuredCallOptions<S>,
+  request: CallRequest,
+): Promise<WholeAnswer> {
+  const isShapeInPrompt = opts.structured === 'prompt';
+  // The shape goes in the same one system message, so the cache mark stays at its end.
+  const system = isShapeInPrompt
+    ? `${opts.system}\n\n${shapeInstruction(opts.shown ?? opts.schema)}`
+    : opts.system;
+  let failure: { error: unknown } | undefined;
+  const stream = streamText({
+    model: opts.model as LanguageModel,
+    instructions: cachedSystem(system),
+    prompt: opts.user,
+    ...(isShapeInPrompt ? {} : { output: Output.object({ schema: opts.schema }) }),
+    temperature: opts.temperature ?? DEFAULT_TEMPERATURE,
+    maxOutputTokens: request.maxOutputTokens,
+    maxRetries: 0,
+    ...(request.providerOptions ? { providerOptions: request.providerOptions } : {}),
+    abortSignal: request.abortSignal,
+    onError: ({ error }) => {
+      failure ??= { error };
+    },
+  });
+  try {
+    const { text, finishReason, providerMetadata, usage, response } = await stream.finalStep;
+    if (failure) throw failure.error;
+    return {
+      finishReason,
+      providerMetadata,
+      text,
+      tokens: {
+        inputTokens: usage.inputTokens,
+        cachedInputTokens: usage.inputTokenDetails.cacheReadTokens,
+        outputTokens: usage.outputTokens,
+      },
+      headers: response.headers,
+    };
+  } catch (error) {
+    // On an abort the caught error is the signal's reason.
+    throw failure ? failure.error : error;
+  }
+}
+
 /** What the model's whole answer is: a refusal or truncation by how it finished, else its JSON, or why that cannot be used. */
 function readAnswer<S extends z.ZodType>(
-  answer: { finishReason?: string; providerMetadata?: unknown; object?: unknown; text?: string },
+  answer: WholeAnswer,
   schema: S,
   usage: CallUsage,
 ): StructuredCallResult<z.infer<S>> {
@@ -151,18 +221,15 @@ function readAnswer<S extends z.ZodType>(
   )?.[1];
   const finish = classifyFinish(answer.finishReason, raw);
   if (finish) return { kind: 'failed', classified: finish, usage };
-  const direct = schema.safeParse(answer.object);
-  if (direct.success) return { kind: 'ok', data: direct.data, usage };
-  const parsed = parseStructured(answer.text ?? '', schema);
+  const parsed = parseStructured(answer.text, schema);
   if (parsed.ok) return { kind: 'ok', data: parsed.data, usage };
-  return { kind: 'failed', classified: parsed.classified, usage, raw: answer.text ?? '' };
+  return { kind: 'failed', classified: parsed.classified, usage, raw: answer.text };
 }
 
 /**
  * `gate`: the call went through its service's gate, which waits out a 429
  * for every call to that service and hears what each answer says of the
- * limit. Mastra's own retries (twice, three seconds apart, for any error a
- * provider marks retryable) and the SDK's would ask again behind its back, so
+ * limit. The SDK's own retries would ask again behind the gate's back, so
  * they are off; a network failure goes back to the caller, which tries again
  * as it does for any transient error.
  */
@@ -170,11 +237,7 @@ async function callOnce<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
   gate: Gate | null = null,
 ): Promise<StructuredCallResult<z.infer<S>>> {
-  const gated = gate !== null;
   const providerOptions = withoutTurnedDown(opts.model, opts.providerOptions);
-  const requestContext = new RequestContext();
-  requestContext.set('model', opts.model);
-  requestContext.set('system', cachedSystem(opts.system));
   const started = Date.now();
   // The model's thinking counts against the limit (provider-factory.ts): with its room on top, the answer keeps the step's.
   const maxOutputTokens =
@@ -195,51 +258,22 @@ async function callOnce<S extends z.ZodType>(
         }
       : null;
   try {
-    // Streamed, though only the whole answer is read: Bun's fetch drops a request
-    // that brings no byte for six minutes, and a model that thinks long before it
+    // Streamed, though only the whole answer is read: Node's fetch drops a request
+    // that brings no byte for five minutes, and a model that thinks long before it
     // answers sends none, while a stream begins at once.
-    const answer = opts.agent
-      .stream(opts.user, {
-        requestContext,
-        structuredOutput: {
-          schema: opts.schema,
-          errorStrategy: 'warn',
-          // The library would write the whole converted schema into the system prompt; ours says the same in fewer words.
-          ...(opts.structured === 'prompt'
-            ? {
-                jsonPromptInjection: 'system' as const,
-                instructions: shapeInstruction(opts.shown ?? opts.schema),
-              }
-            : {}),
-        },
-        modelSettings: {
-          temperature: opts.temperature ?? DEFAULT_TEMPERATURE,
-          maxOutputTokens,
-          ...(gated ? { maxRetries: 0 } : {}),
-        },
-        ...(gated ? { errorProcessors: [] } : {}),
-        ...(providerOptions ? { providerOptions } : {}),
-        abortSignal: opts.signal ? AbortSignal.any([opts.signal, limit.signal]) : limit.signal,
-      })
-      .then(async (output) => {
-        const whole = await output.getFullOutput();
-        // A stream that failed on the way says so here, not by throwing.
-        if (output.error) throw output.error;
-        return whole;
-      });
+    const answer = wholeAnswer(opts, {
+      providerOptions,
+      maxOutputTokens,
+      abortSignal: opts.signal ? AbortSignal.any([opts.signal, limit.signal]) : limit.signal,
+    });
     // Once the limit has ended the call, the aborted request's own failure is no news.
     answer.catch(() => {});
     const result = await Promise.race([answer, limit.expired]);
     const late = timedOut();
     if (late) return late;
     // A service tells how much is left with every answer, not only when it refuses.
-    gate?.heard(rateHeaders(result.response?.headers));
-    const usage = {
-      inputTokens: result.usage?.inputTokens,
-      cachedInputTokens: result.usage?.cachedInputTokens,
-      outputTokens: result.usage?.outputTokens,
-      ms: Date.now() - started,
-    };
+    gate?.heard(rateHeaders(result.headers));
+    const usage = { ...result.tokens, ms: Date.now() - started };
     return readAnswer(result, opts.schema, usage);
   } catch (error) {
     const late = timedOut();

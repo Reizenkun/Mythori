@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { gateModel, gateOf, resetGates, sleep } from '../../../tools/service-gate.ts';
 import { structuredCall } from '../../../tools/structured-call.ts';
-import { translatorAgent } from './call-agent.ts';
 import { chatAnswer } from './chat-answer.ts';
 
 const schema = z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) });
@@ -33,7 +32,6 @@ describe('a service that takes only so many requests a minute', () => {
     );
   const asker = (model: unknown) => (signal?: AbortSignal) =>
     structuredCall({
-      agent: translatorAgent,
       model,
       system: 'Translate.',
       user: '1. こんにちは',

@@ -5,12 +5,11 @@ import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { sleep } from '../../../tools/service-gate.ts';
 import { callTimeLimit, structuredCall } from '../../../tools/structured-call.ts';
 import type { ScriptedReply } from '../../../types/mock.ts';
-import { translatorAgent } from './call-agent.ts';
 import { chatAnswer, claudeAnswer, sse } from './chat-answer.ts';
 
 // A service that takes the request and never answers (an overloaded free
 // endpoint holds it in a queue): the call gives up at its time limit and the
-// request is aborted, through Mastra and the AI SDK down to fetch.
+// request is aborted, through the AI SDK down to fetch.
 
 const schema = z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) });
 const provider = {
@@ -37,7 +36,6 @@ function silent() {
 
 const call = (fetch: typeof globalThis.fetch, extra: { timeoutMs: number; signal?: AbortSignal }) =>
   structuredCall({
-    agent: translatorAgent,
     model: createLanguageModel(provider, 'm', fetch),
     system: 'Translate.',
     user: '1. こんにちは',
@@ -109,7 +107,6 @@ test('a Claude service is shown where the system prompt ends, so the next reques
     fetch,
   );
   const result = await structuredCall({
-    agent: translatorAgent,
     model,
     system: 'Translate.',
     user: '1. こんにちは',
@@ -124,7 +121,6 @@ test('a Claude service is shown where the system prompt ends, so the next reques
 test('another kind of service gets the system prompt as before, with the shape of the answer and no cache mark', async () => {
   const { fetch, bodies } = listening((body) => chatAnswer(body, ONE_LINE));
   const result = await structuredCall({
-    agent: translatorAgent,
     model: createLanguageModel(provider, 'm', fetch),
     system: 'Translate.',
     user: '1. こんにちは',
@@ -197,7 +193,6 @@ async function asked<S extends z.ZodType>(schema: S, reply: ScriptedReply, shown
     return reply;
   });
   const result = await structuredCall({
-    agent: translatorAgent,
     model,
     system: 'SYSTEM',
     user: 'user',

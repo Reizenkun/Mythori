@@ -5,10 +5,9 @@ import { createLanguageModel, providerOptionsFor } from '../../../tools/provider
 import { sleep } from '../../../tools/service-gate.ts';
 import { structuredCall } from '../../../tools/structured-call.ts';
 import type { CallParams } from '../../../types/provider-factory.ts';
-import { translatorAgent } from './call-agent.ts';
 import { chatAnswer, claudeAnswer, geminiAnswer } from './chat-answer.ts';
 
-// The flex tier must reach the HTTP body through Mastra and the AI SDK.
+// The flex tier must reach the HTTP body through the AI SDK.
 test('the service tier from the step profile is sent in the request body', async () => {
   const bodies: Record<string, unknown>[] = [];
   const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -19,7 +18,6 @@ test('the service tier from the step profile is sent in the request body', async
 
   const provider = { kind: 'openrouter' as const, name: 'OpenRouter (мой)', apiKey: 'k' };
   const result = await structuredCall({
-    agent: translatorAgent,
     model: createLanguageModel(provider, 'google/gemini-4-argon', fakeFetch),
     system: 'Translate.',
     user: '1. こんにちは',
@@ -62,7 +60,6 @@ function tierEndpoint(
   };
   const call = () =>
     structuredCall({
-      agent: translatorAgent,
       model: createLanguageModel(provider, 'some/model', fetch),
       system: 'Translate.',
       user: '1. こんにちは',
@@ -112,7 +109,6 @@ function sharedModel(refusal: { status: number; message: string }, apiKey: strin
   const model = createLanguageModel(provider, 'some/model', fetch);
   const call = () =>
     structuredCall({
-      agent: translatorAgent,
       model,
       system: 'Translate.',
       user: '1. こんにちは',
@@ -214,7 +210,6 @@ function thinkingEndpoint(
   const model = createLanguageModel(provider, modelId, fetch);
   const call = () =>
     structuredCall({
-      agent: translatorAgent,
       model,
       system: 'Translate.',
       user: '1. こんにちは',
