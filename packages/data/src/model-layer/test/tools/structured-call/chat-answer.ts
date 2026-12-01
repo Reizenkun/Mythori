@@ -34,16 +34,23 @@ export function claudeAnswer(content: string): Response {
   return new Response(text, { headers: { 'content-type': 'text/event-stream' } });
 }
 
-/** `content` as OpenAI's Responses API streams it. */
-export function responsesAnswer(content: string): Response {
+/** `content` as OpenAI's Responses API streams it; `cut`: the stream ends before the response is completed. */
+export function responsesAnswer(
+  content: string,
+  ending: 'completed' | 'cut' = 'completed',
+): Response {
   const message = { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed' };
-  const events = [
+  const events: { type: string; [field: string]: unknown }[] = [
     { type: 'response.created', response: { id: 'resp_1', created_at: 0, model: 'm' } },
     { type: 'response.output_item.added', output_index: 0, item: { ...message, content: [] } },
     { type: 'response.output_text.delta', item_id: 'msg_1', output_index: 0, delta: content },
     { type: 'response.output_item.done', output_index: 0, item: { ...message, content: [] } },
-    { type: 'response.completed', response: { usage: { input_tokens: 5, output_tokens: 5 } } },
   ];
+  if (ending === 'completed')
+    events.push({
+      type: 'response.completed',
+      response: { usage: { input_tokens: 5, output_tokens: 5 } },
+    });
   const text = events
     .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
     .join('');

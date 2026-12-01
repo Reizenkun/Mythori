@@ -549,6 +549,9 @@ describe('classifyFinish', () => {
     expect(classifyFinish('length')?.errorClass).toBe('truncated');
     expect(classifyFinish('stop', 'stop')).toBeNull();
   });
+  test('an interrupted stream is a passing failure, whatever it brought', () => {
+    expect(classifyFinish('interrupted')?.errorClass).toBe('transient');
+  });
 });
 
 describe('parseStructured', () => {

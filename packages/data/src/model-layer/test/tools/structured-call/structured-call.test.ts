@@ -5,7 +5,7 @@ import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { sleep } from '../../../tools/service-gate.ts';
 import { callTimeLimit, structuredCall } from '../../../tools/structured-call.ts';
 import type { ScriptedReply } from '../../../types/mock.ts';
-import { chatAnswer, claudeAnswer, sse } from './chat-answer.ts';
+import { chatAnswer, claudeAnswer, responsesAnswer, sse } from './chat-answer.ts';
 
 // A service that takes the request and never answers (an overloaded free
 // endpoint holds it in a queue): the call gives up at its time limit and the
@@ -281,6 +281,22 @@ test('a stream that ends without a finish is a passing failure, not an answer', 
   expect(await call(cut, { timeoutMs: 10_000 })).toMatchObject({
     kind: 'failed',
     classified: { errorClass: 'transient' },
+  });
+});
+
+// The SDK ends a Responses stream cut before the response is completed as interrupted, with no error.
+test('an interrupted stream is a passing failure, though its text is a whole answer', async () => {
+  const cut = (async () => responsesAnswer(ONE_LINE, 'cut')) as unknown as typeof globalThis.fetch;
+  const result = await structuredCall({
+    model: createLanguageModel({ kind: 'openai', name: 'OpenAI', apiKey: 'k' }, 'gpt-5-mini', cut),
+    system: 'Translate.',
+    user: '1. こんにちは',
+    schema,
+    structured: 'native',
+  });
+  expect(result).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'transient', detail: expect.stringContaining('interrupted') },
   });
 });
 
