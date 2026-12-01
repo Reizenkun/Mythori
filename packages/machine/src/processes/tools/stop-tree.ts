@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { StartedProgram } from '../types/processes.ts';
 import { isGroupAlive, isProcessAlive } from './process-alive.ts';
+import { hasProgramEnded } from './program-exit.ts';
 
 /** How long a stop waits for what it stopped to be gone before it fails. */
 export const STOP_DEADLINE_MS = 10_000;
@@ -50,8 +51,7 @@ async function waitUntilGone(
  */
 export async function stopTree(program: StartedProgram): Promise<void> {
   const { child, processId } = program;
-  const hasEnded = child.exitCode !== null || child.signalCode !== null;
-  if (hasEnded) {
+  if (hasProgramEnded(child)) {
     return;
   }
   if (process.platform === 'win32') {

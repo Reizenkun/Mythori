@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import type { Readable } from 'node:stream';
+import { hasProgramEnded } from '../tools/program-exit.ts';
 
 /** The first line a program writes to a stream; rejects when the stream ends before one. */
 export function firstLine(stream: Readable): Promise<string> {
@@ -22,8 +23,7 @@ export function firstLine(stream: Readable): Promise<string> {
 
 /** The exit code of a program once it has ended; null when a signal ended it. */
 export function exitCode(child: ChildProcess): Promise<number | null> {
-  const hasEnded = child.exitCode !== null || child.signalCode !== null;
-  if (hasEnded) {
+  if (hasProgramEnded(child)) {
     return Promise.resolve(child.exitCode);
   }
   return new Promise((resolve) => {
