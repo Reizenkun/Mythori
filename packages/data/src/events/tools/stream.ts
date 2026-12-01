@@ -125,12 +125,15 @@ interface ReplayFrom {
  * page and stops.
  */
 async function* replay(
+  inbox: Inbox,
   store: EventStore,
   request: StreamRequest,
   from: ReplayFrom,
 ): AsyncGenerator<StreamFrame, number> {
   let sent = from.after;
-  while (!request.signal.aborted) {
+  // A stream whose inbox overflowed ends at its next read, so no page is read for it. A page
+  // already read still goes out: a connection that got a page always moves the client forward.
+  while (!request.signal.aborted && !inbox.isFull) {
     const page = await store.page(request.scope, sent, PAGE_SIZE);
     if (request.signal.aborted) {
       return sent;
@@ -225,7 +228,7 @@ export async function* streamEvents(
         return;
       }
     }
-    const replayedId = yield* replay(hub.store, request, { after: start.after, before });
+    const replayedId = yield* replay(inbox, hub.store, request, { after: start.after, before });
     if (signal.aborted) {
       return;
     }

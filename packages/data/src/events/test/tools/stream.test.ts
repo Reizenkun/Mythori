@@ -369,6 +369,21 @@ describe('streamEvents: the live events', () => {
 });
 
 describe('streamEvents: an inbox that overflowed', () => {
+  test('an inbox that overflows before the replay starts ends the stream at the next read, with no page read', async () => {
+    const store = new MemoryEventStore();
+    const hub = new EventHub(store);
+    await publishMany(hub, 3);
+    const page = vi.spyOn(store, 'page');
+    const frames = openFrames(hub, '0');
+    await frames.next();
+    fillInbox(hub);
+    hub.transient(fleeting());
+
+    const result = await frames.next();
+    expect(result.done).toBe(true);
+    expect(page).not.toHaveBeenCalled();
+  });
+
   test('an event published between the reads of a full inbox is not lost', async () => {
     const hub = new EventHub(new MemoryEventStore());
     const frames = openFrames(hub, null);
