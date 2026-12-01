@@ -39,7 +39,8 @@ function textOf(literal: string): string | null {
 export function linesRead(raw: string | undefined): TranslationChunkOutput | null {
   const items: TranslationChunkOutput['items'] = [];
   for (const [, n, literal, merges] of (raw ?? '').matchAll(LINE)) {
-    const text = textOf(literal!);
+    if (literal === undefined) continue;
+    const text = textOf(literal);
     if (text === null) continue;
     // A number no line has (0, or more digits than a number holds) loses that line only, as a lost number does.
     const item = translatedItem.safeParse({

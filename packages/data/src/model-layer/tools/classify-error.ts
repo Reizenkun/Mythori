@@ -45,12 +45,15 @@ interface ApiErrorLike {
   text?: unknown;
 }
 
+type ErrorChain = [ApiErrorLike, ...ApiErrorLike[]];
+
 /** An error and what caused it: the SDK's own says «Invalid JSON response», its cause what came back. */
-function chainOf(error: unknown): ApiErrorLike[] {
+function chainOf(error: unknown): ErrorChain {
   const chain: ApiErrorLike[] = [];
   for (let e = error; e && typeof e === 'object' && chain.length < 5; e = (e as ApiErrorLike).cause)
     chain.push(e as ApiErrorLike);
-  return chain.length ? chain : [{}];
+  const [outer, ...causes] = chain;
+  return outer === undefined ? [{}] : [outer, ...causes];
 }
 
 /** The status inside a response that came with HTTP 200 and an `error` in place of the answer, as gateways pass on a provider's failure. */
@@ -70,8 +73,8 @@ function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
  * the game. Of such an answer only the `error` a gateway put in its place is
  * the service's.
  */
-function serviceWords(chain: ApiErrorLike[]): string {
-  const outer = chain[0]!;
+function serviceWords(chain: ErrorChain): string {
+  const outer = chain[0];
   const words = [outer.statusCode === 200 ? '' : (outer.responseBody ?? '')];
   for (const e of chain) {
     const holdsAnswer = e.value !== undefined || e.text !== undefined;
@@ -85,7 +88,7 @@ function serviceWords(chain: ApiErrorLike[]): string {
 /** Classifies a thrown error (HTTP failures, network problems). */
 export function classifyThrown(error: unknown): Classified {
   const chain = chainOf(error);
-  const outer = chain[0]!;
+  const outer = chain[0];
   // A failure that came with HTTP 200 has its status inside, if any: 200 itself says nothing.
   const status = embeddedStatus(chain) ?? (outer.statusCode === 200 ? undefined : outer.statusCode);
   const body = serviceWords(chain);

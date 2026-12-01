@@ -56,8 +56,9 @@ class ServiceGate {
       const last = this.sent.at(-1);
       const spacing = Math.max(this.gap, this.counted);
       let ready = Math.max(this.until, last === undefined ? 0 : last + spacing);
-      if (this.perMinute !== null && this.sent.length >= this.perMinute)
-        ready = Math.max(ready, this.sent[this.sent.length - this.perMinute]! + MINUTE);
+      const oldestCounted =
+        this.perMinute === null ? undefined : this.sent[this.sent.length - this.perMinute];
+      if (oldestCounted !== undefined) ready = Math.max(ready, oldestCounted + MINUTE);
       if (ready <= now) {
         this.sent.push(now);
         return;
@@ -94,7 +95,8 @@ class ServiceGate {
   }
 
   private forget(now: number) {
-    while (this.sent.length && this.sent[0]! <= now - MINUTE) this.sent.shift();
+    const isOld = (sentAt: number | undefined) => sentAt !== undefined && sentAt <= now - MINUTE;
+    while (isOld(this.sent[0])) this.sent.shift();
     if (this.gap > LEAST_GAP_MS && now - this.changedAt > NARROW_AFTER_MS) {
       this.gap = Math.max(LEAST_GAP_MS, this.gap / 2);
       this.changedAt = now;
@@ -122,7 +124,10 @@ const modelGates = new WeakMap<object, ServiceGate>();
 /** Ties a model to the gate of its service's `key` (provider-factory.ts); a model never tied, as in tests, goes ungated. */
 export function gateModel(model: object, key: string) {
   let gate = gates.get(key);
-  if (!gate) gates.set(key, (gate = new ServiceGate()));
+  if (!gate) {
+    gate = new ServiceGate();
+    gates.set(key, gate);
+  }
   modelGates.set(model, gate);
 }
 
@@ -145,7 +150,8 @@ export function namedPerMinute(text: string): number | undefined {
     /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:requests?\s*)?(?:per|\/|a|each)\s*min(?:ute)?\b/i;
   const rpmLimit = /requests per min(?:ute)?[^:]*:\s*limit\s*(\d{1,3}(?:,\d{3})+|\d+)/i;
   const match = perMinute.exec(text) ?? rpmLimit.exec(text);
-  const n = match ? Number(match[1]!.replaceAll(',', '')) : NaN;
+  const digits = match?.[1];
+  const n = digits === undefined ? NaN : Number(digits.replaceAll(',', ''));
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
@@ -182,8 +188,10 @@ function numberOf(value: string | undefined): number | undefined {
 /** "6m0s", "1.5s", "20ms", "1h2m3s" in milliseconds. */
 function durationMs(value: string): number {
   let ms = 0;
-  for (const [, amount, unit] of value.matchAll(DURATION_PART))
-    ms += Number(amount) * UNIT_MS[unit!]!;
+  for (const [, amount, unit] of value.matchAll(DURATION_PART)) {
+    const unitMs = UNIT_MS[unit ?? ''];
+    if (unitMs !== undefined) ms += Number(amount) * unitMs;
+  }
   return ms;
 }
 

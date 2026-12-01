@@ -108,8 +108,9 @@ export function publishedPrices(page: string): Map<string, Prices> {
   const prices = new Map<string, Prices>();
   const lines = page.split('\n');
   const head = lines.findIndex((line) => /^\|\s*Model\s*\|/.test(line));
-  if (head < 0) return prices;
-  const columns = cellsOf(lines[head]!).map((title) => title.toLowerCase());
+  const headLine = lines[head];
+  if (headLine === undefined) return prices;
+  const columns = cellsOf(headLine).map((title) => title.toLowerCase());
   const at = {
     input: columns.findIndex((title) => title.startsWith('base input')),
     cacheRead: columns.findIndex((title) => title.startsWith('cache hits')),

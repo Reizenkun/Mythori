@@ -78,13 +78,7 @@
     },
     {
       // Moved in unchanged; the next commits fix these places and remove this entry.
-      "includes": [
-        "packages/data/src/model-layer/tools/classify-error.ts",
-        "packages/data/src/model-layer/tools/service-gate.ts",
-        "packages/data/src/model-layer/tools/model-list.ts",
-        "packages/data/src/model-layer/test/tools/model-list.test.ts",
-        "packages/data/src/model-layer/tools/answer/lines.ts"
-      ],
+      "includes": ["packages/data/src/model-layer/test/tools/model-list.test.ts"],
       "linter": {
         "rules": {
           "style": { "noNonNullAssertion": "off" },
