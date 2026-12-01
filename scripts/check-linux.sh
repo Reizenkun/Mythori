@@ -12,7 +12,10 @@ readonly NODE_BIN=$NODE_ROOT/node-v$NODE_VERSION-linux-x64/bin
 # The same major version as the PostgreSQL the program carries on Windows.
 readonly POSTGRES_MAJOR=18
 readonly POSTGRES_BIN=/usr/lib/postgresql/$POSTGRES_MAJOR/bin
-readonly INSTALL_UNIT=mythori-check-install.service
+# A run's lock is its folder in the user's home, so a unit under this name is this run's
+# own or one an earlier run of the same user left behind. Another user's install has
+# another name and is never stopped from here.
+readonly INSTALL_UNIT="mythori-check-install-$UID.service"
 readonly INSTALL_STEP_SECONDS=600
 readonly INSTALL_STOP_SECONDS=10
 readonly PGDG_SOURCE=/etc/apt/sources.list.d/pgdg.sources
@@ -217,7 +220,8 @@ refuse_foreign_clusters() {
     return
   fi
   print_each 'a cluster exists' "$clusters"
-  fail 1 'this distribution has PostgreSQL clusters of its own. The install would move its' \
+  fail 1 'this distribution has PostgreSQL clusters of its own, or an earlier run of this check' \
+    'was cut off after its install made one. The install would move its' \
     'PostgreSQL packages to apt.postgresql.org, keep new server packages from making a cluster' \
     'and disable postgresql.service, so the check does not install here.'
 }
