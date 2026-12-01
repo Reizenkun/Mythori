@@ -164,6 +164,23 @@ function tableThinking(modelId: string): ModelThinking {
   };
 }
 
+type ClaudeLevel = 'low' | 'medium' | 'high';
+/** Claude's levels this program sends, least first. */
+const CLAUDE_LEVELS: readonly ClaudeLevel[] = ['low', 'medium', 'high'];
+
+/**
+ * The effort a model is sent for `asked`: that level when its list holds it,
+ * else the nearest lower level it holds, else the least above; undefined when
+ * it holds none of the three. A level outside them (xhigh, max) is never
+ * sent: the output room is counted for these three only (thinkingRoom).
+ */
+function effortTaken(efforts: string[], asked: ClaudeLevel): ClaudeLevel | undefined {
+  const held = CLAUDE_LEVELS.filter((level) => efforts.includes(level));
+  const askedAt = CLAUDE_LEVELS.indexOf(asked);
+  const atOrBelow = held.filter((level) => CLAUDE_LEVELS.indexOf(level) <= askedAt);
+  return atOrBelow.at(-1) ?? held[0];
+}
+
 /**
  * Thinking off as the model takes it: `disabled`, else `between_tools`
  * (Sonnet 5.5). A model that takes neither always thinks (Opus 5.5, Fable),
@@ -172,8 +189,7 @@ function tableThinking(modelId: string): ModelThinking {
 function thinkingOff(model: ModelThinking): Record<string, OptionValue> {
   if (model.disabled) return { thinking: { type: 'disabled' } };
   if (model.betweenTools) return { thinking: { type: 'between_tools' } };
-  const leastEffort =
-    ['low', 'medium', 'high'].find((effort) => model.efforts.includes(effort)) ?? 'low';
+  const leastEffort = effortTaken(model.efforts, 'low') ?? 'low';
   return { effort: leastEffort };
 }
 
@@ -181,7 +197,10 @@ function thinkingOff(model: ModelThinking): Record<string, OptionValue> {
  * Claude's thinking: adaptive with the effort, or on a budget, as the
  * service's list says the model takes it (`listed`), else as the SDK's table
  * knows it. «none», and a model that cannot think, turn thinking off. While
- * thinking, the SDK leaves the step's temperature out, as the API asks.
+ * thinking, the SDK leaves the step's temperature out, as the API asks. An
+ * effort the model's list does not hold is refused by the service, so the
+ * effort sent is one it holds (effortTaken); with none of the three, the
+ * model thinks adaptively at its own default.
  */
 function claudeThinking(
   modelId: string,
@@ -192,8 +211,10 @@ function claudeThinking(
   const canThink = model.adaptive || model.enabled;
   if (reasoning === 'none' || !canThink) return thinkingOff(model);
   const { level, budget } = THINKING[reasoning];
-  if (model.adaptive) return { thinking: { type: 'adaptive' }, effort: level };
-  return { thinking: { type: 'enabled', budgetTokens: budget } };
+  if (!model.adaptive) return { thinking: { type: 'enabled', budgetTokens: budget } };
+  const effort = effortTaken(model.efforts, level);
+  if (effort === undefined) return { thinking: { type: 'adaptive' } };
+  return { thinking: { type: 'adaptive' }, effort };
 }
 
 /**
