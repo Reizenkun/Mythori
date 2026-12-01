@@ -26,7 +26,7 @@ What the human sees: two kinds of records. A **decision** is a question about a 
 | Shell | Tauri (Rust): the window, starting and stopping the backend, updates. Windows only |
 | Interface | SvelteKit in a static build, Svelte 5, Tailwind CSS, Vite; four interface languages from the start |
 | Backend | ElysiaJS on Node 24; routes and a stream of events (SSE); no WebSocket for now |
-| Database | drizzle ORM on PostgreSQL, one schema for the local mode and the server; locally `embedded-postgres`: a real PostgreSQL the program starts as a child process |
+| Database | drizzle ORM on PostgreSQL, one schema for the local mode and the server; locally a real PostgreSQL that the program's own code starts as a child process; on Windows its programs come from the npm package `@embedded-postgres/windows-x64` |
 | Job queue | a job survives a killed process and runs exactly once |
 | Model layer | Vercel AI SDK; any model service; five model fields: three roles, the extraction agent, the "uncensored" model |
 | Sandbox | a launcher in Rust that runs Python in a Windows AppContainer, one container for each project |
@@ -113,6 +113,6 @@ Linux, before a push that touches `packages/shared`, `packages/data`, `packages/
 npm run check:linux
 ```
 
-It runs the typecheck and the tests of those five packages in WSL, distribution `Ubuntu-24.04`, for the last commit of the current branch: commit first. Everything the run makes lies in `~/mythori-check` there and is removed at the end; the run fails if that folder or one of its processes is left, or if anything else in that home folder changed. Node for the run lives in `/opt/mythori` and stays; the first run installs it, which needs `sudo` without a password. The run needs the systemd user manager in the distribution. The interface and the shell have no Linux check.
+It runs the typecheck and the tests of those five packages in WSL, distribution `Ubuntu-24.04`, for the last commit of the current branch: commit first. Everything the run makes lies in `~/mythori-check` there and is removed at the end; the run fails if that folder or one of its processes is left, or if anything else in that home folder changed. Node for the run lives in `/opt/mythori`, and PostgreSQL 18 comes from apt.postgresql.org; both stay, and the first run installs them, which needs `sudo` without a password. Three more things of the PostgreSQL install stay: the apt source of apt.postgresql.org; the setting `/etc/postgresql-common/createcluster.d/mythori-check.conf`, which keeps a PostgreSQL server package installed there later from making a cluster by itself; and `postgresql.service` disabled. The run does not install into a distribution that already has PostgreSQL clusters, and it stops when a cluster of version 18 exists. The run needs the systemd user manager in the distribution. The interface and the shell have no Linux check.
 
 To see the window, from `apps/shell`: `npx tauri dev`. Start the development bridge, through which an agent sees and drives the window, with `npx tauri dev --config tauri.dev-bridge.conf.json`. While it runs, any program on this machine can drive the window through `127.0.0.1`, port 9223 or the next free one: the socket has no password. It refuses a browser's connection. Stop it when the work is done.
