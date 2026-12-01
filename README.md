@@ -15,7 +15,7 @@ One game goes through these parts, in this order.
 3. **Translation pipeline.** Code sets the order of steps, and a model never chooses the next step. There are three model roles, and the user picks the model for each.
 4. **Code over lines.** Typography, joins and the engine's rules are done by code, not by a model. Every write of a line passes the same checks.
 5. **Build.** Mythori builds a fresh, signed patch. The checks read what the game will get.
-6. **Game watch.** The built game runs under a watcher. It sees crashes, error windows, screenshots, the font the game took and the width of lines.
+6. **Game watch.** The built game runs under a watcher. The watcher sees crashes, error windows, screenshots, the font the game took and the width of lines.
 7. **Assistant.** A chat on the strong model. It gives tasks to smaller models and judges their answers.
 8. **Accounts and server.** Several people work on one translation. The server keeps the translation data and the model logs, and game files never leave a user's machine. A server holds several teams, each with its own projects and model service keys.
 
@@ -32,9 +32,11 @@ Nothing waits unseen. What failed, was skipped or waits for a decision has a sta
 
 A model service's key is stored encrypted. It never reaches a log or an API answer.
 
-## Built with
+## Planned stack
 
-| Part | Built with |
+This is the stack as planned: some of its parts are so far only in review, and some are not built yet.
+
+| Part | Technology |
 |---|---|
 | Desktop shell | Tauri (Rust), Windows only |
 | Interface | SvelteKit in a static build, Svelte 5, Tailwind CSS, Vite; four interface languages |
@@ -60,29 +62,31 @@ A package is named `@mythori/<folder>`, for example `@mythori/data`.
 
 ## Status
 
-As of December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the first, the foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
+As of December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
 
 Mythori is not usable yet. There is no translation and no product screen.
 
 Done, in `main`:
 
-- the repository scaffold with its checks: TypeScript types, Biome lint and format with the project's own lint rules, vitest, cargo checks of the shell, and the TypeScript tests also on Linux in WSL;
-- finding the bundled PostgreSQL programs and creating the local database cluster in the data folder.
+- the repository scaffold with its checks: the TypeScript typecheck, Biome lint and format with the project's own lint rules, vitest, cargo checks of the shell, and a Linux check in WSL that runs the typecheck and the tests of the five packages other than the interface;
+- finding the bundled PostgreSQL programs, creating the local database cluster in the data folder, and starting and stopping its server.
 
 In review:
 
-- starting and stopping the local database server safely, with limits on how long it may stay silent and a last-resort kill of its process tree;
-- opening the database and applying migrations;
-- the model layer and the structured model call on the AI SDK, with fixes for hostile model answers;
+- limits around the database server's start and stop: giving up on a start that stays silent, picking a port again when it is taken, and an orderly stop that falls back to a stop at once and then to a kill of the server's whole process tree; the database's folders are open only to their owner;
+- the model layer and the structured model call on the AI SDK;
 - the event stream, with replay after a reconnect;
 - an encrypted store for model service keys;
 - stopping a started program with its whole process tree;
-- the backend's launch from the desktop shell inside a Windows job object, so that everything dies with the shell.
+- the backend's half of the launch: it reads its launch line, listens on the loopback address and guards it with a token;
+- a fix to the Linux check.
 
 In progress:
 
+- opening the database and applying migrations;
 - the tables of the foundation stage;
-- the core of the job queue.
+- fixes for hostile model answers in the model layer;
+- the desktop shell's half of the launch: the backend runs inside a Windows job object, so that everything dies with the shell.
 
 ## To do
 
@@ -130,6 +134,7 @@ You need:
 
 - Windows, with Node 24 and npm;
 - Rust, installed with rustup, for the shell;
+- the Microsoft C++ Build Tools and WebView2, which Tauri needs on Windows (WebView2 ships with Windows 11);
 - optionally WSL with the `Ubuntu-24.04` distribution, for the Linux check.
 
 From the repository root:
@@ -140,6 +145,8 @@ npm run typecheck
 npm run lint
 npm test
 ```
+
+Run `npm ci` from the root spelled as the disk spells it: `C:\…`, not `c:\…`. `CLAUDE.md` explains why.
 
 To see the window, from `apps/shell`:
 
