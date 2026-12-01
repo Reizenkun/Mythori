@@ -8,9 +8,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mythori/shared": "0.0.0"
+    "@mythori/shared": "0.0.0",
+    "pg": "8.23.1"
   },
   "optionalDependencies": {
     "@embedded-postgres/windows-x64": "18.7.0-beta.19"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
   }
 }
