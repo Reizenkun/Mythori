@@ -103,7 +103,7 @@ cargo test --features dev-bridge
 cargo check --release --features dev-bridge
 ```
 
-The last command must fail, with the error that the `dev-bridge` feature must never be compiled in a release profile; any other outcome is a failed check. `cargo test` holds the proof that a build for users has no development bridge: its crate is not among the release dependencies, and no release config names it or `withGlobalTauri`. A console that does not find `cargo` has it in `%USERPROFILE%\.cargo\bin`, where rustup puts it: add that folder to PATH in the same command.
+The last command must fail, with the error that the `dev-bridge` feature must never be compiled in a release profile; any other outcome is a failed check. `cargo test` holds the proof that a build for users has no development bridge: its crate is not among the release dependencies, and no release config names it or `withGlobalTauri`. With `--features dev-bridge` it also proves that the bridge refuses a browser's connection. A console that does not find `cargo` has it in `%USERPROFILE%\.cargo\bin`, where rustup puts it: add that folder to PATH in the same command.
 
 Linux, before a push that touches `packages/shared`, `packages/data`, `packages/machine`, `apps/backend` or `tools/lint`, and when a task's check asks for it:
 
@@ -113,4 +113,4 @@ npm run check:linux
 
 It runs the typecheck and the tests of those five packages in WSL, distribution `Ubuntu-24.04`, for the last commit of the current branch: commit first. Everything the run makes lies in `~/mythori-check` there and is removed at the end; the run fails if that folder or one of its processes is left, or if anything else in that home folder changed. Node for the run lives in `/opt/mythori` and stays; the first run installs it. The interface and the shell have no Linux check.
 
-To see the window, from `apps/shell`: `npx tauri dev`. Start the development bridge, through which an agent sees and drives the window, with `npx tauri dev --config tauri.dev-bridge.conf.json`. While it runs, any program on this machine can drive the window through `127.0.0.1:9223`: the socket has no password. Stop it when the work is done.
+To see the window, from `apps/shell`: `npx tauri dev`. Start the development bridge, through which an agent sees and drives the window, with `npx tauri dev --config tauri.dev-bridge.conf.json`. While it runs, any program on this machine can drive the window through `127.0.0.1:9223`: the socket has no password. It refuses a browser's connection. Stop it when the work is done.
