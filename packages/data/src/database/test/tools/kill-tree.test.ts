@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   descendantsIn,
   isProcessAlive,
+  KILL_DEADLINE_MS,
   killTree,
   readProcessTable,
 } from '../../tools/kill-tree.ts';
@@ -35,9 +36,10 @@ const ROOT_END_LIMIT_MS = 5_000;
 const ROOT_END_POLL_MS = 10;
 
 const tableRead = vi.hoisted(() => ({ shouldFailNext: false }));
+const taskkillRuns = vi.hoisted(() => ({ limits: [] as (number | undefined)[] }));
 
 // Lets a test make the next reading of the process table fail, as a PowerShell that does not
-// start in time would.
+// start in time would, and see the limit each taskkill was given.
 vi.mock('../../tools/run-program.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
   return {
@@ -48,10 +50,22 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
         tableRead.shouldFailNext = false;
         throw new Error('powershell.exe did not answer in time, on purpose');
       }
+      if (args[0].endsWith('taskkill.exe')) {
+        taskkillRuns.limits.push(args[2]);
+      }
       return actual.runProgram(...args);
     },
   };
 });
+
+/** Every taskkill of a kill ran with a limit no longer than the kill's own deadline. */
+function expectTaskkillsWithinTheKillsDeadline(limits: readonly (number | undefined)[]): void {
+  expect(limits.length, 'taskkill ran for the children').toBeGreaterThan(0);
+  for (const limit of limits) {
+    expect(limit).toBeGreaterThan(0);
+    expect(limit).toBeLessThanOrEqual(KILL_DEADLINE_MS);
+  }
+}
 
 async function recordedIds(file: string): Promise<number[]> {
   let text: string;
@@ -281,8 +295,12 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         rounds.push(started);
         await waitForChildren(file, started.child);
         const root = rootOf(started.child, started.startedAtMs);
+        taskkillRuns.limits.length = 0;
         await killTree(root);
         expect(hasEnded(started.child), 'the root has ended').toBe(true);
+        if (process.platform === 'win32') {
+          expectTaskkillsWithinTheKillsDeadline([...taskkillRuns.limits]);
+        }
         children += (await recordedIds(file)).length;
         const killed: KillRound = {
           rootId: root.processId,

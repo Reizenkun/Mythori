@@ -186,12 +186,12 @@ async function killTreeElsewhere(root: TreeRoot, deadline: number): Promise<void
   await waitUntilGone(processes, processId, deadline);
 }
 
-async function taskkill(processIds: readonly number[]): Promise<void> {
+async function taskkill(processIds: readonly number[], timeoutMs: number): Promise<void> {
   const args = ['/F'];
   for (const id of processIds) {
     args.push('/PID', String(id));
   }
-  await runProgram(windowsSystemProgram('taskkill.exe'), args);
+  await runProgram(windowsSystemProgram('taskkill.exe'), args, timeoutMs);
 }
 
 function processRow(line: string): ProcessRow | null {
@@ -264,15 +264,17 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
     if (descendants.length === 0) {
       return;
     }
-    try {
-      await taskkill(descendants);
-    } catch {
-      // Some may have ended meanwhile; the next reading of the table decides.
-    }
-    if (Date.now() > deadline) {
+    // A taskkill that hangs is cut off at the kill's own deadline, which then names the rest.
+    const timeLeftMs = deadline - Date.now();
+    if (timeLeftMs <= 0) {
       throw new Error(
         `processes still alive after killing ${root.processId}: ${descendants.join(', ')}`,
       );
+    }
+    try {
+      await taskkill(descendants, timeLeftMs);
+    } catch {
+      // Some may have ended meanwhile, or the limit cut it off; the next reading decides.
     }
     await delay(KILL_POLL_MS);
   }
