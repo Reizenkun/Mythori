@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { createCluster, hasCluster } from '../../tools/cluster.ts';
+import { createCluster, hasCluster, renameWhenFree } from '../../tools/cluster.ts';
 import { databasePlaces } from '../../tools/data-folder.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
 import type { PostgresPrograms } from '../../types/database.ts';
@@ -14,6 +15,8 @@ import {
 
 const PASSWORD_LENGTH = 48;
 const LAST_ASCII_CODE = 0x7f;
+// How long the test keeps a file inside the folder open, as a virus scanner would.
+const FILE_HELD_MS = 300;
 
 function hasLetterOutsideAscii(text: string): boolean {
   for (const letter of text) {
@@ -32,6 +35,24 @@ beforeAll(async () => {
 });
 
 afterEach(removeTemporaryDataFolders);
+
+describe('renameWhenFree', () => {
+  test('renames a folder once a file held open inside it is closed', async () => {
+    const dataFolder = await temporaryDataFolder();
+    const from = join(dataFolder, 'from');
+    const to = join(dataFolder, 'to');
+    await mkdir(from);
+    const handle = await open(join(from, 'held'), 'w');
+    const closing = delay(FILE_HELD_MS).then(() => handle.close());
+    try {
+      await renameWhenFree(from, to);
+    } finally {
+      await closing;
+    }
+    expect(existsSync(join(to, 'held'))).toBe(true);
+    expect(existsSync(from)).toBe(false);
+  });
+});
 
 describe('createCluster', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('creates the cluster in a folder with a non-Latin name', async () => {
