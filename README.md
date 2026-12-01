@@ -62,7 +62,7 @@ A package is named `@mythori/<folder>`, for example `@mythori/data`.
 
 ## Status
 
-As of December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
+As of December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the Foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
 
 Mythori is not usable yet. There is no translation and no product screen.
 
@@ -73,7 +73,7 @@ Done, in `main`:
 
 In review:
 
-- limits around the database server's start and stop: giving up on a start that stays silent, picking a port again when it is taken, and an orderly stop that falls back to a stop at once and then to a kill of the server's whole process tree; the database's folders are open only to their owner;
+- limits around the database server's start and stop: giving up on a start that stays silent, picking a port again when it is taken, and an orderly stop that falls back to a stop at once and then to a kill of the server's whole process tree, and the database's folders are open only to their owner;
 - the model layer and the structured model call on the AI SDK;
 - the event stream, with replay after a reconnect;
 - an encrypted store for model service keys;
@@ -84,13 +84,13 @@ In review:
 In progress:
 
 - opening the database and applying migrations;
-- the tables of the foundation stage;
+- the tables of the Foundation stage;
 - fixes for hostile model answers in the model layer;
 - the desktop shell's half of the launch: the backend runs inside a Windows job object, so that everything dies with the shell.
 
 ## To do
 
-The rest of the foundation stage:
+The rest of the Foundation stage:
 
 - [ ] the stage's tables
 - [ ] the job queue:
