@@ -14,15 +14,20 @@ function fakeFetch(route: Route): typeof fetch {
   }) as typeof fetch;
 }
 
+function headerOf(init: RequestInit | undefined, name: string): string | undefined {
+  const headers = init?.headers as Record<string, string> | undefined;
+  return headers?.[name];
+}
+
 describe('model lists', () => {
   test('Anthropic pages through has_more and sends its headers', async () => {
-    const seen: string[] = [];
+    const seen: (string | undefined)[] = [];
     const models = await listModels(
       { kind: 'anthropic', name: 'a', apiKey: 'k' },
       fakeFetch((url, init) => {
         // The page of published prices is another site's: not counted here, and never sent the key (its own test below).
         if (url.hostname !== 'api.anthropic.com') return undefined;
-        seen.push((init?.headers as Record<string, string>)['x-api-key']!);
+        seen.push(headerOf(init, 'x-api-key'));
         return url.searchParams.get('after_id')
           ? { body: { data: [{ id: 'claude-b', display_name: 'B' }], has_more: false } }
           : {
@@ -85,7 +90,7 @@ describe('model lists', () => {
       }) as typeof fetch;
     }
     const priceOf = (models: Awaited<ReturnType<typeof listModels>>, id: string) =>
-      models.find((m) => m.id === id)!.pricing;
+      models.find((m) => m.id === id)?.pricing;
 
     test('each model gets its row of the page by its name: input, output and a read from the cache', async () => {
       const asked: { url: string; key: string | undefined }[] = [];
@@ -178,7 +183,7 @@ describe('model lists', () => {
     const nextPage = 'Ch4+bW9kZWxz/Z2VtaW5p=';
     const asked: { url: URL; key: string | undefined }[] = [];
     const pages = fakeFetch((url, init) => {
-      asked.push({ url, key: (init?.headers as Record<string, string>)['x-goog-api-key'] });
+      asked.push({ url, key: headerOf(init, 'x-goog-api-key') });
       if (!url.searchParams.has('pageToken'))
         return {
           body: {
@@ -196,7 +201,7 @@ describe('model lists', () => {
     expect(models.map((m) => m.id)).toEqual(['gemini-a', 'gemini-b']);
     expect(asked.map((a) => a.key)).toEqual([key, key]);
     expect(asked.some((a) => a.url.href.includes(key))).toBe(false);
-    expect(asked[1]!.url.searchParams.get('pageToken')).toBe(nextPage);
+    expect(asked[1]?.url.searchParams.get('pageToken')).toBe(nextPage);
 
     const failure = await listModels(
       { kind: 'google', name: 'g', apiKey: key },
@@ -428,8 +433,8 @@ describe('model lists', () => {
         },
       })),
     );
-    expect(m!.pricing).toEqual({ input: 2, output: 10, cacheRead: null });
-    expect(m!.contextLength).toBe(128000);
+    expect(m?.pricing).toEqual({ input: 2, output: 10, cacheRead: null });
+    expect(m?.contextLength).toBe(128000);
   });
 
   // OpenRouter added as a plain OpenAI-compatible service stored its prices a million times too low: the unit came from the kind of provider, not from the list.
@@ -462,7 +467,7 @@ describe('model lists', () => {
         { kind, name: 'or', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'k' },
         fakeFetch(() => ({ body: { data: [openRouterModel] } })),
       );
-      expect(m!.pricing).toEqual({ input: 2.5, output: 10, cacheRead: 1.25 });
+      expect(m?.pricing).toEqual({ input: 2.5, output: 10, cacheRead: 1.25 });
     }
   });
 
@@ -478,7 +483,7 @@ describe('model lists', () => {
       { kind: 'openrouter', name: 'or', apiKey: 'k' },
       fakeFetch(() => ({ body: { data: [auto] } })),
     );
-    expect(m!.pricing).toBeNull();
+    expect(m?.pricing).toBeNull();
   });
 
   test('nano-gpt style detailed list reports plan coverage', async () => {
@@ -564,7 +569,7 @@ describe('model lists', () => {
       apiKey: 'k',
     };
     const models = await listModels(provider, fakeFetch(route));
-    const by = (id: string) => models.find((m) => m.id === id)!;
+    const by = (id: string) => models.find((m) => m.id === id);
     expect(by('luna')).toMatchObject({
       contextLength: 1050000,
       maxOutputTokens: 128000,
@@ -581,7 +586,7 @@ describe('model lists', () => {
     const models = await listModels(
       { kind: 'openai-compatible', name: 'xAI', baseUrl: 'https://api.x.ai/v1', apiKey: 'xai-k' },
       fakeFetch((url, init) => {
-        seen.push(`${url.pathname} ${(init?.headers as Record<string, string>).authorization}`);
+        seen.push(`${url.pathname} ${headerOf(init, 'authorization')}`);
         if (url.pathname === '/v1/language-models')
           return {
             body: {

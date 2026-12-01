@@ -77,17 +77,6 @@
       }
     },
     {
-      // Moved in unchanged; the next commits fix these places and remove this entry.
-      "includes": ["packages/data/src/model-layer/test/tools/model-list.test.ts"],
-      "linter": {
-        "rules": {
-          "style": { "noNonNullAssertion": "off" },
-          "correctness": { "noUnsafeOptionalChaining": "off" },
-          "suspicious": { "noAssignInExpressions": "off" }
-        }
-      }
-    },
-    {
       // A test file moved in over the file limit; it leaves this entry when it is split.
       "includes": ["packages/data/src/model-layer/test/tools/model-list.test.ts"],
       "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
