@@ -6,16 +6,16 @@ import {
   makeOwnerOnly,
   readAccessDescriptor,
 } from '../../../tools/access/owner-only.ts';
-import { runProgram } from '../../../tools/run-program.ts';
+import { runProgram, windowsSystemProgram } from '../../../tools/run-program.ts';
 import {
   removeTemporaryDataFolders,
   temporaryDataFolder,
   temporaryDataFolderReadableByUsers,
   USERS_ENTRY,
+  USERS_SID,
 } from '../../temporary-data-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
-const USERS_SID = '*S-1-5-32-545';
 const AUTHENTICATED_USERS_SID = '*S-1-5-11';
 const PERMISSION_BITS = 0o777;
 const HOSTILE_ENTRIES = 100_000;
@@ -25,8 +25,7 @@ const OWNER_SID = 'S-1-5-21-1004336348-1177238915-682003330-1001';
 const CLOSED_FILE = 'D:PAI(A;;FA;;;SY)(A;;FA;;;OW)';
 
 async function icacls(args: string[]): Promise<void> {
-  const icaclsProgram = join(process.env.SystemRoot ?? '', 'System32', 'icacls.exe');
-  await runProgram(icaclsProgram, args);
+  await runProgram(windowsSystemProgram('icacls.exe'), args);
 }
 
 afterEach(removeTemporaryDataFolders);

@@ -46,8 +46,8 @@ export function isOwnerOnlyDescriptor(descriptor: string): boolean {
   const firstOpen = discretionary.indexOf('(');
   const lastClose = discretionary.lastIndexOf(')');
   const hasEntries = firstOpen !== -1 && lastClose > firstOpen;
-  const endsWithEntry = lastClose === discretionary.length - 1;
-  if (!hasEntries || !endsWithEntry) {
+  const hasEntryAtEnd = lastClose === discretionary.length - 1;
+  if (!hasEntries || !hasEntryAtEnd) {
     return false;
   }
   const isCutOffFromParent = discretionary.slice(0, firstOpen).includes('P');
