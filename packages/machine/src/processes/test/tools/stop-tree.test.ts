@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { isProcessAlive } from '../../tools/process-alive.ts';
+import { hasProgramEnded } from '../../tools/program-exit.ts';
 import { stopTree } from '../../tools/stop-tree.ts';
 import { exitCode } from '../program-output.ts';
 import { startTree, TREE_TEST_TIMEOUT_MS } from '../start-tree.ts';
@@ -10,6 +12,18 @@ import { startForTest, startIdleProgram, stopStartedPrograms } from '../started-
 // taskkill ended may take a moment longer to be gone. Elsewhere the whole group was waited for.
 const DESCENDANTS_GONE_WAIT_MS = process.platform === 'win32' ? 2_000 : 0;
 const DESCENDANTS_POLL_MS = 20;
+const IS_WINDOWS = process.platform === 'win32';
+
+// Counts the programs the stop starts, taskkill among them; every start still runs.
+vi.mock('node:child_process', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:child_process')>();
+  return { ...original, spawn: vi.fn(original.spawn) };
+});
+
+function taskkillRuns(): number {
+  const programs = vi.mocked(spawn).mock.calls.map((call) => String(call[0]));
+  return programs.filter((program) => program.endsWith('taskkill.exe')).length;
+}
 
 async function isGoneWithin(processId: number, waitMs: number): Promise<boolean> {
   const startedAt = performance.now();
@@ -23,6 +37,10 @@ async function isGoneWithin(processId: number, waitMs: number): Promise<boolean>
   return true;
 }
 
+beforeEach(() => {
+  vi.mocked(spawn).mockClear();
+});
+
 afterEach(stopStartedPrograms);
 
 describe('stopTree', () => {
@@ -33,6 +51,7 @@ describe('stopTree', () => {
       const bystander = await startIdleProgram();
       await stopTree(program);
       expect(isProcessAlive(program.processId)).toBe(false);
+      expect(hasProgramEnded(program.child)).toBe(true);
       for (const processId of processIds.slice(1)) {
         expect(await isGoneWithin(processId, DESCENDANTS_GONE_WAIT_MS)).toBe(true);
       }
@@ -46,6 +65,7 @@ describe('stopTree', () => {
     const program = await startIdleProgram();
     await stopTree(program);
     expect(isProcessAlive(program.processId)).toBe(false);
+    expect(hasProgramEnded(program.child)).toBe(true);
     expect(isProcessAlive(process.pid)).toBe(true);
   });
 
@@ -57,15 +77,34 @@ describe('stopTree', () => {
 
   test('resolves for a program killed a moment before', async () => {
     const program = await startIdleProgram();
-    // Node has not seen the exit yet, so the id is still this program's.
     process.kill(program.processId, 'SIGKILL');
     await expect(stopTree(program)).resolves.toBeUndefined();
   });
 
   test('resolves for two stops of one program at once and for a third after them', async () => {
     const program = await startIdleProgram();
-    await Promise.all([stopTree(program), stopTree(program)]);
+    const first = stopTree(program);
+    const second = stopTree(program);
+    expect(second).toBe(first);
+    await Promise.all([first, second]);
     await expect(stopTree(program)).resolves.toBeUndefined();
     expect(isProcessAlive(program.processId)).toBe(false);
   });
+
+  test.runIf(IS_WINDOWS)('runs no taskkill for a program killed a moment before', async () => {
+    const program = await startIdleProgram();
+    process.kill(program.processId, 'SIGKILL');
+    await stopTree(program);
+    expect(taskkillRuns()).toBe(0);
+  });
+
+  test.runIf(IS_WINDOWS)(
+    'runs taskkill once for two stops of one program at once and a third after them',
+    async () => {
+      const program = await startIdleProgram();
+      await Promise.all([stopTree(program), stopTree(program)]);
+      await stopTree(program);
+      expect(taskkillRuns()).toBe(1);
+    },
+  );
 });

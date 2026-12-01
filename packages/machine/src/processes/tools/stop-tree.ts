@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { StartedProgram } from '../types/processes.ts';
@@ -8,6 +8,9 @@ import { hasProgramEnded } from './program-exit.ts';
 /** How long a stop waits for what it stopped to be gone before it fails. */
 export const STOP_DEADLINE_MS = 10_000;
 const STOP_POLL_MS = 20;
+
+// The stop of each program under way; removed when it settles, so a failed stop can be asked again.
+const runningStops = new WeakMap<ChildProcess, Promise<void>>();
 
 /** Runs taskkill over the tree of a process; gives taskkill's exit code. */
 function runTaskkill(processId: number): Promise<number | null> {
@@ -45,13 +48,18 @@ async function waitUntilGone(
   }
 }
 
-/**
- * Stops a started program with every process it started, and waits until they are gone. A
- * program that has already ended is left as it is: its id may belong to another process by now.
- */
-export async function stopTree(program: StartedProgram): Promise<void> {
+// Every wait below ends only once Node has seen the program end, so a stop that resolved
+// leaves the program marked ended, and a later stop does nothing.
+async function stopRunningProgram(program: StartedProgram): Promise<void> {
   const { child, processId } = program;
-  if (hasProgramEnded(child)) {
+  // Measured: right after a kill on Windows the process is already not alive while Node has
+  // not seen the exit. Until Node sees it, Node's open handle keeps the id from going to
+  // another process, so this look is about this program.
+  if (!isProcessAlive(processId)) {
+    await waitUntilGone(
+      () => !hasProgramEnded(child),
+      (waitedMs) => `Node has not seen process ${processId} end ${waitedMs} ms after it was gone`,
+    );
     return;
   }
   if (process.platform === 'win32') {
@@ -61,18 +69,40 @@ export async function stopTree(program: StartedProgram): Promise<void> {
     const code = await runTaskkill(processId);
     // Its exit code decides nothing: measured, 0, 128 and 255 all came with every process gone.
     await waitUntilGone(
-      () => isProcessAlive(processId),
+      () => !hasProgramEnded(child),
       (waitedMs) =>
-        `process ${processId} is still alive ${waitedMs} ms after taskkill exited with code ${code}`,
+        `process ${processId} has not ended ${waitedMs} ms after taskkill exited with code ${code}`,
     );
     return;
   }
-  // In the same turn as the look above: until Node collects the program its group exists, so
+  // In the same turn as the looks above: until Node collects the program its group exists, so
   // the signal cannot miss and no error is expected.
   process.kill(-processId, 'SIGKILL');
   await waitUntilGone(
-    () => isGroupAlive(processId),
+    () => isGroupAlive(processId) || !hasProgramEnded(child),
     (waitedMs) =>
       `the process group ${processId} still has a live process ${waitedMs} ms after it was killed`,
   );
+}
+
+/**
+ * Stops a started program with every process it started. On Windows it waits for the
+ * program's own process only; elsewhere for the whole process group. A program Node has seen
+ * end is left as it is, since its id may belong to another process by now, and stops of one
+ * program at the same time share one stop.
+ */
+export function stopTree(program: StartedProgram): Promise<void> {
+  const { child } = program;
+  if (hasProgramEnded(child)) {
+    return Promise.resolve();
+  }
+  const running = runningStops.get(child);
+  if (running !== undefined) {
+    return running;
+  }
+  const stop = stopRunningProgram(program).finally(() => {
+    runningStops.delete(child);
+  });
+  runningStops.set(child, stop);
+  return stop;
 }
