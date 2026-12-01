@@ -10,8 +10,9 @@ import { lostToPrune, replayStart } from './replay-start.ts';
 
 export const PING_MS = 15_000;
 export const PAGE_SIZE = 500;
-// A client that stops reading has this many events kept for it; then its stream ends, and on
-// reconnecting it is replayed the stored events it missed.
+// A client that stops reading has this many events kept for it. At one more, nothing more is
+// kept for it and its stream ends at its next read; on reconnecting it is replayed the stored
+// events it missed.
 export const MAX_PENDING = 10_000;
 
 type Wake = 'event' | 'idle' | 'aborted';
@@ -84,15 +85,26 @@ class Inbox {
   // The hub does not guard its listeners: a throw here would fail the publish that called it,
   // and the listeners after this one would miss the event.
   #receive(event: HubEvent): void {
-    if (!isInScope(event, this.#scope)) {
+    if (this.#isFull || !isInScope(event, this.#scope)) {
       return;
     }
     if (this.#pending.length >= MAX_PENDING) {
-      this.#isFull = true;
+      this.#overflow();
     } else {
       this.#pending.push(event);
     }
     this.#wake?.();
+  }
+
+  // An inbox that took an event again once a read made room would send a newer stored id than
+  // the one it dropped, and a reconnect from that id would lose the dropped one for good. So it
+  // takes nothing more, and keeps nothing: stored events come back by replay after the
+  // reconnect, fleeting ones are lost in any reconnect gap anyway, and a client that never reads
+  // again costs no memory and no listener.
+  #overflow(): void {
+    this.#isFull = true;
+    this.#pending.length = 0;
+    this.#unsubscribe();
   }
 }
 

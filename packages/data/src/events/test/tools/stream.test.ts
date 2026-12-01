@@ -76,6 +76,51 @@ async function releasePages(store: MemoryEventStore): Promise<void> {
   }
 }
 
+// A stream read frame by frame, as a client that may stop reading reads it.
+function openFrames(hub: EventHub, lastEventId: string | null): AsyncGenerator<StreamFrame> {
+  return streamEvents(hub, { scope: SCOPE, lastEventId, signal: new AbortController().signal });
+}
+
+// Fills the inbox of a stream that is not reading up to the last place it keeps.
+function fillInbox(hub: EventHub): void {
+  for (let i = 0; i < MAX_PENDING; i++) {
+    hub.transient(fleeting());
+  }
+}
+
+// The id of a stored event's frame; none for any other frame or for the end of the stream.
+function storedIdsOf(result: IteratorResult<StreamFrame>): number[] {
+  if (result.done === true) {
+    return [];
+  }
+  const frame = result.value;
+  if (frame.kind !== 'event' || frame.event.id === null) {
+    return [];
+  }
+  return [frame.event.id];
+}
+
+async function storedIdsToEnd(
+  frames: AsyncGenerator<StreamFrame>,
+  read: Promise<IteratorResult<StreamFrame>>,
+): Promise<number[]> {
+  const ids: number[] = [];
+  let result = await read;
+  while (result.done !== true) {
+    ids.push(...storedIdsOf(result));
+    result = await frames.next();
+  }
+  return ids;
+}
+
+// The stored ids a client gets when it reconnects with the last id it received.
+async function storedIdsAfter(hub: EventHub, lastId: number | undefined): Promise<number[]> {
+  const client = connect(hub, String(lastId ?? 0));
+  await settle();
+  await client.close();
+  return kinds(client.frames).filter((kind): kind is number => typeof kind === 'number');
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -258,29 +303,68 @@ describe('streamEvents: the live events', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  test('a reader that does not read gets the events kept for it, then the end, and no listener stays', async () => {
+  test('a reader that does not read keeps no listener once its inbox overflows, and its stream ends at the next read', async () => {
     const hub = new EventHub(new MemoryEventStore());
     const listenerCount = countListeners(hub);
-    const frames = streamEvents(hub, {
-      scope: SCOPE,
-      lastEventId: null,
-      signal: new AbortController().signal,
-    });
+    const frames = openFrames(hub, null);
     await frames.next();
     const waiting = frames.next();
     await settle();
-    for (let i = 0; i <= MAX_PENDING; i++) {
-      hub.transient(fleeting());
-    }
+    fillInbox(hub);
+    hub.transient(fleeting());
+    expect(listenerCount()).toBe(0);
 
-    let eventCount = 0;
+    const result = await waiting;
+    expect(result.done).toBe(true);
+  });
+});
+
+describe('streamEvents: an inbox that overflowed', () => {
+  test('an event published between the reads of a full inbox is not lost', async () => {
+    const hub = new EventHub(new MemoryEventStore());
+    const frames = openFrames(hub, null);
+    await frames.next();
+    const waiting = frames.next();
+    await settle();
+    await hub.publish(stored());
+    const firstIds = storedIdsOf(await waiting);
+    fillInbox(hub);
+    await hub.publish(stored());
+
+    const nextRead = frames.next();
+    await settle();
+    await hub.publish(stored());
+    firstIds.push(...(await storedIdsToEnd(frames, nextRead)));
+    const reconnected = await storedIdsAfter(hub, firstIds.at(-1));
+    expect(firstIds).toEqual([1]);
+    expect(reconnected).toEqual([2, 3]);
+  });
+
+  test('an event published between reads after the inbox filled during the replay is not lost', async () => {
+    const store = new MemoryEventStore();
+    const hub = new EventHub(store);
+    await publishMany(hub, 3);
+    store.isHoldingPages = true;
+    const frames = openFrames(hub, '0');
+    await frames.next();
+    const waiting = frames.next();
+    await settle();
+    fillInbox(hub);
+    await hub.publish(stored());
+    store.isHoldingPages = false;
+    store.releasePage();
+
+    // The replay's three events, then one read more: it makes room in an inbox that kept its events.
+    const firstIds: number[] = [];
     let result = await waiting;
-    while (result.done !== true) {
-      expect(result.value.kind).toBe('event');
-      eventCount += 1;
+    while (result.done !== true && firstIds.length < 3) {
+      firstIds.push(...storedIdsOf(result));
       result = await frames.next();
     }
-    expect(eventCount).toBe(MAX_PENDING);
-    expect(listenerCount()).toBe(0);
+    await hub.publish(stored());
+    firstIds.push(...storedIdsOf(result), ...(await storedIdsToEnd(frames, frames.next())));
+    const reconnected = await storedIdsAfter(hub, firstIds.at(-1));
+    expect(firstIds).toEqual([1, 2, 3]);
+    expect(reconnected).toEqual([4, 5]);
   });
 });
