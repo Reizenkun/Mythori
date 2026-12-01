@@ -43,8 +43,13 @@ export function lostToPrune(
   before: EventBounds | null,
   after: EventBounds | null,
 ): boolean {
-  if (before === null || after === null) {
+  if (before === null) {
     return false;
+  }
+  // Pruning keeps the newest row, so only a foreign act empties the table: the table cleared by
+  // hand or the database swapped. Then the rows after the start went unread.
+  if (after === null) {
+    return start < before.newest;
   }
   const hasOldestMoved = after.oldest > before.oldest;
   return hasOldestMoved && start < after.oldest - 1;

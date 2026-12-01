@@ -81,13 +81,20 @@ describe('lostToPrune', () => {
       after: { oldest: 8, newest: 12 },
       isLost: true,
     },
+    { name: 'the table emptied with rows after the start', start: 7, after: null, isLost: true },
+    {
+      name: 'the table emptied with no row after the start',
+      start: 10,
+      after: null,
+      isLost: false,
+    },
   ])('is $isLost when $name', ({ start, after, isLost }) => {
     expect(lostToPrune(start, KEPT, after)).toBe(isLost);
   });
 
-  test('is false when the table was empty before the replay or after it', () => {
+  test('is false when the table was empty at the start, whatever it holds after', () => {
     expect(lostToPrune(0, null, { oldest: 1000, newest: 1001 })).toBe(false);
-    expect(lostToPrune(5, KEPT, null)).toBe(false);
+    expect(lostToPrune(0, null, null)).toBe(false);
   });
 });
 
