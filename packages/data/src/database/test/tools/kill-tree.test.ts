@@ -35,35 +35,62 @@ const SLEEP_SCRIPT = 'setTimeout(() => {}, 20000)';
 const ROOT_END_LIMIT_MS = 5_000;
 const ROOT_END_POLL_MS = 10;
 
-const tableRead = vi.hoisted(() => ({ shouldFailNext: false }));
-const taskkillRuns = vi.hoisted(() => ({ limits: [] as (number | undefined)[] }));
+/** One taskkill the kill ran: the limit it was given, and when it was called. */
+interface TaskkillRun {
+  limitMs: number | undefined;
+  calledAtMs: number;
+}
 
-// Lets a test make the next reading of the process table fail, as a PowerShell that does not
-// start in time would, and see the limit each taskkill was given.
+/** How the next readings of the process table go: how many fail, and how much slower one is. */
+const tableRead = vi.hoisted(() => ({ readsToFail: 0, slowerNextMs: 0 }));
+const taskkillRuns = vi.hoisted(() => ({ runs: [] as TaskkillRun[] }));
+// The time between the kill's own reading of the clock and the test's, either side of a call.
+const TIME_LEFT_SLACK_MS = 50;
+// Longer than the 3 s a reading of the table was once allowed; measured, a cold PowerShell under
+// the load of many test files took more than that.
+const SLOW_READ_MS = 3_500;
+
+// Lets a test make the next readings of the process table fail, or one of them slow, as a
+// PowerShell on a loaded machine would, and see the limit each taskkill was given.
 vi.mock('../../tools/run-program.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
   return {
     ...actual,
     runProgram: async (...args: Parameters<typeof actual.runProgram>): Promise<string> => {
-      const isTableRead = args[0].endsWith('powershell.exe');
-      if (tableRead.shouldFailNext && isTableRead) {
-        tableRead.shouldFailNext = false;
-        throw new Error('powershell.exe did not answer in time, on purpose');
+      const [program, programArgs, timeoutMs] = args;
+      const isTableRead = program.endsWith('powershell.exe');
+      if (isTableRead && tableRead.readsToFail > 0) {
+        tableRead.readsToFail -= 1;
+        throw new Error('powershell.exe did not answer, on purpose');
       }
-      if (args[0].endsWith('taskkill.exe')) {
-        taskkillRuns.limits.push(args[2]);
+      if (isTableRead && tableRead.slowerNextMs > 0) {
+        const slowerMs = tableRead.slowerNextMs;
+        tableRead.slowerNextMs = 0;
+        // The delay runs under the reading's own limit, as a slow PowerShell start would.
+        const startedAtMs = Date.now();
+        const wait = [`setTimeout(() => {}, ${slowerMs})`];
+        await actual.runProgram(process.execPath, ['-e', ...wait], timeoutMs);
+        const leftMs = timeoutMs === undefined ? undefined : timeoutMs - (Date.now() - startedAtMs);
+        return actual.runProgram(program, programArgs, leftMs);
+      }
+      if (program.endsWith('taskkill.exe')) {
+        taskkillRuns.runs.push({ limitMs: timeoutMs, calledAtMs: Date.now() });
       }
       return actual.runProgram(...args);
     },
   };
 });
 
-/** Every taskkill of a kill ran with a limit no longer than the kill's own deadline. */
-function expectTaskkillsWithinTheKillsDeadline(limits: readonly (number | undefined)[]): void {
-  expect(limits.length, 'taskkill ran for the children').toBeGreaterThan(0);
-  for (const limit of limits) {
-    expect(limit).toBeGreaterThan(0);
-    expect(limit).toBeLessThanOrEqual(KILL_DEADLINE_MS);
+/** Every taskkill of a kill ran with the time left until the kill's deadline, not a fixed limit. */
+function expectTaskkillsWithinTheKillsDeadline(
+  runs: readonly TaskkillRun[],
+  killStartedAtMs: number,
+): void {
+  expect(runs.length, 'taskkill ran for the children').toBeGreaterThan(0);
+  for (const run of runs) {
+    const timeLeftMs = killStartedAtMs + KILL_DEADLINE_MS - run.calledAtMs;
+    expect(run.limitMs).toBeGreaterThan(0);
+    expect(run.limitMs).toBeLessThanOrEqual(timeLeftMs + TIME_LEFT_SLACK_MS);
   }
 }
 
@@ -115,13 +142,20 @@ async function waitForChildren(file: string, parent: ChildProcess): Promise<void
   }
 }
 
-/** The children of a round's root still in the table: started by it, at or after the round's start. */
-async function survivorsOnWindows(rootId: number, startedAtMs: number): Promise<number[]> {
-  const rows = await readProcessTable();
-  const survivors: number[] = [];
+/**
+ * The children of a round's root still in the table: started by it, at or after the round's
+ * start. Each says when it was created, against the round's start and the root's seen exit.
+ */
+async function survivorsOnWindows(round: KillRound): Promise<string[]> {
+  const rows = await readProcessTable(KILL_DEADLINE_MS);
+  const survivors: string[] = [];
   for (const row of rows) {
-    if (row.parent === rootId && row.createdMs >= startedAtMs) {
-      survivors.push(row.id);
+    if (row.parent === round.rootId && row.createdMs >= round.startedAtMs) {
+      const afterStartMs = row.createdMs - round.startedAtMs;
+      const afterExitMs = row.createdMs - round.goneAtMs;
+      survivors.push(
+        `${row.id}, created ${afterStartMs} ms after the round's start and ${afterExitMs} ms after the root's exit was seen`,
+      );
     }
   }
   return survivors;
@@ -148,16 +182,19 @@ async function survivorsElsewhere(ids: readonly number[], mark: string): Promise
   return survivors;
 }
 
-async function survivorsOf(round: KillRound): Promise<number[]> {
+async function survivorsOf(round: KillRound): Promise<string[]> {
   if (process.platform === 'win32') {
-    return survivorsOnWindows(round.rootId, round.startedAtMs);
+    return survivorsOnWindows(round);
   }
-  return survivorsElsewhere(await recordedIds(round.file), round.mark);
+  const survivors = await survivorsElsewhere(await recordedIds(round.file), round.mark);
+  return survivors.map((id) => String(id));
 }
 
 interface KillRound {
   rootId: number;
   startedAtMs: number;
+  /** When Node saw the root's exit. */
+  goneAtMs: number;
   file: string;
   mark: string;
 }
@@ -201,7 +238,12 @@ async function endRound(started: StartedRoot): Promise<void> {
   }
   // Told as the kill tells them: started by this root during its life, at this reading.
   const goneAtMs = started.goneAtMs ?? Date.now();
-  const left = descendantsIn(await readProcessTable(), rootId, started.startedAtMs, goneAtMs);
+  const left = descendantsIn(
+    await readProcessTable(KILL_DEADLINE_MS),
+    rootId,
+    started.startedAtMs,
+    goneAtMs,
+  );
   if (left.length === 0) {
     return;
   }
@@ -285,7 +327,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('ends every child of a process that starts children while it is killed', async () => {
     const folder = await temporaryDataFolder();
     const rounds: StartedRoot[] = [];
-    const survivors: number[] = [];
+    const survivors: string[] = [];
     let children = 0;
     try {
       for (let round = 0; round < ROUNDS; round++) {
@@ -295,16 +337,18 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         rounds.push(started);
         await waitForChildren(file, started.child);
         const root = rootOf(started.child, started.startedAtMs);
-        taskkillRuns.limits.length = 0;
+        taskkillRuns.runs.length = 0;
+        const killStartedAtMs = Date.now();
         await killTree(root);
         expect(hasEnded(started.child), 'the root has ended').toBe(true);
         if (process.platform === 'win32') {
-          expectTaskkillsWithinTheKillsDeadline([...taskkillRuns.limits]);
+          expectTaskkillsWithinTheKillsDeadline([...taskkillRuns.runs], killStartedAtMs);
         }
         children += (await recordedIds(file)).length;
         const killed: KillRound = {
           rootId: root.processId,
           startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
           file,
           mark,
         };
@@ -333,8 +377,13 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         const root = rootOf(started.child, started.startedAtMs + skewMs);
         await killTree(root);
         expect(hasEnded(started.child), 'the root has ended').toBe(true);
-        const startedAtMs = started.startedAtMs;
-        const survivors = await survivorsOf({ rootId: root.processId, startedAtMs, file, mark });
+        const survivors = await survivorsOf({
+          rootId: root.processId,
+          startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
+          file,
+          mark,
+        });
         expect(survivors).toEqual([]);
       } finally {
         await endRound(started);
@@ -388,7 +437,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         windowsHide: true,
       });
       try {
-        tableRead.shouldFailNext = true;
+        tableRead.readsToFail = Number.POSITIVE_INFINITY;
         const killing = killTree(rootOf(sleeper, spawnedAtMs));
         await expect(killing).rejects.toThrow('the process table could not be read');
         const limit = Date.now() + ROOT_END_LIMIT_MS;
@@ -397,7 +446,49 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         }
         expect(hasEnded(sleeper), 'the root has ended').toBe(true);
       } finally {
-        tableRead.shouldFailNext = false;
+        tableRead.readsToFail = 0;
+        if (!hasEnded(sleeper)) {
+          sleeper.kill('SIGKILL');
+        }
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'gives a slow reading of the process table the time left, and finishes the kill',
+    async () => {
+      const spawnedAtMs = Date.now();
+      const sleeper = spawn(process.execPath, ['-e', SLEEP_SCRIPT], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      try {
+        tableRead.slowerNextMs = SLOW_READ_MS;
+        await expect(killTree(rootOf(sleeper, spawnedAtMs))).resolves.toBeUndefined();
+        expect(hasEnded(sleeper), 'the root has ended').toBe(true);
+      } finally {
+        tableRead.slowerNextMs = 0;
+        if (!hasEnded(sleeper)) {
+          sleeper.kill('SIGKILL');
+        }
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'reads the process table again after a failed reading, and finishes the kill',
+    async () => {
+      const spawnedAtMs = Date.now();
+      const sleeper = spawn(process.execPath, ['-e', SLEEP_SCRIPT], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      try {
+        tableRead.readsToFail = 1;
+        await expect(killTree(rootOf(sleeper, spawnedAtMs))).resolves.toBeUndefined();
+        expect(hasEnded(sleeper), 'the root has ended').toBe(true);
+      } finally {
+        tableRead.readsToFail = 0;
         if (!hasEnded(sleeper)) {
           sleeper.kill('SIGKILL');
         }
