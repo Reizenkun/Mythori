@@ -68,6 +68,7 @@ vi.mock('../../store/migrate.ts', async (importOriginal) => {
 const RECOVERY_LINE = 'automatic recovery in progress';
 const SHUT_DOWN_LINE = 'database system was shut down at';
 const SECRET = 'sEcReT-Pa55-w0rd';
+const ASCII_DATABASE = 'ascii_text';
 
 let programs: PostgresPrograms;
 let places: DatabasePlaces;
@@ -228,6 +229,16 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     }
   }
 
+  async function hasMigrationRecord(connectionString: string): Promise<boolean> {
+    const pool = await connect({ connectionString }, () => {});
+    try {
+      const result = await pool.query('select to_regclass($1) as found', [MIGRATIONS_RECORD]);
+      return result.rows[0].found !== null;
+    } finally {
+      await pool.end();
+    }
+  }
+
   test('opens a server database by its string, and starts no program', async () => {
     const connectionString = await testServer.newDatabase();
     const spawnsBefore = spawned.calls.length;
@@ -248,6 +259,22 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const rowsBefore = await bookkeepingRows(connectionString);
     await (await openServerDatabase(connectionString, () => {})).close();
     expect(await bookkeepingRows(connectionString)).toBe(rowsBefore);
+  });
+
+  test('refuses a database that does not hold text as UTF-8, before it migrates', async () => {
+    const admin = await connect({ connectionString: testServer.connectionString() }, () => {});
+    try {
+      await admin.query(
+        `create database ${ASCII_DATABASE} encoding 'SQL_ASCII' locale 'C' template template0`,
+      );
+    } finally {
+      await admin.end();
+    }
+    const connectionString = testServer.connectionString(ASCII_DATABASE);
+    await expect(openServerDatabase(connectionString, () => {})).rejects.toThrow(
+      "the database's encoding is SQL_ASCII, and the program needs UTF8",
+    );
+    expect(await hasMigrationRecord(connectionString)).toBe(false);
   });
 
   test('refuses a blank string', async () => {
