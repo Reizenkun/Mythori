@@ -230,6 +230,12 @@ async function waitUntilReady(start: ServerStart, server: ServerProcess): Promis
       // met no such error. It is kept for the error of a start that gives up.
       lastReadError = error;
     }
+    // A server that ended during the read is neither ready, whatever the file said before, nor
+    // silent; the next turn reports how it ended.
+    const hasEndedSince = server.startFailure() !== null || server.ending() !== null;
+    if (hasEndedSince) {
+      continue;
+    }
     if (processId !== undefined && isReady(file, processId, server.spawnedAtSeconds)) {
       return processId;
     }

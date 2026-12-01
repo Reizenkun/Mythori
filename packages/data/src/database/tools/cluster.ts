@@ -20,11 +20,31 @@ export async function hasCluster(places: DatabasePlaces): Promise<boolean> {
   }
 }
 
-/** Creates the cluster and its password in the data folder. */
+async function hasClusterFolder(places: DatabasePlaces): Promise<boolean> {
+  try {
+    await stat(places.clusterFolder);
+    return true;
+  } catch (error) {
+    const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    if (isMissing) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Creates the cluster and its password in the data folder; refuses one that has a cluster folder. */
 export async function createCluster(
   programs: PostgresPrograms,
   places: DatabasePlaces,
 ): Promise<void> {
+  // The password beside an existing pg belongs to that cluster. A password written for a
+  // creation that then fails belongs to no cluster, because pg appears only whole.
+  if (await hasClusterFolder(places)) {
+    throw new Error(
+      `a cluster is created only where there is none, and this folder exists: ${places.clusterFolder}`,
+    );
+  }
   await rm(places.unfinishedClusterFolder, {
     recursive: true,
     force: true,

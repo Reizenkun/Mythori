@@ -57,6 +57,14 @@ async function placedManifestAttempt(program: string, path: string): Promise<Att
   }
 }
 
+async function removeDraft(draftPath: string): Promise<void> {
+  try {
+    await rm(draftPath, { force: true });
+  } catch {
+    // The write's or the rename's own error is the one the caller reports.
+  }
+}
+
 async function attemptManifest(program: string, path: string): Promise<Attempt> {
   let current: string | null;
   try {
@@ -70,13 +78,14 @@ async function attemptManifest(program: string, path: string): Promise<Attempt> 
   // Written aside and renamed, so a process starting the program never reads half a manifest;
   // each call has a draft of its own.
   const draftPath = `${path}.${randomUUID()}.tmp`;
-  await writeFile(draftPath, UTF8_MANIFEST_TEXT, 'utf8');
   try {
+    await writeFile(draftPath, UTF8_MANIFEST_TEXT, 'utf8');
     await rename(draftPath, path);
   } catch (error) {
     // Windows refuses a rename onto a file another caller is replacing at that moment.
     // Measured: the other caller's text is in place 25 ms later, so the next attempt finds it.
-    await rm(draftPath, { force: true });
+    // A write cut off on a full disk leaves its draft too, and each call names a new one.
+    await removeDraft(draftPath);
     return { outcome: 'failed', error };
   }
   return { outcome: 'in-place' };
@@ -93,8 +102,9 @@ async function setTimeAfterManifest(program: string, path: string): Promise<void
 async function ensureUtf8Manifest(program: string): Promise<void> {
   const path = manifestPath(program);
   let lastError: unknown;
+  let shouldWait = false;
   for (let attempt = 1; attempt <= MANIFEST_ATTEMPTS; attempt++) {
-    if (attempt > 1) {
+    if (shouldWait) {
       await setTimeout(MANIFEST_RETRY_MS);
     }
     const result = await attemptManifest(program, path);
@@ -103,12 +113,18 @@ async function ensureUtf8Manifest(program: string): Promise<void> {
     }
     if (result.outcome === 'in-place') {
       // Measured on Windows: a program that once started without a manifest ignores one
-      // added later, until the program's modification time changes. A call returns only when
-      // the manifest is in place and the program's time is not older than it.
+      // added later, until the program's modification time changes. Another caller may
+      // replace the manifest after its time was read here, so a call returns only from a
+      // look that found the manifest in place and the program's time not older than it.
       await setTimeAfterManifest(program, path);
-      return;
+      lastError = new Error(
+        `the modification time of ${program} could not be set after its manifest's`,
+      );
+      shouldWait = false;
+      continue;
     }
     lastError = result.error;
+    shouldWait = true;
   }
   throw lastError;
 }

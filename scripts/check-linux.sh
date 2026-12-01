@@ -12,6 +12,7 @@ readonly NODE_BIN=$NODE_ROOT/node-v$NODE_VERSION-linux-x64/bin
 # The same major version as the PostgreSQL the program carries on Windows.
 readonly POSTGRES_MAJOR=18
 readonly POSTGRES_BIN=/usr/lib/postgresql/$POSTGRES_MAJOR/bin
+readonly POSTGRES_UNIT=postgresql.service
 # A run's lock is its folder in the user's home, so a unit under this name is this run's
 # own or one an earlier run of the same user left behind. Another user's install has
 # another name and is never stopped from here.
@@ -20,6 +21,7 @@ readonly INSTALL_STEP_SECONDS=600
 readonly INSTALL_STOP_SECONDS=10
 readonly PGDG_SOURCE=/etc/apt/sources.list.d/pgdg.sources
 readonly PGDG_SETUP=/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+readonly CLUSTER_CONFIG=/etc/postgresql-common/createcluster.conf
 readonly CLUSTER_SETTING='create_main_cluster = false'
 readonly CLUSTER_DROP_IN=/etc/postgresql-common/createcluster.d/mythori-check.conf
 readonly APT_OPTIONS=(-y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
@@ -223,7 +225,70 @@ refuse_foreign_clusters() {
   fail 1 'this distribution has PostgreSQL clusters of its own, or an earlier run of this check' \
     'was cut off after its install made one. The install would move its' \
     'PostgreSQL packages to apt.postgresql.org, keep new server packages from making a cluster' \
-    'and disable postgresql.service, so the check does not install here.'
+    "and disable $POSTGRES_UNIT, so the check does not install here."
+}
+
+unit_property() {
+  systemctl show --property="$1" --value "$POSTGRES_UNIT"
+}
+
+# True when the unit's file is the one the package postgresql-common installed, with the
+# contents the package recorded for it, and no drop-in changes it. The same file alone
+# is not enough: a package's file can be edited in place.
+is_package_unit() {
+  local fragment=$1
+  local drop_ins=$2
+  local package_sums loaded_sum sum path
+  if [[ -n $drop_ins ]]; then
+    return 1
+  fi
+  # A failed read means the package is not installed, so the unit is not its own.
+  package_sums=$(dpkg-query --control-show postgresql-common md5sums 2> /dev/null) || return 1
+  loaded_sum=$(md5sum < "$fragment") || return 1
+  loaded_sum=${loaded_sum%% *}
+  while read -r sum path; do
+    if [[ $path == */"$POSTGRES_UNIT" && /$path -ef $fragment && $sum == "$loaded_sum" ]]; then
+      return 0
+    fi
+  done <<< "$package_sums"
+  return 1
+}
+
+# The install stops and disables the unit, so it never runs beside a unit that someone
+# else wrote or changed: such a unit may run a server the clusters list does not show.
+refuse_foreign_unit() {
+  local load_state fragment drop_ins need_reload
+  load_state=$(unit_property LoadState) || fail 1 "could not read the load state of $POSTGRES_UNIT"
+  if [[ $load_state == not-found ]]; then
+    return
+  fi
+  fragment=$(unit_property FragmentPath) || fail 1 "could not read the unit file of $POSTGRES_UNIT"
+  drop_ins=$(unit_property DropInPaths) || fail 1 "could not read the drop-ins of $POSTGRES_UNIT"
+  # Only with no reload pending does systemd hold in memory what the file says.
+  need_reload=$(unit_property NeedDaemonReload) ||
+    fail 1 "could not read whether $POSTGRES_UNIT needs a reload"
+  if [[ $load_state == loaded && $need_reload == no ]] && is_package_unit "$fragment" "$drop_ins"; then
+    return
+  fi
+  echo "check-linux: $POSTGRES_UNIT: load state $load_state, file '$fragment'," \
+    "drop-ins '$drop_ins', NeedDaemonReload $need_reload"
+  fail 1 "$POSTGRES_UNIT in this distribution is not the unit as the package postgresql-common" \
+    'ships it. The install would stop and disable it, so the check does not install here.'
+}
+
+# The drop-in decides only when the config reads its folder and no later file in it says
+# otherwise, so the install asks the package's own reader for the value in effect.
+refuse_cluster_creation() {
+  local value=''
+  if command -v pg_conftool > /dev/null; then
+    value=$(pg_conftool "$CLUSTER_CONFIG" show -bs create_main_cluster < /dev/null) || value=''
+  fi
+  if [[ $value == off ]]; then
+    return
+  fi
+  fail 1 "create_main_cluster is '${value:-not set}' in $CLUSTER_CONFIG: another file overrides" \
+    "$CLUSTER_DROP_IN or the config does not read its folder, so the server package would make" \
+    'a cluster.'
 }
 
 # Only the programs, with no cluster and no service: the tests start their own server.
@@ -232,18 +297,24 @@ refuse_foreign_clusters() {
 install_postgres() {
   echo "check-linux: installing PostgreSQL $POSTGRES_MAJOR from apt.postgresql.org"
   refuse_foreign_clusters
+  refuse_foreign_unit
   packages_before_install=$(installed_packages) ||
     fail 1 'dpkg-query could not list the installed packages'
   write_cluster_drop_in
   run_as_root dpkg --force-confdef --force-confold --configure -a
   add_pgdg_source
-  # Before the server package: no cluster exists here, so the disable stops nothing, and
-  # the server package's setup does not start a disabled unit. An install cut off after
-  # this point is finished by the next run, because "installed" waits for that package.
-  if [[ $(systemctl is-enabled postgresql.service 2>&1) != disabled ]]; then
-    run_as_root systemctl disable --now postgresql.service
-    distribution_changes+=('disabled and stopped postgresql.service')
+  # Before the server package: no cluster exists here, and the check just before the
+  # disable makes sure the unit is the package's own, so the disable stops nothing of
+  # anyone else's; the server package's setup does not start a disabled unit. An install
+  # cut off after this point is finished by the next run, because "installed" waits for
+  # that package.
+  if [[ $(systemctl is-enabled "$POSTGRES_UNIT" 2>&1) != disabled ]]; then
+    # Again here: the unit may have come with the package in this same run.
+    refuse_foreign_unit
+    run_as_root systemctl disable --now "$POSTGRES_UNIT"
+    distribution_changes+=("disabled and stopped $POSTGRES_UNIT")
   fi
+  refuse_cluster_creation
   run_as_root apt-get install "${APT_OPTIONS[@]}" "postgresql-$POSTGRES_MAJOR"
   report_distribution_changes
   echo "check-linux: installed PostgreSQL $POSTGRES_MAJOR into $POSTGRES_BIN (it stays)"
