@@ -15,9 +15,11 @@ export interface DatabasePlaces {
 /** Receives what PostgreSQL prints, in pieces as they arrive: a piece may hold several lines or part of one. */
 export type LogSink = (text: string) => void;
 
-/** What the server's own postmaster.pid says: its process id and its status. */
+/** What the server's own postmaster.pid says: its process id, its start and its status. */
 export interface PostmasterFile {
   processId: number;
+  /** The second the server started, by the system's clock; null when that line is not one. */
+  startedAtSeconds: number | null;
   status: string;
 }
 

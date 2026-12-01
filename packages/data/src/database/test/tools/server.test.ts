@@ -70,7 +70,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     const server = await start(await findFreePort(), logs);
     expect(server.isRunning()).toBe(true);
     expect(isProcessAlive(server.processId)).toBe(true);
-    expect(await readPostmasterFile(clusterFolder)).toEqual({
+    expect(await readPostmasterFile(clusterFolder)).toMatchObject({
       processId: server.processId,
       status: 'ready',
     });
@@ -123,32 +123,49 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
   });
 });
 
-function postmasterText(firstLine: string, status: string | null, lineEnd = '\n'): string {
-  const lines = [firstLine, '/data', '1700000000', '5432', '', '127.0.0.1', '  1234  5678'];
+const SPAWN_SECOND = 1_700_000_000;
+
+function postmasterText(
+  firstLine: string,
+  status: string | null,
+  lineEnd = '\n',
+  startedAt = String(SPAWN_SECOND),
+): string {
+  const lines = [firstLine, '/data', startedAt, '5432', '', '127.0.0.1', '  1234  5678'];
   if (status !== null) {
     lines.push(status);
   }
   return lines.map((line) => `${line}${lineEnd}`).join('');
 }
 
+function readyStartedAt(secondsAfterSpawn: number): string {
+  return postmasterText('123', 'ready', '\n', String(SPAWN_SECOND + secondsAfterSpawn));
+}
+
 describe('parsePostmasterFile and isReady', () => {
-  test.each<[string, string | null, boolean]>([
-    ['no file', null, false],
-    ['empty text', '', false],
-    ['one line', '123', false],
-    ['seven lines', postmasterText('123', null), false],
-    ['eight lines, starting', postmasterText('123', 'starting'), false],
-    ['ready padded with three spaces', postmasterText('123', 'ready   '), true],
-    ['the same with CRLF line ends', postmasterText('123', 'ready   ', '\r\n'), true],
-    ['stopping', postmasterText('123', 'stopping'), false],
-    ['standby padded with one space', postmasterText('123', 'standby '), false],
-    ['another process, 999', postmasterText('999', 'ready'), false],
-    ['another process, 1234', postmasterText('1234', 'ready'), false],
-    ['the process id between spaces', postmasterText(' 123 ', 'ready'), true],
-    ['a negative process id', postmasterText('-123', 'ready'), false],
-    ['a process id that is not a number', postmasterText('abc', 'ready'), false],
-  ])('%s: ready is %s', (_name, text, expected) => {
+  test.each<[string, boolean, string | null]>([
+    ['no file', false, null],
+    ['empty text', false, ''],
+    ['one line', false, '123'],
+    ['seven lines', false, postmasterText('123', null)],
+    ['eight lines, starting', false, postmasterText('123', 'starting')],
+    ['ready padded with three spaces', true, postmasterText('123', 'ready   ')],
+    ['the same with CRLF line ends', true, postmasterText('123', 'ready   ', '\r\n')],
+    ['stopping', false, postmasterText('123', 'stopping')],
+    ['standby padded with one space', false, postmasterText('123', 'standby ')],
+    ['another process, 999', false, postmasterText('999', 'ready')],
+    ['another process, 1234', false, postmasterText('1234', 'ready')],
+    ['the process id between spaces', true, postmasterText(' 123 ', 'ready')],
+    ['a negative process id', false, postmasterText('-123', 'ready')],
+    ['a process id that is not a number', false, postmasterText('abc', 'ready')],
+    ['a stale file of a server with this id, 3 s before the spawn', false, readyStartedAt(-3)],
+    ['started 2 s before the spawn', true, readyStartedAt(-2)],
+    ["started in the spawn's second", true, readyStartedAt(0)],
+    ['started 1 s after the spawn', true, readyStartedAt(1)],
+    ['a start time that is not a number', false, postmasterText('123', 'ready', '\n', 'abc')],
+    ['fewer than three lines', false, '123\n/data\n'],
+  ])('%s: ready is %s', (_name, expected, text) => {
     const file = text === null ? null : parsePostmasterFile(text);
-    expect(isReady(file, 123)).toBe(expected);
+    expect(isReady(file, 123, SPAWN_SECOND)).toBe(expected);
   });
 });

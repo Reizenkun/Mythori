@@ -17,12 +17,18 @@ const READY_POLL_MS = 10;
 // Measured on Windows: the outputs of a server that exited ended 0 ms after its exit.
 const OUTPUT_DRAIN_MS = 500;
 const POSTMASTER_FILE = 'postmaster.pid';
+const START_TIME_LINE_INDEX = 2;
 const STATUS_LINE_INDEX = 7;
 const READY_STATUS = 'ready';
+// pg_ctl's own rule for waiting on a start: a file older than the spawn is a server that had
+// the same process id before. Two seconds allow for the server's clock and ours to differ;
+// measured on Windows, the file's start minus the second before the spawn was 0 or 1.
+const START_TIME_SLOP_SECONDS = 2;
 
 /** A spawned server before it is ready: its process, how it ended, if it did, and its output. */
 interface ServerProcess {
   child: ChildProcessByStdio<null, Readable, Readable>;
+  spawnedAtSeconds: number;
   exited: Promise<void>;
   outputsEnded: Promise<void>;
   isRunning(): boolean;
@@ -31,18 +37,27 @@ interface ServerProcess {
   tail(): string;
 }
 
+/** A line that holds a whole number written plainly, or null. */
+function plainWholeNumber(line: string | undefined): number | null {
+  const trimmed = (line ?? '').trim();
+  const value = Number(trimmed);
+  const isPlainNumber = String(value) === trimmed;
+  if (!isPlainNumber || !Number.isInteger(value)) {
+    return null;
+  }
+  return value;
+}
+
 /** What postmaster.pid says, or null when its first line is not a process id. */
 export function parsePostmasterFile(text: string): PostmasterFile | null {
   const lines = text.split('\n');
-  const firstLine = (lines[0] ?? '').trim();
-  const processId = Number(firstLine);
-  const isPlainNumber = String(processId) === firstLine;
-  const isProcessId = Number.isInteger(processId) && processId > 0;
-  if (!isPlainNumber || !isProcessId) {
+  const processId = plainWholeNumber(lines[0]);
+  if (processId === null || processId <= 0) {
     return null;
   }
+  const startedAtSeconds = plainWholeNumber(lines[START_TIME_LINE_INDEX]);
   const status = (lines[STATUS_LINE_INDEX] ?? '').trim();
-  return { processId, status };
+  return { processId, startedAtSeconds, status };
 }
 
 /** The cluster's postmaster.pid, or null when there is none. */
@@ -60,17 +75,24 @@ export async function readPostmasterFile(clusterFolder: string): Promise<Postmas
   return parsePostmasterFile(text);
 }
 
-/** Whether the file says the server with this process id accepts connections. */
-export function isReady(file: PostmasterFile | null, processId: number): boolean {
-  if (file === null) {
+/** Whether the file says the server with this process id, started since the spawn, accepts connections. */
+export function isReady(
+  file: PostmasterFile | null,
+  processId: number,
+  spawnedAtSeconds: number,
+): boolean {
+  if (file === null || file.startedAtSeconds === null) {
     return false;
   }
-  return file.processId === processId && file.status === READY_STATUS;
+  const isOurProcess = file.processId === processId;
+  const isSinceSpawn = file.startedAtSeconds >= spawnedAtSeconds - START_TIME_SLOP_SECONDS;
+  return isOurProcess && isSinceSpawn && file.status === READY_STATUS;
 }
 
 function spawnServer(start: ServerStart): ServerProcess {
   const args = ['-D', start.clusterFolder, '-p', String(start.port)];
   args.push('-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=');
+  const spawnedAtSeconds = Math.floor(Date.now() / 1000);
   const child = spawn(start.programs.postgres, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -105,6 +127,7 @@ function spawnServer(start: ServerStart): ServerProcess {
   });
   return {
     child,
+    spawnedAtSeconds,
     exited,
     outputsEnded,
     isRunning: () => isRunning,
@@ -139,7 +162,7 @@ async function waitUntilReady(start: ServerStart, server: ServerProcess): Promis
     }
     const processId = server.child.pid;
     const file = await readWhileStarting(start.clusterFolder);
-    if (processId !== undefined && isReady(file, processId)) {
+    if (processId !== undefined && isReady(file, processId, server.spawnedAtSeconds)) {
       return processId;
     }
     await delay(READY_POLL_MS);
