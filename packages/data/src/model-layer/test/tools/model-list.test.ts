@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { listModels, ModelListError } from '../../tools/model-list.ts';
+import { listModels, ModelListError, publishedPrices } from '../../tools/model-list.ts';
+import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
 
 type Route = (url: URL, init?: RequestInit) => { status?: number; body: unknown } | undefined;
 
@@ -881,5 +882,84 @@ describe('model lists', () => {
     );
     await expect(run).rejects.toBeInstanceOf(ModelListError);
     await expect(run).rejects.toMatchObject({ code: 'provider.auth' });
+  });
+});
+
+// Every slash at the end of a base address, and every space before the note of
+// a price row's name, began a reading of the rest of the run: 100,000 of them
+// took 3 to 6 seconds.
+describe('a base address and the name of a price row', () => {
+  const head =
+    '| Model | Base input tokens | Cache hits and refreshes | Output tokens |\n| :--- | :--- | :--- | :--- |\n';
+  const prices = ' | $4 / MTok | $0.20 / MTok | $20 / MTok |';
+  const provider = (baseUrl: string) => ({
+    kind: 'openai-compatible' as const,
+    name: 'x',
+    baseUrl,
+  });
+
+  test.each([
+    ['a name, spaces and a letter', `${head}| Claude X${' '.repeat(100_000)}y${prices}`],
+    ['brackets, a line break and a letter', `${head}| ${'('.repeat(100_000)}\rx${prices}`],
+    [
+      'rows of a name, spaces and a letter',
+      head + `| Claude X${' '.repeat(2000)}y${prices}\n`.repeat(2000),
+    ],
+  ])('a price page of %s is read in time', (_, page) => {
+    expect(elapsedMs(() => publishedPrices(page))).toBeLessThan(HOSTILE_LIMIT_MS);
+  });
+
+  test('a base address with a long run of slashes inside is read in time', async () => {
+    const answer = (async () =>
+      new Response(JSON.stringify({ data: [{ id: 'a' }] }))) as typeof fetch;
+    const start = performance.now();
+    const models = await listModels(
+      provider(`https://example.test/v1${'/'.repeat(100_000)}x`),
+      answer,
+    );
+    const took = performance.now() - start;
+    expect(took).toBeLessThan(HOSTILE_LIMIT_MS);
+    expect(models.map((m) => m.id)).toEqual(['a']);
+  });
+
+  test.each([
+    ['https://example.test/v1', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test/v1/', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test/v1//', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test/v1///', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test//v1/', 'https://example.test//v1/models?detailed=true'],
+    ['https://example.test/v1/?a=/', 'https://example.test/v1/?a=/models?detailed=true'],
+  ])('the base address %s asks %s first', async (baseUrl, first) => {
+    const asked: string[] = [];
+    const answer = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      return new Response(JSON.stringify({ data: [{ id: 'a' }] }));
+    }) as typeof fetch;
+    await listModels(provider(baseUrl), answer);
+    expect(asked[0]).toBe(first);
+  });
+
+  test.each([
+    ['Claude Opus 5.5', ['Claude Opus 5.5']],
+    [
+      'Claude Mythos 5.2 ([limited availability](https://support.claude.com/en/articles/1))',
+      ['Claude Mythos 5.2'],
+    ],
+    ['Claude Haiku 5.5 (for prompts up to 100,000 tokens)', ['Claude Haiku 5.5']],
+    ['Claude Haiku 5.5(note)', ['Claude Haiku 5.5']],
+    ['Claude Haiku 5.5   (note)', ['Claude Haiku 5.5']],
+    ['Claude Haiku 5.5\t(note)', ['Claude Haiku 5.5']],
+    ['Claude X (a) (b)', ['Claude X']],
+    ['Claude X (a) b', ['Claude X']],
+    ['Claude X (', ['Claude X']],
+    ['Claude X )', ['Claude X )']],
+    ['(note)', []],
+    ['Claude (a)\r(b)', ['Claude (a)']],
+    ['Claude (a)\rb', ['Claude (a)\rb']],
+    ['Claude (a)', ['Claude']],
+    ['Claude [a]', ['Claude [a]']],
+    ['Claude X <sup>1</sup>', ['Claude X <sup>1</sup>']],
+  ])('the price row %j is named %j', (cell, names) => {
+    expect([...publishedPrices(`${head}| ${cell}${prices}`).keys()]).toEqual(names);
   });
 });

@@ -47,8 +47,10 @@ const finiteNumber = (value: unknown): number | null => {
   return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : null;
 };
 
+// A run of slashes at the end is entered only at its first slash: every slash
+// of a run began a reading of the rest of it, and 100,000 took 5.6 seconds.
 const base = (provider: ProviderConfig) =>
-  (provider.baseUrl || DEFAULT_BASE_URLS[provider.kind] || '').replace(/\/+$/, '');
+  (provider.baseUrl || DEFAULT_BASE_URLS[provider.kind] || '').replace(/(?<!\/)\/+$/, '');
 
 /** The entries of a list that are objects: one that is not (null, a number) is left out, not the whole list. */
 function entriesOf<T>(list: T[] | undefined): T[] {
@@ -103,6 +105,21 @@ function dollarsOf(cell: string | undefined): number | null {
 }
 
 /**
+ * A row's name without the note after it («Claude Haiku 5.5 (for prompts up
+ * to 100,000 tokens)»). A note opens at a bracket and runs to the cell's end,
+ * so a bracket with a line break after it opens none. Read without a pattern:
+ * the one that did it began again at every space before a note, and 100,000
+ * spaces took 3 seconds.
+ */
+function nameOf(cell: string): string {
+  const lineBreaks = ['\n', '\r', ' ', ' '];
+  const lastBreak = Math.max(...lineBreaks.map((lineBreak) => cell.lastIndexOf(lineBreak)));
+  const note = cell.indexOf('(', lastBreak + 1);
+  if (note === -1) return cell;
+  return cell.slice(0, note).trimEnd();
+}
+
+/**
  * The prices of the page's first table of models, by the model's name as the
  * list names it too («Claude Opus 5.5»). A note after the name is no part of
  * it; of two rows of one model the first counts, its price for a prompt of
@@ -125,7 +142,7 @@ export function publishedPrices(page: string): Map<string, Prices> {
   for (const line of lines.slice(head + 2)) {
     if (!line.startsWith('|')) break;
     const row = cellsOf(line);
-    const name = (row[0] ?? '').replace(/\s*\(.*$/, '');
+    const name = nameOf(row[0] ?? '');
     const input = dollarsOf(row[at.input]);
     const output = dollarsOf(row[at.output]);
     if (!name || input === null || output === null || prices.has(name)) continue;
