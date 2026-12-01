@@ -24,8 +24,11 @@ import {
   temporaryDataFolder,
 } from '../temporary-data-folder.ts';
 
-/** Runs while a read of postmaster.pid holds its text and has not yet returned it. */
-type PostmasterReadPause = (text: string) => Promise<void>;
+/**
+ * Runs while a read of postmaster.pid holds its text and has not yet returned it. It may throw,
+ * which the read then throws, or give other text, which the read then returns.
+ */
+type PostmasterReadPause = (text: string) => Promise<string | undefined>;
 
 const postmasterRead = vi.hoisted(() => ({ pause: null as PostmasterReadPause | null }));
 
@@ -42,11 +45,27 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       if (pause === null || !isPostmasterFile) {
         return content;
       }
-      await pause(String(content));
-      return content;
+      const replacement = await pause(String(content));
+      return replacement ?? content;
     },
   };
 });
+
+function busyError(): NodeJS.ErrnoException {
+  return Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+}
+
+/** A pause that throws on the reads it is told to, and lets the others through. */
+function failingReads(shouldFail: (read: number) => boolean): PostmasterReadPause {
+  let reads = 0;
+  return async () => {
+    reads += 1;
+    if (shouldFail(reads)) {
+      throw busyError();
+    }
+    return undefined;
+  };
+}
 
 // Long enough for the exit of a killed process to reach the tool's listeners.
 const EXIT_NOTICE_MS = 100;
@@ -182,12 +201,13 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       const file = parsePostmasterFile(text);
       // Only the file of the server this test is starting: ready, and written since the spawn.
       if (file === null || !isReady(file, file.processId, spawnedAtSeconds)) {
-        return;
+        return undefined;
       }
       postmasterRead.pause = null;
       killedProcessId = file.processId;
       await killTree(file.processId);
       await delay(EXIT_NOTICE_MS);
+      return undefined;
     };
     try {
       await expect(start(await findFreePort())).rejects.toThrow('before it was ready');
@@ -195,6 +215,53 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       postmasterRead.pause = null;
     }
     expect(killedProcessId).not.toBeNull();
+  });
+});
+
+describe('stopServer and its lock file', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('a read of the lock file that fails once does not keep the stop from its order', async () => {
+    const server = await start(await findFreePort());
+    postmasterRead.pause = failingReads((read) => read === 1);
+    try {
+      await stopServer(programs, server);
+    } finally {
+      postmasterRead.pause = null;
+    }
+    const nextLogs: string[] = [];
+    await start(await findFreePort(), nextLogs);
+    expect(nextLogs.join('')).toContain('database system was shut down at');
+  });
+
+  test('a lock file that cannot be read at all is named as the reason of the kill', async () => {
+    const server = await start(await findFreePort());
+    postmasterRead.pause = failingReads(() => true);
+    let stop: Promise<void>;
+    try {
+      stop = stopServer(programs, server);
+      await expect(stop).rejects.toThrow('could not be read: EBUSY');
+    } finally {
+      postmasterRead.pause = null;
+    }
+    await expect(stop).rejects.toThrow('was killed');
+    expect(isProcessAlive(server.processId)).toBe(false);
+  });
+
+  test('a lock file that names another process is named as the reason of the kill', async () => {
+    const server = await start(await findFreePort());
+    postmasterRead.pause = async (text) => {
+      const lines = text.split('\n');
+      lines[0] = String(server.processId + 1);
+      return lines.join('\n');
+    };
+    let stop: Promise<void>;
+    try {
+      stop = stopServer(programs, server);
+      await expect(stop).rejects.toThrow('does not name this server');
+    } finally {
+      postmasterRead.pause = null;
+    }
+    await expect(stop).rejects.toThrow('was killed');
+    expect(isProcessAlive(server.processId)).toBe(false);
   });
 });
 

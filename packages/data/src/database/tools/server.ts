@@ -40,12 +40,22 @@ const READY_STATUS = 'ready';
 const START_TIME_SLOP_SECONDS = 2;
 const STOP_FAST_SECONDS = 15;
 const STOP_IMMEDIATE_SECONDS = 5;
+// A read of the lock file can fail for a moment while the server rewrites it; one failure must
+// not decide that the server cannot be stopped in order.
+const LOCK_READ_ATTEMPTS = 5;
+const LOCK_READ_RETRY_MS = 100;
 const STOPPED_IN_ORDER = 'was stopped in order';
 const ENDED_ON_ITS_OWN = 'ended on its own';
 const STOP_RUNGS = [
   { mode: 'fast', seconds: STOP_FAST_SECONDS, ending: STOPPED_IN_ORDER },
   { mode: 'immediate', seconds: STOP_IMMEDIATE_SECONDS, ending: 'was stopped at once' },
 ] as const;
+
+/** Whom the lock file names: this server, another one or none, or it could not be read. */
+type LockHolder =
+  | { kind: 'this server' }
+  | { kind: 'another or none' }
+  | { kind: 'unreadable'; error: unknown };
 
 /** How a stop brought the server down, and why the orderly stop did not, if it did not. */
 interface ServerStop {
@@ -192,13 +202,16 @@ async function silenceError(
   lastReadError: unknown,
 ): Promise<Error> {
   const silenceMs = start.startSilenceMs ?? START_SILENCE_MS;
-  const stop = await bringDown(start.programs, runningServer(start, server, processId));
-  const parts = [
-    `postgres was not ready and printed nothing for ${silenceMs / MS_PER_SECOND} s`,
-    `it ${stop.ending}`,
-  ];
-  if (stop.reason !== null) {
-    parts.push(`the orderly stop failed: ${reasonText(stop.reason)}`);
+  const parts = [`postgres was not ready and printed nothing for ${silenceMs / MS_PER_SECOND} s`];
+  try {
+    const stop = await bringDown(start.programs, runningServer(start, server, processId));
+    parts.push(`it ${stop.ending}`);
+    if (stop.reason !== null) {
+      parts.push(`the orderly stop failed: ${reasonText(stop.reason)}`);
+    }
+  } catch (error) {
+    // The silence, the read error and the output stay: they say why it was brought down.
+    parts.push(`it could not be brought down: ${reasonText(error)}`);
   }
   if (lastReadError !== null) {
     parts.push(`the last read of its lock file failed: ${reasonText(lastReadError)}`);
@@ -280,13 +293,37 @@ export async function startServerOnFreePort(
   }
 }
 
-async function holdsItsFolder(server: RunningServer): Promise<boolean> {
-  try {
-    const file = await readPostmasterFile(server.clusterFolder);
-    return file !== null && file.processId === server.processId;
-  } catch {
-    return false;
+/** Whom the lock file names, read again a few times when a read fails. */
+async function lockHolder(server: RunningServer): Promise<LockHolder> {
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= LOCK_READ_ATTEMPTS; attempt++) {
+    try {
+      const file = await readPostmasterFile(server.clusterFolder);
+      const isThisServer = file !== null && file.processId === server.processId;
+      return isThisServer ? { kind: 'this server' } : { kind: 'another or none' };
+    } catch (error) {
+      lastError = error;
+    }
+    const isLastAttempt = attempt === LOCK_READ_ATTEMPTS;
+    if (!isLastAttempt) {
+      await delay(LOCK_READ_RETRY_MS);
+    }
   }
+  return { kind: 'unreadable', error: lastError };
+}
+
+/** Why pg_ctl may not act on the folder, or null when its lock file names this server. */
+function lockRefusal(holder: LockHolder, clusterFolder: string): Error | null {
+  if (holder.kind === 'another or none') {
+    return new Error(`the lock file of ${clusterFolder} does not name this server`);
+  }
+  if (holder.kind === 'unreadable') {
+    return new Error(
+      `the lock file of ${clusterFolder} could not be read: ${reasonText(holder.error)}`,
+      { cause: holder.error },
+    );
+  }
+  return null;
 }
 
 function reasonText(reason: unknown): string {
@@ -302,9 +339,13 @@ async function bringDown(programs: PostgresPrograms, server: RunningServer): Pro
       return { ending: ENDED_ON_ITS_OWN, reason };
     }
     // pg_ctl acts on whatever server holds the folder, which could be another one.
-    const isOurs = await holdsItsFolder(server);
-    if (!isOurs) {
-      reason ??= new Error(`the lock file of ${server.clusterFolder} does not name this server`);
+    const holder = await lockHolder(server);
+    if (!server.isRunning()) {
+      return { ending: ENDED_ON_ITS_OWN, reason };
+    }
+    const refusal = lockRefusal(holder, server.clusterFolder);
+    if (refusal !== null) {
+      reason ??= refusal;
       break;
     }
     const args = ['stop', '-D', server.clusterFolder, '-m', rung.mode, '-w', '-t'];
@@ -339,8 +380,11 @@ export async function stopServer(programs: PostgresPrograms, server: RunningServ
   }
   const failure =
     stop.reason === null ? '' : `; the orderly stop failed: ${reasonText(stop.reason)}`;
-  throw new Error(
-    `the database server (process ${server.processId}) ${stop.ending}, so the next start will recover${failure}`,
-    { cause: stop.reason },
-  );
+  const outcome =
+    stop.ending === ENDED_ON_ITS_OWN
+      ? 'ended while it was being stopped; it is not known whether the next start will recover'
+      : `${stop.ending}, so the next start will recover`;
+  throw new Error(`the database server (process ${server.processId}) ${outcome}${failure}`, {
+    cause: stop.reason,
+  });
 }
