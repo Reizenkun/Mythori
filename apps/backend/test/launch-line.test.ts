@@ -46,11 +46,12 @@ describe('readLaunchLine', () => {
     await expect(reading).resolves.toEqual(LAUNCH);
   });
 
-  test('leaves the text after the newline unread', async () => {
+  test('drops the text that came after the newline in the same chunk', async () => {
     const input = new PassThrough();
     const reading = readLaunchLine(input);
     await feed(input, [`${LINE}\nnot a launch line\n`]);
     await expect(reading).resolves.toEqual(LAUNCH);
+    expect(input.read()).toBeNull();
   });
 
   test('reads a line that ends with a carriage return and a newline', async () => {

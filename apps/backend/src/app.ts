@@ -17,7 +17,7 @@ export function buildApp(local: LocalAddress): AnyElysia {
       const cors = corsHeaders(facts.origin, local);
       const verdict = judgeRequest(facts, local);
       if (verdict.kind === 'preflight') {
-        return preflightResponse(request, cors);
+        return preflightResponse(facts, request, cors);
       }
       if (verdict.kind === 'refuse') {
         return Response.json(
@@ -50,12 +50,11 @@ function corsHeaders(origin: string | null, local: LocalAddress): HeaderSet {
   return { 'access-control-allow-origin': local.windowOrigin, vary: 'origin' };
 }
 
-function preflightResponse(request: Request, cors: HeaderSet): Response {
+function preflightResponse(facts: RequestFacts, request: Request, cors: HeaderSet): Response {
   const headers = new Headers(cors);
-  const requestedMethod = request.headers.get('access-control-request-method');
   const requestedHeaders = request.headers.get('access-control-request-headers');
-  if (requestedMethod !== null) {
-    headers.set('access-control-allow-methods', requestedMethod);
+  if (facts.requestedMethod !== null) {
+    headers.set('access-control-allow-methods', facts.requestedMethod);
   }
   if (requestedHeaders !== null) {
     headers.set('access-control-allow-headers', requestedHeaders);
