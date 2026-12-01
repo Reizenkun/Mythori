@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createCluster } from '../../tools/cluster.ts';
 import { databasePlaces } from '../../tools/data-folder.ts';
 import { findFreePort } from '../../tools/free-port.ts';
+import { isProcessAlive, killTree } from '../../tools/kill-tree.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
 import {
   isReady,
@@ -12,7 +13,6 @@ import {
   stopServer,
 } from '../../tools/server.ts';
 import type { PostgresPrograms, RunningServer } from '../../types/database.ts';
-import { isProcessAlive, killTree } from '../kill-tree.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   removeTemporaryDataFolders,
@@ -88,6 +88,18 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     expect(nextLog).toContain('database system was shut down at');
     expect(nextLog).not.toContain('automatic recovery in progress');
     await stopServer(programs, next);
+  });
+
+  test('a server pg_ctl cannot stop is killed, and the stop says so', async () => {
+    const server = await start(await findFreePort());
+    const failing = { ...programs, pgCtl: process.execPath };
+    await expect(stopServer(failing, server)).rejects.toThrow('was killed');
+    expect(isProcessAlive(server.processId)).toBe(false);
+    await expect(server.exited).resolves.toBeUndefined();
+
+    const restartLogs: string[] = [];
+    await start(await findFreePort(), restartLogs);
+    expect(restartLogs.join('')).toContain('automatic recovery in progress');
   });
 
   test('a second server on the same folder fails while the first runs', async () => {

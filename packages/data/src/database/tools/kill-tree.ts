@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { runProgram } from '../tools/run-program.ts';
+import { runProgram } from './run-program.ts';
 
 const KILL_POLL_MS = 20;
 const KILL_DEADLINE_MS = 10_000;
@@ -83,7 +83,11 @@ async function killWithDescendants(processId: number): Promise<number[]> {
   return processes;
 }
 
-/** Kills a server a test started, with every process under it, and waits until all are gone. */
+/**
+ * The last resort for a server that would not stop: kills it with every process under it and
+ * waits until all are gone, so none keeps the data folder. Only for a process this code
+ * started, never for an id read from a file, which may name an unrelated process by now.
+ */
 export async function killTree(processId: number): Promise<void> {
   const processes = await killWithDescendants(processId);
   const deadline = Date.now() + KILL_DEADLINE_MS;

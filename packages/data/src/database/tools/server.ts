@@ -9,6 +9,7 @@ import type {
   RunningServer,
   ServerStart,
 } from '../types/database.ts';
+import { killTree } from './kill-tree.ts';
 import { exitError, runProgram, startError } from './run-program.ts';
 
 /** How much of PostgreSQL's last output a failed start keeps for its error. */
@@ -24,6 +25,20 @@ const READY_STATUS = 'ready';
 // the same process id before. Two seconds allow for the server's clock and ours to differ;
 // measured on Windows, the file's start minus the second before the spawn was 0 or 1.
 const START_TIME_SLOP_SECONDS = 2;
+const STOP_FAST_SECONDS = 15;
+const STOP_IMMEDIATE_SECONDS = 5;
+const STOPPED_IN_ORDER = 'was stopped in order';
+const ENDED_ON_ITS_OWN = 'ended on its own';
+const STOP_RUNGS = [
+  { mode: 'fast', seconds: STOP_FAST_SECONDS, ending: STOPPED_IN_ORDER },
+  { mode: 'immediate', seconds: STOP_IMMEDIATE_SECONDS, ending: 'was stopped at once' },
+] as const;
+
+/** How a stop brought the server down, and why the orderly stop did not, if it did not. */
+interface ServerStop {
+  ending: string;
+  reason: unknown;
+}
 
 /** A spawned server before it is ready: its process, how it ended, if it did, and its output. */
 interface ServerProcess {
@@ -182,12 +197,67 @@ export async function startServer(start: ServerStart): Promise<RunningServer> {
   };
 }
 
-/** Stops the server in PostgreSQL's orderly way, so the next start needs no recovery. */
+async function holdsItsFolder(server: RunningServer): Promise<boolean> {
+  try {
+    const file = await readPostmasterFile(server.clusterFolder);
+    return file !== null && file.processId === server.processId;
+  } catch {
+    return false;
+  }
+}
+
+function reasonText(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
+// The middle rung, an orderly stop that fails and a stop at once that works, is reached by no
+// test: it needs a server that ignores one signal and obeys the other.
+async function bringDown(programs: PostgresPrograms, server: RunningServer): Promise<ServerStop> {
+  let reason: unknown = null;
+  for (const rung of STOP_RUNGS) {
+    if (!server.isRunning()) {
+      return { ending: ENDED_ON_ITS_OWN, reason };
+    }
+    // pg_ctl acts on whatever server holds the folder, which could be another one.
+    const isOurs = await holdsItsFolder(server);
+    if (!isOurs) {
+      reason ??= new Error(`the lock file of ${server.clusterFolder} does not name this server`);
+      break;
+    }
+    const args = ['stop', '-D', server.clusterFolder, '-m', rung.mode, '-w', '-t'];
+    try {
+      await runProgram(programs.pgCtl, [...args, String(rung.seconds)]);
+      await server.exited;
+      return { ending: rung.ending, reason };
+    } catch (error) {
+      reason ??= error;
+    }
+  }
+  if (!server.isRunning()) {
+    return { ending: ENDED_ON_ITS_OWN, reason };
+  }
+  await killTree(server.processId);
+  await server.exited;
+  return { ending: 'was killed', reason };
+}
+
+/**
+ * Stops the server in PostgreSQL's orderly way, so the next start needs no recovery. When that
+ * fails it stops the server at once, then kills it, and rejects saying so.
+ */
 export async function stopServer(programs: PostgresPrograms, server: RunningServer): Promise<void> {
   // pg_ctl acts on whatever server holds the folder now, which could be another one.
   if (!server.isRunning()) {
     throw new Error(`the database server (process ${server.processId}) had already exited`);
   }
-  await runProgram(programs.pgCtl, ['stop', '-D', server.clusterFolder, '-m', 'fast', '-w']);
-  await server.exited;
+  const stop = await bringDown(programs, server);
+  if (stop.ending === STOPPED_IN_ORDER) {
+    return;
+  }
+  const failure =
+    stop.reason === null ? '' : `; the orderly stop failed: ${reasonText(stop.reason)}`;
+  throw new Error(
+    `the database server (process ${server.processId}) ${stop.ending}, so the next start will recover${failure}`,
+    { cause: stop.reason },
+  );
 }
