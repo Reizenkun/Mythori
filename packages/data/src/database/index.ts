@@ -9,6 +9,7 @@ export {
 } from './store/schema/model-services.ts';
 export { settings } from './store/schema/settings.ts';
 export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';
+export { SERVER_PATIENCE_MS } from './tools/server.ts';
 export type {
   Database,
   FirstAccount,
