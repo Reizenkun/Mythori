@@ -96,12 +96,15 @@ async function stopRunningProgram(program: StartedProgram): Promise<void> {
  */
 export function stopTree(program: StartedProgram): Promise<void> {
   const { child } = program;
-  if (hasProgramEnded(child)) {
-    return Promise.resolve();
-  }
+  // The running stop is looked for first: elsewhere than on Windows it goes on waiting for the
+  // group after Node has seen the program's own process end, and a second caller must share
+  // its outcome, not take that end for a finished stop.
   const running = runningStops.get(child);
   if (running !== undefined) {
     return running;
+  }
+  if (hasProgramEnded(child)) {
+    return Promise.resolve();
   }
   const stop = stopRunningProgram(program).finally(() => {
     runningStops.delete(child);

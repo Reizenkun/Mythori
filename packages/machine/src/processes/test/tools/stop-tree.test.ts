@@ -20,6 +20,19 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...original, spawn: vi.fn(original.spawn) };
 });
 
+// While set, the stop's look at the process group finds it alive, so a stop stays in its wait
+// after Node has seen the program's own process end.
+const groupLook = vi.hoisted(() => ({ isHeldAlive: false }));
+
+vi.mock('../../tools/process-alive.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../tools/process-alive.ts')>();
+  return {
+    ...original,
+    isGroupAlive: (groupId: number): boolean =>
+      groupLook.isHeldAlive || original.isGroupAlive(groupId),
+  };
+});
+
 function taskkillRuns(): number {
   const programs = vi.mocked(spawn).mock.calls.map((call) => String(call[0]));
   return programs.filter((program) => program.endsWith('taskkill.exe')).length;
@@ -41,7 +54,10 @@ beforeEach(() => {
   vi.mocked(spawn).mockClear();
 });
 
-afterEach(stopStartedPrograms);
+afterEach(async () => {
+  groupLook.isHeldAlive = false;
+  await stopStartedPrograms();
+});
 
 describe('stopTree', () => {
   test(
@@ -90,6 +106,20 @@ describe('stopTree', () => {
     await expect(stopTree(program)).resolves.toBeUndefined();
     expect(isProcessAlive(program.processId)).toBe(false);
   });
+
+  test.runIf(!IS_WINDOWS)(
+    'gives a second stop the first one while that one still waits for the group',
+    async () => {
+      const program = await startIdleProgram();
+      groupLook.isHeldAlive = true;
+      const first = stopTree(program);
+      await exitCode(program.child);
+      const second = stopTree(program);
+      expect(second).toBe(first);
+      groupLook.isHeldAlive = false;
+      await expect(first).resolves.toBeUndefined();
+    },
+  );
 
   test.runIf(IS_WINDOWS)('runs no taskkill for a program killed a moment before', async () => {
     const program = await startIdleProgram();
