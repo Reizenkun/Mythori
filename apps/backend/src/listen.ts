@@ -17,8 +17,13 @@ interface NodeAdapterInfo {
 
 /** Listens on a free port of the loopback address and resolves once connections are accepted. */
 export function listenLoopback(app: AnyElysia): Promise<ListeningServer> {
+  // The adapter hands these to srvx, whose own SIGINT and SIGTERM handlers only stop listening:
+  // measured, the process stayed alive after either signal, refusing every connection, and
+  // nothing showed it. Without them a signal ends the process, Node's default, until the
+  // backend has an orderly stop of its own.
+  const options = { port: 0, hostname: LOOPBACK_HOST, gracefulShutdown: false };
   return new Promise((resolve, reject) => {
-    app.listen({ port: 0, hostname: LOOPBACK_HOST }, (info) => {
+    app.listen(options, (info) => {
       const { raw } = info as unknown as NodeAdapterInfo;
       raw.ready().then(() => {
         // A server listening on a TCP port always gives its address as an object.
