@@ -1,4 +1,6 @@
-import { readFile, rename, utimes, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { setTimeout } from 'node:timers/promises';
 import type { PostgresPrograms } from '../types/database.ts';
 
 /**
@@ -20,6 +22,12 @@ export function manifestPath(programPath: string): string {
   return `${programPath}.manifest`;
 }
 
+const MANIFEST_ATTEMPTS = 10;
+const MANIFEST_RETRY_MS = 25;
+
+/** What one attempt ended with: the manifest found in place, or the error it met. */
+type Attempt = { outcome: 'already-in-place' | 'in-place' } | { outcome: 'failed'; error: unknown };
+
 async function readManifest(path: string): Promise<string | null> {
   try {
     return await readFile(path, 'utf8');
@@ -32,20 +40,54 @@ async function readManifest(path: string): Promise<string | null> {
   }
 }
 
+async function attemptManifest(path: string): Promise<Attempt> {
+  let current: string | null;
+  try {
+    current = await readManifest(path);
+  } catch (error) {
+    return { outcome: 'failed', error };
+  }
+  if (current === UTF8_MANIFEST_TEXT) {
+    return { outcome: 'already-in-place' };
+  }
+  // Written aside and renamed, so a process starting the program never reads half a manifest;
+  // each call has a draft of its own.
+  const draftPath = `${path}.${randomUUID()}.tmp`;
+  await writeFile(draftPath, UTF8_MANIFEST_TEXT, 'utf8');
+  try {
+    await rename(draftPath, path);
+  } catch (error) {
+    // Windows refuses a rename onto a file another caller is replacing at that moment.
+    // Measured: the other caller's text is in place 25 ms later, so the next attempt finds it.
+    await rm(draftPath, { force: true });
+    return { outcome: 'failed', error };
+  }
+  return { outcome: 'in-place' };
+}
+
 async function ensureUtf8Manifest(program: string): Promise<void> {
   const path = manifestPath(program);
-  const current = await readManifest(path);
-  if (current === UTF8_MANIFEST_TEXT) {
-    return;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MANIFEST_ATTEMPTS; attempt++) {
+    if (attempt > 1) {
+      await setTimeout(MANIFEST_RETRY_MS);
+    }
+    const result = await attemptManifest(path);
+    const isUnchanged = attempt === 1 && result.outcome === 'already-in-place';
+    if (isUnchanged) {
+      return;
+    }
+    if (result.outcome !== 'failed') {
+      // Measured on Windows: a program that once started without a manifest ignores one
+      // added later, until the program's modification time changes. A caller that lost the
+      // race sets it too, so every call returns with the time set after the manifest.
+      const now = new Date();
+      await utimes(program, now, now);
+      return;
+    }
+    lastError = result.error;
   }
-  // Written aside and renamed, so a process starting the program never reads half a manifest.
-  const draftPath = `${path}.${process.pid}.tmp`;
-  await writeFile(draftPath, UTF8_MANIFEST_TEXT, 'utf8');
-  await rename(draftPath, path);
-  // Measured on Windows: a program that once started without a manifest ignores one added
-  // later, until the program's modification time changes.
-  const now = new Date();
-  await utimes(program, now, now);
+  throw lastError;
 }
 
 /** Puts the UTF-8 manifest beside each program, touching a program only when its manifest changed. */

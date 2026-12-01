@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -10,6 +10,10 @@ import {
 import type { PostgresPrograms } from '../../types/database.ts';
 
 const OLD_DATE = new Date('2020-01-01T00:00:00Z');
+// Measured on Windows with the shared draft of one process: 413 of 500 such calls rejected,
+// so five rounds of ten cannot all pass by luck.
+const CONCURRENT_CALLS = 10;
+const CONCURRENT_ROUNDS = 5;
 
 let folder: string;
 let programs: PostgresPrograms;
@@ -38,16 +42,21 @@ async function expectNoDraftLeft(): Promise<void> {
   expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
 }
 
-beforeEach(async () => {
-  folder = await mkdtemp(join(tmpdir(), 'mythori-manifests-'));
-  programs = {
-    initdb: join(folder, 'initdb.exe'),
-    postgres: join(folder, 'postgres.exe'),
-    pgCtl: join(folder, 'pg_ctl.exe'),
+async function standInPrograms(programsFolder: string): Promise<PostgresPrograms> {
+  const standIns: PostgresPrograms = {
+    initdb: join(programsFolder, 'initdb.exe'),
+    postgres: join(programsFolder, 'postgres.exe'),
+    pgCtl: join(programsFolder, 'pg_ctl.exe'),
   };
-  for (const program of programList()) {
+  for (const program of Object.values(standIns)) {
     await writeFile(program, 'a stand-in program');
   }
+  return standIns;
+}
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'mythori-manifests-'));
+  programs = await standInPrograms(folder);
 });
 
 afterEach(async () => {
@@ -60,6 +69,28 @@ describe('ensureUtf8Manifests', () => {
     for (const program of programList()) {
       expect(await readFile(manifestPath(program), 'utf8')).toBe(UTF8_MANIFEST_TEXT);
     }
+    await expectNoDraftLeft();
+  });
+
+  test('ten calls at once all put the same manifests in place and leave no draft', async () => {
+    for (let round = 0; round < CONCURRENT_ROUNDS; round++) {
+      const roundFolder = await mkdtemp(join(folder, 'round-'));
+      const roundPrograms = await standInPrograms(roundFolder);
+      const calls = Array.from({ length: CONCURRENT_CALLS }, () =>
+        ensureUtf8Manifests(roundPrograms),
+      );
+      await Promise.all(calls);
+      for (const program of Object.values(roundPrograms)) {
+        expect(await readFile(manifestPath(program), 'utf8')).toBe(UTF8_MANIFEST_TEXT);
+      }
+      const names = await readdir(roundFolder);
+      expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    }
+  });
+
+  test('gives up with the read error when the manifest path is a folder', async () => {
+    await mkdir(manifestPath(programs.initdb));
+    await expect(ensureUtf8Manifests(programs)).rejects.toThrow();
     await expectNoDraftLeft();
   });
 
