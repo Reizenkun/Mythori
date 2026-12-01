@@ -130,6 +130,13 @@ describe('a stored text that is not authentic', () => {
     expectNoneShown(error, [...secretsOf(KEY_OF_24, STORED), otherHex]);
   });
 
+  test('the refusal is printed under its own class name', () => {
+    const error = refusalOf(STORED, randomMasterKey());
+    expect(error.name).toBe('KeyUnreadableError');
+    expect(String(error)).toBe(`KeyUnreadableError: ${error.message}`);
+    expect(inspect(error).startsWith('KeyUnreadableError: ')).toBe(true);
+  });
+
   test('the short keys end their stored texts in the three padding shapes', () => {
     const paddings = SHORT_KEYS.map(([, serviceKey]) => {
       return paddingOf(encryptServiceKey(MASTER_KEY, serviceKey).cipher);
