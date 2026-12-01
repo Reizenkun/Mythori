@@ -15,6 +15,11 @@ import { exitError, runProgram, startError } from './run-program.ts';
 /** How much of PostgreSQL's last output a failed start keeps for its error. */
 const LOG_TAIL_CHARS = 8_000;
 const READY_POLL_MS = 10;
+// A start gives up on silence, not on its total time: crash recovery may need longer than any
+// fixed limit, and killing it makes the next start begin the same recovery again. A recovering
+// PostgreSQL reports its progress every 10 s, so a server silent for a minute has hung.
+const START_SILENCE_MS = 60_000;
+const MS_PER_SECOND = 1000;
 // Measured on Windows: the outputs of a server that exited ended 0 ms after its exit.
 const OUTPUT_DRAIN_MS = 500;
 const POSTMASTER_FILE = 'postmaster.pid';
@@ -50,6 +55,8 @@ interface ServerProcess {
   ending(): string | null;
   startFailure(): Error | null;
   tail(): string;
+  /** When the server last printed, by performance.now(); the spawn counts as its first output. */
+  lastOutputAt(): number;
 }
 
 /** A line that holds a whole number written plainly, or null. */
@@ -107,7 +114,8 @@ export function isReady(
 function spawnServer(start: ServerStart): ServerProcess {
   const args = ['-D', start.clusterFolder, '-p', String(start.port)];
   args.push('-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=');
-  const spawnedAtSeconds = Math.floor(Date.now() / 1000);
+  const spawnedAtSeconds = Math.floor(Date.now() / MS_PER_SECOND);
+  let lastOutputAt = performance.now();
   const child = spawn(start.programs.postgres, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -117,6 +125,7 @@ function spawnServer(start: ServerStart): ServerProcess {
   let startFailure: Error | null = null;
   let tail = '';
   const collect = (chunk: string): void => {
+    lastOutputAt = performance.now();
     start.onLog(chunk);
     tail = (tail + chunk).slice(-LOG_TAIL_CHARS);
   };
@@ -149,22 +158,51 @@ function spawnServer(start: ServerStart): ServerProcess {
     ending: () => ending,
     startFailure: () => startFailure,
     tail: () => tail,
+    lastOutputAt: () => lastOutputAt,
   };
 }
 
-async function readWhileStarting(clusterFolder: string): Promise<PostmasterFile | null> {
-  try {
-    return await readPostmasterFile(clusterFolder);
-  } catch {
-    // The server may be rewriting the file at this moment; measured, 92 reads during starts
-    // met no such error.
-    return null;
-  }
+function runningServer(
+  start: ServerStart,
+  server: ServerProcess,
+  processId: number,
+): RunningServer {
+  return {
+    processId,
+    port: start.port,
+    clusterFolder: start.clusterFolder,
+    exited: server.exited,
+    isRunning: server.isRunning,
+  };
 }
 
-// No deadline: recovery after a crash takes as long as its journal needs, and a deadline
-// would kill a database that is recovering.
+/** Brings down a server that stayed silent, and says why the start gave up on it. */
+async function silenceError(
+  start: ServerStart,
+  server: ServerProcess,
+  processId: number,
+  lastReadError: unknown,
+): Promise<Error> {
+  const silenceMs = start.startSilenceMs ?? START_SILENCE_MS;
+  const stop = await bringDown(start.programs, runningServer(start, server, processId));
+  const parts = [
+    `postgres was not ready and printed nothing for ${silenceMs / MS_PER_SECOND} s`,
+    `it ${stop.ending}`,
+  ];
+  if (stop.reason !== null) {
+    parts.push(`the orderly stop failed: ${reasonText(stop.reason)}`);
+  }
+  if (lastReadError !== null) {
+    parts.push(`the last read of its lock file failed: ${reasonText(lastReadError)}`);
+  }
+  const output = server.tail();
+  const ending = output === '' ? '; it printed nothing' : `; what it printed:\n${output}`;
+  return new Error(`${parts.join('; ')}${ending}`);
+}
+
 async function waitUntilReady(start: ServerStart, server: ServerProcess): Promise<number> {
+  const silenceMs = start.startSilenceMs ?? START_SILENCE_MS;
+  let lastReadError: unknown = null;
   for (;;) {
     const failure = server.startFailure();
     if (failure !== null) {
@@ -176,9 +214,20 @@ async function waitUntilReady(start: ServerStart, server: ServerProcess): Promis
       throw exitError(start.programs.postgres, `${ending} before it was ready`, server.tail());
     }
     const processId = server.child.pid;
-    const file = await readWhileStarting(start.clusterFolder);
+    let file: PostmasterFile | null = null;
+    try {
+      file = await readPostmasterFile(start.clusterFolder);
+    } catch (error) {
+      // The server may be rewriting the file at this moment; measured, 92 reads during starts
+      // met no such error. It is kept for the error of a start that gives up.
+      lastReadError = error;
+    }
     if (processId !== undefined && isReady(file, processId, server.spawnedAtSeconds)) {
       return processId;
+    }
+    const isSilent = performance.now() - server.lastOutputAt() > silenceMs;
+    if (processId !== undefined && isSilent) {
+      throw await silenceError(start, server, processId, lastReadError);
     }
     await delay(READY_POLL_MS);
   }
@@ -188,13 +237,7 @@ async function waitUntilReady(start: ServerStart, server: ServerProcess): Promis
 export async function startServer(start: ServerStart): Promise<RunningServer> {
   const server = spawnServer(start);
   const processId = await waitUntilReady(start, server);
-  return {
-    processId,
-    port: start.port,
-    clusterFolder: start.clusterFolder,
-    exited: server.exited,
-    isRunning: server.isRunning,
-  };
+  return runningServer(start, server, processId);
 }
 
 async function holdsItsFolder(server: RunningServer): Promise<boolean> {

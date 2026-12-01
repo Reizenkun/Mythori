@@ -28,6 +28,8 @@ export interface ServerStart {
   clusterFolder: string;
   port: number;
   onLog: LogSink;
+  /** How long a server that is not ready may print nothing before the start gives up on it. */
+  startSilenceMs?: number;
 }
 
 export interface RunningServer {

@@ -1,4 +1,6 @@
+import { appendFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createCluster } from '../../tools/cluster.ts';
 import { databasePlaces } from '../../tools/data-folder.ts';
@@ -141,6 +143,32 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     const file = await readPostmasterFile(clusterFolder);
     expect(file?.processId).toBe(restarted.processId);
     expect(restarted.processId).not.toBe(killed.processId);
+  });
+});
+
+// A standby prints every 5 s, so the limit stays under that to meet its silence.
+const STANDBY_SILENCE_MS = 2_000;
+
+describe('a start that stays silent', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('a server that is never ready and prints nothing is stopped, and the start says why', async () => {
+    const places = databasePlaces(await temporaryDataFolder());
+    await createCluster(programs, places);
+    // A standby that takes no connections runs, and never becomes ready.
+    await appendFile(join(places.clusterFolder, 'postgresql.conf'), '\nhot_standby = off\n');
+    await writeFile(join(places.clusterFolder, 'standby.signal'), '');
+
+    const startedAt = performance.now();
+    const startup = startServer({
+      programs,
+      clusterFolder: places.clusterFolder,
+      port: await findFreePort(),
+      onLog: () => {},
+      startSilenceMs: STANDBY_SILENCE_MS,
+    });
+    await expect(startup).rejects.toThrow(/^postgres was not ready and printed nothing for 2 s/);
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(STANDBY_SILENCE_MS);
+    await expect(startup).rejects.toThrow('entering standby mode');
+    expect(await readPostmasterFile(places.clusterFolder)).toBeNull();
   });
 });
 
