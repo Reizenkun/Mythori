@@ -5,8 +5,8 @@ import { DATABASE_USER } from '../tools/cluster.ts';
 import type { LogSink } from '../types/database.ts';
 
 export const DATABASE_NAME = 'postgres';
-const CLIENT_ENCODING = 'UTF8';
 const APPLICATION_NAME = 'mythori';
+const OWN_SESSION_OPTIONS = '-c client_encoding=UTF8';
 
 /**
  * The connection to the local database. pg takes a key over its PG* variable of the environment
@@ -15,6 +15,10 @@ const APPLICATION_NAME = 'mythori';
  * given, PGSSLNEGOTIATION=direct unless sslnegotiation is, and PGOPTIONS reaches the session
  * unless options is. pg still reads PGCONNECT_TIMEOUT, PGBINARY and PGREPLICATION, for keys this
  * connection leaves out.
+ *
+ * The driver itself always asks for UTF-8 in its startup message, so no key is needed for the
+ * encoding and PGCLIENT_ENCODING changes nothing. The options' only work is to stand where pg
+ * would otherwise take PGOPTIONS; their text repeats what the driver already asks for.
  */
 export function localPoolConfig(port: number, password: string): PoolConfig {
   return {
@@ -25,9 +29,8 @@ export function localPoolConfig(port: number, password: string): PoolConfig {
     database: DATABASE_NAME,
     ssl: false,
     sslnegotiation: 'postgres',
-    client_encoding: CLIENT_ENCODING,
     application_name: APPLICATION_NAME,
-    options: `-c client_encoding=${CLIENT_ENCODING}`,
+    options: OWN_SESSION_OPTIONS,
   };
 }
 
