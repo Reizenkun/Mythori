@@ -1,0 +1,56 @@
+import { z } from 'zod';
+import { modelField } from './model-choices.ts';
+import { runState } from './runs.ts';
+
+/** The one channel of the jobs, runs and roles of a workspace. */
+export const WORK_CHANNEL = 'work';
+
+const rowId = z.number().int().positive();
+
+const jobRef = z.object({ id: rowId, kind: z.string(), scope: z.string() });
+
+// A stored event is written to the events table before it is sent, so a client that reconnects
+// is sent what it missed. A fleeting one reaches only the clients listening at that moment: the
+// screen rereads its snapshot on it instead.
+export const eventKinds = {
+  'job.started': { stored: false, payload: jobRef },
+  'job.progress': { stored: false, payload: jobRef },
+  'job.ended': { stored: false, payload: jobRef },
+  'job.failed': {
+    stored: true,
+    payload: z.object({
+      id: rowId,
+      kind: z.string(),
+      scope: z.string(),
+      code: z.string(),
+      final: z.boolean(),
+    }),
+  },
+  'job.split': { stored: true, payload: z.object({ id: rowId, halves: z.tuple([rowId, rowId]) }) },
+  'run.state': { stored: true, payload: z.object({ runId: rowId, state: runState }) },
+  'run.report': {
+    stored: true,
+    payload: z.object({ runId: rowId, report: z.record(z.string(), z.unknown()) }),
+  },
+  'role.hold': { stored: true, payload: z.object({ field: modelField, reason: z.string() }) },
+  'role.released': { stored: true, payload: z.object({ field: modelField }) },
+} as const;
+
+/** An event as the stream sends it; `id` is null for a fleeting one, `createdAt` is in ms. */
+export const streamEvent = z.object({
+  id: rowId.nullable(),
+  channel: z.string(),
+  type: z.string(),
+  payload: z.unknown(),
+  createdAt: z.number(),
+});
+
+// expired: the client's last event was already removed; unknown: the id is past the newest
+// event or the table is empty, so it came from another database; unreadable: not an id.
+export const eventsResetReason = z.enum(['expired', 'unknown', 'unreadable']);
+
+export const eventsReset = z.object({ reason: eventsResetReason });
+
+export const pingData = z.number();
+
+export const eventsQuery = z.object({ channels: z.string().optional() });
