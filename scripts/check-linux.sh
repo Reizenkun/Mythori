@@ -232,41 +232,48 @@ unit_property() {
   systemctl show --property="$1" --value "$POSTGRES_UNIT"
 }
 
-# True when the unit's file is the one the package postgresql-common installed and no
-# drop-in changes it.
+# True when the unit's file is the one the package postgresql-common installed, with the
+# contents the package recorded for it, and no drop-in changes it. The same file alone
+# is not enough: a package's file can be edited in place.
 is_package_unit() {
   local fragment=$1
   local drop_ins=$2
-  local package_files line
+  local package_sums loaded_sum sum path
   if [[ -n $drop_ins ]]; then
     return 1
   fi
-  # A failed list means the package is not installed, so the unit is not its own.
-  package_files=$(dpkg-query -L postgresql-common 2> /dev/null) || return 1
-  while IFS= read -r line; do
-    if [[ $line == */"$POSTGRES_UNIT" && $line -ef $fragment ]]; then
+  # A failed read means the package is not installed, so the unit is not its own.
+  package_sums=$(dpkg-query --control-show postgresql-common md5sums 2> /dev/null) || return 1
+  loaded_sum=$(md5sum < "$fragment") || return 1
+  loaded_sum=${loaded_sum%% *}
+  while read -r sum path; do
+    if [[ $path == */"$POSTGRES_UNIT" && /$path -ef $fragment && $sum == "$loaded_sum" ]]; then
       return 0
     fi
-  done <<< "$package_files"
+  done <<< "$package_sums"
   return 1
 }
 
 # The install stops and disables the unit, so it never runs beside a unit that someone
 # else wrote or changed: such a unit may run a server the clusters list does not show.
 refuse_foreign_unit() {
-  local load_state fragment drop_ins
+  local load_state fragment drop_ins need_reload
   load_state=$(unit_property LoadState) || fail 1 "could not read the load state of $POSTGRES_UNIT"
   if [[ $load_state == not-found ]]; then
     return
   fi
   fragment=$(unit_property FragmentPath) || fail 1 "could not read the unit file of $POSTGRES_UNIT"
   drop_ins=$(unit_property DropInPaths) || fail 1 "could not read the drop-ins of $POSTGRES_UNIT"
-  if [[ $load_state == loaded ]] && is_package_unit "$fragment" "$drop_ins"; then
+  # Only with no reload pending does systemd hold in memory what the file says.
+  need_reload=$(unit_property NeedDaemonReload) ||
+    fail 1 "could not read whether $POSTGRES_UNIT needs a reload"
+  if [[ $load_state == loaded && $need_reload == no ]] && is_package_unit "$fragment" "$drop_ins"; then
     return
   fi
-  echo "check-linux: $POSTGRES_UNIT: load state $load_state, file '$fragment', drop-ins '$drop_ins'"
-  fail 1 "$POSTGRES_UNIT in this distribution is not the unit of the package postgresql-common." \
-    'The install would stop and disable it, so the check does not install here.'
+  echo "check-linux: $POSTGRES_UNIT: load state $load_state, file '$fragment'," \
+    "drop-ins '$drop_ins', NeedDaemonReload $need_reload"
+  fail 1 "$POSTGRES_UNIT in this distribution is not the unit as the package postgresql-common" \
+    'ships it. The install would stop and disable it, so the check does not install here.'
 }
 
 # The drop-in decides only when the config reads its folder and no later file in it says
