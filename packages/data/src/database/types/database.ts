@@ -16,6 +16,16 @@ export interface OpenDatabase {
   close(): Promise<void>;
 }
 
+/** The one user and the one workspace of a local database. */
+export interface FirstAccount {
+  userId: string;
+  workspaceId: string;
+}
+
+export interface LocalDatabase extends OpenDatabase {
+  account: FirstAccount;
+}
+
 export interface LocalDatabaseSetup {
   dataFolder: string;
   onLog: LogSink;

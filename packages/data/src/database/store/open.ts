@@ -5,6 +5,9 @@ import { databasePlaces, readPassword } from '../tools/data-folder.ts';
 import { postgresPrograms } from '../tools/postgres-programs.ts';
 import { startServerOnFreePort, stopServer } from '../tools/server.ts';
 import type {
+  Database,
+  FirstAccount,
+  LocalDatabase,
   LocalDatabaseSetup,
   LogSink,
   OpenDatabase,
@@ -12,6 +15,7 @@ import type {
   RunningServer,
 } from '../types/database.ts';
 import { connect, localPoolConfig } from './connect.ts';
+import { ensureFirstAccount } from './first-account.ts';
 import { applyMigrations, MIGRATIONS_FOLDER } from './migrate.ts';
 
 /** The encoding a database must keep its text in, as PostgreSQL names it. */
@@ -58,11 +62,28 @@ async function connectToLocalServer(
   }
 }
 
+/** The local database's one user and workspace; when they cannot be made, the database is closed. */
+async function firstAccountOrClose(
+  db: Database,
+  close: () => Promise<void>,
+): Promise<FirstAccount> {
+  try {
+    return await ensureFirstAccount(db);
+  } catch (error) {
+    try {
+      await close();
+    } catch (closeError) {
+      throw new Error(`${messageOf(error)}; and ${messageOf(closeError)}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
 /**
  * Opens the local database in the data folder: creates its cluster the first time, starts its
- * server and brings its tables up to date.
+ * server, brings its tables up to date and makes its one user and workspace the first time.
  */
-export async function openLocalDatabase(setup: LocalDatabaseSetup): Promise<OpenDatabase> {
+export async function openLocalDatabase(setup: LocalDatabaseSetup): Promise<LocalDatabase> {
   const places = databasePlaces(setup.dataFolder);
   const programs = await postgresPrograms();
   if (!(await hasCluster(places))) {
@@ -83,7 +104,9 @@ export async function openLocalDatabase(setup: LocalDatabaseSetup): Promise<Open
       await stopServer(programs, server);
     }
   });
-  return { db: drizzle({ client: pool }), close };
+  const db = drizzle({ client: pool });
+  const account = await firstAccountOrClose(db, close);
+  return { db, close, account };
 }
 
 // The program keeps text of any language. A database in another encoding refuses the letters it

@@ -11,6 +11,8 @@ export { settings } from './store/schema/settings.ts';
 export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';
 export type {
   Database,
+  FirstAccount,
+  LocalDatabase,
   LocalDatabaseSetup,
   LogSink,
   OpenDatabase,
