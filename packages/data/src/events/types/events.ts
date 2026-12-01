@@ -1,4 +1,4 @@
-import type { EventPayload, EventType } from '@mythori/shared/types/events.ts';
+import type { EventPayload, EventsResetReason, EventType } from '@mythori/shared/types/events.ts';
 
 /** An event as the code that publishes it writes it: the payload is the one of its type. */
 export interface EventInput<T extends EventType> {
@@ -44,4 +44,23 @@ export interface EventStore {
   bounds(): Promise<EventBounds | null>;
   /** Removes the events older than `keepDays` days and gives how many rows it removed. */
   prune(keepDays: number): Promise<number>;
+}
+
+/** Where a stream starts: the stored events after `after` are replayed. */
+export interface ReplayStart {
+  after: number;
+  /** Why the client's own position was not kept; null when it was, or when it named none. */
+  reset: EventsResetReason | null;
+}
+
+export type StreamFrame =
+  | { kind: 'ping'; at: number }
+  | { kind: 'reset'; reason: EventsResetReason }
+  | { kind: 'event'; event: HubEvent };
+
+export interface StreamRequest {
+  scope: EventScope;
+  /** The request's `Last-Event-ID` header as it came; null when it had none. */
+  lastEventId: string | null;
+  signal: AbortSignal;
 }

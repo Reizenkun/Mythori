@@ -1,3 +1,4 @@
+import { isInScope } from '../tools/stream.ts';
 import type { EventBounds, EventScope, EventStore, HubEvent, NewEvent } from '../types/events.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -13,16 +14,23 @@ interface HeldInsert {
 /**
  * An event store over an array. While `isHolding` is true, an insert takes its id at the call,
  * as a database sequence does, but its row shows and its answer comes only when the test
- * releases it.
+ * releases it. While `isHoldingPages` is true, a page is chosen at the call, as a query sees
+ * the table as it was when it started, and comes back only when the test releases it.
  */
 export class MemoryEventStore implements EventStore {
   readonly rows: StoredRow[] = [];
   isHolding = false;
+  isHoldingPages = false;
   readonly #held: HeldInsert[] = [];
+  readonly #heldPages: (() => void)[] = [];
   #lastId = 0;
 
   get heldCount(): number {
     return this.#held.length;
+  }
+
+  get heldPageCount(): number {
+    return this.#heldPages.length;
   }
 
   insert(event: NewEvent): Promise<{ id: number; createdAt: number }> {
@@ -50,10 +58,25 @@ export class MemoryEventStore implements EventStore {
     reject(error);
   }
 
+  /** Answers the oldest held page. */
+  releasePage(): void {
+    const release = this.#heldPages.shift();
+    if (release === undefined) {
+      throw new Error('No page is held.');
+    }
+    release();
+  }
+
   async page(scope: EventScope, afterId: number, limit: number): Promise<HubEvent[]> {
     const matching = this.rows.filter((row) => row.id > afterId && isInScope(row, scope));
     matching.sort((first, second) => first.id - second.id);
-    return matching.slice(0, limit);
+    const page = matching.slice(0, limit);
+    if (this.isHoldingPages) {
+      await new Promise<void>((resolve) => {
+        this.#heldPages.push(resolve);
+      });
+    }
+    return page;
   }
 
   async bounds(): Promise<EventBounds | null> {
@@ -88,11 +111,4 @@ export class MemoryEventStore implements EventStore {
     this.rows.splice(0, this.rows.length, ...kept);
     return removedCount;
   }
-}
-
-function isInScope(row: StoredRow, scope: EventScope): boolean {
-  if (row.workspaceId !== scope.workspaceId) {
-    return false;
-  }
-  return scope.channels === null || scope.channels.includes(row.channel);
 }

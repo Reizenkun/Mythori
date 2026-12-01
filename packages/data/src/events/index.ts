@@ -1,4 +1,5 @@
 export { EventHub } from './tools/hub.ts';
+export { streamEvents } from './tools/stream.ts';
 export type {
   EventBounds,
   EventInput,
@@ -7,4 +8,6 @@ export type {
   EventStore,
   HubEvent,
   NewEvent,
+  StreamFrame,
+  StreamRequest,
 } from './types/events.ts';
