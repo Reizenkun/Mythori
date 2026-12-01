@@ -399,7 +399,9 @@ prove_install_complete() {
   fail 1 'FAILED: npm ci exited 0, but a dry run of the same install did not answer that nothing' \
     'is left to add, change or remove (its answer is above; nothing above means npm printed' \
     'nothing). npm leaves out an optional package it could not download or unpack and reports' \
-    'no error: run the check again'
+    'no error: run the check again. If it fails again the same way, the package cannot be' \
+    'installed here (a wrong integrity in the lock file, or an install script that fails on' \
+    "Linux), or npm's answer changed with a new Node: compare it with INSTALL_COMPLETE."
 }
 
 # The three commands and the proof that the install is whole, inside the run's systemd
