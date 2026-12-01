@@ -362,7 +362,7 @@ async function bringDown(programs: PostgresPrograms, server: RunningServer): Pro
   if (!server.isRunning()) {
     return { ending: ENDED_ON_ITS_OWN, reason };
   }
-  await killTree(server.processId, server.spawnedAtMs);
+  await killTree(server);
   await server.exited;
   return { ending: 'was killed', reason };
 }
