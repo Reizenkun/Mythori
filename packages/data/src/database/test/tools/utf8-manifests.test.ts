@@ -20,15 +20,29 @@ import {
 import type { PostgresPrograms } from '../../types/database.ts';
 
 // Lets a test act once, at the moment a program's time is about to be set: the only way to
-// reach an order of two callers that random races do not produce.
+// reach an order of two callers that random races do not produce. While a draft write error
+// is set, every draft is written only in part and its write fails, as on a full disk.
 const gate = vi.hoisted(() => ({
   beforeTimeIsSet: null as ((path: string) => Promise<void>) | null,
+  draftWriteError: null as NodeJS.ErrnoException | null,
 }));
+
+const PARTIAL_DRAFT_CHARACTERS = 10;
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
   return {
     ...real,
+    writeFile: async (...args: Parameters<typeof real.writeFile>): Promise<void> => {
+      const [file, data] = args;
+      const error = gate.draftWriteError;
+      const isDraft = typeof file === 'string' && file.endsWith('.tmp');
+      if (error !== null && isDraft) {
+        await real.writeFile(file, String(data).slice(0, PARTIAL_DRAFT_CHARACTERS));
+        throw error;
+      }
+      await real.writeFile(...args);
+    },
     utimes: async (path: string, accessTime: Date, modificationTime: Date): Promise<void> => {
       const pause = gate.beforeTimeIsSet;
       if (pause !== null) {
@@ -100,6 +114,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   gate.beforeTimeIsSet = null;
+  gate.draftWriteError = null;
   await rm(folder, { recursive: true, force: true });
 });
 
@@ -131,6 +146,14 @@ describe('ensureUtf8Manifests', () => {
   test('gives up with the read error when the manifest path is a folder', async () => {
     await mkdir(manifestPath(programs.initdb));
     await expect(ensureUtf8Manifests(programs)).rejects.toThrow();
+    await expectNoDraftLeft();
+  });
+
+  test('removes a draft that could not be written to its end and reports the write error', async () => {
+    const error: NodeJS.ErrnoException = new Error('no space left on device');
+    error.code = 'ENOSPC';
+    gate.draftWriteError = error;
+    await expect(ensureUtf8Manifests(programs)).rejects.toThrow('no space left on device');
     await expectNoDraftLeft();
   });
 

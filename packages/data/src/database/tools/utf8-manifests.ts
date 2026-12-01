@@ -57,6 +57,14 @@ async function placedManifestAttempt(program: string, path: string): Promise<Att
   }
 }
 
+async function removeDraft(draftPath: string): Promise<void> {
+  try {
+    await rm(draftPath, { force: true });
+  } catch {
+    // The write's or the rename's own error is the one the caller reports.
+  }
+}
+
 async function attemptManifest(program: string, path: string): Promise<Attempt> {
   let current: string | null;
   try {
@@ -70,13 +78,14 @@ async function attemptManifest(program: string, path: string): Promise<Attempt> 
   // Written aside and renamed, so a process starting the program never reads half a manifest;
   // each call has a draft of its own.
   const draftPath = `${path}.${randomUUID()}.tmp`;
-  await writeFile(draftPath, UTF8_MANIFEST_TEXT, 'utf8');
   try {
+    await writeFile(draftPath, UTF8_MANIFEST_TEXT, 'utf8');
     await rename(draftPath, path);
   } catch (error) {
     // Windows refuses a rename onto a file another caller is replacing at that moment.
     // Measured: the other caller's text is in place 25 ms later, so the next attempt finds it.
-    await rm(draftPath, { force: true });
+    // A write cut off on a full disk leaves its draft too, and each call names a new one.
+    await removeDraft(draftPath);
     return { outcome: 'failed', error };
   }
   return { outcome: 'in-place' };
