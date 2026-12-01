@@ -32,6 +32,7 @@ readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @m
 start_time=''
 home_names_before=''
 steps_pid=''
+packages_before_install=''
 distribution_changes=()
 
 fail() {
@@ -156,21 +157,23 @@ is_postgres_installed() {
       return 1
     fi
   done
-  if ! is_cluster_drop_in_written; then
-    return 1
-  fi
-  [[ $(systemctl is-enabled postgresql.service 2>&1) == disabled ]]
+  is_cluster_drop_in_written
+}
+
+list_clusters() {
+  pg_lsclusters -h "$@" < /dev/null
 }
 
 # The drop-in keeps the packages from making a cluster: the tests start their own server.
 write_cluster_drop_in() {
   local draft=$WORK/cluster-drop-in.conf
+  local effect='a PostgreSQL server package installed here later makes no cluster by itself'
   if is_cluster_drop_in_written; then
     return
   fi
   echo "$CLUSTER_SETTING" > "$draft"
   run_as_root install -D -m 0644 "$draft" "$CLUSTER_DROP_IN"
-  distribution_changes+=("wrote $CLUSTER_DROP_IN: $CLUSTER_SETTING")
+  distribution_changes+=("wrote $CLUSTER_DROP_IN: $CLUSTER_SETTING ($effect)")
 }
 
 add_pgdg_source() {
@@ -187,23 +190,58 @@ add_pgdg_source() {
   distribution_changes+=("added the apt source $PGDG_SOURCE")
 }
 
+# Never fails: the cleanup also calls it, for an install that stopped partway.
+report_distribution_changes() {
+  local packages_after new_packages
+  local list_status=0
+  packages_after=$(installed_packages) || list_status=$?
+  if [[ $list_status -eq 0 ]]; then
+    new_packages=$(LC_ALL=C comm -13 <(echo "$packages_before_install") <(echo "$packages_after"))
+    print_each 'changed in the distribution' "$new_packages"
+  else
+    echo 'check-linux: changed in the distribution: the package list could not be read'
+  fi
+  print_each 'changed in the distribution' "$(printf '%s\n' "${distribution_changes[@]}")"
+  packages_before_install=''
+}
+
+# The install changes the whole distribution's PostgreSQL, so it never runs beside
+# clusters that someone else made.
+refuse_foreign_clusters() {
+  local clusters
+  if ! command -v pg_lsclusters > /dev/null; then
+    return
+  fi
+  clusters=$(list_clusters) || fail 1 'pg_lsclusters -h failed'
+  if [[ -z $clusters ]]; then
+    return
+  fi
+  print_each 'a cluster exists' "$clusters"
+  fail 1 'this distribution has PostgreSQL clusters of its own. The install would move its' \
+    'PostgreSQL packages to apt.postgresql.org, keep new server packages from making a cluster' \
+    'and disable postgresql.service, so the check does not install here.'
+}
+
 # Only the programs, with no cluster and no service: the tests start their own server.
 # Each step is skipped when its result is already there, so a run finishes an install
 # that an earlier run left half done.
 install_postgres() {
-  local packages_before packages_after new_packages
   echo "check-linux: installing PostgreSQL $POSTGRES_MAJOR from apt.postgresql.org"
-  packages_before=$(installed_packages) || fail 1 'dpkg-query could not list the installed packages'
+  refuse_foreign_clusters
+  packages_before_install=$(installed_packages) ||
+    fail 1 'dpkg-query could not list the installed packages'
   write_cluster_drop_in
   run_as_root dpkg --force-confdef --force-confold --configure -a
   add_pgdg_source
+  # Before the server package: no cluster exists here, so the disable stops nothing, and
+  # the server package's setup does not start a disabled unit. An install cut off after
+  # this point is finished by the next run, because "installed" waits for that package.
+  if [[ $(systemctl is-enabled postgresql.service 2>&1) != disabled ]]; then
+    run_as_root systemctl disable --now postgresql.service
+    distribution_changes+=('disabled and stopped postgresql.service')
+  fi
   run_as_root apt-get install "${APT_OPTIONS[@]}" "postgresql-$POSTGRES_MAJOR"
-  run_as_root systemctl disable --now postgresql.service
-  distribution_changes+=('disabled and stopped postgresql.service')
-  packages_after=$(installed_packages) || fail 1 'dpkg-query could not list the installed packages'
-  new_packages=$(LC_ALL=C comm -13 <(echo "$packages_before") <(echo "$packages_after"))
-  print_each 'changed in the distribution' "$new_packages"
-  print_each 'changed in the distribution' "$(printf '%s\n' "${distribution_changes[@]}")"
+  report_distribution_changes
   echo "check-linux: installed PostgreSQL $POSTGRES_MAJOR into $POSTGRES_BIN (it stays)"
 }
 
@@ -217,11 +255,13 @@ ensure_postgres() {
       "postgresql-common is '$(package_status postgresql-common)'," \
       "postgresql-$POSTGRES_MAJOR is '$(package_status "postgresql-$POSTGRES_MAJOR")'"
   fi
-  # On every run: a failed install that left a cluster would look installed on the next.
-  clusters=$(pg_lsclusters -h < /dev/null) || fail 1 'pg_lsclusters -h failed'
+  # On every run, for the version the install brings: a failed install that left a
+  # cluster would look installed on the next run.
+  clusters=$(list_clusters "$POSTGRES_MAJOR") || fail 1 "pg_lsclusters -h $POSTGRES_MAJOR failed"
   if [[ -n $clusters ]]; then
-    print_each 'a cluster exists' "$clusters"
-    fail 1 'the check needs no cluster; remove it with: sudo pg_dropcluster --stop <version> <name>'
+    print_each "a cluster of PostgreSQL $POSTGRES_MAJOR exists" "$clusters"
+    fail 1 'the install of this check makes no cluster, so either the install went wrong or' \
+      'the cluster is yours; the check cannot tell and stops. Removing a cluster deletes its data.'
   fi
   export PATH="$POSTGRES_BIN:$PATH"
   echo "check-linux: $(postgres --version)"
@@ -381,6 +421,10 @@ clean_up() {
       found+=$'\n'
     fi
     found+="the install step $INSTALL_UNIT"
+  fi
+  if [[ -n $packages_before_install ]]; then
+    echo 'check-linux: the install did not finish; what it changed so far:'
+    report_distribution_changes
   fi
   rm -rf "$WORK"
   prove_folder_removed || is_clean=no
