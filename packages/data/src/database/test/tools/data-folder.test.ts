@@ -10,7 +10,7 @@ const READABLE_BY_ALL_MODE = 0o644;
 const OWNER_ONLY_MODE = 0o600;
 const OLDER_PASSWORD = 'an older password';
 // Windows keeps no such mode: there a file reads 666 before and after.
-const KEEPS_FILE_MODES = process.platform !== 'win32';
+const HAS_FILE_MODES = process.platform !== 'win32';
 
 /** Runs when the tool is about to move a file into place: it may look around, or throw. */
 type BeforeMove = (from: string, to: string) => Promise<void>;
@@ -84,7 +84,7 @@ describe('createPassword', () => {
     const password = await createPassword(places);
     expect(moves).toBe(1);
     expect(olderText).toBe(OLDER_PASSWORD);
-    if (KEEPS_FILE_MODES) {
+    if (HAS_FILE_MODES) {
       expect(draftMode).toBe(OWNER_ONLY_MODE);
       expect(await permissionBits(places.passwordFile)).toBe(OWNER_ONLY_MODE);
     }
