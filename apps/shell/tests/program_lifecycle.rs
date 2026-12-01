@@ -8,6 +8,8 @@
 mod test_folder;
 #[path = "../src/test_http.rs"]
 mod test_http;
+#[path = "../src/test_wait.rs"]
+mod test_wait;
 
 use std::fs;
 use std::io;
@@ -19,7 +21,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mythori_launch::job::KillOnCloseJob;
-use mythori_launch::journal::JOURNAL_FILE;
+use mythori_launch::journal::{JOURNAL_FILE, LOGS_FOLDER, SERVICE_FOLDER_VARIABLE};
 use mythori_launch::launch::LISTENS_NOTE;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentProcess;
@@ -30,9 +32,9 @@ use windows::core::{PCWSTR, w};
 
 use test_folder::TestFolder;
 use test_http::health_status;
+use test_wait::holds_within;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_mythori-shell");
-const SERVICE_FOLDER_VARIABLE: &str = "MYTHORI_SERVICE_FOLDER";
 const WEBVIEW_FOLDER_VARIABLE: &str = "WEBVIEW2_USER_DATA_FOLDER";
 const LOOPBACK_HOST: &str = "127.0.0.1";
 const LISTENS_LIMIT: Duration = Duration::from_secs(60);
@@ -48,7 +50,7 @@ fn the_program_starts_once_and_takes_its_tree_down_when_killed() {
     let folder = TestFolder::new();
     let service = folder.path().join("service");
     let webview = folder.path().join("webview");
-    let journal = service.join("logs").join(JOURNAL_FILE);
+    let journal = service.join(LOGS_FOLDER).join(JOURNAL_FILE);
     let job = join_own_job();
     assert_eq!(count(job), 1, "the test's job holds more than the test");
 
@@ -123,19 +125,6 @@ fn start_program(service: &Path, webview: &Path) -> Child {
         .env(WEBVIEW_FOLDER_VARIABLE, webview)
         .spawn()
         .expect("the program could not be started")
-}
-
-fn holds_within(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + limit;
-    loop {
-        if check() {
-            return true;
-        }
-        if Instant::now() >= deadline {
-            return false;
-        }
-        thread::sleep(POLL_PAUSE);
-    }
 }
 
 // The program must run all the while: a copy that exits at once with code 0 gave way to another

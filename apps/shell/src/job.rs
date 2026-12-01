@@ -86,10 +86,10 @@ mod tests {
     use std::io::Write;
     use std::os::windows::io::AsHandle;
     use std::process::{Child, Command, Stdio};
-    use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use super::*;
+    use crate::test_wait::holds_within;
 
     // Starts nothing until a line comes on its input; then it starts a detached grandchild, and
     // both wait forever. Its input closing ends it, so a test that fails before its job holds it
@@ -104,7 +104,6 @@ mod tests {
         });";
     const START_LIMIT: Duration = Duration::from_secs(10);
     const END_LIMIT: Duration = Duration::from_secs(5);
-    const POLL_PAUSE: Duration = Duration::from_millis(5);
 
     fn start_stand_in() -> Child {
         Command::new("node")
@@ -113,19 +112,6 @@ mod tests {
             .stdout(Stdio::null())
             .spawn()
             .expect("node could not be started")
-    }
-
-    fn holds_within(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
-        let deadline = Instant::now() + limit;
-        loop {
-            if check() {
-                return true;
-            }
-            if Instant::now() >= deadline {
-                return false;
-            }
-            thread::sleep(POLL_PAUSE);
-        }
     }
 
     fn count(job: &KillOnCloseJob) -> u32 {

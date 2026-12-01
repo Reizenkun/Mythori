@@ -10,3 +10,5 @@ pub mod token;
 mod test_folder;
 #[cfg(test)]
 mod test_http;
+#[cfg(test)]
+mod test_wait;

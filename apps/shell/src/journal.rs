@@ -4,6 +4,12 @@ use std::path::Path;
 use std::process::Stdio;
 
 pub const JOURNAL_FILE: &str = "backend.log";
+// The journal's folder inside the shell's service folder.
+pub const LOGS_FOLDER: &str = "logs";
+// A debug build takes its service folder from this variable, so the program a test starts writes
+// its journal into the test's folder and never into the user's.
+#[cfg(debug_assertions)]
+pub const SERVICE_FOLDER_VARIABLE: &str = "MYTHORI_SERVICE_FOLDER";
 // Sets the shell's own lines apart from the backend's output in the same file.
 const NOTE_PREFIX: &str = "[shell] ";
 

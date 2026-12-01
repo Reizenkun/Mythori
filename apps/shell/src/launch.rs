@@ -184,7 +184,6 @@ mod tests {
     use std::ffi::OsString;
     use std::fs;
     use std::path::PathBuf;
-    use std::thread;
     use std::time::Instant;
 
     use super::*;
@@ -192,11 +191,11 @@ mod tests {
     use crate::program::development_program;
     use crate::test_folder::TestFolder;
     use crate::test_http::health_status;
+    use crate::test_wait::holds_within;
 
     const WINDOW_ORIGIN: &str = "http://tauri.localhost";
     const SILENCE_DEADLINE: Duration = Duration::from_millis(300);
     const END_LIMIT: Duration = Duration::from_secs(5);
-    const POLL_PAUSE: Duration = Duration::from_millis(5);
     const STAND_IN_PORT: u16 = 49152;
     const OK: u16 = 200;
     const UNAUTHORIZED: u16 = 401;
@@ -225,19 +224,6 @@ mod tests {
 
     fn journal_text(folder: &TestFolder) -> String {
         fs::read_to_string(folder.path().join(JOURNAL_FILE)).expect("the journal could not be read")
-    }
-
-    fn holds_within(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
-        let deadline = Instant::now() + limit;
-        loop {
-            if check() {
-                return true;
-            }
-            if Instant::now() >= deadline {
-                return false;
-            }
-            thread::sleep(POLL_PAUSE);
-        }
     }
 
     fn is_empty_within(job: &KillOnCloseJob, limit: Duration) -> bool {

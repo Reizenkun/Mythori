@@ -10,7 +10,7 @@ use std::thread;
 
 use mythori_launch::failure::{FailureCode, LaunchFailure};
 use mythori_launch::job::KillOnCloseJob;
-use mythori_launch::journal::Journal;
+use mythori_launch::journal::{Journal, LOGS_FOLDER};
 use mythori_launch::launch::{
     BackendAddress, LaunchPlan, PORT_DEADLINE, RunningBackend, exit_detail, launch,
 };
@@ -21,12 +21,8 @@ const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config
 const GLOBAL_API_WITHOUT_BRIDGE: &str = "this build gives the page the Tauri API object without the development bridge: remove withGlobalTauri from its configuration";
 // The origin of the interface the program carries; the backend answers no other browser page.
 const EMBEDDED_ORIGIN: &str = "http://tauri.localhost";
-const LOGS_FOLDER: &str = "logs";
 const BACKEND_THREAD: &str = "backend";
 const MAIN_WINDOW: &str = "main";
-// Lets a test or a second development copy keep its journal apart from the user's.
-#[cfg(debug_assertions)]
-const SERVICE_FOLDER_VARIABLE: &str = "MYTHORI_SERVICE_FOLDER";
 
 type BackendSlot = OnceLock<Result<BackendAddress, LaunchFailure>>;
 
@@ -215,7 +211,7 @@ fn service_folder(app: &AppHandle) -> Result<PathBuf, LaunchFailure> {
 
 #[cfg(debug_assertions)]
 fn chosen_service_folder() -> Option<PathBuf> {
-    std::env::var_os(SERVICE_FOLDER_VARIABLE).map(PathBuf::from)
+    std::env::var_os(mythori_launch::journal::SERVICE_FOLDER_VARIABLE).map(PathBuf::from)
 }
 
 #[cfg(not(debug_assertions))]
