@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   descendantsIn,
   isProcessAlive,
@@ -30,6 +30,28 @@ const MARK_TO = 1_000_000;
 const NO_SUCH_PROCESS = 2_147_483_644;
 // A process that only waits, about 20 s, then ends by itself.
 const SLEEP_SCRIPT = 'setTimeout(() => {}, 20000)';
+// How long a killed root may take until Node has seen its exit, looked at every 10 ms.
+const ROOT_END_LIMIT_MS = 5_000;
+const ROOT_END_POLL_MS = 10;
+
+const tableRead = vi.hoisted(() => ({ failNext: false }));
+
+// Lets a test make the next reading of the process table fail, as a PowerShell that does not
+// start in time would.
+vi.mock('../../tools/run-program.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
+  return {
+    ...actual,
+    runProgram: async (...args: Parameters<typeof actual.runProgram>): Promise<string> => {
+      const isTableRead = args[0].endsWith('powershell.exe');
+      if (tableRead.failNext && isTableRead) {
+        tableRead.failNext = false;
+        throw new Error('powershell.exe did not answer in time, on purpose');
+      }
+      return actual.runProgram(...args);
+    },
+  };
+});
 
 async function recordedIds(file: string): Promise<number[]> {
   let text: string;
@@ -338,4 +360,30 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     };
     await expect(killTree(root)).resolves.toBeUndefined();
   });
+
+  test.runIf(process.platform === 'win32')(
+    'kills the root when the process table cannot be read',
+    async () => {
+      const spawnedAtMs = Date.now();
+      const sleeper = spawn(process.execPath, ['-e', SLEEP_SCRIPT], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      try {
+        tableRead.failNext = true;
+        const killing = killTree(rootOf(sleeper, spawnedAtMs));
+        await expect(killing).rejects.toThrow('the process table could not be read');
+        const limit = Date.now() + ROOT_END_LIMIT_MS;
+        while (!hasEnded(sleeper) && Date.now() < limit) {
+          await delay(ROOT_END_POLL_MS);
+        }
+        expect(hasEnded(sleeper), 'the root has ended').toBe(true);
+      } finally {
+        tableRead.failNext = false;
+        if (!hasEnded(sleeper)) {
+          sleeper.kill('SIGKILL');
+        }
+      }
+    },
+  );
 });

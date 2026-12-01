@@ -240,7 +240,14 @@ export async function readProcessTable(): Promise<ProcessRow[]> {
 // between the look and the kill. The rest of the tree no longer grows once the root is gone, and
 // the table is read again until a reading finds nothing left.
 async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void> {
-  const rows = await readProcessTable();
+  let rows: ProcessRow[];
+  try {
+    rows = await readProcessTable();
+  } catch (error) {
+    // A PowerShell slow to start must not leave the server alive.
+    killIfHeld(root);
+    throw error;
+  }
   const wasHeld = killIfHeld(root);
   // Held after the reading means held during it, so a row with its id was the root's; a root
   // no longer held may have given its id to another process, whose row is not taken.
