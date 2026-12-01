@@ -9,6 +9,9 @@ readonly NODE_VERSION=24.21.0
 readonly NODE_SHA256=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
 readonly NODE_ROOT=/opt/mythori
 readonly NODE_BIN=$NODE_ROOT/node-v$NODE_VERSION-linux-x64/bin
+# The same major version as the PostgreSQL the program carries on Windows.
+readonly POSTGRES_MAJOR=18
+readonly POSTGRES_BIN=/usr/lib/postgresql/$POSTGRES_MAJOR/bin
 readonly REAL_HOME=$HOME
 readonly WORK=$REAL_HOME/mythori-check
 readonly SCOPE=mythori-check.scope
@@ -93,6 +96,43 @@ ensure_node() {
   fi
   export PATH="$NODE_BIN:$PATH"
   echo "check-linux: node $(node --version)"
+}
+
+# Only the programs: the tests start their own server, so no cluster is made and no
+# service runs.
+install_postgres() {
+  local clusters
+  local cluster_config=/etc/postgresql-common/createcluster.conf
+  local pgdg_setup=/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+  echo "check-linux: installing PostgreSQL $POSTGRES_MAJOR from apt.postgresql.org"
+  sudo -n apt-get update < /dev/null || fail 1 'sudo -n apt-get update failed'
+  sudo -n apt-get install -y --no-install-recommends postgresql-common < /dev/null ||
+    fail 1 'sudo -n apt-get install postgresql-common failed'
+  sudo -n sh -c "echo 'create_main_cluster = false' >> $cluster_config" < /dev/null ||
+    fail 1 "sudo -n sh failed: could not append create_main_cluster = false to $cluster_config"
+  sudo -n "$pgdg_setup" -y < /dev/null || fail 1 "sudo -n $pgdg_setup -y failed"
+  sudo -n apt-get install -y --no-install-recommends "postgresql-$POSTGRES_MAJOR" < /dev/null ||
+    fail 1 "sudo -n apt-get install postgresql-$POSTGRES_MAJOR failed"
+  clusters=$(pg_lsclusters -h < /dev/null) || fail 1 'pg_lsclusters -h failed'
+  if [[ -n $clusters ]]; then
+    print_each 'a cluster was created' "$clusters"
+    fail 1 'the install created a cluster; remove it with: sudo pg_dropcluster --stop <version> <name>'
+  fi
+  echo "check-linux: installed PostgreSQL $POSTGRES_MAJOR into $POSTGRES_BIN (it stays)"
+}
+
+ensure_postgres() {
+  local program
+  if [[ ! -x $POSTGRES_BIN/postgres ]]; then
+    install_postgres
+  fi
+  for program in initdb postgres pg_ctl; do
+    if [[ ! -x $POSTGRES_BIN/$program ]]; then
+      fail 1 "$POSTGRES_BIN/$program is missing or not executable"
+    fi
+  done
+  export PATH="$POSTGRES_BIN:$PATH"
+  echo "check-linux: $(postgres --version)"
 }
 
 copy_commit() {
@@ -273,6 +313,7 @@ main() {
   done
   cd "$WORK"
   ensure_node
+  ensure_postgres
   mkdir "$WORK/home" "$WORK/tmp"
   export HOME="$WORK/home" TMPDIR="$WORK/tmp"
   copy_commit
