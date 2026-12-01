@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { scriptedModel } from '../../../tools/mock.ts';
+import { mockModel, scriptedModel } from '../../../tools/mock.ts';
 import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { sleep } from '../../../tools/service-gate.ts';
 import { callTimeLimit, structuredCall } from '../../../tools/structured-call.ts';
@@ -226,4 +226,101 @@ test('a narrower shape may be shown than the answer is read by: a field one requ
   );
   expect(system).not.toContain('"notes"');
   expect(result).toMatchObject({ kind: 'ok', data: { notes: ['for agent 1'] } });
+});
+
+// Answers are read as they come: one with words around its JSON is asked again, not mended.
+test('words around the JSON make an answer that is not JSON', async () => {
+  const answer = 'Here it is: {"n":1,"text":"a"} Done.';
+  const { result } = await asked(z.object({ n: z.number(), text: z.string() }), { text: answer });
+  expect(result).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'invalid_json' },
+    raw: answer,
+  });
+});
+
+/** What the call made of a model's answer when the service is asked for the schema itself. */
+const answeredNatively = <S extends z.ZodType>(schema: S, reply: ScriptedReply) =>
+  structuredCall({
+    model: scriptedModel(() => reply),
+    system: 'SYSTEM',
+    user: 'user',
+    schema,
+    structured: 'native',
+  });
+
+test('a native answer that is not JSON, or JSON of another shape, is a failure that keeps the text, and nothing throws', async () => {
+  const shape = z.object({ n: z.number(), text: z.string() });
+  await expect(answeredNatively(shape, { text: 'not json' })).resolves.toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'invalid_json' },
+    raw: 'not json',
+  });
+  await expect(answeredNatively(shape, { json: { n: 'one' } })).resolves.toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'schema_violation' },
+    raw: '{"n":"one"}',
+  });
+});
+
+// A stream the service closes before it says how the answer finished brought part of an answer,
+// though that part may read as JSON.
+test('a stream that ends without a finish is a passing failure, not an answer', async () => {
+  const cut = (async () =>
+    sse([
+      {
+        id: 'x',
+        created: 0,
+        model: 'm',
+        object: 'chat.completion.chunk',
+        choices: [
+          { index: 0, delta: { role: 'assistant', content: ONE_LINE }, finish_reason: null },
+        ],
+      },
+    ])) as unknown as typeof globalThis.fetch;
+  expect(await call(cut, { timeoutMs: 10_000 })).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'transient' },
+  });
+});
+
+// The service's gate decides when a failed request goes again; the SDK would ask twice more by itself.
+test('a request the service fails with a 500 is sent once, and the call says what the service answered', async () => {
+  let sent = 0;
+  const fetch = (async () => {
+    sent++;
+    return new Response('{"error":{"message":"Internal error"}}', {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof globalThis.fetch;
+  expect(await call(fetch, { timeoutMs: 10_000 })).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'transient', detail: 'HTTP 500' },
+  });
+  expect(sent).toBe(1);
+});
+
+test('the cached input tokens are those the model read from its cache', async () => {
+  const model = mockModel({
+    doGenerate: async () => ({
+      content: [{ type: 'text', text: '{"n":1,"text":"a"}' }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: {
+        inputTokens: { total: 10, noCache: 3, cacheRead: 7, cacheWrite: 0 },
+        outputTokens: { total: 4, text: 4, reasoning: 0 },
+      },
+      warnings: [],
+    }),
+  });
+  const result = await structuredCall({
+    model,
+    system: 'SYSTEM',
+    user: 'user',
+    schema: z.object({ n: z.number(), text: z.string() }),
+  });
+  expect(result).toMatchObject({
+    kind: 'ok',
+    usage: { inputTokens: 10, cachedInputTokens: 7, outputTokens: 4 },
+  });
 });
