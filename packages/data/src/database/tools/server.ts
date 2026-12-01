@@ -162,6 +162,12 @@ async function waitUntilReady(start: ServerStart, server: ServerProcess): Promis
     }
     const processId = server.child.pid;
     const file = await readWhileStarting(start.clusterFolder);
+    // A server that ended during the read is not ready, whatever the file said before; the next
+    // turn reports how it ended.
+    const hasEndedSince = server.startFailure() !== null || server.ending() !== null;
+    if (hasEndedSince) {
+      continue;
+    }
     if (processId !== undefined && isReady(file, processId, server.spawnedAtSeconds)) {
       return processId;
     }

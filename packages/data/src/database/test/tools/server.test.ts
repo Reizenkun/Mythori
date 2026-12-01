@@ -1,5 +1,7 @@
+import type * as fs from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createCluster } from '../../tools/cluster.ts';
 import { databasePlaces } from '../../tools/data-folder.ts';
 import { findFreePort } from '../../tools/free-port.ts';
@@ -18,6 +20,33 @@ import {
   removeTemporaryDataFolders,
   temporaryDataFolder,
 } from '../temporary-data-folder.ts';
+
+/** Runs while a read of postmaster.pid holds its text and has not yet returned it. */
+type PostmasterReadPause = (text: string) => Promise<void>;
+
+const postmasterRead = vi.hoisted(() => ({ pause: null as PostmasterReadPause | null }));
+
+// Lets a test act between the moment the lock file is read and the moment the tool sees it.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  const readFile = actual.readFile as (...args: unknown[]) => Promise<string | Buffer>;
+  return {
+    ...actual,
+    readFile: async (...args: unknown[]): Promise<string | Buffer> => {
+      const content = await readFile(...args);
+      const pause = postmasterRead.pause;
+      const isPostmasterFile = String(args[0]).endsWith('postmaster.pid');
+      if (pause === null || !isPostmasterFile) {
+        return content;
+      }
+      await pause(String(content));
+      return content;
+    },
+  };
+});
+
+// Long enough for the exit of a killed process to reach the tool's listeners.
+const EXIT_NOTICE_MS = 100;
 
 let programs: PostgresPrograms;
 let clusterFolder: string;
@@ -129,6 +158,28 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     const file = await readPostmasterFile(clusterFolder);
     expect(file?.processId).toBe(restarted.processId);
     expect(restarted.processId).not.toBe(killed.processId);
+  });
+
+  test('a server that ends while its lock file is read is not taken for ready', async () => {
+    const spawnedAtSeconds = Math.floor(Date.now() / 1000);
+    let killedProcessId: number | null = null;
+    postmasterRead.pause = async (text) => {
+      const file = parsePostmasterFile(text);
+      // Only the file of the server this test is starting: ready, and written since the spawn.
+      if (file === null || !isReady(file, file.processId, spawnedAtSeconds)) {
+        return;
+      }
+      postmasterRead.pause = null;
+      killedProcessId = file.processId;
+      await killTree(file.processId);
+      await delay(EXIT_NOTICE_MS);
+    };
+    try {
+      await expect(start(await findFreePort())).rejects.toThrow('before it was ready');
+    } finally {
+      postmasterRead.pause = null;
+    }
+    expect(killedProcessId).not.toBeNull();
   });
 });
 
