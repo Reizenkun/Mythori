@@ -60,9 +60,9 @@ test('a service that holds the request without answering is given up at the time
   expect(seen).toEqual({ sent: true, aborted: true });
 });
 
-// Bun's fetch gives up after six minutes without a byte, as a model that thinks
-// long before it answers keeps the line silent: one scene was asked five times
-// over, six minutes each, as if it were a hiccup.
+// A model that thinks long before it answers keeps the line silent, and a fetch with a time limit gives up
+// on it with a TimeoutError: asked again it waits as long, and one scene was asked five times over as if it
+// were a hiccup. Node's own five minutes without a byte end in another error, which comes back as transient.
 test('a connection that gives up waiting ends the call as a timeout, sent once', async () => {
   let sent = 0;
   const fetch = (async () => {
@@ -164,8 +164,8 @@ test('a refusal that comes with HTTP 200 and no answer is a refusal, through the
   });
 });
 
-// One scene's analysis hung every model: no answer came in six minutes, and Bun's fetch drops a request that long
-// without a byte. A stream sends its first bytes at once.
+// One scene's analysis hung every model: no answer came before fetch dropped the silent request, as Node's does
+// after five minutes without a byte. A stream sends its first bytes at once.
 test('the call asks for a stream and reads the whole answer from it', async () => {
   const bodies: Record<string, unknown>[] = [];
   const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -266,9 +266,9 @@ test('a native answer that is not JSON, or JSON of another shape, is a failure t
   });
 });
 
-// A stream the service closes before it says how the answer finished brought part of an answer,
-// though that part may read as JSON.
-test('a stream that ends without a finish is a passing failure, not an answer', async () => {
+// An OpenAI-compatible stream the service closes before it says how the answer finished brought part
+// of an answer, though that part may read as JSON; the SDK's provider for such services calls it an error.
+test('an OpenAI-compatible stream that ends without a finish is a passing failure, not an answer', async () => {
   const cut = (async () =>
     sse([
       {
