@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabasePlaces } from '../types/database.ts';
 
@@ -16,12 +16,31 @@ export function databasePlaces(dataFolder: string): DatabasePlaces {
   };
 }
 
-/** Writes a new random password over the old one and returns it. */
+async function removeDraft(draftPath: string): Promise<void> {
+  try {
+    await rm(draftPath, { force: true });
+  } catch {
+    // The write's or the move's own error is the one the caller gets.
+  }
+}
+
+/** Writes a new random password in place of the old one and returns it. */
 export async function createPassword(places: DatabasePlaces): Promise<string> {
   const password = randomBytes(PASSWORD_BYTES).toString('hex');
-  await writeFile(places.passwordFile, password, { encoding: 'utf8', mode: PASSWORD_FILE_MODE });
-  // writeFile gives the mode only to a file it creates; an older file keeps its own.
-  await chmod(places.passwordFile, PASSWORD_FILE_MODE);
+  // A draft this call creates has its mode from its first moment, and the move puts it in
+  // place whole: an older file readable by others never holds the new password.
+  const draftPath = `${places.passwordFile}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(draftPath, password, {
+      encoding: 'utf8',
+      mode: PASSWORD_FILE_MODE,
+      flag: 'wx',
+    });
+    await rename(draftPath, places.passwordFile);
+  } catch (error) {
+    await removeDraft(draftPath);
+    throw error;
+  }
   return password;
 }
 
