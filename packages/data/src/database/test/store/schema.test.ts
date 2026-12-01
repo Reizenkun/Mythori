@@ -107,6 +107,14 @@ function insertRun(values: Partial<typeof runs.$inferInsert> = {}) {
   return db.insert(runs).values({ ...run, ...values });
 }
 
+async function newRun(workspaceId: string): Promise<number> {
+  const [row] = await insertRun({ workspaceId }).returning({ id: runs.id });
+  if (row === undefined) {
+    throw new Error('the run was not inserted');
+  }
+  return row.id;
+}
+
 async function newJob(values: Partial<typeof jobs.$inferInsert> = {}): Promise<number> {
   const workspaceId = values.workspaceId ?? place.workspaceId;
   const [row] = await db
@@ -405,6 +413,40 @@ describe('a row that names a row that is not there is refused', () => {
     ],
   ])('%s', async (_name, statement) => {
     expect(await sqlState(statement())).toBe(FOREIGN_KEY_VIOLATION);
+  });
+});
+
+describe('a row stays inside its workspace', () => {
+  test("a choice is refused another workspace's service, and takes its own or none", async () => {
+    const workspaceId = await newWorkspace();
+    const otherService = await newService(await newWorkspace());
+    const ownService = await newService(workspaceId);
+    const otherChoice = insertChoice({ workspaceId, serviceId: otherService });
+    expect(await sqlState(otherChoice)).toBe(FOREIGN_KEY_VIOLATION);
+    expect(await sqlState(insertChoice({ workspaceId, serviceId: ownService }))).toBe('ok');
+    expect(await sqlState(insertChoice({ workspaceId, field: 'middle' }))).toBe('ok');
+  });
+
+  test('a chosen service cannot be moved to another workspace', async () => {
+    const workspaceId = await newWorkspace();
+    const serviceId = await newService(workspaceId);
+    await insertChoice({ workspaceId, serviceId });
+    const otherWorkspace = await newWorkspace();
+    const move = db
+      .update(modelServices)
+      .set({ workspaceId: otherWorkspace })
+      .where(eq(modelServices.id, serviceId));
+    expect(await sqlState(move)).toBe(FOREIGN_KEY_VIOLATION);
+  });
+
+  test("a job is refused another workspace's run, and takes its own or none", async () => {
+    const workspaceId = await newWorkspace();
+    const otherRun = await newRun(await newWorkspace());
+    const ownRun = await newRun(workspaceId);
+    const otherRunJob = newJob({ workspaceId, kind: 'other run', runId: otherRun });
+    expect(await sqlState(otherRunJob)).toBe(FOREIGN_KEY_VIOLATION);
+    expect(await sqlState(newJob({ workspaceId, kind: 'own run', runId: ownRun }))).toBe('ok');
+    expect(await sqlState(newJob({ workspaceId, kind: 'no run' }))).toBe('ok');
   });
 });
 

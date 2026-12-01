@@ -185,7 +185,7 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
     expect(localCatalog).toEqual(serverCatalog);
   });
 
-  test('the indexes hold what drizzle cannot say and what the queue and the events read by', () => {
+  test('the indexes hold what drizzle cannot say and what the queue, the events and a split job are read by', () => {
     expect(indexDefinition(serverCatalog, 'jobs_active_scope')).toBe(
       "CREATE UNIQUE INDEX jobs_active_scope ON public.jobs USING btree (workspace_id, project_id, kind, scope) NULLS NOT DISTINCT WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))",
     );
@@ -194,6 +194,9 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
     );
     expect(indexDefinition(serverCatalog, 'events_workspace_channel_id')).toBe(
       'CREATE INDEX events_workspace_channel_id ON public.events USING btree (workspace_id, channel, id)',
+    );
+    expect(indexDefinition(serverCatalog, 'jobs_parent')).toBe(
+      'CREATE INDEX jobs_parent ON public.jobs USING btree (parent_id) WHERE (parent_id IS NOT NULL)',
     );
   });
 });

@@ -7,11 +7,13 @@ import {
 import {
   boolean,
   check,
+  foreignKey,
   integer,
   jsonb,
   pgTable,
   primaryKey,
   text,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { workspaces } from './accounts.ts';
@@ -44,6 +46,7 @@ export const modelServices = pgTable(
       oneOf(table.structuredMode, structuredMode.options),
     ),
     check('model_services_status_check', oneOf(table.status, serviceStatus.options)),
+    unique('model_services_workspace_id_id_unique').on(table.workspaceId, table.id),
   ],
 );
 
@@ -68,15 +71,20 @@ export const modelChoices = pgTable(
       .notNull()
       .references(() => workspaces.id),
     field: word('field', modelField.options).notNull(),
-    // No cascade: a chosen service is refused deletion until the choice is cleared, so a choice
-    // never empties without a word.
-    serviceId: uuid('service_id').references(() => modelServices.id),
+    serviceId: uuid('service_id'),
     modelId: text('model_id'),
     params: jsonb('params').notNull().default({}),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.field] }),
     check('model_choices_field_check', oneOf(table.field, modelField.options)),
+    // No cascade: a chosen service is refused deletion until the choice is cleared, so a choice
+    // never empties without a word. A choice can name only a service of its own workspace.
+    foreignKey({
+      name: 'model_choices_service_fk',
+      columns: [table.workspaceId, table.serviceId],
+      foreignColumns: [modelServices.workspaceId, modelServices.id],
+    }),
   ],
 );
 
