@@ -3,6 +3,7 @@ import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type { Pool, PoolClient } from 'pg';
+import { reasonOf } from '../../errors/index.ts';
 import type { LogSink } from '../types/database.ts';
 
 /** The program's own migrations, which come with it. */
@@ -27,17 +28,13 @@ export const MIGRATIONS_RECORD = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
 const WAITING_LINE =
   "waiting for another program to finish bringing the database's tables up to date\n";
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** The moment of the newest migration in the folder, or null when it holds none. */
 function newestMigrationIn(migrationsFolder: string): number | null {
   let migrations: MigrationMeta[];
   try {
     migrations = readMigrationFiles({ migrationsFolder });
   } catch (error) {
-    const reason = messageOf(error);
+    const reason = reasonOf(error);
     throw new Error(`could not read the migrations in ${migrationsFolder}: ${reason}`, {
       cause: error,
     });
@@ -73,9 +70,9 @@ async function migrateOn(client: PoolClient, migrationsFolder: string): Promise<
   } catch (error) {
     // drizzle names the failed statement; the database's reason is in the cause.
     const cause = error instanceof Error && error.cause !== undefined ? error.cause : null;
-    const reason = cause === null ? '' : `: ${messageOf(cause)}`;
+    const reason = cause === null ? '' : `: ${reasonOf(cause)}`;
     throw new Error(
-      `could not bring the database's tables up to date: ${messageOf(error)}${reason}`,
+      `could not bring the database's tables up to date: ${reasonOf(error)}${reason}`,
       {
         cause: error,
       },

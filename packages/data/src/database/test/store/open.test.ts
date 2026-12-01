@@ -15,7 +15,7 @@ import type {
   DatabasePlaces,
   OpenDatabase,
   PostgresPrograms,
-  RunningServer,
+  TreeRoot,
 } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import {
@@ -26,11 +26,15 @@ import {
 } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
 
-/** One call of spawn: the program, and the process id and moment of the process it started. */
+/**
+ * One call of spawn: the program, and the process id and moment of the process it started, and
+ * whether Node still holds that process.
+ */
 interface SpawnCall {
   program: string;
   processId: number | undefined;
   spawnedAtMs: number;
+  isRunning(): boolean;
 }
 
 const spawned = vi.hoisted(() => ({ calls: [] as SpawnCall[] }));
@@ -44,7 +48,13 @@ vi.mock('node:child_process', async (importOriginal) => {
     spawn: (...args: unknown[]): ChildProcess => {
       const spawnedAtMs = Date.now();
       const child = realSpawn(...args);
-      spawned.calls.push({ program: String(args[0]), processId: child.pid, spawnedAtMs });
+      const isRunning = (): boolean => child.exitCode === null && child.signalCode === null;
+      spawned.calls.push({
+        program: String(args[0]),
+        processId: child.pid,
+        spawnedAtMs,
+        isRunning,
+      });
       return child;
     },
   };
@@ -99,12 +109,12 @@ function postgresSpawns(): SpawnCall[] {
 }
 
 /** The server this test's last open started, as spawn saw it a moment ago. */
-function lastServer(): Pick<RunningServer, 'processId' | 'spawnedAtMs'> {
+function lastServer(): TreeRoot {
   const call = postgresSpawns().at(-1);
   if (call?.processId === undefined) {
     throw new Error('no postgres process was started');
   }
-  return { processId: call.processId, spawnedAtMs: call.spawnedAtMs };
+  return { processId: call.processId, spawnedAtMs: call.spawnedAtMs, isRunning: call.isRunning };
 }
 
 beforeAll(async () => {
@@ -122,7 +132,7 @@ describe('openLocalDatabase, as one story in one data folder', {
   timeout: DATABASE_TEST_TIMEOUT_MS,
 }, () => {
   let first: OpenDatabase;
-  let firstServer: Pick<RunningServer, 'processId' | 'spawnedAtMs'>;
+  let firstServer: TreeRoot;
 
   test('creates the cluster on the first open, and answers', async () => {
     expect(await hasCluster(places)).toBe(false);
@@ -146,7 +156,7 @@ describe('openLocalDatabase, as one story in one data folder', {
   });
 
   test('a killed server fails its queries and its close, and a close runs once', async () => {
-    await killTree(firstServer.processId, firstServer.spawnedAtMs);
+    await killTree(firstServer);
     await expect(first.db.execute(sql`select 1`)).rejects.toThrow();
     const closing = first.close();
     await expect(closing).rejects.toThrow('had already exited');
