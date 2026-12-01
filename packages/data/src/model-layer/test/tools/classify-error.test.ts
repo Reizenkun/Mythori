@@ -565,3 +565,8 @@ describe('parseStructured', () => {
     expect(parseStructured('```json\n{"items":[{"n":1,"text":"а"}]}\n```', schema).ok).toBe(true);
   });
 });
+
+test('classifyThrown: a thrown value that is no error object is transient, and says what it was', () => {
+  expect(classifyThrown('boom')).toEqual({ errorClass: 'transient', detail: 'boom' });
+  expect(classifyThrown(undefined)).toEqual({ errorClass: 'transient', detail: 'undefined' });
+});
