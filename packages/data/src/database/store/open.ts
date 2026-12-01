@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
+import { reasonOf } from '../../errors/index.ts';
 import { createCluster, hasCluster } from '../tools/cluster.ts';
 import { databasePlaces, readPassword } from '../tools/data-folder.ts';
 import { postgresPrograms } from '../tools/postgres-programs.ts';
@@ -16,10 +17,6 @@ import { applyMigrations, MIGRATIONS_FOLDER } from './migrate.ts';
 
 /** The encoding a database must keep its text in, as PostgreSQL names it. */
 const TEXT_ENCODING = 'UTF8';
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** A close that runs once: every later call returns the first call's promise. */
 function closeOnce(close: () => Promise<void>): () => Promise<void> {
@@ -51,7 +48,7 @@ async function connectToLocalServer(
       try {
         await stopServer(programs, server);
       } catch (stopError) {
-        throw new Error(`${messageOf(error)}; and ${messageOf(stopError)}`, { cause: error });
+        throw new Error(`${reasonOf(error)}; and ${reasonOf(stopError)}`, { cause: error });
       }
     }
     throw error;

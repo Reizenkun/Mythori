@@ -1,5 +1,6 @@
 import type { Pool, PoolConfig } from 'pg';
 import pg from 'pg';
+import { reasonOf } from '../../errors/index.ts';
 import { DATABASE_USER } from '../tools/cluster.ts';
 import type { LogSink } from '../types/database.ts';
 
@@ -28,19 +29,6 @@ export function localPoolConfig(port: number, password: string): PoolConfig {
     application_name: APPLICATION_NAME,
     options: `-c client_encoding=${CLIENT_ENCODING}`,
   };
-}
-
-function reasonOf(error: unknown): string {
-  if (!(error instanceof Error)) {
-    return String(error);
-  }
-  // A name with several addresses, such as localhost, fails as an AggregateError whose own
-  // message is empty: its reasons are inside.
-  const hasInnerReasons = error.message === '' && error instanceof AggregateError;
-  if (hasInnerReasons) {
-    return error.errors.map((inner) => reasonOf(inner)).join('; ');
-  }
-  return error.message;
 }
 
 /** A pool of connections to a PostgreSQL server, proven to answer before it is returned. */
