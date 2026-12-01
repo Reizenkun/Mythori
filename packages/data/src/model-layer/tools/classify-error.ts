@@ -102,6 +102,30 @@ function serviceWords(chain: ErrorChain): string {
   return words.join(' ');
 }
 
+/**
+ * How a connection gives up waiting on a service that sends nothing. Bun's
+ * fetch throws a TimeoutError after six minutes without a byte. Node's (undici)
+ * gives these codes, through the SDK or bare: no headers, or no more of a
+ * body begun, after 300 seconds (306 measured on Node 24.21 against a local
+ * server that sent nothing). A connection that could not be made is no such
+ * wait (UND_ERR_CONNECT_TIMEOUT): the service was not reached, and asking
+ * again may reach it.
+ */
+const SILENCE_CODES: readonly string[] = ['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'];
+
+function isSilence(error: ApiErrorLike): boolean {
+  return error.name === 'TimeoutError' || SILENCE_CODES.includes(error.code ?? '');
+}
+
+/** The outer message, and the silent wait's own when the outer one does not already say it. */
+function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
+  const said = outer.message ?? '';
+  const own = silence.message ?? '';
+  const parts = said.includes(own) ? [said] : [said, own];
+  const detail = parts.filter((part) => part !== '').join(': ');
+  return (detail || 'the connection timed out').slice(0, 300);
+}
+
 /** Classifies a thrown error (HTTP failures, network problems). */
 export function classifyThrown(error: unknown): Classified {
   const chain = chainOf(error);
@@ -142,13 +166,11 @@ export function classifyThrown(error: unknown): Classified {
     return { errorClass: 'truncated', detail: 'request exceeds the model context' };
   }
   if (status && status >= 500) return { errorClass: 'transient', detail: `HTTP ${status}` };
-  // The connection gave up waiting, as Bun's fetch does after six minutes without
-  // a byte: asking again would wait as long, so it is a timeout like the call's own.
-  if (!status && chain.some((c) => c.name === 'TimeoutError'))
-    return {
-      errorClass: 'timeout',
-      detail: (outer.message ?? 'the connection timed out').slice(0, 300),
-    };
+  // The connection gave up waiting on a silent service: asking again would wait
+  // as long, so it is a timeout like the call's own.
+  const silence = chain.find(isSilence);
+  if (!status && silence !== undefined)
+    return { errorClass: 'timeout', detail: silenceDetail(outer, silence) };
   if (
     !status &&
     /timeout|ECONNRESET|ETIMEDOUT|socket|network|fetch failed|aborted|terminated/i.test(

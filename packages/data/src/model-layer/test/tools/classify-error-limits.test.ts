@@ -1,3 +1,4 @@
+import { APICallError } from 'ai';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { classifyThrown, optionRefused, parseStructured } from '../../tools/classify-error.ts';
@@ -144,5 +145,77 @@ describe('the words of a request longer than the model takes', () => {
   ])('%j is no request too long', (body) => {
     expect(classifyThrown(http(400, body)).errorClass).toBe('fatal_config');
     expect(optionRefused(http(400, `${body} reasoning`))).toBe('reasoning');
+  });
+});
+
+describe('a service that sends nothing', () => {
+  const undici = (name: string, code: string, message: string) =>
+    Object.assign(new Error(message), { name, code });
+  const headersTimeout = () =>
+    undici('HeadersTimeoutError', 'UND_ERR_HEADERS_TIMEOUT', 'Headers Timeout Error');
+  const bodyTimeout = () =>
+    undici('BodyTimeoutError', 'UND_ERR_BODY_TIMEOUT', 'Body Timeout Error');
+  const notConnected =
+    'Connect Timeout Error (attempted address: 10.255.255.1:81, timeout: 10000ms)';
+  const sdk = (options: { message: string; cause: unknown; statusCode?: number }) =>
+    new APICallError({
+      url: 'https://example.test/v1/chat/completions',
+      requestBodyValues: {},
+      isRetryable: true,
+      ...options,
+    });
+
+  // Node 24.21 against a local server that sent nothing: its fetch gave up
+  // after 306 seconds with these errors, through the SDK and bare.
+  test.each([
+    [
+      'no headers, through the SDK',
+      sdk({ message: 'Cannot connect to API: Headers Timeout Error', cause: headersTimeout() }),
+      'timeout',
+      'Cannot connect to API: Headers Timeout Error',
+    ],
+    [
+      'a body that stops, through the SDK',
+      sdk({
+        message: 'Failed to process successful response',
+        statusCode: 200,
+        cause: new TypeError('terminated', { cause: bodyTimeout() }),
+      }),
+      'timeout',
+      'Failed to process successful response: Body Timeout Error',
+    ],
+    [
+      'no headers, bare',
+      new TypeError('fetch failed', { cause: headersTimeout() }),
+      'timeout',
+      'fetch failed: Headers Timeout Error',
+    ],
+    [
+      'a body that stops, bare',
+      new TypeError('terminated', { cause: bodyTimeout() }),
+      'timeout',
+      'terminated: Body Timeout Error',
+    ],
+    // The service was not reached: asking again may reach it.
+    [
+      'a connection that could not be made',
+      sdk({
+        message: `Cannot connect to API: ${notConnected}`,
+        cause: undici('ConnectTimeoutError', 'UND_ERR_CONNECT_TIMEOUT', notConnected),
+      }),
+      'transient',
+      `Cannot connect to API: ${notConnected}`,
+    ],
+    [
+      'what a stream throws when read after a silent service',
+      {
+        name: 'AI_NoOutputGeneratedError',
+        message: 'No output generated. Check the stream for errors.',
+      },
+      'transient',
+      'No output generated. Check the stream for errors.',
+    ],
+  ])('%s', (_, error, errorClass, detail) => {
+    expect(classifyThrown(error)).toEqual({ errorClass, detail });
   });
 });
