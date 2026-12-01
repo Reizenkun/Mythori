@@ -26,10 +26,13 @@ function silent() {
     new Promise<Response>((_, reject) => {
       seen.sent = true;
       const signal = init?.signal;
-      signal?.addEventListener('abort', () => {
+      const abort = () => {
         seen.aborted = true;
-        reject(signal.reason);
-      });
+        reject(signal?.reason);
+      };
+      // As fetch does: a request whose signal is already aborted fails at once, with no event to wait for.
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort);
     })) as typeof globalThis.fetch;
   return { fetch, seen };
 }
