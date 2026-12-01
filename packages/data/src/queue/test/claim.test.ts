@@ -1,8 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../database/index.ts';
-import { jobs } from '../../database/index.ts';
+import { jobAttempts, jobs } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
 import { createQueue } from '../store/queue.ts';
 import type { Claimed, JobFilter, Queue } from '../types/queue.ts';
@@ -20,6 +20,9 @@ const START_MS = 1_000_000;
 // A lease the tests outlive by moving the clock past it.
 const SHORT_LEASE_MS = 1000;
 const EVERY_JOB: JobFilter = {};
+const RACED_JOBS = 1000;
+const CLAIMERS_AT_ONCE = 8;
+const RACE_TIMEOUT_MS = 60_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -176,4 +179,57 @@ describe('heartbeat', () => {
     expect((await jobRow(db, alive.job.id)).leaseUntil).toEqual(new Date(clock + LEASE_MS));
     expect(await queue.heartbeat(alive, LEASE_MS)).toBe(true);
   });
+});
+
+describe('claims at once', () => {
+  test('eight claimers take a thousand jobs, each job once', {
+    timeout: RACE_TIMEOUT_MS,
+  }, async () => {
+    for (let i = 0; i < RACED_JOBS; i++) {
+      await queue.enqueue(database.job('check', `s${i}`));
+    }
+    const taken: number[] = [];
+    async function claimUntilNone(worker: string): Promise<void> {
+      let claimed = await queue.claim(worker, EVERY_JOB, LEASE_MS);
+      while (claimed !== null) {
+        taken.push(claimed.job.id);
+        claimed = await queue.claim(worker, EVERY_JOB, LEASE_MS);
+      }
+    }
+    const claimers = Array.from({ length: CLAIMERS_AT_ONCE }, (_, i) => claimUntilNone(`w${i}`));
+    await Promise.all(claimers);
+    expect(taken).toHaveLength(RACED_JOBS);
+    expect(new Set(taken).size).toBe(RACED_JOBS);
+    expect((await queue.counts(EVERY_JOB)).running).toBe(RACED_JOBS);
+    expect(await db.$count(jobAttempts)).toBe(RACED_JOBS);
+  });
+
+  test('eight claims at once of one expired job give one winner', async () => {
+    await queue.enqueue(database.job('translate', 's'));
+    const dead = await claimOne('w0', EVERY_JOB, SHORT_LEASE_MS);
+    clock += SHORT_LEASE_MS + 1;
+    const claims = Array.from({ length: CLAIMERS_AT_ONCE }, (_, i) =>
+      queue.claim(`w${i + 1}`, EVERY_JOB, LEASE_MS),
+    );
+    const winners = (await Promise.all(claims)).filter((claimed) => claimed !== null);
+    expect(winners).toHaveLength(1);
+    expect(winners[0]?.job.attempts).toBe(2);
+    expect(await attemptRows(db)).toMatchObject([
+      { attemptId: dead.attemptId, status: 'discarded' },
+      { attemptId: winners[0]?.attemptId, status: 'running' },
+    ]);
+  });
+});
+
+// Each deleted job's foreign key looks up its attempts, and each claim looks for the next job:
+// both read the index, not every row.
+test('a job’s attempts and the jobs a claim takes are found through an index', async () => {
+  const indexes = await db.execute<{ table_name: string; first_column: string }>(sql`
+    select t.relname as table_name, a.attname as first_column
+      from pg_index x
+      join pg_class t on t.oid = x.indrelid
+      join pg_attribute a on a.attrelid = t.oid and a.attnum = x.indkey[0]
+     where t.relname in ('jobs', 'job_attempts')`);
+  expect(indexes.rows).toContainEqual({ table_name: 'job_attempts', first_column: 'job_id' });
+  expect(indexes.rows).toContainEqual({ table_name: 'jobs', first_column: 'status' });
 });
