@@ -172,6 +172,28 @@ export function optionRefused(error: unknown): 'tier' | 'reasoning' | null {
   return /reasoning|thinking|effort/i.test(body) ? 'reasoning' : null;
 }
 
+const FENCE = '```';
+
+/**
+ * The answer inside the code fence a model may put around it, «json» after
+ * the opening one or not. Taken off by plain string operations: the pattern
+ * that did it began again at every space of a run, and an answer followed by
+ * 120,000 spaces and a letter took 6 seconds.
+ */
+function unfenced(text: string): string {
+  let answer = text.trim();
+  if (answer.startsWith(FENCE)) {
+    answer = answer.slice(FENCE.length);
+    if (answer.startsWith('json')) answer = answer.slice('json'.length);
+    answer = answer.trimStart();
+  }
+  if (answer.endsWith(FENCE)) {
+    answer = answer.slice(0, -FENCE.length);
+    answer = answer.trimEnd();
+  }
+  return answer;
+}
+
 /** Parses model text that should be JSON and tells invalid JSON from a schema mismatch. */
 export function parseStructured<T>(
   text: string,
@@ -183,7 +205,7 @@ export function parseStructured<T>(
       | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
   },
 ): { ok: true; data: T } | { ok: false; classified: Classified } {
-  const json = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  const json = unfenced(text);
   let value: unknown;
   try {
     value = JSON.parse(json);
