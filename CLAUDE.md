@@ -2,7 +2,7 @@
 
 mythori translates games, visual novels first, with language models: it unpacks a game's text, translates it, checks it and builds a patch the player installs.
 
-State: there is no product code yet.
+State: the repository's scaffold is in place: six packages and the shell's skeleton, with their checks. There is no product code yet.
 
 ## How the program works
 
@@ -24,9 +24,9 @@ What the human sees: two kinds of records. A **decision** is a question about a 
 | Part | Built with |
 |---|---|
 | Shell | Tauri (Rust): the window, starting and stopping the backend, updates. Windows only |
-| Interface | Svelte 5, Tailwind CSS, Vite; four interface languages from the start |
-| Backend | ElysiaJS; routes and a stream of events (SSE), no WebSocket |
-| Database | drizzle ORM on PostgreSQL, one schema for the local mode and the server; locally a built-in database the program starts itself |
+| Interface | SvelteKit in a static build, Svelte 5, Tailwind CSS, Vite; four interface languages from the start |
+| Backend | ElysiaJS on Node 24; routes and a stream of events (SSE); no WebSocket for now |
+| Database | drizzle ORM on PostgreSQL, one schema for the local mode and the server; locally `embedded-postgres`: a real PostgreSQL the program starts as a child process |
 | Job queue | a job survives a killed process and runs exactly once |
 | Model layer | Vercel AI SDK; any model service; five model fields: three roles, the extraction agent, the "uncensored" model |
 | Sandbox | a launcher in Rust that runs Python in a Windows AppContainer, one container for each project |
@@ -47,12 +47,70 @@ They talk only by requests and a stream of events, and the user machine starts e
 
 ## Not decided yet
 
-Do not build on these as if they were settled:
+Do not build on this as if it were settled:
 
-- the runtime inside the application: Node or Bun;
-- which built-in database runs locally;
 - where Mastra is used.
 
 ## Checks
 
-There are no commands yet: they are written here when the packages appear. The tools are chosen: Biome for lint and format, `tsc` and `svelte-check` for types, `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test` for Rust.
+Tools: npm workspaces; TypeScript 7, and 6 in `web`, which `svelte-check` needs; Biome for lint and format; `tsc` for types, `svelte-check` in `web`; vitest for tests; cargo for the shell. Node 24 runs the TypeScript sources as they are: there is no build step in development.
+
+A package is `@mythori/<folder>`: `packages/shared`, `packages/data`, `packages/machine`, `apps/backend`, `apps/web`, `tools/lint`. `npm ci` installs them on a clean copy.
+
+Where to run. `npm run …` and `npm test` work from the repository root however its path is typed. npm's own commands that read or write the installed packages (`npm ci`, `npm install`, `npm ls`, `npm audit`) run from the root spelled as the disk spells it, capital letters included: `C:\Projects\mythori`, not `c:\Projects\mythori`. Otherwise `npm ls` can crash with `Cannot read properties of null (reading 'edgesOut')`; the cure is `npm ci` from the disk's spelling.
+
+One package touched:
+
+```
+npm run typecheck -w @mythori/<name>
+npm test -w @mythori/<name> -- <test folder or file, with forward slashes>
+npm run lint -- <touched paths>
+```
+
+A package that others import touched:
+
+```
+npm run typecheck
+npm test -w @mythori/<name>
+npm test -w @mythori/<each package that uses the change>
+npm run lint -- <touched paths>
+```
+
+Several packages or the root configuration touched:
+
+```
+npm run typecheck
+npm run lint
+npm test
+```
+
+The interface touched, besides the above:
+
+```
+npm run build -w @mythori/web
+```
+
+`npx biome check --write <paths>` applies Biome's fixes and formatting.
+
+Rust in the shell, from `apps/shell`:
+
+```
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --features dev-bridge -- -D warnings
+cargo test
+cargo test --features dev-bridge
+cargo check --release --features dev-bridge
+```
+
+The last command must fail, with the error that the `dev-bridge` feature must never be compiled in a release profile; any other outcome is a failed check. `cargo test` holds the proof that a build for users has no development bridge: its crate is not among the release dependencies, and no release config names it or `withGlobalTauri`. A console that does not find `cargo` has it in `%USERPROFILE%\.cargo\bin`, where rustup puts it: add that folder to PATH in the same command.
+
+Linux, before a push that touches `packages/shared`, `packages/data`, `packages/machine`, `apps/backend` or `tools/lint`, and when a task's check asks for it:
+
+```
+npm run check:linux
+```
+
+It runs the typecheck and the tests of those five packages in WSL, distribution `Ubuntu-24.04`, for the last commit of the current branch: commit first. Everything the run makes lies in `~/mythori-check` there and is removed at the end; the run fails if that folder or one of its processes is left, or if anything else in that home folder changed. Node for the run lives in `/opt/mythori` and stays; the first run installs it. The interface and the shell have no Linux check.
+
+To see the window, from `apps/shell`: `npx tauri dev`. Start the development bridge, through which an agent sees and drives the window, with `npx tauri dev --config tauri.dev-bridge.conf.json`. While it runs, any program on this machine can drive the window through `127.0.0.1:9223`: the socket has no password. Stop it when the work is done.
