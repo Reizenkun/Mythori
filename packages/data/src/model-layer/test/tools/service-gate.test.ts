@@ -44,6 +44,29 @@ describe('the gate of a service', () => {
     await passes;
     expect(passedAfter).toEqual([0, 200, 60_000, 60_200]);
   });
+
+  // Answers come back out of order when ten jobs run: a request asleep on the gap
+  // of an earlier answer slept it out, while requests after it went on the narrower one.
+  test('an answer that narrows the gap wakes a request waiting out the wider one', async () => {
+    const model = {};
+    gateModel(model, 'openai|https://api.openai.com/v1|key');
+    const gate = gateOf(model);
+    if (gate === null) throw new Error('the model has no gate');
+    const start = Date.now();
+    const passedAfter: number[] = [];
+    const passAndCount = async () => {
+      await gate.pass();
+      passedAfter.push(Date.now() - start);
+    };
+    await passAndCount();
+    gate.heard({ gapMs: 60_000 });
+    // Not awaited: before the fix it waits the whole minute.
+    void passAndCount();
+    await vi.advanceTimersByTimeAsync(300);
+    gate.heard({ gapMs: 200 });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(passedAfter).toEqual([0, 300]);
+  });
 });
 
 describe('the rate a refusal names', () => {

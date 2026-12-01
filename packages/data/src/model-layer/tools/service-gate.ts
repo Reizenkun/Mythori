@@ -46,6 +46,8 @@ class ServiceGate {
   private changedAt = 0;
   /** No request before this. */
   private until = 0;
+  /** Aborted when an answer narrows the gap: the requests asleep on the wider one look again. */
+  private wake = new AbortController();
 
   /** Waits until a request may go, and counts it. Returns at once when `signal` is aborted. */
   async pass(signal?: AbortSignal): Promise<void> {
@@ -63,7 +65,9 @@ class ServiceGate {
         this.sent.push(now);
         return;
       }
-      await sleep(ready - now, signal);
+      const woken =
+        signal === undefined ? this.wake.signal : AbortSignal.any([signal, this.wake.signal]);
+      await sleep(ready - now, woken);
     }
   }
 
@@ -91,7 +95,15 @@ class ServiceGate {
   heard(rate: RateHeaders) {
     if (rate.waitMs !== undefined) this.until = Math.max(this.until, Date.now() + rate.waitMs);
     // The gap is the last answer's: one that says no count, or a spent one, leaves none.
-    this.counted = rate.gapMs ?? 0;
+    const counted = rate.gapMs ?? 0;
+    const isNarrower = counted < this.counted;
+    this.counted = counted;
+    // Answers come back out of order: a request asleep on a wider gap would
+    // sleep it out while the requests after it went on this one.
+    if (isNarrower) {
+      this.wake.abort();
+      this.wake = new AbortController();
+    }
   }
 
   private forget(now: number) {
