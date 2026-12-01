@@ -27,9 +27,14 @@ import {
  * be there. Three such runs stood side by side, every split of a long run
  * between them was tried, and a line without its brace followed by 4,000
  * spaces took 8 seconds.
+ *
+ * The brace ends the line only where what follows can follow an item: a
+ * comma, a bracket, a brace, a code fence or the end. A quote the model did
+ * not escape right before a brace inside the text (`Use "} here.`) made that
+ * brace the end, and the text was read short.
  */
 const LINE =
-  /\{\s*"n"\s*:\s*(\d+)\s*,\s*"text"\s*:\s*("(?:[^"\\]|\\.)*")\s*(?:(?:,\s*)?"?mergeWithNext"\s*:\s*(true|false)\s*)?(?:,\s*"\s*)?\}/g;
+  /\{\s*"n"\s*:\s*(\d+)\s*,\s*"text"\s*:\s*("(?:[^"\\]|\\.)*")\s*(?:(?:,\s*)?"?mergeWithNext"\s*:\s*(true|false)\s*)?(?:,\s*"\s*)?\}(?=\s*(?:[,\]{}`]|$))/g;
 
 /** The text a JSON string holds, or null when it is no JSON string after all (a raw line break in it, a broken escape). */
 function textOf(literal: string): string | null {

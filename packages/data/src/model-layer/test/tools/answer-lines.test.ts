@@ -149,3 +149,60 @@ test.each([
 ])('%s is not read, as before', (_, raw) => {
   expect(read(raw)).toBeUndefined();
 });
+
+// A quote the model did not escape, right before a brace inside the text, made
+// that brace the item's end, and the text was read short ("Use " of `Use "} here.`).
+// An item ends only where what follows can follow an item.
+const next = '{"n":2,"text":"OK"}';
+
+test.each([
+  ['a brace', `{"n":1,"text":"Use "} here."},${next}`],
+  ['a field begun and a brace', `{"n":1,"text":"Use ","} here."},${next}`],
+  ['the join and a brace', `{"n":1,"text":"Use "mergeWithNext":true} here."},${next}`],
+  ['a brace and a full stop', `{"n":1,"text":"Use "}."},${next}`],
+  ['a brace and a quote', `{"n":1,"text":"Use "}"},${next}`],
+])(
+  'a quote before %s inside the text is no end of the line: it is left out, the next is read',
+  (_, raw) => {
+    expect(read(raw)).toEqual([[2, 'OK', null]]);
+  },
+);
+
+const first = [1, 'a', null];
+const both = [first, [2, 'OK', null]];
+
+test.each([
+  ['the end', '', [first]],
+  ['a line break', '\n', [first]],
+  ['a comma, spaced, and the next', ` , ${next}`, both],
+  ['the next', next, both],
+  ['a line break and the next', `\n${next}`, both],
+  ['a comma and a bracket', ',]', [first]],
+  ['a space and a bracket', ' ]', [first]],
+  ['a brace', '}', [first]],
+  ['a bracket and a brace', ']}', [first]],
+  ['a line break and a fence', '\n```', [first]],
+])('an item followed by %s is read as before', (_, after, expected) => {
+  expect(read(`{"n":1,"text":"a"}${after}`)).toEqual(expected);
+});
+
+test.each([
+  ['a semicolon', ';'],
+  ['a quote', '"'],
+  ['a letter', 'x'],
+  ['a full stop', '.'],
+])('an item followed by %s is left out', (_, after) => {
+  expect(read(`{"n":1,"text":"a"}${after}`)).toBeUndefined();
+});
+
+// Limit: where a sign that may follow an item stands after the brace, the
+// brace cannot be told from the item's end, and the text is still read short.
+test.each([
+  ['a comma', ','],
+  ['a bracket', ']'],
+  ['a brace', '{'],
+  ['a closing brace', '}'],
+  ['a fence', '```'],
+])('a quote before a brace and %s inside the text is still read short', (_, sign) => {
+  expect(read(`{"n":1,"text":"Use "}${sign} here."}`)).toEqual([[1, 'Use ', null]]);
+});
