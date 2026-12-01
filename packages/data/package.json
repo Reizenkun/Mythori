@@ -8,7 +8,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mythori/shared": "0.0.0"
+    "@mythori/shared": "0.0.0",
+    "ai": "7.0.153",
+    "zod": "4.6.7"
   },
   "optionalDependencies": {
     "@embedded-postgres/windows-x64": "18.7.0-beta.19"

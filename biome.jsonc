@@ -75,6 +75,20 @@
           "complexity": { "noExcessiveLinesPerFunction": "off", "useMaxParams": "off" }
         }
       }
+    },
+    {
+      // Moved in unchanged; the next commits fix these places and remove this entry.
+      "includes": [
+        "packages/data/src/model-layer/tools/classify-error.ts",
+        "packages/data/src/model-layer/tools/service-gate.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": { "noNonNullAssertion": "off" },
+          "correctness": { "noUnsafeOptionalChaining": "off" },
+          "suspicious": { "noAssignInExpressions": "off" }
+        }
+      }
     }
   ]
 }
