@@ -1,34 +1,12 @@
-import { rename, rm, stat } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { DatabasePlaces, PostgresPrograms } from '../types/database.ts';
-import { createPassword } from './data-folder.ts';
+import { makeOwnerOnly } from './access/owner-only.ts';
+import { createPassword, renameWhenFree } from './data-folder.ts';
 import { runProgram } from './run-program.ts';
 
 export const DATABASE_USER = 'postgres';
-
-// Measured: Windows refuses to rename a folder while any file inside it is open, and a virus
-// scanner opens freshly written files; without waiting the first creation would fail.
-const RENAME_ATTEMPTS = 10;
-const RENAME_RETRY_MS = 200;
-const HELD_FILE_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
-
-/** Renames a folder, trying again while something holds a file inside it open. */
-export async function renameWhenFree(from: string, to: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(from, to);
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? '';
-      const isHeld = HELD_FILE_CODES.has(code);
-      if (!isHeld || attempt >= RENAME_ATTEMPTS) {
-        throw error;
-      }
-    }
-    await delay(RENAME_RETRY_MS);
-  }
-}
+const OWNER_ONLY_FOLDER_MODE = 0o700;
 
 /** Whether the data folder holds a finished cluster. */
 export async function hasCluster(places: DatabasePlaces): Promise<boolean> {
@@ -75,6 +53,10 @@ export async function createCluster(
     maxRetries: 5,
     retryDelay: 100,
   });
+  // Closed before anything is written into it: the password's draft and all that initdb writes
+  // inherit its rights from their first moment, whatever the data folder lets others do.
+  await mkdir(places.unfinishedClusterFolder, { mode: OWNER_ONLY_FOLDER_MODE });
+  await makeOwnerOnly(places.unfinishedClusterFolder);
   await createPassword(places);
   await runProgram(programs.initdb, [
     `--pgdata=${places.unfinishedClusterFolder}`,

@@ -7,11 +7,14 @@ import {
   readAccessDescriptor,
 } from '../../../tools/access/owner-only.ts';
 import { runProgram } from '../../../tools/run-program.ts';
-import { removeTemporaryDataFolders, temporaryDataFolder } from '../../temporary-data-folder.ts';
+import {
+  removeTemporaryDataFolders,
+  temporaryDataFolder,
+  temporaryDataFolderReadableByUsers,
+  USERS_ENTRY,
+} from '../../temporary-data-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
-// How an access list names the Users group: an entry for it lets every user of the machine in.
-const USERS_ENTRY = ';BU)';
 const USERS_SID = '*S-1-5-32-545';
 const AUTHENTICATED_USERS_SID = '*S-1-5-11';
 const PERMISSION_BITS = 0o777;
@@ -24,13 +27,6 @@ const CLOSED_FILE = 'D:PAI(A;;FA;;;SY)(A;;FA;;;OW)';
 async function icacls(args: string[]): Promise<void> {
   const icaclsProgram = join(process.env.SystemRoot ?? '', 'System32', 'icacls.exe');
   await runProgram(icaclsProgram, args);
-}
-
-/** A data folder on which every user of the machine may read, as a careless one would be. */
-async function folderReadableByUsers(): Promise<string> {
-  const folder = await temporaryDataFolder();
-  await icacls([folder, '/grant', `${USERS_SID}:(OI)(CI)RX`]);
-  return folder;
 }
 
 afterEach(removeTemporaryDataFolders);
@@ -84,7 +80,7 @@ describe('isOwnerOnlyDescriptor', () => {
 
 describe.runIf(IS_WINDOWS)('makeOwnerOnly on Windows', () => {
   test('closes a folder and a file that every user could read', async () => {
-    const outer = await folderReadableByUsers();
+    const outer = await temporaryDataFolderReadableByUsers();
     const folder = join(outer, 'folder');
     const file = join(outer, 'file');
     await mkdir(folder);
@@ -102,7 +98,7 @@ describe.runIf(IS_WINDOWS)('makeOwnerOnly on Windows', () => {
   });
 
   test('a file created inside a closed folder is closed from its first moment', async () => {
-    const folder = join(await folderReadableByUsers(), 'folder');
+    const folder = join(await temporaryDataFolderReadableByUsers(), 'folder');
     await mkdir(folder);
     await makeOwnerOnly(folder);
     const file = join(folder, 'file');
@@ -111,7 +107,7 @@ describe.runIf(IS_WINDOWS)('makeOwnerOnly on Windows', () => {
   });
 
   test('a closed file moved out keeps its rights when the outer folder changes', async () => {
-    const outer = await folderReadableByUsers();
+    const outer = await temporaryDataFolderReadableByUsers();
     const folder = join(outer, 'folder');
     await mkdir(folder);
     await makeOwnerOnly(folder);
@@ -128,7 +124,7 @@ describe.runIf(IS_WINDOWS)('makeOwnerOnly on Windows', () => {
   });
 
   test('rejects naming the file when a grant of its own is left after closing', async () => {
-    const file = join(await folderReadableByUsers(), 'file');
+    const file = join(await temporaryDataFolderReadableByUsers(), 'file');
     await writeFile(file, 'secret');
     await icacls([file, '/grant', `${USERS_SID}:R`]);
     await expect(makeOwnerOnly(file)).rejects.toThrow(file);

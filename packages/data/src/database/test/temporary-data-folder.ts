@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { databasePlaces } from '../tools/data-folder.ts';
 import { isProcessAlive } from '../tools/kill-tree.ts';
+import { runProgram } from '../tools/run-program.ts';
 import { readPostmasterFile, SERVER_PATIENCE_MS } from '../tools/server.ts';
 
 // Longer than a start or a stop can wait by itself: a hung start or stop in a test must end
@@ -14,6 +15,10 @@ export const DATABASE_TEST_TIMEOUT_MS = SERVER_PATIENCE_MS + TEST_MARGIN_MS;
 // programs can only handle when they read and write it as UTF-8.
 export const NON_LATIN_FOLDER_NAME = 'αβγ жзи 字';
 
+const USERS_SID = '*S-1-5-32-545';
+// How an access list names the Users group: an entry for it lets every user of the machine in.
+export const USERS_ENTRY = ';BU)';
+
 const roots: string[] = [];
 
 /** A new data folder with a non-Latin name, inside a temporary root that is removed later. */
@@ -22,6 +27,18 @@ export async function temporaryDataFolder(): Promise<string> {
   roots.push(root);
   const dataFolder = join(root, NON_LATIN_FOLDER_NAME);
   await mkdir(dataFolder);
+  return dataFolder;
+}
+
+/**
+ * A data folder on which every user of the machine may read, as a careless one would be; on
+ * Windows only, where a new file takes its folder's rights. Users by SID, since its name
+ * differs by the system's language.
+ */
+export async function temporaryDataFolderReadableByUsers(): Promise<string> {
+  const dataFolder = await temporaryDataFolder();
+  const icacls = join(process.env.SystemRoot ?? '', 'System32', 'icacls.exe');
+  await runProgram(icacls, [dataFolder, '/grant', `${USERS_SID}:(OI)(CI)RX`]);
   return dataFolder;
 }
 
