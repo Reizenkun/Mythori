@@ -55,6 +55,23 @@ describe('createCluster', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     expect(existsSync(places.unfinishedClusterFolder)).toBe(false);
   });
 
+  test('refuses a folder that already has a cluster, and leaves its password alone', async () => {
+    const places = databasePlaces(await temporaryDataFolder());
+    await createCluster(programs, places);
+    const password = await readFile(places.passwordFile, 'utf8');
+    await expect(createCluster(programs, places)).rejects.toThrow(places.clusterFolder);
+    expect(await readFile(places.passwordFile, 'utf8')).toBe(password);
+    expect(existsSync(places.unfinishedClusterFolder)).toBe(false);
+  });
+
+  test('refuses a folder whose cluster folder exists empty, and writes nothing', async () => {
+    const places = databasePlaces(await temporaryDataFolder());
+    await mkdir(places.clusterFolder);
+    await expect(createCluster(programs, places)).rejects.toThrow(places.clusterFolder);
+    expect(existsSync(places.passwordFile)).toBe(false);
+    expect(existsSync(places.unfinishedClusterFolder)).toBe(false);
+  });
+
   test('rejects with the exit code when initdb fails, and leaves no cluster', async () => {
     const places = databasePlaces(await temporaryDataFolder());
     const failing = { ...programs, initdb: process.execPath };
