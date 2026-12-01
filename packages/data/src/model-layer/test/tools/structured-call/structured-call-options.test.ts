@@ -135,7 +135,7 @@ test('a model that does not take Flex is asked without it from then on, and the 
   expect(first.usage.ms).toBeGreaterThanOrEqual(100);
   expect((await model.call()).kind).toBe('ok');
   expect(model.sent.map((s) => s.tier)).toEqual(['flex', null, null]);
-  expect(model.sent[1]!.at - model.sent[0]!.at).toBeGreaterThanOrEqual(190);
+  expect(Number(model.sent[1]?.at) - Number(model.sent[0]?.at)).toBeGreaterThanOrEqual(190);
 });
 
 test('Flex with no room for now is asked again on the next call', async () => {

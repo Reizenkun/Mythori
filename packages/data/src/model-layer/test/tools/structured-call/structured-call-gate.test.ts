@@ -14,6 +14,10 @@ const provider = {
   apiKey: 'k',
 };
 
+/** How long after the `earlier` time in `at` the `later` one came: NaN when one is missing, and no comparison passes on NaN. */
+const between = (at: number[], later: number, earlier: number) =>
+  Number(at[later]) - Number(at[earlier]);
+
 describe('a service that takes only so many requests a minute', () => {
   beforeEach(resetGates);
 
@@ -40,7 +44,8 @@ describe('a service that takes only so many requests a minute', () => {
     });
   /** What the calls tell the gate of the model's service; what the gate makes of it is tested below. */
   const taught = (model: object) => {
-    const gate = gateOf(model)!;
+    const gate = gateOf(model);
+    if (gate === null) throw new Error('the model has no gate');
     return { refused: vi.spyOn(gate, 'refused'), heard: vi.spyOn(gate, 'heard') };
   };
   /**
@@ -49,7 +54,8 @@ describe('a service that takes only so many requests a minute', () => {
    * machine, and 488 ms of a 500 ms gap failed 2 runs of this file in 10.
    */
   const passes = (model: object) => {
-    const gate = gateOf(model)!;
+    const gate = gateOf(model);
+    if (gate === null) throw new Error('the model has no gate');
     const pass = gate.pass.bind(gate);
     const at: number[] = [];
     vi.spyOn(gate, 'pass').mockImplementation(async (signal?: AbortSignal) => {
@@ -75,8 +81,8 @@ describe('a service that takes only so many requests a minute', () => {
       'ok',
     ]);
     expect(sent).toBe(3);
-    expect(passed[1]! - passed[0]!).toBeGreaterThanOrEqual(190);
-    expect(passed[2]! - passed[1]!).toBeGreaterThanOrEqual(190);
+    expect(between(passed, 1, 0)).toBeGreaterThanOrEqual(190);
+    expect(between(passed, 2, 1)).toBeGreaterThanOrEqual(190);
     expect(told.refused).not.toHaveBeenCalled();
     expect(told.heard.mock.calls).toEqual([[{}], [{}], [{}]]);
   });
@@ -104,8 +110,8 @@ describe('a service that takes only so many requests a minute', () => {
     expect(results.map((r) => r.kind)).toEqual(['ok', 'ok']);
     expect(sent).toHaveLength(3);
     // Nothing went to the service during the pause it asked for, and the two after it went half a second apart.
-    expect(sent[1]! - sent[0]!).toBeGreaterThanOrEqual(190);
-    expect(passed[2]! - passed[1]!).toBeGreaterThanOrEqual(490);
+    expect(between(sent, 1, 0)).toBeGreaterThanOrEqual(190);
+    expect(between(passed, 2, 1)).toBeGreaterThanOrEqual(490);
     expect(told.refused.mock.calls).toEqual([[200, undefined]]);
   });
 
@@ -145,7 +151,7 @@ describe('a service that takes only so many requests a minute', () => {
     const ask = asker(createLanguageModel({ ...provider, apiKey: 'gate-3' }, 'm', fetch));
     expect((await ask()).kind).toBe('ok');
     expect((await ask()).kind).toBe('ok');
-    expect(sent[1]! - sent[0]!).toBeGreaterThanOrEqual(650);
+    expect(between(sent, 1, 0)).toBeGreaterThanOrEqual(650);
   });
 
   test('requests spread over what the count has left, in any family of headers', async () => {
@@ -164,7 +170,7 @@ describe('a service that takes only so many requests a minute', () => {
       'ok',
     ]);
     // Two requests left for a second: half a second apart once the first answer said so.
-    expect(passed[2]! - passed[1]!).toBeGreaterThanOrEqual(480);
+    expect(between(passed, 2, 1)).toBeGreaterThanOrEqual(480);
     expect(told.heard.mock.calls).toEqual([[{ gapMs: 500 }], [{ gapMs: 500 }], [{ gapMs: 500 }]]);
   });
 
@@ -180,8 +186,8 @@ describe('a service that takes only so many requests a minute', () => {
     }) as typeof globalThis.fetch;
     const ask = asker(createLanguageModel({ ...provider, apiKey: 'gate-5' }, 'm', fetch));
     expect((await ask()).kind).toBe('ok');
-    expect(sent[1]! - sent[0]!).toBeGreaterThanOrEqual(290);
-    expect(sent[1]! - sent[0]!).toBeLessThan(1500);
+    expect(between(sent, 1, 0)).toBeGreaterThanOrEqual(290);
+    expect(between(sent, 1, 0)).toBeLessThan(1500);
   });
 
   // An overloaded service's 503 asked for a wait in its headers, and every job asked again after its own second of backoff, into the same overload.
@@ -198,7 +204,7 @@ describe('a service that takes only so many requests a minute', () => {
     const ask = asker(createLanguageModel({ ...provider, apiKey: 'gate-6' }, 'm', fetch));
     expect(await ask()).toMatchObject({ kind: 'failed', classified: { errorClass: 'transient' } });
     expect((await ask()).kind).toBe('ok');
-    expect(sent[1]! - sent[0]!).toBeGreaterThanOrEqual(550);
+    expect(between(sent, 1, 0)).toBeGreaterThanOrEqual(550);
   });
 
   test('a failed answer that tells nothing of the limit leaves the gap the answers before it gave', async () => {
@@ -215,7 +221,7 @@ describe('a service that takes only so many requests a minute', () => {
     expect((await ask()).kind).toBe('failed');
     expect((await ask()).kind).toBe('ok');
     // Two requests left for a second: half a second apart, the one after the proxy's error page too.
-    expect(passed[2]! - passed[1]!).toBeGreaterThanOrEqual(480);
+    expect(between(passed, 2, 1)).toBeGreaterThanOrEqual(480);
   });
 });
 
@@ -231,7 +237,9 @@ describe("what a service's refusals and answers teach its gate", () => {
   const gateFor = (key: string) => {
     const model = {};
     gateModel(model, key);
-    return gateOf(model)!;
+    const gate = gateOf(model);
+    if (gate === null) throw new Error('the model has no gate');
+    return gate;
   };
 
   /** Lets one request through `gate`, the clock run on while it waits: how long it waited. */

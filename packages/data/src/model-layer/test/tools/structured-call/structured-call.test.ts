@@ -26,9 +26,10 @@ function silent() {
   const fetch = ((_url: string | URL | Request, init?: RequestInit) =>
     new Promise<Response>((_, reject) => {
       seen.sent = true;
-      init?.signal?.addEventListener('abort', () => {
+      const signal = init?.signal;
+      signal?.addEventListener('abort', () => {
         seen.aborted = true;
-        reject(init.signal!.reason);
+        reject(signal.reason);
       });
     })) as typeof globalThis.fetch;
   return { fetch, seen };
@@ -131,8 +132,8 @@ test('another kind of service gets the system prompt as before, with the shape o
     structured: 'prompt',
   });
   expect(result.kind).toBe('ok');
-  const sent = bodies.at(-1)!;
-  const system = (sent.messages as { role: string; content: string }[]).filter(
+  const sent = bodies.at(-1);
+  const system = ((sent?.messages ?? []) as { role: string; content: string }[]).filter(
     (message) => message.role === 'system',
   );
   expect(
