@@ -41,9 +41,17 @@ export interface EventStore {
   insert(event: NewEvent): Promise<{ id: number; createdAt: number }>;
   /** The events of the scope after `afterId`, id ascending, at most `limit` of them. */
   page(scope: EventScope, afterId: number, limit: number): Promise<HubEvent[]>;
-  /** The lowest and highest id kept; null when the table is empty. */
+  /**
+   * The lowest and highest id kept in the whole table, every workspace's rows counted, because a
+   * client's position is an id of that one sequence. Null when the table is empty, which pruning
+   * never makes it.
+   */
   bounds(): Promise<EventBounds | null>;
-  /** Removes the events older than `keepDays` days and gives how many rows it removed. */
+  /**
+   * Removes the rows below the first one younger than `keepDays` days; when every row is older,
+   * all but the newest. So it removes a run of the lowest ids and never empties the table. Gives
+   * how many rows it removed.
+   */
   prune(keepDays: number): Promise<number>;
 }
 

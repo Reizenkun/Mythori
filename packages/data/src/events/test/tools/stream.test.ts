@@ -4,12 +4,15 @@ import { EventHub } from '../../tools/hub.ts';
 import { MAX_PENDING, PAGE_SIZE, PING_MS, streamEvents } from '../../tools/stream.ts';
 import type { EventInput, EventScope, StreamFrame } from '../../types/events.ts';
 import { countListeners } from '../listener-count.ts';
-import { MemoryEventStore } from '../memory-store.ts';
+import { DAY_MS, MemoryEventStore } from '../memory-store.ts';
 import { settle } from '../settle.ts';
 
 const WORKSPACE_ID = 'workspace-a';
 const SCOPE: EventScope = { workspaceId: WORKSPACE_ID, channels: [WORK_CHANNEL] };
 const job = { id: 7, kind: 'translate', scope: 'scene' };
+
+// How long old events are kept: the backend prunes them at start.
+const KEEP_DAYS = 7;
 
 function stored(
   workspaceId = WORKSPACE_ID,
@@ -187,6 +190,28 @@ describe('streamEvents: the start', () => {
       await hub.publish(stored());
       await settle();
       expect(kinds(client.frames)).toEqual(['ping', `reset:${reason}`, 7]);
+      await client.close();
+    },
+  );
+
+  // Pruning a table whose rows are all old keeps the newest, so a client's id is still read
+  // against this database's own ids.
+  test.each([
+    { header: '3', expected: ['ping', 'reset:expired'] },
+    { header: '4', expected: ['ping', 5] },
+  ])(
+    'after every row grew old and was pruned, the header $header gets $expected',
+    async ({ header, expected }) => {
+      const store = new MemoryEventStore();
+      const hub = new EventHub(store);
+      await publishMany(hub, 5);
+      for (const row of store.rows) {
+        row.createdAt -= (KEEP_DAYS + 1) * DAY_MS;
+      }
+      await store.prune(KEEP_DAYS);
+      const client = connect(hub, header);
+      await settle();
+      expect(kinds(client.frames)).toEqual(expected);
       await client.close();
     },
   );

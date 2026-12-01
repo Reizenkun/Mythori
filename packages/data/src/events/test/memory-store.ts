@@ -1,7 +1,7 @@
 import { isInScope } from '../tools/stream.ts';
 import type { EventBounds, EventScope, EventStore, HubEvent, NewEvent } from '../types/events.ts';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 type StoredRow = HubEvent & { id: number };
 
@@ -88,8 +88,14 @@ export class MemoryEventStore implements EventStore {
   }
 
   async prune(keepDays: number): Promise<number> {
-    const oldestKept = Date.now() - keepDays * DAY_MS;
-    return this.#removeWhere((row) => row.createdAt < oldestKept);
+    const youngFrom = Date.now() - keepDays * DAY_MS;
+    const byId = [...this.rows].sort((first, second) => first.id - second.id);
+    const firstYoung = byId.find((row) => row.createdAt >= youngFrom);
+    const firstKept = firstYoung ?? byId.at(-1);
+    if (firstKept === undefined) {
+      return 0;
+    }
+    return this.#removeWhere((row) => row.id < firstKept.id);
   }
 
   /** Removes every row up to `lastRemovedId`, as pruning would remove the old ones. */
