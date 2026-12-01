@@ -1,7 +1,17 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   ensureUtf8Manifests,
   manifestPath,
@@ -9,11 +19,47 @@ import {
 } from '../../tools/utf8-manifests.ts';
 import type { PostgresPrograms } from '../../types/database.ts';
 
+// Lets a test act once, at the moment a program's time is about to be set: the only way to
+// reach an order of two callers that random races do not produce. While a draft write error
+// is set, every draft is written only in part and its write fails, as on a full disk.
+const gate = vi.hoisted(() => ({
+  beforeTimeIsSet: null as ((path: string) => Promise<void>) | null,
+  draftWriteError: null as NodeJS.ErrnoException | null,
+}));
+
+const PARTIAL_DRAFT_CHARACTERS = 10;
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...real,
+    writeFile: async (...args: Parameters<typeof real.writeFile>): Promise<void> => {
+      const [file, data] = args;
+      const error = gate.draftWriteError;
+      const isDraft = typeof file === 'string' && file.endsWith('.tmp');
+      if (error !== null && isDraft) {
+        await real.writeFile(file, String(data).slice(0, PARTIAL_DRAFT_CHARACTERS));
+        throw error;
+      }
+      await real.writeFile(...args);
+    },
+    utimes: async (path: string, accessTime: Date, modificationTime: Date): Promise<void> => {
+      const pause = gate.beforeTimeIsSet;
+      if (pause !== null) {
+        gate.beforeTimeIsSet = null;
+        await pause(path);
+      }
+      await real.utimes(path, accessTime, modificationTime);
+    },
+  };
+});
+
 const OLD_DATE = new Date('2020-01-01T00:00:00Z');
 // Measured on Windows with the shared draft of one process: 413 of 500 such calls rejected,
 // so five rounds of ten cannot all pass by luck.
 const CONCURRENT_CALLS = 10;
 const CONCURRENT_ROUNDS = 5;
+const OTHER_CALLER_LATER_MS = 5_000;
 
 let folder: string;
 let programs: PostgresPrograms;
@@ -67,6 +113,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  gate.beforeTimeIsSet = null;
+  gate.draftWriteError = null;
   await rm(folder, { recursive: true, force: true });
 });
 
@@ -101,6 +149,14 @@ describe('ensureUtf8Manifests', () => {
     await expectNoDraftLeft();
   });
 
+  test('removes a draft that could not be written to its end and reports the write error', async () => {
+    const error: NodeJS.ErrnoException = new Error('no space left on device');
+    error.code = 'ENOSPC';
+    gate.draftWriteError = error;
+    await expect(ensureUtf8Manifests(programs)).rejects.toThrow('no space left on device');
+    await expectNoDraftLeft();
+  });
+
   test('moves the modification time of each program it gave a manifest', async () => {
     await setProgramTimesToOldDate();
     await ensureUtf8Manifests(programs);
@@ -121,6 +177,26 @@ describe('ensureUtf8Manifests', () => {
     const before = await modificationTimes(files);
     await ensureUtf8Manifests(programs);
     expect(await modificationTimes(files)).toEqual(before);
+  });
+
+  test('sets the time again when another caller replaced the manifest after its time was read', async () => {
+    await setProgramTimesToOldDate();
+    let pausedAt = '';
+    gate.beforeTimeIsSet = async (program) => {
+      pausedAt = program;
+      // What another caller does at this moment: its own draft, stamped later, renamed onto
+      // the manifest.
+      const path = manifestPath(program);
+      const draftPath = `${path}.other-caller.tmp`;
+      await writeFile(draftPath, UTF8_MANIFEST_TEXT, 'utf8');
+      const manifestStats = await stat(path);
+      const later = new Date(manifestStats.mtimeMs + OTHER_CALLER_LATER_MS);
+      await utimes(draftPath, later, later);
+      await rename(draftPath, path);
+    };
+    await ensureUtf8Manifests(programs);
+    expect(pausedAt).toBe(programs.initdb);
+    await expectNoProgramOlderThanItsManifest();
   });
 
   test('touches no file when every manifest is already in place', async () => {

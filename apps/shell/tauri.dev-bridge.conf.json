@@ -1,0 +1,16 @@
+{
+  "build": { "features": ["dev-bridge"] },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "dev-bridge",
+          "description": "Lets the development bridge drive the main window. Never part of a build for users.",
+          "windows": ["main"],
+          "permissions": ["mcp-bridge:default"]
+        }
+      ]
+    }
+  }
+}
