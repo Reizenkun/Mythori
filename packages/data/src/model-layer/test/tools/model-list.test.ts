@@ -849,6 +849,85 @@ describe('model lists', () => {
     expect(models.map((m) => m.id)).toEqual(['grok']);
   });
 
+  // A field of the wrong shape threw a TypeError, and the whole list was lost.
+  test.each([
+    ['a word', 'free'],
+    ['a number', 1],
+    ['a yes', true],
+  ])('a pricing that is %s names no price, and the list is read', async (_, pricing) => {
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://example.test/v1' },
+      fakeFetch(() => ({
+        body: {
+          data: [
+            { id: 'a', pricing },
+            { id: 'b', pricing: { prompt: '0.000002', completion: '0.00001' } },
+          ],
+        },
+      })),
+    );
+    expect(models.map((m) => [m.id, m.pricing])).toEqual([
+      ['a', null],
+      ['b', { input: 2, output: 10, cacheRead: null }],
+    ]);
+  });
+
+  test.each([
+    ['an object', {}],
+    ['a number', 7],
+    ['a word', 'generateContent'],
+  ])('a Google entry whose methods are %s is left out, not the list', async (_, methods) => {
+    const models = await listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({
+        body: {
+          models: [
+            { name: 'models/a', supportedGenerationMethods: methods },
+            { name: 'models/b', supportedGenerationMethods: ['generateContent'] },
+          ],
+        },
+      })),
+    );
+    expect(models.map((m) => m.id)).toEqual(['b']);
+  });
+
+  // A list that is no array was read as an empty one: an answer that could not be read showed as a service with no models.
+  const notLists: [string, unknown][] = [
+    ['an object', {}],
+    ['a word', 'models'],
+    ['a number', 7],
+  ];
+  const anthropicOnly = (body: object) =>
+    fakeFetch((url) => (url.hostname === 'api.anthropic.com' ? { body } : undefined));
+
+  test.each(notLists)('an Anthropic list whose data is %s is refused', async (_, data) => {
+    const run = listModels({ kind: 'anthropic', name: 'a', apiKey: 'k' }, anthropicOnly({ data }));
+    await expect(run).rejects.toMatchObject({ code: 'provider.bad_response' });
+  });
+
+  test.each(notLists)('a Google list whose models are %s is refused', async (_, models) => {
+    const run = listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({ body: { models } })),
+    );
+    await expect(run).rejects.toMatchObject({ code: 'provider.bad_response' });
+  });
+
+  test.each([
+    ['names no list', {}],
+    ['names a null one', { data: null, models: null }],
+  ])('an Anthropic or Google answer that %s is an empty list, as before', async (_, body) => {
+    const anthropic = await listModels(
+      { kind: 'anthropic', name: 'a', apiKey: 'k' },
+      anthropicOnly(body),
+    );
+    const google = await listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({ body })),
+    );
+    expect([anthropic, google]).toEqual([[], []]);
+  });
+
   // A rejected key or a server that does not answer was asked twice, once with ?detailed and once without: each check of a hanging server waited out two timeouts.
   test('a rejected key or no answer to the detailed list is not asked again without it', async () => {
     const asked: string[] = [];
@@ -956,7 +1035,7 @@ describe('a base address and the name of a price row', () => {
     ['(note)', []],
     ['Claude (a)\r(b)', ['Claude (a)']],
     ['Claude (a)\rb', ['Claude (a)\rb']],
-    ['Claude (a)', ['Claude']],
+    ['Claude\u00a0(a)', ['Claude']],
     ['Claude [a]', ['Claude [a]']],
     ['Claude X <sup>1</sup>', ['Claude X <sup>1</sup>']],
   ])('the price row %j is named %j', (cell, names) => {

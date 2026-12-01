@@ -32,7 +32,7 @@ describe('a fence around an answer', () => {
   test.each([
     ['bare', answer],
     ['with space around it', `  ${answer}\n`],
-    ['after a byte order mark', `﻿${answer}`],
+    ['after a byte order mark', `\ufeff${answer}`],
     ['fenced as json', `${fence}json\n${answer}\n${fence}`],
     ['fenced', `${fence}\n${answer}\n${fence}`],
     ['fenced as json on one line', `${fence}json${answer}${fence}`],

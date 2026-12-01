@@ -58,6 +58,18 @@ function entriesOf<T>(list: T[] | undefined): T[] {
   return list.filter((entry) => typeof entry === 'object' && entry !== null);
 }
 
+/**
+ * The entries of one page of a list: none when the page names no list. A list
+ * that is no array is refused: read as an empty one, an answer that could not
+ * be read showed as a service with no models.
+ */
+function pageEntries<T>(list: T[] | null | undefined, url: string, field: string): T[] {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list))
+    throw new ModelListError('provider.bad_response', `${url}: no "${field}" array`);
+  return entriesOf(list);
+}
+
 const flag = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
 const takesImages = (modalities: unknown): boolean | null =>
   Array.isArray(modalities) ? modalities.includes('image') : null;
@@ -112,7 +124,7 @@ function dollarsOf(cell: string | undefined): number | null {
  * spaces took 3 seconds.
  */
 function nameOf(cell: string): string {
-  const lineBreaks = ['\n', '\r', ' ', ' '];
+  const lineBreaks = ['\n', '\r', '\u2028', '\u2029'];
   const lastBreak = Math.max(...lineBreaks.map((lineBreak) => cell.lastIndexOf(lineBreak)));
   const note = cell.indexOf('(', lastBreak + 1);
   if (note === -1) return cell;
@@ -191,7 +203,7 @@ async function anthropic(provider: ProviderConfig, fetchImpl: Fetch): Promise<Mo
       has_more?: boolean;
       last_id?: string;
     };
-    for (const model of entriesOf(body.data)) {
+    for (const model of pageEntries(body.data, url, 'data')) {
       out.push({
         id: model.id,
         name: model.display_name ?? null,
@@ -252,8 +264,11 @@ async function google(provider: ProviderConfig, fetchImpl: Fetch): Promise<Model
   const first = await firstGooglePage(provider, fetchImpl, list);
   let body = first.body;
   for (let page = 0; page < 20; page++) {
-    for (const model of entriesOf(body.models)) {
-      if (!model.supportedGenerationMethods?.includes('generateContent')) continue;
+    for (const model of pageEntries(body.models, list, 'models')) {
+      // Methods that are no array say nothing: the entry is left out, as one without generateContent.
+      const methods = model.supportedGenerationMethods;
+      const isChatModel = Array.isArray(methods) && methods.includes('generateContent');
+      if (!isChatModel) continue;
       // A model without a name has no id to be picked by.
       if (typeof model.name !== 'string') continue;
       out.push({
@@ -373,10 +388,11 @@ function fromParameters(
 }
 
 function fromOpenAiStyle(model: OpenAiStyleModel): ModelInfo {
+  // A `pricing` that is no object (a word, a number) names no price.
+  const isPricingObject = typeof model.pricing === 'object' && model.pricing !== null;
+  const pricing = isPricingObject ? model.pricing : undefined;
   const nano =
-    model.pricing && 'input_nano_usd_per_million_tokens' in model.pricing
-      ? nanoPricing(model.pricing)
-      : null;
+    pricing && 'input_nano_usd_per_million_tokens' in pricing ? nanoPricing(pricing) : null;
   return {
     id: model.id,
     name: model.name ?? null,
@@ -385,7 +401,7 @@ function fromOpenAiStyle(model: OpenAiStyleModel): ModelInfo {
       finiteNumber(model.max_output_tokens) ??
       finiteNumber(model.maximum_output_tokens) ??
       finiteNumber(model.top_provider?.max_completion_tokens),
-    pricing: nano?.pricing ?? listedPricing(model.pricing),
+    pricing: nano?.pricing ?? listedPricing(pricing),
     subscription: subscriptionOf(model.subscription),
     serviceTiers: Array.isArray(model.supported_service_tiers)
       ? model.supported_service_tiers
