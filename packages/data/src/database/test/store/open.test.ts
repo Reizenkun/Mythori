@@ -4,6 +4,7 @@ import { inspect } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { connect } from '../../store/connect.ts';
+import { MIGRATIONS_RECORD } from '../../store/migrate.ts';
 import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
 import { hasCluster } from '../../tools/cluster.ts';
 import { databasePlaces } from '../../tools/data-folder.ts';
@@ -128,7 +129,7 @@ describe('openLocalDatabase, as one story in one data folder', {
     expect(await hasCluster(places)).toBe(true);
     expect(await textOf(first, NON_LATIN_FOLDER_NAME)).toBe(NON_LATIN_FOLDER_NAME);
     const bookkeeping = await first.db.execute(
-      sql`select to_regclass('drizzle.__drizzle_migrations') as found`,
+      sql`select to_regclass(${MIGRATIONS_RECORD}) as found`,
     );
     expect(bookkeeping.rows[0]?.found).not.toBeNull();
     await first.db.execute(sql`create table kept (id integer primary key)`);
@@ -219,9 +220,7 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   async function bookkeepingRows(connectionString: string): Promise<number> {
     const pool = await connect({ connectionString }, () => {});
     try {
-      const result = await pool.query(
-        'select count(*)::int as rows from drizzle.__drizzle_migrations',
-      );
+      const result = await pool.query(`select count(*)::int as rows from ${MIGRATIONS_RECORD}`);
       return Number(result.rows[0].rows);
     } finally {
       await pool.end();
@@ -233,7 +232,7 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const spawnsBefore = spawned.calls.length;
     const database = await openServerDatabase(connectionString, () => {});
     const result = await database.db.execute(
-      sql`select 1 as one, to_regclass('drizzle.__drizzle_migrations') as found`,
+      sql`select 1 as one, to_regclass(${MIGRATIONS_RECORD}) as found`,
     );
     expect(result.rows[0]?.one).toBe(1);
     expect(result.rows[0]?.found).not.toBeNull();

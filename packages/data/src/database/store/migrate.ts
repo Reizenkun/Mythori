@@ -14,6 +14,16 @@ export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../migrations', im
  */
 export const MIGRATIONS_LOCK_KEY = '7033906111210164';
 
+/**
+ * The schema of the program's record of applied migrations. drizzle's default schema is shared by
+ * every program that uses drizzle, and drizzle applies only the migrations newer than the newest
+ * row of its record: another program's row there would make this one skip its own.
+ */
+export const MIGRATIONS_SCHEMA = 'mythori';
+const MIGRATIONS_TABLE = '__drizzle_migrations';
+/** The record of applied migrations, as SQL names it. */
+export const MIGRATIONS_RECORD = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
+
 const WAITING_LINE =
   "waiting for another program to finish bringing the database's tables up to date\n";
 
@@ -55,7 +65,11 @@ async function takeLock(client: PoolClient, onLog: LogSink): Promise<void> {
 
 async function migrateOn(client: PoolClient, migrationsFolder: string): Promise<void> {
   try {
-    await migrate(drizzle({ client }), { migrationsFolder });
+    await migrate(drizzle({ client }), {
+      migrationsFolder,
+      migrationsSchema: MIGRATIONS_SCHEMA,
+      migrationsTable: MIGRATIONS_TABLE,
+    });
   } catch (error) {
     // drizzle names the failed statement; the database's reason is in the cause.
     const cause = error instanceof Error && error.cause !== undefined ? error.cause : null;
@@ -79,9 +93,7 @@ async function refuseNewerDatabase(
   client: PoolClient,
   newestInFolder: number | null,
 ): Promise<void> {
-  const result = await client.query(
-    'select max(created_at) as newest from drizzle.__drizzle_migrations',
-  );
+  const result = await client.query(`select max(created_at) as newest from ${MIGRATIONS_RECORD}`);
   const newestApplied: unknown = result.rows[0]?.newest ?? null;
   if (newestApplied === null) {
     return;
