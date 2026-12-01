@@ -134,14 +134,20 @@ describe('ensureUtf8Manifests', () => {
 
   test('replaces a manifest with other text and moves only its own program', async () => {
     await ensureUtf8Manifests(programs);
-    const [initdbBefore, postgresBefore, pgCtlBefore] = await modificationTimes(programList());
+    const others = [programs.initdb, programs.pgCtl];
+    const otherFiles = [...others, ...others.map(manifestPath)];
+    const otherTimesBefore = await modificationTimes(otherFiles);
+    // An old time, so a program left untouched cannot pass the order check below by accident.
+    await utimes(programs.postgres, OLD_DATE, OLD_DATE);
     await writeFile(manifestPath(programs.postgres), 'another manifest');
     await ensureUtf8Manifests(programs);
     expect(await readFile(manifestPath(programs.postgres), 'utf8')).toBe(UTF8_MANIFEST_TEXT);
-    const [initdbTime, postgresTime, pgCtlTime] = await modificationTimes(programList());
-    expect(postgresTime).not.toBe(postgresBefore);
-    expect(initdbTime).toBe(initdbBefore);
-    expect(pgCtlTime).toBe(pgCtlBefore);
+    const [postgresTime, manifestTime] = await modificationTimes([
+      programs.postgres,
+      manifestPath(programs.postgres),
+    ]);
+    expect(postgresTime).toBeGreaterThanOrEqual(manifestTime ?? Number.POSITIVE_INFINITY);
+    expect(await modificationTimes(otherFiles)).toEqual(otherTimesBefore);
     await expectNoDraftLeft();
   });
 });
