@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 import type { PostgresPrograms } from '../types/database.ts';
 
@@ -25,8 +25,14 @@ export function manifestPath(programPath: string): string {
 const MANIFEST_ATTEMPTS = 10;
 const MANIFEST_RETRY_MS = 25;
 
-/** What one attempt ended with: the manifest found in place, or the error it met. */
-type Attempt = { outcome: 'already-in-place' | 'in-place' } | { outcome: 'failed'; error: unknown };
+/**
+ * What one attempt ended with: the manifest and the program's time both in place, the manifest
+ * in place with the program's time still to set, or the error it met.
+ */
+type Attempt =
+  | { outcome: 'already-in-place' }
+  | { outcome: 'in-place' }
+  | { outcome: 'failed'; error: unknown };
 
 async function readManifest(path: string): Promise<string | null> {
   try {
@@ -40,7 +46,18 @@ async function readManifest(path: string): Promise<string | null> {
   }
 }
 
-async function attemptManifest(path: string): Promise<Attempt> {
+async function placedManifestAttempt(program: string, path: string): Promise<Attempt> {
+  try {
+    const programStats = await stat(program);
+    const manifestStats = await stat(path);
+    const isProgramOlder = programStats.mtimeMs < manifestStats.mtimeMs;
+    return { outcome: isProgramOlder ? 'in-place' : 'already-in-place' };
+  } catch (error) {
+    return { outcome: 'failed', error };
+  }
+}
+
+async function attemptManifest(program: string, path: string): Promise<Attempt> {
   let current: string | null;
   try {
     current = await readManifest(path);
@@ -48,7 +65,7 @@ async function attemptManifest(path: string): Promise<Attempt> {
     return { outcome: 'failed', error };
   }
   if (current === UTF8_MANIFEST_TEXT) {
-    return { outcome: 'already-in-place' };
+    return placedManifestAttempt(program, path);
   }
   // Written aside and renamed, so a process starting the program never reads half a manifest;
   // each call has a draft of its own.
@@ -65,6 +82,14 @@ async function attemptManifest(path: string): Promise<Attempt> {
   return { outcome: 'in-place' };
 }
 
+async function setTimeAfterManifest(program: string, path: string): Promise<void> {
+  const manifestStats = await stat(path);
+  // Not the current time: measured, Node's clock can be a millisecond behind the file
+  // system's stamp on the manifest, and the next call would then write again.
+  const afterManifest = new Date(Math.floor(manifestStats.mtimeMs) + 1);
+  await utimes(program, afterManifest, afterManifest);
+}
+
 async function ensureUtf8Manifest(program: string): Promise<void> {
   const path = manifestPath(program);
   let lastError: unknown;
@@ -72,17 +97,15 @@ async function ensureUtf8Manifest(program: string): Promise<void> {
     if (attempt > 1) {
       await setTimeout(MANIFEST_RETRY_MS);
     }
-    const result = await attemptManifest(path);
-    const isUnchanged = attempt === 1 && result.outcome === 'already-in-place';
-    if (isUnchanged) {
+    const result = await attemptManifest(program, path);
+    if (result.outcome === 'already-in-place') {
       return;
     }
-    if (result.outcome !== 'failed') {
+    if (result.outcome === 'in-place') {
       // Measured on Windows: a program that once started without a manifest ignores one
-      // added later, until the program's modification time changes. A caller that lost the
-      // race sets it too, so every call returns with the time set after the manifest.
-      const now = new Date();
-      await utimes(program, now, now);
+      // added later, until the program's modification time changes. A call returns only when
+      // the manifest is in place and the program's time is not older than it.
+      await setTimeAfterManifest(program, path);
       return;
     }
     lastError = result.error;
@@ -90,7 +113,7 @@ async function ensureUtf8Manifest(program: string): Promise<void> {
   throw lastError;
 }
 
-/** Puts the UTF-8 manifest beside each program, touching a program only when its manifest changed. */
+/** Puts the UTF-8 manifest beside each program, touching a program only when it is older than its manifest. */
 export async function ensureUtf8Manifests(programs: PostgresPrograms): Promise<void> {
   for (const program of [programs.initdb, programs.postgres, programs.pgCtl]) {
     await ensureUtf8Manifest(program);
