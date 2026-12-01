@@ -50,6 +50,12 @@ const finiteNumber = (value: unknown): number | null => {
 const base = (provider: ProviderConfig) =>
   (provider.baseUrl || DEFAULT_BASE_URLS[provider.kind] || '').replace(/\/+$/, '');
 
+/** The entries of a list that are objects: one that is not (null, a number) is left out, not the whole list. */
+function entriesOf<T>(list: T[] | undefined): T[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((entry) => typeof entry === 'object' && entry !== null);
+}
+
 const flag = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
 const takesImages = (modalities: unknown): boolean | null =>
   Array.isArray(modalities) ? modalities.includes('image') : null;
@@ -168,7 +174,7 @@ async function anthropic(provider: ProviderConfig, fetchImpl: Fetch): Promise<Mo
       has_more?: boolean;
       last_id?: string;
     };
-    for (const model of body.data ?? []) {
+    for (const model of entriesOf(body.data)) {
       out.push({
         id: model.id,
         name: model.display_name ?? null,
@@ -229,8 +235,10 @@ async function google(provider: ProviderConfig, fetchImpl: Fetch): Promise<Model
   const first = await firstGooglePage(provider, fetchImpl, list);
   let body = first.body;
   for (let page = 0; page < 20; page++) {
-    for (const model of body.models ?? []) {
+    for (const model of entriesOf(body.models)) {
       if (!model.supportedGenerationMethods?.includes('generateContent')) continue;
+      // A model without a name has no id to be picked by.
+      if (typeof model.name !== 'string') continue;
       out.push({
         id: model.name.replace(/^models\//, ''),
         name: model.displayName ?? null,
@@ -392,7 +400,7 @@ async function openAiStyle(provider: ProviderConfig, fetchImpl: Fetch): Promise<
   if (!Array.isArray(body.data))
     throw new ModelListError('provider.bad_response', `${url}: no "data" array`);
   // What a plan covers comes only from the model list: no service's own catalog is read by its address (2026-11-08).
-  return body.data.map((model) => fromOpenAiStyle(model));
+  return entriesOf(body.data).map((model) => fromOpenAiStyle(model));
 }
 
 interface XaiModel {
@@ -429,7 +437,7 @@ async function languageModels(
   )) as { models?: XaiModel[] } | null;
   if (!Array.isArray(body?.models)) return null;
   const windows = new Map(general.map((model) => [model.id, model.contextLength]));
-  return body.models.map((model) => {
+  return entriesOf(body.models).map((model) => {
     const efforts = model.capabilities?.reasoning_effort;
     return {
       id: model.id,

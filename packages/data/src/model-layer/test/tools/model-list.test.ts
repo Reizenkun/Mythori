@@ -758,6 +758,68 @@ describe('model lists', () => {
     expect(models.map((m) => m.id)).toStrictEqual(expected);
   });
 
+  // An entry that is no object, or a Google entry without a string name, threw a TypeError: the whole list was lost.
+  test('an entry of an OpenAI-style list that is no object is left out, not the list', async () => {
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://example.test/v1' },
+      fakeFetch(() => ({ body: { data: [null, 7, { id: 'a' }] } })),
+    );
+    expect(models.map((m) => m.id)).toEqual(['a']);
+  });
+
+  test.each([
+    [
+      'that is no object',
+      [null, { name: 'models/b', supportedGenerationMethods: ['generateContent'] }],
+    ],
+    [
+      'without a string name',
+      [
+        { supportedGenerationMethods: ['generateContent'] },
+        { name: 7, supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/b', supportedGenerationMethods: ['generateContent'] },
+      ],
+    ],
+  ])('a Google entry %s is left out, not the list', async (_, entries) => {
+    const models = await listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({ body: { models: entries } })),
+    );
+    expect(models.map((m) => m.id)).toEqual(['b']);
+  });
+
+  test('an entry of an Anthropic list that is no object is left out, not the list', async () => {
+    const models = await listModels(
+      { kind: 'anthropic', name: 'a', apiKey: 'k' },
+      fakeFetch((url) =>
+        url.hostname === 'api.anthropic.com'
+          ? { body: { data: [null, { id: 'claude-c', display_name: 'C' }], has_more: false } }
+          : undefined,
+      ),
+    );
+    expect(models.map((m) => m.id)).toEqual(['claude-c']);
+  });
+
+  test('an entry of a list of language models that is no object is left out, not the list', async () => {
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://example.test/v1' },
+      fakeFetch((url) => {
+        if (url.pathname === '/v1/language-models')
+          return {
+            body: {
+              models: [
+                null,
+                { id: 'grok', prompt_text_token_price: 20000, completion_text_token_price: 60000 },
+              ],
+            },
+          };
+        if (url.pathname === '/v1/models') return { body: { data: [{ id: 'grok' }] } };
+        return undefined;
+      }),
+    );
+    expect(models.map((m) => m.id)).toEqual(['grok']);
+  });
+
   // A rejected key or a server that does not answer was asked twice, once with ?detailed and once without: each check of a hanging server waited out two timeouts.
   test('a rejected key or no answer to the detailed list is not asked again without it', async () => {
     const asked: string[] = [];
