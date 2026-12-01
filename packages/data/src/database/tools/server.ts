@@ -44,6 +44,9 @@ const STOP_FAST_SECONDS = 60;
 // PostgreSQL itself kills children that ignore an immediate stop after 5 s
 // (SIGKILL_CHILDREN_AFTER_SECS), so a wait of 5 s was on the edge.
 const STOP_IMMEDIATE_SECONDS = 10;
+// pg_ctl itself gives up after a rung's wait; a pg_ctl that hangs before it gets there (a file
+// it cannot open, a child that does not end) is cut off this much later, as a failed rung.
+const PG_CTL_MARGIN_SECONDS = 5;
 // A read of the lock file can fail for a moment while the server rewrites it; one failure must
 // not decide that the server cannot be stopped in order.
 const LOCK_READ_ATTEMPTS = 5;
@@ -58,7 +61,8 @@ const STOP_RUNGS = [
 /** The longest a start or a stop waits by itself before it gives up and says why. */
 export const SERVER_PATIENCE_MS =
   START_SILENCE_MS +
-  (STOP_FAST_SECONDS + STOP_IMMEDIATE_SECONDS) * MS_PER_SECOND +
+  (STOP_FAST_SECONDS + STOP_IMMEDIATE_SECONDS + STOP_RUNGS.length * PG_CTL_MARGIN_SECONDS) *
+    MS_PER_SECOND +
   KILL_DEADLINE_MS;
 
 /** Whom the lock file names: this server, another one or none, or it could not be read. */
@@ -354,8 +358,9 @@ async function bringDown(programs: PostgresPrograms, server: RunningServer): Pro
       break;
     }
     const args = ['stop', '-D', server.clusterFolder, '-m', rung.mode, '-w', '-t'];
+    const limitMs = (rung.seconds + PG_CTL_MARGIN_SECONDS) * MS_PER_SECOND;
     try {
-      await runProgram(programs.pgCtl, [...args, String(rung.seconds)]);
+      await runProgram(programs.pgCtl, [...args, String(rung.seconds)], limitMs);
       await server.exited;
       return { ending: rung.ending, reason };
     } catch (error) {
