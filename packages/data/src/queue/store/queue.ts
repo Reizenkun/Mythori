@@ -1,5 +1,6 @@
 import type { Database } from '../../database/index.ts';
 import type { Clock, Queue, QueueStore } from '../types/queue.ts';
+import { claim, heartbeat } from './claim.ts';
 import { enqueue, requeue } from './enqueue.ts';
 
 /**
@@ -11,5 +12,7 @@ export function createQueue(db: Database, now: Clock = Date.now): Queue {
   return {
     enqueue: (job) => enqueue(store, job),
     requeue: (job) => requeue(store, job),
+    claim: (worker, filter, leaseMs) => claim(store, worker, filter, leaseMs),
+    heartbeat: (claimed, leaseMs) => heartbeat(store, claimed, leaseMs),
   };
 }

@@ -1,11 +1,14 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../../database/index.ts';
-import { jobs, workspaces } from '../../database/index.ts';
+import { jobAttempts, jobs, workspaces } from '../../database/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
 import { openTestDatabase } from '../../test-database/index.ts';
 import type { Job, NewJob } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
+
+/** A lease no test outlives unless it moves the clock past it. */
+export const LEASE_MS = 60_000;
 
 let opened: TestDatabase | undefined;
 
@@ -41,4 +44,9 @@ export async function jobRow(db: Database, id: number): Promise<Job> {
     throw new Error(`there is no job ${id}`);
   }
   return row;
+}
+
+/** Every attempt, the first started first. */
+export async function attemptRows(db: Database): Promise<(typeof jobAttempts.$inferSelect)[]> {
+  return await db.select().from(jobAttempts).orderBy(asc(jobAttempts.startedAt));
 }

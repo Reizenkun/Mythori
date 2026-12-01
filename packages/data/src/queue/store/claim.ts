@@ -1,0 +1,96 @@
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
+import { jobAttempts, jobs } from '../../database/index.ts';
+import type { Claimed, JobFilter, QueueStore } from '../types/queue.ts';
+
+/** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
+export function matching(filter: JobFilter): SQL | undefined {
+  const conditions: SQL[] = [];
+  if (filter.workspaceId !== undefined) {
+    conditions.push(eq(jobs.workspaceId, filter.workspaceId));
+  }
+  if (filter.projectId !== undefined) {
+    conditions.push(eq(jobs.projectId, filter.projectId));
+  }
+  const kinds = filter.kinds ?? [];
+  if (kinds.length > 0) {
+    conditions.push(inArray(jobs.kind, kinds));
+  }
+  return and(...conditions);
+}
+
+/**
+ * A job waiting, or running with a lease that has run out: its worker died. The status is
+ * named in a list first so that the condition implies the predicate of the claim's partial
+ * index, and the index can serve it.
+ */
+function claimable(now: Date): SQL | undefined {
+  return and(
+    inArray(jobs.status, ['queued', 'running']),
+    or(eq(jobs.status, 'queued'), lt(jobs.leaseUntil, now)),
+  );
+}
+
+/**
+ * Takes the next job the filter names, by priority and then by age, for a new attempt of the
+ * worker. Null when there is none.
+ */
+export function claim(
+  store: QueueStore,
+  worker: string,
+  filter: JobFilter,
+  leaseMs: number,
+): Promise<Claimed | null> {
+  const now = new Date(store.now());
+  const leaseUntil = new Date(now.getTime() + leaseMs);
+  const attemptId = randomUUID();
+  return store.db.transaction(async (transaction) => {
+    // The row lock keeps two claimers off one job: without it eight claimers made 3,767 claims
+    // of 1,000 jobs. Skipping a locked row lets a claimer take the next job instead of waiting.
+    const next = transaction
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(claimable(now), matching(filter)))
+      .orderBy(asc(jobs.priority), asc(jobs.id))
+      .limit(1)
+      .for('update', { skipLocked: true });
+    const [job] = await transaction
+      .update(jobs)
+      .set({ status: 'running', attemptId, leaseUntil, attempts: sql`${jobs.attempts} + 1` })
+      .where(eq(jobs.id, sql`(${next})`))
+      .returning();
+    if (job === undefined) {
+      return null;
+    }
+    // The attempt of a worker that died ends here: it would read running for ever.
+    await transaction
+      .update(jobAttempts)
+      .set({ status: 'discarded', endedAt: now })
+      .where(and(eq(jobAttempts.jobId, job.id), eq(jobAttempts.status, 'running')));
+    await transaction
+      .insert(jobAttempts)
+      .values({ attemptId, jobId: job.id, worker, status: 'running', startedAt: now });
+    return { job, attemptId };
+  });
+}
+
+/** Moves the lease on; false when the attempt no longer owns the job. */
+export async function heartbeat(
+  store: QueueStore,
+  claimed: Claimed,
+  leaseMs: number,
+): Promise<boolean> {
+  const leaseUntil = new Date(store.now() + leaseMs);
+  const beaten = await store.db
+    .update(jobs)
+    .set({ leaseUntil })
+    .where(
+      and(
+        eq(jobs.id, claimed.job.id),
+        eq(jobs.attemptId, claimed.attemptId),
+        eq(jobs.status, 'running'),
+      ),
+    )
+    .returning({ id: jobs.id });
+  return beaten.length === 1;
+}

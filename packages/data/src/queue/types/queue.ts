@@ -24,6 +24,22 @@ export interface NewJob {
   basis?: JobBasis;
 }
 
+/** Which jobs a claim may take: every field given narrows them; an empty list of kinds does not. */
+export interface JobFilter {
+  workspaceId?: string;
+  projectId?: string;
+  kinds?: readonly string[];
+}
+
+/**
+ * A job taken by one attempt. The attempt owns the job while the job's attemptId is this one and
+ * it is running.
+ */
+export interface Claimed {
+  job: Job;
+  attemptId: string;
+}
+
 /** What every store function of the queue works with. */
 export interface QueueStore {
   db: Database;
@@ -41,4 +57,11 @@ export interface Queue {
    * with the basis given. Returns the job's id.
    */
   requeue(job: NewJob): Promise<number>;
+  /**
+   * Takes the next job the filter names for a new attempt of the worker: a queued one, or a
+   * running one whose lease has run out. Null when there is none.
+   */
+  claim(worker: string, filter: JobFilter, leaseMs: number): Promise<Claimed | null>;
+  /** Moves the lease on; false when the attempt no longer owns the job. */
+  heartbeat(claimed: Claimed, leaseMs: number): Promise<boolean>;
 }
