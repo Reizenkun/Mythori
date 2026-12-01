@@ -4,7 +4,7 @@ import {
 } from '@mythori/shared/schemas/translation.ts';
 
 // The lines of a chunk's answer that the strict reader gave up on
-// (llm/classify-error.ts: one lost comma and the whole answer is not JSON).
+// (classify-error.ts: one lost comma and the whole answer is not JSON).
 // glm-5.3 answered a 40-line chunk so about one time in nine (24 of 209 first
 // answers, 2026-11-11), and the whole request was sent and paid for again.
 // Five such answers kept whole all held every line of their translation: what

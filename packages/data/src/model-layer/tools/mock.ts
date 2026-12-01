@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import type { ScriptedReply } from '../types/mock.ts';
 
-// Offline models for tests and the packaging spike.
+// Offline models for tests.
 
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },

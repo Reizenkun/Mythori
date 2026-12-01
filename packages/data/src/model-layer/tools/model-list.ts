@@ -475,7 +475,7 @@ function modelsOf(provider: ProviderConfig, fetchImpl: Fetch): Promise<ModelInfo
  * a model reasons, from a list that names no effort; 5: prices per token or
  * per million by the list's own unit, not the kind of provider; 6: a negative
  * price is none; 7: how a Claude model thinks). A list stored by an
- * older reader is fetched again by itself (api/settings/providers.ts): the
+ * older reader is fetched again by itself: the
  * user's services were last listed days before the app could read which
  * models take images, and showed none of it.
  */

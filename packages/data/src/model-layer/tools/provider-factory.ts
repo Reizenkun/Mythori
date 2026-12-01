@@ -129,7 +129,7 @@ export function withoutOption<T extends ProviderOptions | undefined>(
  *
  * `budget`, in tokens, is for a model that thinks on a budget (Claude 4.5
  * and older, Gemini 2.5): what the cost estimate counts the level to think a
- * line (THINKING_TOKENS in assistant/estimate.ts: 10, 40, 120, 300) over the
+ * line (10, 40, 120, 300 tokens) over the
  * 40 lines of a translation chunk, so the estimate never counts less than
  * such a model may think; minimal rises to 1024, the least Anthropic takes.
  * The budget counts against the output limit on both APIs, so the request's
