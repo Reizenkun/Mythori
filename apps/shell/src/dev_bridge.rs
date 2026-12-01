@@ -32,6 +32,7 @@ mod tests {
     const SWITCHING_PROTOCOLS: u16 = 101;
     const FORBIDDEN: u16 = 403;
     const STATUS_LINE_BYTES: usize = 64;
+    const LINE_END: &[u8] = b"\r\n";
     // A browser adds one of these to every WebSocket handshake and a page cannot remove it; the
     // bridge's own client sends none.
     const BROWSER_HEADERS: [&str; 5] = [
@@ -68,9 +69,38 @@ mod tests {
         request.push_str("\r\n");
         stream.write_all(request.as_bytes())?;
 
-        let mut answer = [0u8; STATUS_LINE_BYTES];
-        let read = stream.read(&mut answer)?;
-        let text = String::from_utf8_lossy(&answer[..read]);
+        read_status(&mut stream)
+    }
+
+    // A read may return only part of the answer, so the reader goes on until the line ends.
+    fn read_status(answer: &mut impl Read) -> std::io::Result<u16> {
+        let mut line = Vec::with_capacity(STATUS_LINE_BYTES);
+        let mut piece = [0u8; STATUS_LINE_BYTES];
+        loop {
+            let line_end = line
+                .windows(LINE_END.len())
+                .position(|bytes| bytes == LINE_END);
+            if let Some(end) = line_end {
+                return parse_status_line(&line[..end]);
+            }
+            let room = STATUS_LINE_BYTES - line.len();
+            if room == 0 {
+                let text = String::from_utf8_lossy(&line);
+                let message = format!("no status line within {STATUS_LINE_BYTES} bytes: {text:?}");
+                return Err(std::io::Error::other(message));
+            }
+            let read = answer.read(&mut piece[..room])?;
+            if read == 0 {
+                let text = String::from_utf8_lossy(&line);
+                let message = format!("no status line before the answer ended: {text:?}");
+                return Err(std::io::Error::other(message));
+            }
+            line.extend_from_slice(&piece[..read]);
+        }
+    }
+
+    fn parse_status_line(line: &[u8]) -> std::io::Result<u16> {
+        let text = String::from_utf8_lossy(line);
         text.split(' ')
             .nth(1)
             .and_then(|code| code.parse().ok())
@@ -105,5 +135,38 @@ mod tests {
                 .unwrap_or_else(|error| panic!("no answer to `{header}`: {error}"));
             assert_eq!(status, FORBIDDEN, "{header}");
         }
+    }
+
+    // Gives its bytes one piece per read, as a socket may.
+    struct PiecesReader {
+        pieces: Vec<&'static [u8]>,
+    }
+
+    impl Read for PiecesReader {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if self.pieces.is_empty() {
+                return Ok(0);
+            }
+            let piece = self.pieces.remove(0);
+            buffer[..piece.len()].copy_from_slice(piece);
+            Ok(piece.len())
+        }
+    }
+
+    #[test]
+    fn a_status_line_split_over_two_reads_is_read_whole() {
+        let mut answer = PiecesReader {
+            pieces: vec![b"HTTP/1.1 40", b"3 Forbidden\r\n"],
+        };
+        assert_eq!(read_status(&mut answer).expect("a status"), FORBIDDEN);
+    }
+
+    #[test]
+    fn an_answer_that_ends_inside_the_status_line_is_an_error() {
+        let mut answer = PiecesReader {
+            pieces: vec![b"HTTP/1.1 40"],
+        };
+        let error = read_status(&mut answer).expect_err("an answer without a line end");
+        assert!(error.to_string().contains("no status line"), "{error}");
     }
 }
