@@ -133,13 +133,64 @@ test.each(effortRows)(
   },
 );
 
-test('a model that always thinks still gets the least effort it takes, and a model on a budget its budget', () => {
-  const alwaysThinks = (efforts: string[]) =>
-    thinkingOf(efforts, { adaptive: true, disabled: false });
+const alwaysThinks = (efforts: string[]) =>
+  thinkingOf(efforts, { adaptive: true, disabled: false });
+
+test('a model that always thinks gets the least effort it takes, or its thinking alone when its list holds none, and a model on a budget its budget', () => {
   expect(sentFor(alwaysThinks(['medium', 'high']), 'none')).toStrictEqual({ effort: 'medium' });
-  expect(sentFor(alwaysThinks([]), 'none')).toStrictEqual({ effort: 'low' });
+  expect(sentFor(alwaysThinks([]), 'none')).toStrictEqual({ thinking: { type: 'adaptive' } });
   const onBudget = thinkingOf(['high'], { adaptive: false, disabled: true });
   expect(sentFor(onBudget, 'low')).toStrictEqual({
     thinking: { type: 'enabled', budgetTokens: 1600 },
   });
+});
+
+test.each([
+  [
+    'an adaptive model whose list holds only levels above high',
+    alwaysThinks(['xhigh', 'max']),
+    { thinking: { type: 'adaptive' } },
+  ],
+  [
+    'a model that cannot stop thinking, on a budget, with no effort listed',
+    thinkingOf([], { adaptive: false, disabled: false }),
+    {},
+  ],
+])('at none, %s is sent no effort', (_, thinking, expected) => {
+  expect(sentFor(thinking, 'none')).toStrictEqual(expected);
+});
+
+// A model sent adaptive thinking without an effort thinks at its own default,
+// and its output limit grew by nothing for it.
+const asked = (efforts: string[], reasoning: (typeof LEVELS)[number]) =>
+  providerOptionsFor({ kind: 'anthropic' }, 'claude-haiku-5-5', {
+    reasoning,
+    thinking: adaptiveOf(efforts),
+  });
+
+test.each([
+  [
+    'adaptive thinking alone',
+    () => thinkingRoom({ anthropic: { thinking: { type: 'adaptive' } } }),
+  ],
+  ['a model whose list is empty, asked medium', () => thinkingRoom(asked([], 'medium'))],
+  [
+    'a model whose list holds only levels above high, asked high',
+    () => thinkingRoom(asked(['xhigh', 'max'], 'high')),
+  ],
+  [
+    'a model that always thinks and lists no effort, at none',
+    () => thinkingRoom({ anthropic: sentFor(alwaysThinks([]), 'none') ?? {} }),
+  ],
+])('%s gets the room of the highest level the program sends', (_, room) => {
+  expect(room()).toBe(12_000);
+});
+
+test.each([
+  ['an effort', { anthropic: { thinking: { type: 'adaptive' }, effort: 'medium' } }, 4800],
+  // The SDK adds a budget to the limit itself.
+  ['a budget', { anthropic: { thinking: { type: 'enabled', budgetTokens: 4800 } } }, 0],
+  ['thinking off', { anthropic: { thinking: { type: 'disabled' } } }, 0],
+])('%s keeps its room', (_, options, room) => {
+  expect(thinkingRoom(options)).toBe(room);
 });
