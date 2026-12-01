@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { linesRead } from '../../../tools/answer/lines.ts';
+import { linesRead } from '../../tools/answer-lines.ts';
 
 // glm-5.3 answered a 40-line chunk with JSON that could not be read about one
 // time in nine (24 of 209 first answers, 2026-11-11), and the whole request was
