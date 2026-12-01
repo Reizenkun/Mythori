@@ -248,11 +248,11 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
     killIfHeld(root);
     throw error;
   }
-  const wasHeld = killIfHeld(root);
+  const hasKilledRoot = killIfHeld(root);
   // Held after the reading means held during it, so a row with its id was the root's; a root
   // no longer held may have given its id to another process, whose row is not taken.
-  const rootRow = wasHeld ? rows.find((row) => row.id === root.processId) : undefined;
-  if (wasHeld) {
+  const rootRow = hasKilledRoot ? rows.find((row) => row.id === root.processId) : undefined;
+  if (hasKilledRoot) {
     await waitUntilExitSeen(root, deadline);
   }
   // No row: the root ended by itself before or during the reading.
@@ -284,8 +284,12 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
  * their children as long as the parent is still in the table at the reading.
  *
  * It signals a process by the root's id only in the same turn in which root.isRunning() said
- * yes. It resolves only when root.isRunning() is false and a reading of the process table found
- * no process of the tree; it rejects when the deadline passes first or the table cannot be read.
+ * yes, and resolves only when root.isRunning() is false. On Windows it resolves only after a
+ * reading of the process table found no process of the tree. Elsewhere, for a running root, it
+ * resolves only after every process listed under the root in /proc is gone; a root that is not
+ * running is left at once with nothing read, since its children are no longer listed under it.
+ * It rejects when the deadline passes first, or on Windows when the table cannot be read, after
+ * it has killed a running root.
  */
 export async function killTree(root: TreeRoot): Promise<void> {
   const deadline = Date.now() + KILL_DEADLINE_MS;

@@ -34,7 +34,7 @@ const SLEEP_SCRIPT = 'setTimeout(() => {}, 20000)';
 const ROOT_END_LIMIT_MS = 5_000;
 const ROOT_END_POLL_MS = 10;
 
-const tableRead = vi.hoisted(() => ({ failNext: false }));
+const tableRead = vi.hoisted(() => ({ shouldFailNext: false }));
 
 // Lets a test make the next reading of the process table fail, as a PowerShell that does not
 // start in time would.
@@ -44,8 +44,8 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
     ...actual,
     runProgram: async (...args: Parameters<typeof actual.runProgram>): Promise<string> => {
       const isTableRead = args[0].endsWith('powershell.exe');
-      if (tableRead.failNext && isTableRead) {
-        tableRead.failNext = false;
+      if (tableRead.shouldFailNext && isTableRead) {
+        tableRead.shouldFailNext = false;
         throw new Error('powershell.exe did not answer in time, on purpose');
       }
       return actual.runProgram(...args);
@@ -370,7 +370,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         windowsHide: true,
       });
       try {
-        tableRead.failNext = true;
+        tableRead.shouldFailNext = true;
         const killing = killTree(rootOf(sleeper, spawnedAtMs));
         await expect(killing).rejects.toThrow('the process table could not be read');
         const limit = Date.now() + ROOT_END_LIMIT_MS;
@@ -379,7 +379,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         }
         expect(hasEnded(sleeper), 'the root has ended').toBe(true);
       } finally {
-        tableRead.failNext = false;
+        tableRead.shouldFailNext = false;
         if (!hasEnded(sleeper)) {
           sleeper.kill('SIGKILL');
         }
