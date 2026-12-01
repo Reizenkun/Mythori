@@ -329,26 +329,56 @@ describe('startServerOnFreePort', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
 // A standby prints every 5 s, so the limit stays under that to meet its silence.
 const STANDBY_SILENCE_MS = 2_000;
 
+/** A cluster of its own whose server runs as a standby that takes no connections: never ready. */
+async function standbyClusterFolder(): Promise<string> {
+  const places = databasePlaces(await temporaryDataFolder());
+  await createCluster(programs, places);
+  await appendFile(join(places.clusterFolder, 'postgresql.conf'), '\nhot_standby = off\n');
+  await writeFile(join(places.clusterFolder, 'standby.signal'), '');
+  return places.clusterFolder;
+}
+
+async function startWithShortSilence(folder: string): Promise<RunningServer> {
+  const port = await findFreePort();
+  const setup = { programs, clusterFolder: folder, onLog: () => {} };
+  return startServer({ ...setup, port, startSilenceMs: STANDBY_SILENCE_MS });
+}
+
 describe('a start that stays silent', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('a server that is never ready and prints nothing is stopped, and the start says why', async () => {
-    const places = databasePlaces(await temporaryDataFolder());
-    await createCluster(programs, places);
-    // A standby that takes no connections runs, and never becomes ready.
-    await appendFile(join(places.clusterFolder, 'postgresql.conf'), '\nhot_standby = off\n');
-    await writeFile(join(places.clusterFolder, 'standby.signal'), '');
-
+    const folder = await standbyClusterFolder();
     const startedAt = performance.now();
-    const startup = startServer({
-      programs,
-      clusterFolder: places.clusterFolder,
-      port: await findFreePort(),
-      onLog: () => {},
-      startSilenceMs: STANDBY_SILENCE_MS,
-    });
+    const startup = startWithShortSilence(folder);
     await expect(startup).rejects.toThrow(/^postgres was not ready and printed nothing for 2 s/);
     expect(performance.now() - startedAt).toBeGreaterThanOrEqual(STANDBY_SILENCE_MS);
     await expect(startup).rejects.toThrow('entering standby mode');
-    expect(await readPostmasterFile(places.clusterFolder)).toBeNull();
+    expect(await readPostmasterFile(folder)).toBeNull();
+  });
+
+  test('a read error of the lock file that a later read put right is not named', async () => {
+    const folder = await standbyClusterFolder();
+    postmasterRead.pause = failingReads((read) => read === 1);
+    let startup: Promise<RunningServer>;
+    try {
+      startup = startWithShortSilence(folder);
+      await expect(startup).rejects.toThrow('printed nothing for 2 s');
+    } finally {
+      postmasterRead.pause = null;
+    }
+    await expect(startup).rejects.not.toThrow('the last read of its lock file failed');
+  });
+
+  test('a lock file that no read gets through is named, and the server is killed', async () => {
+    postmasterRead.pause = failingReads(() => true);
+    let startup: Promise<RunningServer>;
+    try {
+      startup = startWithShortSilence(clusterFolder);
+      await expect(startup).rejects.toThrow('the last read of its lock file failed: EBUSY');
+    } finally {
+      postmasterRead.pause = null;
+    }
+    await expect(startup).rejects.toThrow('could not be read: EBUSY');
+    await expect(startup).rejects.toThrow('was killed');
   });
 });
 

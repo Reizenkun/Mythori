@@ -238,6 +238,9 @@ async function waitUntilReady(start: ServerStart, server: ServerProcess): Promis
     let file: PostmasterFile | null = null;
     try {
       file = await readPostmasterFile(start.clusterFolder);
+      // A read that got through puts right the one that failed before; only a failure that
+      // lasts says something about the start.
+      lastReadError = null;
     } catch (error) {
       // The server may be rewriting the file at this moment; measured, 92 reads during starts
       // met no such error. It is kept for the error of a start that gives up.
