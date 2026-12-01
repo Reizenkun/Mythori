@@ -4,3 +4,10 @@ export interface PostgresPrograms {
   postgres: string;
   pgCtl: string;
 }
+
+/** Where the database keeps its things inside the data folder. */
+export interface DatabasePlaces {
+  clusterFolder: string;
+  unfinishedClusterFolder: string;
+  passwordFile: string;
+}
