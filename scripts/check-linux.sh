@@ -12,6 +12,15 @@ readonly NODE_BIN=$NODE_ROOT/node-v$NODE_VERSION-linux-x64/bin
 # The same major version as the PostgreSQL the program carries on Windows.
 readonly POSTGRES_MAJOR=18
 readonly POSTGRES_BIN=/usr/lib/postgresql/$POSTGRES_MAJOR/bin
+readonly INSTALL_UNIT=mythori-check-install.service
+readonly INSTALL_STEP_SECONDS=600
+readonly INSTALL_STOP_SECONDS=10
+readonly PGDG_SOURCE=/etc/apt/sources.list.d/pgdg.sources
+readonly PGDG_SETUP=/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+readonly CLUSTER_CONFIG=/etc/postgresql-common/createcluster.conf
+readonly CLUSTER_SETTING='create_main_cluster = false'
+readonly CLUSTER_DROP_IN=/etc/postgresql-common/createcluster.d/mythori-check.conf
+readonly APT_OPTIONS=(-y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 readonly REAL_HOME=$HOME
 readonly WORK=$REAL_HOME/mythori-check
 readonly SCOPE=mythori-check.scope
@@ -24,6 +33,7 @@ readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @m
 start_time=''
 home_names_before=''
 steps_pid=''
+distribution_changes=()
 
 fail() {
   local code=$1
@@ -98,39 +108,139 @@ ensure_node() {
   echo "check-linux: node $(node --version)"
 }
 
-# Only the programs: the tests start their own server, so no cluster is made and no
-# service runs.
-install_postgres() {
-  local clusters
-  local cluster_config=/etc/postgresql-common/createcluster.conf
-  local pgdg_setup=/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
-  echo "check-linux: installing PostgreSQL $POSTGRES_MAJOR from apt.postgresql.org"
-  sudo -n apt-get update < /dev/null || fail 1 'sudo -n apt-get update failed'
-  sudo -n apt-get install -y --no-install-recommends postgresql-common < /dev/null ||
-    fail 1 'sudo -n apt-get install postgresql-common failed'
-  sudo -n sh -c "echo 'create_main_cluster = false' >> $cluster_config" < /dev/null ||
-    fail 1 "sudo -n sh failed: could not append create_main_cluster = false to $cluster_config"
-  sudo -n "$pgdg_setup" -y < /dev/null || fail 1 "sudo -n $pgdg_setup -y failed"
-  sudo -n apt-get install -y --no-install-recommends "postgresql-$POSTGRES_MAJOR" < /dev/null ||
-    fail 1 "sudo -n apt-get install postgresql-$POSTGRES_MAJOR failed"
-  clusters=$(pg_lsclusters -h < /dev/null) || fail 1 'pg_lsclusters -h failed'
-  if [[ -n $clusters ]]; then
-    print_each 'a cluster was created' "$clusters"
-    fail 1 'the install created a cluster; remove it with: sudo pg_dropcluster --stop <version> <name>'
+install_unit_state() {
+  systemctl is-active "$INSTALL_UNIT" 2>&1
+}
+
+# Every root step runs as a service unit: it has no terminal, so no package can ask a
+# question and wait for the answer, and systemd stops the step at its deadline.
+run_as_root() {
+  local status=0
+  local state
+  echo "check-linux: as root: $*"
+  sudo -n systemd-run --wait --pipe --collect --expand-environment=no \
+    --unit="$INSTALL_UNIT" \
+    -p RuntimeMaxSec="$INSTALL_STEP_SECONDS" -p TimeoutStopSec="$INSTALL_STOP_SECONDS" \
+    -E DEBIAN_FRONTEND=noninteractive -E UCF_FORCE_CONFFOLD=1 \
+    -- "$@" < /dev/null || status=$?
+  state=$(install_unit_state) || true
+  if [[ $state != inactive ]]; then
+    fail 1 "the install step $INSTALL_UNIT did not end; systemctl said: $state"
   fi
+  if [[ $status -ne 0 ]]; then
+    fail 1 "FAILED as root: $* (exit $status; a step is stopped after $INSTALL_STEP_SECONDS seconds)"
+  fi
+}
+
+# Empty when dpkg does not know the package.
+package_status() {
+  dpkg-query -W -f='${Status}' "$1" 2> /dev/null || true
+}
+
+installed_packages() {
+  dpkg-query -W -f='${Package} ${Version} ${db:Status-Abbrev}\n' | LC_ALL=C sort
+}
+
+is_cluster_drop_in_written() {
+  [[ -f $CLUSTER_DROP_IN && $(< "$CLUSTER_DROP_IN") == "$CLUSTER_SETTING" ]]
+}
+
+is_postgres_installed() {
+  local package program
+  for package in postgresql-common "postgresql-$POSTGRES_MAJOR"; do
+    if [[ $(package_status "$package") != 'install ok installed' ]]; then
+      return 1
+    fi
+  done
+  for program in initdb postgres pg_ctl; do
+    if [[ ! -x $POSTGRES_BIN/$program ]]; then
+      return 1
+    fi
+  done
+  if ! is_cluster_drop_in_written; then
+    return 1
+  fi
+  [[ $(systemctl is-enabled postgresql.service 2>&1) == disabled ]]
+}
+
+# The drop-in keeps the packages from making a cluster: the tests start their own server.
+write_cluster_drop_in() {
+  local draft=$WORK/cluster-drop-in.conf
+  if is_cluster_drop_in_written; then
+    return
+  fi
+  echo "$CLUSTER_SETTING" > "$draft"
+  run_as_root install -D -m 0644 "$draft" "$CLUSTER_DROP_IN"
+  distribution_changes+=("wrote $CLUSTER_DROP_IN: $CLUSTER_SETTING")
+}
+
+# The first version of this install appended the setting to the package's own config
+# file; a locally edited config makes the package ask on every upgrade.
+undo_cluster_config_edit() {
+  local last_line line_count
+  if [[ ! -f $CLUSTER_CONFIG ]]; then
+    return
+  fi
+  last_line=$(tail -n 1 "$CLUSTER_CONFIG")
+  if [[ $last_line != "$CLUSTER_SETTING" ]]; then
+    return
+  fi
+  line_count=$(wc -l < "$CLUSTER_CONFIG")
+  run_as_root sed -i "${line_count}d" "$CLUSTER_CONFIG"
+  distribution_changes+=("removed the line '$CLUSTER_SETTING' from $CLUSTER_CONFIG")
+}
+
+add_pgdg_source() {
+  if [[ ! -x $PGDG_SETUP ]]; then
+    run_as_root apt-get update
+    run_as_root apt-get install "${APT_OPTIONS[@]}" postgresql-common
+  fi
+  if [[ -e $PGDG_SOURCE ]]; then
+    run_as_root apt-get update
+    return
+  fi
+  # The setup script runs apt-get update itself.
+  run_as_root "$PGDG_SETUP" -y
+  distribution_changes+=("added the apt source $PGDG_SOURCE")
+}
+
+# Only the programs, with no cluster and no service: the tests start their own server.
+# Each step is skipped when its result is already there, so a run finishes an install
+# that an earlier run left half done.
+install_postgres() {
+  local packages_before packages_after new_packages
+  echo "check-linux: installing PostgreSQL $POSTGRES_MAJOR from apt.postgresql.org"
+  packages_before=$(installed_packages) || fail 1 'dpkg-query could not list the installed packages'
+  write_cluster_drop_in
+  undo_cluster_config_edit
+  run_as_root dpkg --force-confdef --force-confold --configure -a
+  add_pgdg_source
+  run_as_root apt-get install "${APT_OPTIONS[@]}" "postgresql-$POSTGRES_MAJOR"
+  run_as_root systemctl disable --now postgresql.service
+  distribution_changes+=('disabled and stopped postgresql.service')
+  packages_after=$(installed_packages) || fail 1 'dpkg-query could not list the installed packages'
+  new_packages=$(LC_ALL=C comm -13 <(echo "$packages_before") <(echo "$packages_after"))
+  print_each 'changed in the distribution' "$new_packages"
+  print_each 'changed in the distribution' "$(printf '%s\n' "${distribution_changes[@]}")"
   echo "check-linux: installed PostgreSQL $POSTGRES_MAJOR into $POSTGRES_BIN (it stays)"
 }
 
 ensure_postgres() {
-  local program
-  if [[ ! -x $POSTGRES_BIN/postgres ]]; then
+  local clusters
+  if ! is_postgres_installed; then
     install_postgres
   fi
-  for program in initdb postgres pg_ctl; do
-    if [[ ! -x $POSTGRES_BIN/$program ]]; then
-      fail 1 "$POSTGRES_BIN/$program is missing or not executable"
-    fi
-  done
+  if ! is_postgres_installed; then
+    fail 1 "PostgreSQL $POSTGRES_MAJOR is not installed as the check needs it:" \
+      "postgresql-common is '$(package_status postgresql-common)'," \
+      "postgresql-$POSTGRES_MAJOR is '$(package_status "postgresql-$POSTGRES_MAJOR")'"
+  fi
+  # On every run: a failed install that left a cluster would look installed on the next.
+  clusters=$(pg_lsclusters -h < /dev/null) || fail 1 'pg_lsclusters -h failed'
+  if [[ -n $clusters ]]; then
+    print_each 'a cluster exists' "$clusters"
+    fail 1 'the check needs no cluster; remove it with: sudo pg_dropcluster --stop <version> <name>'
+  fi
   export PATH="$POSTGRES_BIN:$PATH"
   echo "check-linux: $(postgres --version)"
 }
@@ -220,18 +330,22 @@ prove_folder_removed() {
 
 prove_no_processes() {
   local killed=$1
-  local state
+  local state unit_state
   state=$(scope_state)
-  if [[ $state == inactive && -z $killed ]]; then
+  unit_state=$(install_unit_state)
+  if [[ $state == inactive && $unit_state == inactive && -z $killed ]]; then
     echo 'check-linux: processes left by the run: none'
     return 0
   fi
-  if [[ $state == inactive ]]; then
+  if [[ $state == inactive && $unit_state == inactive ]]; then
     print_each 'processes left by the run' "$killed"
     return 1
   fi
-  echo "check-linux: processes left by the run: not proven (systemctl said: $state)"
-  print_each 'processes still running after the kill' "$(scope_processes "$(scope_cgroup)")"
+  echo "check-linux: processes left by the run: not proven" \
+    "(systemctl said: $state for $SCOPE, $unit_state for $INSTALL_UNIT)"
+  if [[ $state != inactive ]]; then
+    print_each 'processes still running after the kill' "$(scope_processes "$(scope_cgroup)")"
+  fi
   return 1
 }
 
@@ -277,6 +391,14 @@ clean_up() {
     found=$(scope_processes "$cgroup")
     print_each 'stopping a process left by the run' "$found"
     stop_scope "$cgroup"
+  fi
+  if [[ $(install_unit_state) != inactive ]]; then
+    echo "check-linux: stopping the install step $INSTALL_UNIT"
+    sudo -n systemctl stop "$INSTALL_UNIT" < /dev/null
+    if [[ -n $found ]]; then
+      found+=$'\n'
+    fi
+    found+="the install step $INSTALL_UNIT"
   fi
   rm -rf "$WORK"
   prove_folder_removed || is_clean=no
