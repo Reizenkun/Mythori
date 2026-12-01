@@ -2,8 +2,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, test } from 'vitest';
 import { isProcessAlive } from '../tools/process-alive.ts';
 import { exitCode } from './program-output.ts';
-import { startTree, TREE_TEST_TIMEOUT_MS } from './start-tree.ts';
-import { stopStartedPrograms } from './started-programs.ts';
+import { startTree, TREE_PROGRAM, TREE_TEST_TIMEOUT_MS } from './start-tree.ts';
+import { startForTest, stopStartedPrograms } from './started-programs.ts';
 
 const TREE_LEVELS = 3;
 // Long enough for an end of the root to reach its descendants, if it reached them at all.
@@ -12,6 +12,11 @@ const AFTER_ROOT_ENDED_MS = 300;
 afterEach(stopStartedPrograms);
 
 describe('the tree program', () => {
+  test('ends with code 1 when its number of levels is not a whole number', async () => {
+    const program = await startForTest(process.execPath, [TREE_PROGRAM, 'x']);
+    expect(await exitCode(program.child)).toBe(1);
+  });
+
   test(
     'reports the ids of its three processes from the root down, all alive',
     async () => {

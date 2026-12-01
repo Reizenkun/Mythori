@@ -23,6 +23,8 @@ export function startProgram(program: string, args: readonly string[]): Promise<
     }
     child.once('error', fail);
     child.once('spawn', () => {
+      // An error after the start is the caller's: a listener left here would swallow it.
+      child.off('error', fail);
       // Node knows the process id by the time it reports the start.
       resolve({ processId: child.pid as number, child });
     });

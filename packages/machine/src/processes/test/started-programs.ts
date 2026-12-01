@@ -19,9 +19,16 @@ export function startIdleProgram(): Promise<StartedProgram> {
   return startForTest(process.execPath, ['-e', 'setTimeout(() => {}, 30_000)']);
 }
 
-/** For afterEach: stops every program the test started, with every process it started. */
+/**
+ * For afterEach: stops every program the test started, with every process it started. A stop
+ * that fails does not keep the others from running; the first failure is thrown after all.
+ */
 export async function stopStartedPrograms(): Promise<void> {
-  for (const program of startedPrograms.splice(0)) {
-    await stopTree(program);
+  const programs = startedPrograms.splice(0);
+  const stops = await Promise.allSettled(programs.map((program) => stopTree(program)));
+  for (const stop of stops) {
+    if (stop.status === 'rejected') {
+      throw stop.reason;
+    }
   }
 }

@@ -8,6 +8,13 @@ import { firstLine } from './program-output.ts';
 const LIFETIME_MS = 30_000;
 
 const levels = Number(process.argv[2]);
+// Any other value would never reach the last level, and each level would start the next
+// without end.
+const isWholeLevelCount = Number.isInteger(levels) && levels >= 1;
+if (!isWholeLevelCount) {
+  console.error(`the number of levels must be a whole number of 1 or more: ${process.argv[2]}`);
+  process.exit(1);
+}
 setTimeout(() => {
   process.exit(0);
 }, LIFETIME_MS);

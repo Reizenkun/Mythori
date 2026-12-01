@@ -23,6 +23,9 @@ function runTaskkill(processId: number): Promise<number | null> {
     const child = spawn(taskkill, ['/T', '/F', '/PID', String(processId)], {
       stdio: 'ignore',
       windowsHide: true,
+      // Every stop of the program waits on this one, so a taskkill that never ends must not
+      // hold them all.
+      timeout: STOP_DEADLINE_MS,
     });
     child.once('error', (error) => {
       reject(new Error(`could not start taskkill: ${error.message}`, { cause: error }));

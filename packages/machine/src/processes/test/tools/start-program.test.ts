@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { startProgram } from '../../tools/start-program.ts';
 import { exitCode, firstLine } from '../program-output.ts';
-import { startForTest, stopStartedPrograms } from '../started-programs.ts';
+import { startForTest, startIdleProgram, stopStartedPrograms } from '../started-programs.ts';
 
 afterEach(stopStartedPrograms);
 
@@ -21,5 +21,10 @@ describe('startProgram', () => {
 
   test('rejects an argument the system cannot pass', async () => {
     await expect(startProgram(process.execPath, ['a\0b'])).rejects.toThrow('could not start');
+  });
+
+  test('leaves the errors that come after the start to the caller', async () => {
+    const program = await startIdleProgram();
+    expect(program.child.listenerCount('error')).toBe(0);
   });
 });

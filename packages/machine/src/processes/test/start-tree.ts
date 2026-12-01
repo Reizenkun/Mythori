@@ -7,7 +7,7 @@ import { startForTest } from './started-programs.ts';
 // vitest's default of 5 s leaves no margin.
 export const TREE_TEST_TIMEOUT_MS = 30_000;
 
-const TREE_PROGRAM = fileURLToPath(new URL('./tree-program.ts', import.meta.url));
+export const TREE_PROGRAM = fileURLToPath(new URL('./tree-program.ts', import.meta.url));
 
 /** Starts a tree of processes, each the parent of the next; the ids run from the root down. */
 export async function startTree(
