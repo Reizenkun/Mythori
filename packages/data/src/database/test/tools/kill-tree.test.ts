@@ -1,11 +1,11 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
-import { descendantsIn, isProcessAlive, killTree } from '../../tools/kill-tree.ts';
+import { descendantsIn, killTree, readProcessTable } from '../../tools/kill-tree.ts';
 import type { ProcessRow } from '../../types/database.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
@@ -17,6 +17,11 @@ const START_CHILDREN = fileURLToPath(new URL('../fixtures/start-children.ts', im
 const ROUNDS = 5;
 const CHILDREN_BEFORE_KILL = 20;
 const IDS_POLL_MS = 10;
+// Six digits, put into a child's command line, so its survival is told by who started it.
+const MARK_FROM = 100_000;
+const MARK_TO = 1_000_000;
+// Above any process id either system hands out.
+const NO_SUCH_PROCESS = 2_147_483_644;
 
 async function recordedIds(file: string): Promise<number[]> {
   let text: string;
@@ -58,13 +63,51 @@ async function waitForChildren(file: string, parent: ChildProcess): Promise<void
   }
 }
 
-/** Ends a child this test found alive a moment ago: it lives 20 s, so the id is still its own. */
-function endSurvivor(processId: number): void {
-  try {
-    process.kill(processId, 'SIGKILL');
-  } catch {
-    // It ended by itself meanwhile.
+/** The children of a round's root still in the table: started by it, at or after the round's start. */
+async function survivorsOnWindows(rootId: number, startedAtMs: number): Promise<number[]> {
+  const rows = await readProcessTable();
+  const survivors: number[] = [];
+  for (const row of rows) {
+    if (row.parent === rootId && row.createdMs >= startedAtMs) {
+      survivors.push(row.id);
+    }
   }
+  return survivors;
+}
+
+/** The recorded children still running with the round's mark in their command line. */
+async function survivorsElsewhere(ids: readonly number[], mark: string): Promise<number[]> {
+  const survivors: number[] = [];
+  for (const id of ids) {
+    let commandLine: string;
+    try {
+      commandLine = await readFile(`/proc/${id}/cmdline`, 'utf8');
+    } catch (error) {
+      const isGone = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      if (isGone) {
+        continue;
+      }
+      throw error;
+    }
+    if (commandLine.includes(mark)) {
+      survivors.push(id);
+    }
+  }
+  return survivors;
+}
+
+async function survivorsOf(round: KillRound): Promise<number[]> {
+  if (process.platform === 'win32') {
+    return survivorsOnWindows(round.rootId, round.startedAtMs);
+  }
+  return survivorsElsewhere(await recordedIds(round.file), round.mark);
+}
+
+interface KillRound {
+  rootId: number;
+  startedAtMs: number;
+  file: string;
+  mark: string;
 }
 
 afterEach(removeTemporaryDataFolders);
@@ -141,8 +184,9 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     try {
       for (let round = 0; round < ROUNDS; round++) {
         const file = join(folder, `children-${round}`);
+        const mark = String(randomInt(MARK_FROM, MARK_TO));
         const startedAtMs = Date.now();
-        const parent = spawn(process.execPath, [START_CHILDREN, file], {
+        const parent = spawn(process.execPath, [START_CHILDREN, file, mark], {
           stdio: 'ignore',
           windowsHide: true,
         });
@@ -152,34 +196,22 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
           throw new Error('the process that starts children did not start');
         }
         await killTree(parent.pid, startedAtMs);
-        const ids = await recordedIds(file);
-        children += ids.length;
-        survivors.push(...ids.filter((id) => isProcessAlive(id)));
+        children += (await recordedIds(file)).length;
+        survivors.push(...(await survivorsOf({ rootId: parent.pid, startedAtMs, file, mark })));
       }
     } finally {
+      // A root still alive is ended through Node's own handle; its children end by themselves
+      // after 20 s, and nothing is killed by an id that may be another process's by now.
       for (const parent of parents) {
         if (!hasEnded(parent)) {
           parent.kill('SIGKILL');
         }
       }
-      for (const id of survivors) {
-        endSurvivor(id);
-      }
     }
     expect(survivors, `${survivors.length} of ${children} children survived`).toEqual([]);
   });
 
-  test('takes a process that has already ended as killed', async () => {
-    const startedAtMs = Date.now();
-    const ended = spawn(process.execPath, ['-e', 'process.exit(0)'], {
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    await once(ended, 'exit');
-    const endedId = ended.pid;
-    if (endedId === undefined) {
-      throw new Error('the process did not start');
-    }
-    await expect(killTree(endedId, startedAtMs)).resolves.toBeUndefined();
+  test('takes an id that names no process as killed', async () => {
+    await expect(killTree(NO_SUCH_PROCESS, Date.now())).resolves.toBeUndefined();
   });
 });
