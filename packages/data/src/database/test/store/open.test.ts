@@ -17,6 +17,7 @@ import type {
   PostgresPrograms,
   RunningServer,
 } from '../../types/database.ts';
+import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   NON_LATIN_FOLDER_NAME,
@@ -207,7 +208,7 @@ describe('openLocalDatabase, as one story in one data folder', {
 });
 
 describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
-  let testServer: Awaited<ReturnType<typeof startTestServer>>;
+  let testServer: TestServer;
 
   beforeAll(async () => {
     testServer = await startTestServer();

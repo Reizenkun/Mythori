@@ -3,6 +3,7 @@ import { inspect } from 'node:util';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { connect, localPoolConfig } from '../../store/connect.ts';
+import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   NON_LATIN_FOLDER_NAME,
@@ -15,7 +16,7 @@ const LOG_POLL_MS = 20;
 const SECRET = 'sEcReT-Pa55-w0rd';
 const NOTHING_LISTENS_PORT = 1;
 
-let testServer: Awaited<ReturnType<typeof startTestServer>>;
+let testServer: TestServer;
 const pools: Pool[] = [];
 
 async function connectLocal(logs: string[] = [], password = testServer.password): Promise<Pool> {

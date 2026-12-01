@@ -11,6 +11,7 @@ import {
   MIGRATIONS_LOCK_KEY,
   MIGRATIONS_RECORD,
 } from '../../store/migrate.ts';
+import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   removeTemporaryDataFolders,
@@ -32,7 +33,7 @@ const PROGRAMS_AT_ONCE = 4;
 const FOREIGN_RECORD = 'drizzle.__drizzle_migrations';
 const FOREIGN_MOMENT = 3000;
 
-let testServer: Awaited<ReturnType<typeof startTestServer>>;
+let testServer: TestServer;
 const pools: Pool[] = [];
 
 async function poolOn(connectionString: string): Promise<Pool> {
