@@ -27,9 +27,14 @@ async function childrenOf(processId: number): Promise<number[]> {
   let text: string;
   try {
     text = await readFile(`/proc/${processId}/task/${processId}/children`, 'utf8');
-  } catch {
+  } catch (error) {
     // The process has ended since it was found, and so has its list of children.
-    return [];
+    const code = (error as NodeJS.ErrnoException).code;
+    const isGone = code === 'ENOENT' || code === 'ESRCH';
+    if (isGone) {
+      return [];
+    }
+    throw error;
   }
   const children: number[] = [];
   for (const word of text.split(' ')) {
@@ -73,7 +78,15 @@ async function killWithDescendants(processId: number): Promise<number[]> {
       throw new Error('SystemRoot is not set, so taskkill cannot be found');
     }
     const taskkill = join(systemRoot, 'System32', 'taskkill.exe');
-    await runProgram(taskkill, ['/F', '/T', '/PID', String(processId)]);
+    try {
+      await runProgram(taskkill, ['/F', '/T', '/PID', String(processId)]);
+    } catch (error) {
+      // taskkill fails on a process that has already ended (measured: exit code 128); that
+      // process is as gone as a killed one.
+      if (isProcessAlive(processId)) {
+        throw error;
+      }
+    }
     return [processId];
   }
   const processes = [processId, ...(await descendantsOf(processId))];

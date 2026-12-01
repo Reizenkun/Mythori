@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { describe, expect, test } from 'vitest';
 import { isProcessAlive, killTree } from '../../tools/kill-tree.ts';
@@ -46,5 +47,18 @@ describe('killTree', () => {
     expect(isProcessAlive(parentId)).toBe(false);
     expect(isProcessAlive(childId)).toBe(false);
     expect(isProcessAlive(process.pid)).toBe(true);
+  });
+
+  test('takes a process that has already ended as killed', async () => {
+    const ended = spawn(process.execPath, ['-e', 'process.exit(0)'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    await once(ended, 'exit');
+    const endedId = ended.pid;
+    if (endedId === undefined) {
+      throw new Error('the process did not start');
+    }
+    await expect(killTree(endedId)).resolves.toBeUndefined();
   });
 });
