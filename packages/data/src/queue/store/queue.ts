@@ -1,0 +1,15 @@
+import type { Database } from '../../database/index.ts';
+import type { Clock, Queue, QueueStore } from '../types/queue.ts';
+import { enqueue, requeue } from './enqueue.ts';
+
+/**
+ * The queue of jobs over a database. Its times come from the clock: a test moves it, and the
+ * database's own clock is not read.
+ */
+export function createQueue(db: Database, now: Clock = Date.now): Queue {
+  const store: QueueStore = { db, now };
+  return {
+    enqueue: (job) => enqueue(store, job),
+    requeue: (job) => requeue(store, job),
+  };
+}

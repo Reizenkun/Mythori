@@ -1,0 +1,151 @@
+import { randomUUIDv7 } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import type { Database } from '../../database/index.ts';
+import { jobs } from '../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import { createQueue } from '../store/queue.ts';
+import type { Job, JobStatus, Queue } from '../types/queue.ts';
+import type { QueueDatabase } from '../types/queue-database.ts';
+import { closeQueueDatabase, emptyQueue, jobRow, openQueueDatabase } from './queue-database.ts';
+
+const NOW_MS = 1_000_000;
+const CLOSED_STATUSES = ['done', 'failed', 'cancelled'] as const;
+const ENQUEUES_AT_ONCE = 8;
+
+let database: QueueDatabase;
+let db: Database;
+let queue: Queue;
+
+beforeAll(async () => {
+  database = await openQueueDatabase();
+  db = database.db;
+}, TEST_DATABASE_TIMEOUT_MS);
+
+afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
+
+beforeEach(async () => {
+  await emptyQueue(db);
+  queue = createQueue(db, () => NOW_MS);
+});
+
+async function setJob(id: number, status: JobStatus, more: Partial<Job> = {}): Promise<void> {
+  await db
+    .update(jobs)
+    .set({ status, ...more })
+    .where(eq(jobs.id, id));
+}
+
+describe('enqueue', () => {
+  test('is idempotent per scope', async () => {
+    const first = await queue.enqueue(database.job('translate', 'scene1:1-40'));
+    const second = await queue.enqueue(database.job('translate', 'scene1:1-40'));
+    expect(second).toBe(first);
+    expect(await db.$count(jobs, eq(jobs.status, 'queued'))).toBe(1);
+    expect((await jobRow(db, first)).createdAt).toEqual(new Date(NOW_MS));
+  });
+
+  test('jobs with no project and the same key are one; a project makes another', async () => {
+    const withoutProject = await queue.enqueue(database.job('translate', 's'));
+    const again = await queue.enqueue(database.job('translate', 's', { projectId: null }));
+    const projectId = randomUUIDv7();
+    const withProject = await queue.enqueue(database.job('translate', 's', { projectId }));
+    expect(again).toBe(withoutProject);
+    expect(withProject).not.toBe(withoutProject);
+    expect(await db.$count(jobs)).toBe(2);
+  });
+
+  test('the same key in another workspace is another job', async () => {
+    const own = await queue.enqueue(database.job('translate', 's'));
+    const workspaceId = database.otherWorkspaceId;
+    const other = await queue.enqueue(database.job('translate', 's', { workspaceId }));
+    expect(other).not.toBe(own);
+    expect(await db.$count(jobs)).toBe(2);
+  });
+
+  test.each(CLOSED_STATUSES)('over a %s job adds nothing and gives its id', async (status) => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    await setJob(id, status);
+    expect(await queue.enqueue(database.job('translate', 's'))).toBe(id);
+    expect(await db.$count(jobs)).toBe(1);
+    expect((await jobRow(db, id)).status).toBe(status);
+  });
+
+  test('over a superseded job adds a new one', async () => {
+    const old = await queue.enqueue(database.job('translate', 's'));
+    await setJob(old, 'superseded');
+    const id = await queue.enqueue(database.job('translate', 's'));
+    expect(id).not.toBe(old);
+    expect((await jobRow(db, id)).status).toBe('queued');
+  });
+
+  test('eight at once of one new scope make one job, and all give its id', async () => {
+    const enqueues = Array.from({ length: ENQUEUES_AT_ONCE }, () =>
+      queue.enqueue(database.job('translate', 's')),
+    );
+    const ids = await Promise.all(enqueues);
+    expect(new Set(ids).size).toBe(1);
+    expect(await db.$count(jobs)).toBe(1);
+  });
+});
+
+describe('requeue', () => {
+  test.each(CLOSED_STATUSES)(
+    'queues a %s job again from its start, with its cost and the basis given',
+    async (status) => {
+      const first = database.job('translate', 's', { priority: 50, basis: { card: '1' } });
+      const id = await queue.enqueue(first);
+      const attemptId = randomUUIDv7();
+      await setJob(id, status, {
+        attempts: 3,
+        errorClass: 'provider.timeout',
+        finishedAt: new Date(NOW_MS),
+        costUsd: 0.5,
+        checkpoint: { read: 300 },
+        attemptId,
+      });
+      expect(await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }))).toBe(
+        id,
+      );
+      expect(await jobRow(db, id)).toMatchObject({
+        status: 'queued',
+        attempts: 0,
+        errorClass: null,
+        finishedAt: null,
+        basis: { card: '2' },
+        checkpoint: null,
+        costUsd: 0.5,
+        priority: 50,
+        attemptId,
+      });
+      expect(await db.$count(jobs)).toBe(1);
+    },
+  );
+
+  test('leaves a queued job as it is', async () => {
+    const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+    const before = await jobRow(db, id);
+    expect(await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }))).toBe(id);
+    expect(await jobRow(db, id)).toEqual(before);
+  });
+
+  test('adds a job when the scope has none', async () => {
+    const id = await queue.requeue(database.job('translate', 's', { basis: { card: '1' } }));
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+      basis: { card: '1' },
+      createdAt: new Date(NOW_MS),
+    });
+    expect(await db.$count(jobs)).toBe(1);
+  });
+
+  test('over a superseded job adds a new one and leaves the old', async () => {
+    const old = await queue.enqueue(database.job('translate', 's'));
+    await setJob(old, 'superseded');
+    const id = await queue.requeue(database.job('translate', 's'));
+    expect(id).not.toBe(old);
+    expect((await jobRow(db, old)).status).toBe('superseded');
+    expect((await jobRow(db, id)).status).toBe('queued');
+  });
+});
