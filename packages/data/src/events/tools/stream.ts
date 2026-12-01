@@ -1,4 +1,5 @@
 import type {
+  EventBounds,
   EventScope,
   EventStore,
   HubEvent,
@@ -112,15 +113,38 @@ function pingFrame(): StreamFrame {
   return { kind: 'ping', at: Date.now() };
 }
 
-/** Sends the stored events after `after` page by page; gives the id of the last one it sent. */
+// Where a replay starts, and the bounds read at connect that later reads are compared with.
+interface ReplayFrom {
+  after: number;
+  before: EventBounds | null;
+}
+
+/**
+ * Sends the stored events after `from.after` page by page; gives the id the live events continue
+ * after. When rows it had not reached were removed, it sends an expired reset instead of the
+ * page and stops.
+ */
 async function* replay(
   store: EventStore,
   request: StreamRequest,
-  after: number,
+  from: ReplayFrom,
 ): AsyncGenerator<StreamFrame, number> {
-  let sent = after;
+  let sent = from.after;
   while (!request.signal.aborted) {
     const page = await store.page(request.scope, sent, PAGE_SIZE);
+    if (request.signal.aborted) {
+      return sent;
+    }
+    // Pruning removes a run of the lowest ids, so a gap can lie only between the last id sent
+    // and the page's first row: bounds read after the page show whether one opened.
+    const now = await store.bounds();
+    if (request.signal.aborted) {
+      return sent;
+    }
+    if (lostToPrune(sent, from.before, now)) {
+      yield { kind: 'reset', reason: 'expired' };
+      return now?.newest ?? 0;
+    }
     for (const event of page) {
       if (request.signal.aborted) {
         return sent;
@@ -201,17 +225,9 @@ export async function* streamEvents(
         return;
       }
     }
-    const replayedId = yield* replay(hub.store, request, start.after);
+    const replayedId = yield* replay(hub.store, request, { after: start.after, before });
     if (signal.aborted) {
       return;
-    }
-    const after = await hub.store.bounds();
-    if (signal.aborted) {
-      return;
-    }
-    // Old rows removed while the pages were read may include ones the replay had not reached.
-    if (lostToPrune(start.after, before, after)) {
-      yield { kind: 'reset', reason: 'expired' };
     }
     yield* live(inbox, signal, replayedId);
   } finally {

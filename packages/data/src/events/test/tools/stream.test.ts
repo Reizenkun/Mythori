@@ -269,7 +269,7 @@ describe('streamEvents: the replay', () => {
     await second.close();
   });
 
-  test('rows removed while the replay reads its pages give an expired reset after it', async () => {
+  test('rows removed while the first page is on its way give an expired reset before any event past them', async () => {
     const store = new MemoryEventStore();
     const hub = new EventHub(store);
     await publishMany(hub, PAGE_SIZE + 100);
@@ -278,13 +278,31 @@ describe('streamEvents: the replay', () => {
     await settle();
     store.removeUpTo(PAGE_SIZE + 50);
     await releasePages(store);
-    expect(kinds(client.frames)).toEqual([
-      'ping',
-      ...range(2, PAGE_SIZE + 1),
-      ...range(PAGE_SIZE + 51, PAGE_SIZE + 100),
-      'reset:expired',
-    ]);
+    expect(kinds(client.frames)).toEqual(['ping', 'reset:expired']);
     await client.close();
+  });
+
+  test('rows removed between two page reads give an expired reset before any event past them', async () => {
+    const store = new MemoryEventStore();
+    const hub = new EventHub(store);
+    await publishMany(hub, PAGE_SIZE + 5);
+    const frames = openFrames(hub, '0');
+    const firstFrames: StreamFrame[] = [];
+    for (let i = 0; i < PAGE_SIZE + 1; i++) {
+      const result = await frames.next();
+      if (result.done !== true) {
+        firstFrames.push(result.value);
+      }
+    }
+    expect(kinds(firstFrames)).toEqual(['ping', ...range(1, PAGE_SIZE)]);
+
+    store.removeUpTo(PAGE_SIZE + 4);
+    const afterRemoval = await frames.next();
+    expect(afterRemoval.value).toEqual({ kind: 'reset', reason: 'expired' });
+    const waiting = frames.next();
+    await hub.publish(stored());
+    expect(storedIdsOf(await waiting)).toEqual([PAGE_SIZE + 6]);
+    await frames.return(undefined);
   });
 });
 
