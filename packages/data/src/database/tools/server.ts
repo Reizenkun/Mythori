@@ -7,8 +7,10 @@ import type {
   PostgresPrograms,
   PostmasterFile,
   RunningServer,
+  ServerSetup,
   ServerStart,
 } from '../types/database.ts';
+import { findFreePort } from './free-port.ts';
 import { killTree } from './kill-tree.ts';
 import { exitError, runProgram, startError } from './run-program.ts';
 
@@ -20,6 +22,12 @@ const READY_POLL_MS = 10;
 // PostgreSQL reports its progress every 10 s, so a server silent for a minute has hung.
 const START_SILENCE_MS = 60_000;
 const MS_PER_SECOND = 1000;
+const PORT_ATTEMPTS = 3;
+// With one listen address PostgreSQL ends every failure to open its socket with this FATAL
+// line: a port in use, a port the system refuses, an address it cannot resolve. Our clusters
+// are made with --locale=C, so the line is English; a cluster with messages in another
+// language gets no retry and fails with its reason.
+const BIND_FAILURE_MARK = 'could not create any TCP/IP sockets';
 // Measured on Windows: the outputs of a server that exited ended 0 ms after its exit.
 const OUTPUT_DRAIN_MS = 500;
 const POSTMASTER_FILE = 'postmaster.pid';
@@ -238,6 +246,32 @@ export async function startServer(start: ServerStart): Promise<RunningServer> {
   const server = spawnServer(start);
   const processId = await waitUntilReady(start, server);
   return runningServer(start, server, processId);
+}
+
+function isBindFailure(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(BIND_FAILURE_MARK);
+}
+
+/**
+ * Starts the server on a port chosen for it. Another process can take a free port before
+ * postgres binds it, so a start that cannot bind its port is tried again on a new one.
+ */
+export async function startServerOnFreePort(
+  setup: ServerSetup,
+  choosePort: () => Promise<number> = findFreePort,
+): Promise<RunningServer> {
+  for (let attempt = 1; ; attempt++) {
+    const port = await choosePort();
+    try {
+      return await startServer({ ...setup, port });
+    } catch (error) {
+      // A start that could not bind has exited by itself: nothing is left to stop.
+      const isLastAttempt = attempt >= PORT_ATTEMPTS;
+      if (isLastAttempt || !isBindFailure(error)) {
+        throw error;
+      }
+    }
+  }
 }
 
 async function holdsItsFolder(server: RunningServer): Promise<boolean> {

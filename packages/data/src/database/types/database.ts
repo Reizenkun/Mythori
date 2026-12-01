@@ -23,13 +23,17 @@ export interface PostmasterFile {
   status: string;
 }
 
-export interface ServerStart {
+/** What a start needs besides its port. */
+export interface ServerSetup {
   programs: PostgresPrograms;
   clusterFolder: string;
-  port: number;
   onLog: LogSink;
   /** How long a server that is not ready may print nothing before the start gives up on it. */
   startSilenceMs?: number;
+}
+
+export interface ServerStart extends ServerSetup {
+  port: number;
 }
 
 export interface RunningServer {

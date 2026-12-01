@@ -12,6 +12,7 @@ import {
   parsePostmasterFile,
   readPostmasterFile,
   startServer,
+  startServerOnFreePort,
   stopServer,
 } from '../../tools/server.ts';
 import type { PostgresPrograms, RunningServer } from '../../types/database.ts';
@@ -143,6 +144,67 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     const file = await readPostmasterFile(clusterFolder);
     expect(file?.processId).toBe(restarted.processId);
     expect(restarted.processId).not.toBe(killed.processId);
+  });
+});
+
+const BIND_FAILURE = 'could not create any TCP/IP sockets';
+
+/** A chooser that gives the ports in order, then free ones, and counts its calls. */
+function portChooser(ports: number[]): { choose: () => Promise<number>; calls: () => number } {
+  let calls = 0;
+  const choose = async (): Promise<number> => {
+    const port = ports[calls];
+    calls += 1;
+    return port ?? findFreePort();
+  };
+  return { choose, calls: () => calls };
+}
+
+async function startOnChosenPort(
+  choose: () => Promise<number>,
+  logs: string[] = [],
+): Promise<RunningServer> {
+  const onLog = (text: string): void => {
+    logs.push(text);
+  };
+  const server = await startServerOnFreePort({ programs, clusterFolder, onLog }, choose);
+  startedServers.push(server);
+  return server;
+}
+
+describe('startServerOnFreePort', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('a held port is chosen again, and the server starts on a new one', async () => {
+    const heldPort = await findFreePort();
+    const holder = await holdPort(heldPort);
+    try {
+      const chooser = portChooser([heldPort]);
+      const logs: string[] = [];
+      const server = await startOnChosenPort(chooser.choose, logs);
+      expect(server.port).not.toBe(heldPort);
+      expect(chooser.calls()).toBe(2);
+      expect(logs.join('')).toContain(BIND_FAILURE);
+    } finally {
+      holder.close();
+    }
+  });
+
+  test('a port held every time fails with the bind reason after three choices', async () => {
+    const heldPort = await findFreePort();
+    const holder = await holdPort(heldPort);
+    try {
+      const chooser = portChooser([heldPort, heldPort, heldPort]);
+      await expect(startOnChosenPort(chooser.choose)).rejects.toThrow(BIND_FAILURE);
+      expect(chooser.calls()).toBe(3);
+    } finally {
+      holder.close();
+    }
+  });
+
+  test('a failure for another reason is not tried again', async () => {
+    await start(await findFreePort());
+    const chooser = portChooser([]);
+    await expect(startOnChosenPort(chooser.choose)).rejects.toThrow('postmaster.pid');
+    expect(chooser.calls()).toBe(1);
   });
 });
 
