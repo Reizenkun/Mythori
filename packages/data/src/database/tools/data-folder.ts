@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabasePlaces } from '../types/database.ts';
 
@@ -20,6 +20,8 @@ export function databasePlaces(dataFolder: string): DatabasePlaces {
 export async function createPassword(places: DatabasePlaces): Promise<string> {
   const password = randomBytes(PASSWORD_BYTES).toString('hex');
   await writeFile(places.passwordFile, password, { encoding: 'utf8', mode: PASSWORD_FILE_MODE });
+  // writeFile gives the mode only to a file it creates; an older file keeps its own.
+  await chmod(places.passwordFile, PASSWORD_FILE_MODE);
   return password;
 }
 
