@@ -5,10 +5,9 @@ import { createLanguageModel, providerOptionsFor } from '../../../tools/provider
 import { sleep } from '../../../tools/service-gate.ts';
 import { structuredCall } from '../../../tools/structured-call.ts';
 import type { CallParams } from '../../../types/provider-factory.ts';
-import { translatorAgent } from './call-agent.ts';
-import { chatAnswer, claudeAnswer, geminiAnswer } from './chat-answer.ts';
+import { chatAnswer, claudeAnswer, geminiAnswer, responsesAnswer } from './chat-answer.ts';
 
-// The flex tier must reach the HTTP body through Mastra and the AI SDK.
+// The flex tier must reach the HTTP body through the AI SDK.
 test('the service tier from the step profile is sent in the request body', async () => {
   const bodies: Record<string, unknown>[] = [];
   const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -19,7 +18,6 @@ test('the service tier from the step profile is sent in the request body', async
 
   const provider = { kind: 'openrouter' as const, name: 'OpenRouter (мой)', apiKey: 'k' };
   const result = await structuredCall({
-    agent: translatorAgent,
     model: createLanguageModel(provider, 'google/gemini-4-argon', fakeFetch),
     system: 'Translate.',
     user: '1. こんにちは',
@@ -62,7 +60,6 @@ function tierEndpoint(
   };
   const call = () =>
     structuredCall({
-      agent: translatorAgent,
       model: createLanguageModel(provider, 'some/model', fetch),
       system: 'Translate.',
       user: '1. こんにちは',
@@ -112,7 +109,6 @@ function sharedModel(refusal: { status: number; message: string }, apiKey: strin
   const model = createLanguageModel(provider, 'some/model', fetch);
   const call = () =>
     structuredCall({
-      agent: translatorAgent,
       model,
       system: 'Translate.',
       user: '1. こんにちは',
@@ -214,7 +210,6 @@ function thinkingEndpoint(
   const model = createLanguageModel(provider, modelId, fetch);
   const call = () =>
     structuredCall({
-      agent: translatorAgent,
       model,
       system: 'Translate.',
       user: '1. こんにちは',
@@ -299,4 +294,36 @@ test('a model that refuses its thinking setting is asked again without it, and f
       (b) => (b.generationConfig as Record<string, unknown>).thinkingConfig ?? null,
     ),
   ).toEqual([{ thinkingBudget: 0 }, null]);
+});
+
+/** A schema asked of a Claude or an OpenAI model natively: what the call made of the answer, and the request's body. */
+async function askedNatively(kind: 'anthropic' | 'openai', modelId: string) {
+  const bodies: Record<string, unknown>[] = [];
+  const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return kind === 'anthropic' ? claudeAnswer('{"n":1}') : responsesAnswer('{"n":1}');
+  }) as typeof globalThis.fetch;
+  const result = await structuredCall({
+    model: createLanguageModel({ kind, name: kind, apiKey: `native-${kind}` }, modelId, fetch),
+    system: 'Translate.',
+    user: '1. こんにちは',
+    schema: z.object({ n: z.number(), note: z.string().optional() }),
+    structured: 'native',
+  });
+  return { result, body: bodies[0] };
+}
+
+// OpenAI's strict mode wants every field of a schema in `required`, and zod leaves an optional one out:
+// every schema with an optional field would be refused, and the role held as if its settings were wrong.
+test('OpenAI is asked for a schema with an optional field without strict mode, and the schema reads the answer', async () => {
+  const { result, body } = await askedNatively('openai', 'gpt-5-mini');
+  expect(result).toMatchObject({ kind: 'ok', data: { n: 1 } });
+  expect(body?.text).toMatchObject({ format: { type: 'json_schema', strict: false } });
+});
+
+test('Claude is asked for the schema as before: nothing of OpenAI’s strict mode reaches it', async () => {
+  const { result, body } = await askedNatively('anthropic', 'claude-haiku-4-5');
+  expect(result).toMatchObject({ kind: 'ok', data: { n: 1 } });
+  expect(body?.output_config).toMatchObject({ format: { type: 'json_schema' } });
+  expect(JSON.stringify(body)).not.toContain('strict');
 });

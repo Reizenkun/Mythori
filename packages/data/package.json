@@ -12,7 +12,6 @@
     "@ai-sdk/google": "4.0.105",
     "@ai-sdk/openai": "4.0.102",
     "@ai-sdk/openai-compatible": "3.0.78",
-    "@mastra/core": "1.79.0",
     "@mythori/shared": "0.0.0",
     "ai": "7.0.153",
     "zod": "4.6.7"

@@ -1,16 +1,15 @@
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { scriptedModel } from '../../../tools/mock.ts';
+import { mockModel, scriptedModel } from '../../../tools/mock.ts';
 import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { sleep } from '../../../tools/service-gate.ts';
 import { callTimeLimit, structuredCall } from '../../../tools/structured-call.ts';
 import type { ScriptedReply } from '../../../types/mock.ts';
-import { translatorAgent } from './call-agent.ts';
-import { chatAnswer, claudeAnswer, sse } from './chat-answer.ts';
+import { chatAnswer, claudeAnswer, responsesAnswer, sse } from './chat-answer.ts';
 
 // A service that takes the request and never answers (an overloaded free
 // endpoint holds it in a queue): the call gives up at its time limit and the
-// request is aborted, through Mastra and the AI SDK down to fetch.
+// request is aborted, through the AI SDK down to fetch.
 
 const schema = z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) });
 const provider = {
@@ -27,17 +26,19 @@ function silent() {
     new Promise<Response>((_, reject) => {
       seen.sent = true;
       const signal = init?.signal;
-      signal?.addEventListener('abort', () => {
+      const abort = () => {
         seen.aborted = true;
-        reject(signal.reason);
-      });
+        reject(signal?.reason);
+      };
+      // As fetch does: a request whose signal is already aborted fails at once, with no event to wait for.
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort);
     })) as typeof globalThis.fetch;
   return { fetch, seen };
 }
 
 const call = (fetch: typeof globalThis.fetch, extra: { timeoutMs: number; signal?: AbortSignal }) =>
   structuredCall({
-    agent: translatorAgent,
     model: createLanguageModel(provider, 'm', fetch),
     system: 'Translate.',
     user: '1. こんにちは',
@@ -59,9 +60,9 @@ test('a service that holds the request without answering is given up at the time
   expect(seen).toEqual({ sent: true, aborted: true });
 });
 
-// Bun's fetch gives up after six minutes without a byte, as a model that thinks
-// long before it answers keeps the line silent: one scene was asked five times
-// over, six minutes each, as if it were a hiccup.
+// A model that thinks long before it answers keeps the line silent, and a fetch with a time limit gives up
+// on it with a TimeoutError: asked again it waits as long, and one scene was asked five times over as if it
+// were a hiccup. Node's own five minutes without a byte end in another error, which comes back as transient.
 test('a connection that gives up waiting ends the call as a timeout, sent once', async () => {
   let sent = 0;
   const fetch = (async () => {
@@ -109,7 +110,6 @@ test('a Claude service is shown where the system prompt ends, so the next reques
     fetch,
   );
   const result = await structuredCall({
-    agent: translatorAgent,
     model,
     system: 'Translate.',
     user: '1. こんにちは',
@@ -124,7 +124,6 @@ test('a Claude service is shown where the system prompt ends, so the next reques
 test('another kind of service gets the system prompt as before, with the shape of the answer and no cache mark', async () => {
   const { fetch, bodies } = listening((body) => chatAnswer(body, ONE_LINE));
   const result = await structuredCall({
-    agent: translatorAgent,
     model: createLanguageModel(provider, 'm', fetch),
     system: 'Translate.',
     user: '1. こんにちは',
@@ -165,8 +164,8 @@ test('a refusal that comes with HTTP 200 and no answer is a refusal, through the
   });
 });
 
-// One scene's analysis hung every model: no answer came in six minutes, and Bun's fetch drops a request that long
-// without a byte. A stream sends its first bytes at once.
+// One scene's analysis hung every model: no answer came before fetch dropped the silent request, as Node's does
+// after five minutes without a byte. A stream sends its first bytes at once.
 test('the call asks for a stream and reads the whole answer from it', async () => {
   const bodies: Record<string, unknown>[] = [];
   const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -197,7 +196,6 @@ async function asked<S extends z.ZodType>(schema: S, reply: ScriptedReply, shown
     return reply;
   });
   const result = await structuredCall({
-    agent: translatorAgent,
     model,
     system: 'SYSTEM',
     user: 'user',
@@ -231,4 +229,117 @@ test('a narrower shape may be shown than the answer is read by: a field one requ
   );
   expect(system).not.toContain('"notes"');
   expect(result).toMatchObject({ kind: 'ok', data: { notes: ['for agent 1'] } });
+});
+
+// Answers are read as they come: one with words around its JSON is asked again, not mended.
+test('words around the JSON make an answer that is not JSON', async () => {
+  const answer = 'Here it is: {"n":1,"text":"a"} Done.';
+  const { result } = await asked(z.object({ n: z.number(), text: z.string() }), { text: answer });
+  expect(result).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'invalid_json' },
+    raw: answer,
+  });
+});
+
+/** What the call made of a model's answer when the service is asked for the schema itself. */
+const answeredNatively = <S extends z.ZodType>(schema: S, reply: ScriptedReply) =>
+  structuredCall({
+    model: scriptedModel(() => reply),
+    system: 'SYSTEM',
+    user: 'user',
+    schema,
+    structured: 'native',
+  });
+
+test('a native answer that is not JSON, or JSON of another shape, is a failure that keeps the text, and nothing throws', async () => {
+  const shape = z.object({ n: z.number(), text: z.string() });
+  await expect(answeredNatively(shape, { text: 'not json' })).resolves.toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'invalid_json' },
+    raw: 'not json',
+  });
+  await expect(answeredNatively(shape, { json: { n: 'one' } })).resolves.toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'schema_violation' },
+    raw: '{"n":"one"}',
+  });
+});
+
+// An OpenAI-compatible stream the service closes before it says how the answer finished brought part
+// of an answer, though that part may read as JSON; the SDK's provider for such services calls it an error.
+test('an OpenAI-compatible stream that ends without a finish is a passing failure, not an answer', async () => {
+  const cut = (async () =>
+    sse([
+      {
+        id: 'x',
+        created: 0,
+        model: 'm',
+        object: 'chat.completion.chunk',
+        choices: [
+          { index: 0, delta: { role: 'assistant', content: ONE_LINE }, finish_reason: null },
+        ],
+      },
+    ])) as unknown as typeof globalThis.fetch;
+  expect(await call(cut, { timeoutMs: 10_000 })).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'transient' },
+  });
+});
+
+// The SDK ends a Responses stream cut before the response is completed as interrupted, with no error.
+test('an interrupted stream is a passing failure, though its text is a whole answer', async () => {
+  const cut = (async () => responsesAnswer(ONE_LINE, 'cut')) as unknown as typeof globalThis.fetch;
+  const result = await structuredCall({
+    model: createLanguageModel({ kind: 'openai', name: 'OpenAI', apiKey: 'k' }, 'gpt-5-mini', cut),
+    system: 'Translate.',
+    user: '1. こんにちは',
+    schema,
+    structured: 'native',
+  });
+  expect(result).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'transient', detail: expect.stringContaining('interrupted') },
+  });
+});
+
+// The service's gate decides when a failed request goes again; the SDK would ask twice more by itself.
+test('a request the service fails with a 500 is sent once, and the call says what the service answered', async () => {
+  let sent = 0;
+  const fetch = (async () => {
+    sent++;
+    return new Response('{"error":{"message":"Internal error"}}', {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof globalThis.fetch;
+  expect(await call(fetch, { timeoutMs: 10_000 })).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'transient', detail: 'HTTP 500' },
+  });
+  expect(sent).toBe(1);
+});
+
+test('the cached input tokens are those the model read from its cache', async () => {
+  const model = mockModel({
+    doGenerate: async () => ({
+      content: [{ type: 'text', text: '{"n":1,"text":"a"}' }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: {
+        inputTokens: { total: 10, noCache: 3, cacheRead: 7, cacheWrite: 0 },
+        outputTokens: { total: 4, text: 4, reasoning: 0 },
+      },
+      warnings: [],
+    }),
+  });
+  const result = await structuredCall({
+    model,
+    system: 'SYSTEM',
+    user: 'user',
+    schema: z.object({ n: z.number(), text: z.string() }),
+  });
+  expect(result).toMatchObject({
+    kind: 'ok',
+    usage: { inputTokens: 10, cachedInputTokens: 7, outputTokens: 4 },
+  });
 });

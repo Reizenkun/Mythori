@@ -1,15 +1,15 @@
 import { z } from 'zod';
 
 // What a model that takes no schema in the request is told of the answer's
-// shape, in the system prompt. The library writes the whole converted schema
-// there; this is the same schema without what tells a model nothing: the
-// draft it follows, the ban on other keys in every object, and the largest
-// integer a number may be. Measured on the three answers of a run
-// (2026-11-11): 770 characters become 604 for a translation, 1,759 become
-// 1,564 for a check, 4,625 become 4,175 for an analysis; with the shape a
-// request shows instead of the one its answer is read by (`shown`), 331 and
-// 1,320. Everything a schema says of a field stays: type, description,
-// limits, which fields are required.
+// shape, in the system prompt. It is the converted schema without what tells
+// a model nothing: the draft it follows, the ban on other keys in every
+// object, and the largest integer a number may be. Measured on the three
+// answers of a run (2026-11-11), against the whole converted schema: 770
+// characters become 604 for a translation, 1,759 become 1,564 for a check,
+// 4,625 become 4,175 for an analysis; with the shape a request shows instead
+// of the one its answer is read by (`shown`), 331 and 1,320. Everything a
+// schema says of a field stays: type, description, limits, which fields are
+// required.
 
 const PREFIX = 'JSON schema:';
 const SUFFIX = 'You MUST answer with a JSON object that matches the JSON schema above.';
@@ -40,7 +40,7 @@ function pruned(node: unknown): unknown {
   return kept;
 }
 
-/** The words that show `schema` to a model, in the form the library's own take (structured-call.ts). */
+/** The words that show `schema` to a model, at the end of the system prompt (structured-call.ts). */
 export function shapeInstruction(schema: z.ZodType): string {
   return `${PREFIX}\n${JSON.stringify(pruned(z.toJSONSchema(schema, { target: 'draft-7' })))}\n${SUFFIX}`;
 }

@@ -1,10 +1,8 @@
-import type { Agent } from '@mastra/core/agent';
 import type { z } from 'zod';
 import type { Classified } from './classify-error.ts';
 import type { ProviderOptions } from './provider-factory.ts';
 
 export interface StructuredCallOptions<S extends z.ZodType> {
-  agent: Agent;
   model: unknown;
   system: string;
   user: string;
