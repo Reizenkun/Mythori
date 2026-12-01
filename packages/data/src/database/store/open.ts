@@ -70,7 +70,7 @@ async function firstAccountOrClose(
     try {
       await close();
     } catch (closeError) {
-      throw new Error(`${messageOf(error)}; and ${messageOf(closeError)}`, { cause: error });
+      throw new Error(`${reasonOf(error)}; and ${reasonOf(closeError)}`, { cause: error });
     }
     throw error;
   }

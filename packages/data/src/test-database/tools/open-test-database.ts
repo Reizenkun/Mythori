@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LocalDatabase } from '../../database/index.ts';
 import { openLocalDatabase, SERVER_PATIENCE_MS } from '../../database/index.ts';
+import { reasonOf } from '../../errors/index.ts';
 import type { TestDatabase } from '../types/test-database.ts';
 
 // Longer than a start or a stop of the server can wait by itself: a hung one must end with its
@@ -16,10 +17,6 @@ const FOLDER_PREFIX = 'mythori-test-database-';
 const REMOVE_RETRIES = 10;
 const REMOVE_RETRY_DELAY_MS = 100;
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 async function removeFolder(dataFolder: string): Promise<void> {
   try {
     await rm(dataFolder, {
@@ -29,7 +26,7 @@ async function removeFolder(dataFolder: string): Promise<void> {
       retryDelay: REMOVE_RETRY_DELAY_MS,
     });
   } catch (error) {
-    const reason = messageOf(error);
+    const reason = reasonOf(error);
     throw new Error(`could not remove the test database's folder ${dataFolder}: ${reason}`, {
       cause: error,
     });
@@ -44,7 +41,7 @@ async function openIn(dataFolder: string): Promise<LocalDatabase> {
     try {
       await removeFolder(dataFolder);
     } catch (removeError) {
-      throw new Error(`${messageOf(error)}; and ${messageOf(removeError)}`, { cause: error });
+      throw new Error(`${reasonOf(error)}; and ${reasonOf(removeError)}`, { cause: error });
     }
     throw error;
   }
@@ -61,7 +58,7 @@ export async function openTestDatabase(): Promise<TestDatabase> {
     try {
       await database.close();
     } catch (error) {
-      const reason = messageOf(error);
+      const reason = reasonOf(error);
       throw new Error(
         `the test database did not stop, so its folder ${dataFolder} is left: ${reason}`,
         {
