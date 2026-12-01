@@ -1,14 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ProcessRow } from '../types/database.ts';
+import type { ProcessRow, TreeRoot } from '../types/database.ts';
 import { runProgram, windowsSystemProgram } from './run-program.ts';
 
 const KILL_POLL_MS = 20;
 export const KILL_DEADLINE_MS = 10_000;
 // 200 ms after the root was seen gone allow for a child it was creating as it died.
 const END_SLOP_MS = 200;
-// The root's row is the one with its id created within this time after its spawn was noted.
-const ROOT_SPAWN_WINDOW_MS = 2_000;
 // Measured: one reading of 319 processes takes about 310 ms.
 const PROCESS_TABLE_TIMEOUT_MS = 3_000;
 const PROCESS_TABLE_FIELDS = 3;
@@ -148,9 +146,33 @@ function signalIgnoringGone(processId: number, signal: NodeJS.Signals): void {
   }
 }
 
+/** Kills the root when Node still holds it, in the same turn as the look; says whether it did. */
+function killIfHeld(root: TreeRoot): boolean {
+  if (!root.isRunning()) {
+    return false;
+  }
+  signalIgnoringGone(root.processId, 'SIGKILL');
+  return true;
+}
+
+async function waitUntilExitSeen(root: TreeRoot, deadline: number): Promise<void> {
+  while (root.isRunning()) {
+    if (Date.now() > deadline) {
+      throw new Error(`processes still alive after killing ${root.processId}: ${root.processId}`);
+    }
+    await delay(KILL_POLL_MS);
+  }
+}
+
 // Measured with a root that starts a child every 10 ms: without the stop, 9 of 260 children
 // were started after the list was read and lived on; a stopped process starts no more.
-async function killTreeElsewhere(processId: number, deadline: number): Promise<void> {
+async function killTreeElsewhere(root: TreeRoot, deadline: number): Promise<void> {
+  // A root that ended by itself has no children under /proc any more, and its id may be
+  // another process's by now.
+  if (!root.isRunning()) {
+    return;
+  }
+  const processId = root.processId;
   signalIgnoringGone(processId, 'SIGSTOP');
   let processes = [processId];
   try {
@@ -164,35 +186,12 @@ async function killTreeElsewhere(processId: number, deadline: number): Promise<v
   await waitUntilGone(processes, processId, deadline);
 }
 
-function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-async function taskkill(processIds: readonly number[], isWholeTree: boolean): Promise<void> {
-  const args = isWholeTree ? ['/F', '/T'] : ['/F'];
+async function taskkill(processIds: readonly number[]): Promise<void> {
+  const args = ['/F'];
   for (const id of processIds) {
     args.push('/PID', String(id));
   }
   await runProgram(windowsSystemProgram('taskkill.exe'), args);
-}
-
-async function killRoot(processId: number, deadline: number): Promise<void> {
-  let failure: unknown = null;
-  try {
-    await taskkill([processId], true);
-  } catch (error) {
-    // taskkill fails on a root that has ended meanwhile (measured: exit code 128); that root is
-    // as gone as a killed one, and one that does not go is named at the deadline.
-    failure = error;
-  }
-  try {
-    await waitUntilGone([processId], processId, deadline);
-  } catch (stillAlive) {
-    if (failure === null) {
-      throw stillAlive;
-    }
-    throw new Error(reasonOf(stillAlive), { cause: failure });
-  }
 }
 
 function processRow(line: string): ProcessRow | null {
@@ -235,42 +234,37 @@ export async function readProcessTable(): Promise<ProcessRow[]> {
   return rows;
 }
 
-function isRootRow(row: ProcessRow, processId: number, startedAtMs: number): boolean {
-  const isInSpawnWindow =
-    row.createdMs >= startedAtMs && row.createdMs <= startedAtMs + ROOT_SPAWN_WINDOW_MS;
-  return row.id === processId && isInSpawnWindow;
-}
-
-// taskkill /T misses a child the root starts while it is killed: the root goes first, then the
-// table is read for the rest of the tree, which no longer grows, and read again until a reading
-// finds nothing left.
-async function killTreeOnWindows(
-  processId: number,
-  startedAtMs: number,
-  deadline: number,
-): Promise<void> {
-  const rootRow = (await readProcessTable()).find((row) => isRootRow(row, processId, startedAtMs));
-  // No row: the root has already ended, and a process with its id created at another time is
-  // another process; nothing is killed under that id.
-  let rootCreatedMs = startedAtMs;
-  if (rootRow !== undefined) {
-    await killRoot(processId, deadline);
-    rootCreatedMs = rootRow.createdMs;
+// The table is read first: a process's creation is in it only while the process lives, and the
+// root's creation is what its children are judged by. The look at Node's handle and the kill of
+// the root share one turn: while Node holds the root its id is its own, and nothing can run
+// between the look and the kill. The rest of the tree no longer grows once the root is gone, and
+// the table is read again until a reading finds nothing left.
+async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void> {
+  const rows = await readProcessTable();
+  const wasHeld = killIfHeld(root);
+  // Held after the reading means held during it, so a row with its id was the root's; a root
+  // no longer held may have given its id to another process, whose row is not taken.
+  const rootRow = wasHeld ? rows.find((row) => row.id === root.processId) : undefined;
+  if (wasHeld) {
+    await waitUntilExitSeen(root, deadline);
   }
+  // No row: the root ended by itself before or during the reading.
+  const rootCreatedMs = rootRow?.createdMs ?? root.spawnedAtMs;
   const goneAtMs = Date.now();
   for (;;) {
-    const descendants = descendantsIn(await readProcessTable(), processId, rootCreatedMs, goneAtMs);
+    const table = await readProcessTable();
+    const descendants = descendantsIn(table, root.processId, rootCreatedMs, goneAtMs);
     if (descendants.length === 0) {
       return;
     }
     try {
-      await taskkill(descendants, false);
+      await taskkill(descendants);
     } catch {
       // Some may have ended meanwhile; the next reading of the table decides.
     }
     if (Date.now() > deadline) {
       throw new Error(
-        `processes still alive after killing ${processId}: ${descendants.join(', ')}`,
+        `processes still alive after killing ${root.processId}: ${descendants.join(', ')}`,
       );
     }
     await delay(KILL_POLL_MS);
@@ -280,15 +274,17 @@ async function killTreeOnWindows(
 /**
  * The last resort for a server that would not stop: kills it with every process under it and
  * waits until all are gone, so none keeps the data folder. Covered: the root, its children, and
- * their children as long as the parent is still in the table at the reading. Only for a process
- * this code started, at the moment given by this process's clock, never for an id read from a
- * file, which may name an unrelated process by now.
+ * their children as long as the parent is still in the table at the reading.
+ *
+ * It signals a process by the root's id only in the same turn in which root.isRunning() said
+ * yes. It resolves only when root.isRunning() is false and a reading of the process table found
+ * no process of the tree; it rejects when the deadline passes first or the table cannot be read.
  */
-export async function killTree(processId: number, startedAtMs: number): Promise<void> {
+export async function killTree(root: TreeRoot): Promise<void> {
   const deadline = Date.now() + KILL_DEADLINE_MS;
   if (process.platform === 'win32') {
-    await killTreeOnWindows(processId, startedAtMs, deadline);
+    await killTreeOnWindows(root, deadline);
     return;
   }
-  await killTreeElsewhere(processId, deadline);
+  await killTreeElsewhere(root, deadline);
 }
