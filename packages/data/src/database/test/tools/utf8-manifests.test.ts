@@ -1,0 +1,96 @@
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import {
+  ensureUtf8Manifests,
+  manifestPath,
+  UTF8_MANIFEST_TEXT,
+} from '../../tools/utf8-manifests.ts';
+import type { PostgresPrograms } from '../../types/database.ts';
+
+const OLD_DATE = new Date('2020-01-01T00:00:00Z');
+
+let folder: string;
+let programs: PostgresPrograms;
+
+function programList(): string[] {
+  return [programs.initdb, programs.postgres, programs.pgCtl];
+}
+
+async function setProgramTimesToOldDate(): Promise<void> {
+  for (const program of programList()) {
+    await utimes(program, OLD_DATE, OLD_DATE);
+  }
+}
+
+async function modificationTimes(paths: string[]): Promise<number[]> {
+  const times: number[] = [];
+  for (const path of paths) {
+    const stats = await stat(path);
+    times.push(stats.mtimeMs);
+  }
+  return times;
+}
+
+async function expectNoDraftLeft(): Promise<void> {
+  const names = await readdir(folder);
+  expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
+}
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'mythori-manifests-'));
+  programs = {
+    initdb: join(folder, 'initdb.exe'),
+    postgres: join(folder, 'postgres.exe'),
+    pgCtl: join(folder, 'pg_ctl.exe'),
+  };
+  for (const program of programList()) {
+    await writeFile(program, 'a stand-in program');
+  }
+});
+
+afterEach(async () => {
+  await rm(folder, { recursive: true, force: true });
+});
+
+describe('ensureUtf8Manifests', () => {
+  test('writes the UTF-8 manifest beside each program on the first call', async () => {
+    await ensureUtf8Manifests(programs);
+    for (const program of programList()) {
+      expect(await readFile(manifestPath(program), 'utf8')).toBe(UTF8_MANIFEST_TEXT);
+    }
+    await expectNoDraftLeft();
+  });
+
+  test('moves the modification time of each program it gave a manifest', async () => {
+    await setProgramTimesToOldDate();
+    await ensureUtf8Manifests(programs);
+    for (const time of await modificationTimes(programList())) {
+      expect(time).toBeGreaterThan(OLD_DATE.getTime());
+    }
+  });
+
+  test('touches no file when every manifest is already in place', async () => {
+    await ensureUtf8Manifests(programs);
+    await setProgramTimesToOldDate();
+    const files = [...programList(), ...programList().map(manifestPath)];
+    const before = await modificationTimes(files);
+    await ensureUtf8Manifests(programs);
+    expect(await modificationTimes(files)).toEqual(before);
+    await expectNoDraftLeft();
+  });
+
+  test('replaces a manifest with other text and moves only its own program', async () => {
+    await ensureUtf8Manifests(programs);
+    await writeFile(manifestPath(programs.postgres), 'another manifest');
+    await setProgramTimesToOldDate();
+    await ensureUtf8Manifests(programs);
+    expect(await readFile(manifestPath(programs.postgres), 'utf8')).toBe(UTF8_MANIFEST_TEXT);
+    const [initdbTime, postgresTime, pgCtlTime] = await modificationTimes(programList());
+    expect(postgresTime).toBeGreaterThan(OLD_DATE.getTime());
+    expect(initdbTime).toBe(OLD_DATE.getTime());
+    expect(pgCtlTime).toBe(OLD_DATE.getTime());
+    await expectNoDraftLeft();
+  });
+});

@@ -1,0 +1,71 @@
+import { basename } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { lastLines, runProgram } from '../../tools/run-program.ts';
+
+function runScript(script: string): Promise<string> {
+  return runProgram(process.execPath, ['-e', script]);
+}
+
+describe('runProgram', () => {
+  const nodeName = basename(process.execPath);
+
+  test('resolves with what the program wrote to both outputs', async () => {
+    const output = await runScript(
+      "process.stdout.write('to stdout\\n'); process.stderr.write('to stderr\\n')",
+    );
+    expect(output).toContain('to stdout');
+    expect(output).toContain('to stderr');
+  });
+
+  test('rejects a failed program with its name, its exit code and its last lines', async () => {
+    const run = runScript(
+      "console.error('first reason'); console.error('second reason'); process.exit(3)",
+    );
+    await expect(run).rejects.toThrow(nodeName);
+    await expect(run).rejects.toThrow(/\b3\b/);
+    await expect(run).rejects.toThrow('first reason\nsecond reason');
+  });
+
+  test('says a failed program printed nothing when it did not', async () => {
+    const run = runScript('process.exit(4)');
+    await expect(run).rejects.toThrow(/\b4\b/);
+    await expect(run).rejects.toThrow('printed nothing');
+  });
+
+  test('rejects a program that does not exist with its name and the words not found', async () => {
+    const program = 'mythori-no-such-program';
+    const run = runProgram(program, []);
+    await expect(run).rejects.toThrow(program);
+    await expect(run).rejects.toThrow('not found');
+  });
+
+  test('holds no standard input open, so a program reading it to the end finishes', async () => {
+    const output = await runScript(
+      "process.stdin.resume(); process.stdin.on('end', () => console.log('input ended'))",
+    );
+    expect(output).toContain('input ended');
+  });
+});
+
+describe('lastLines', () => {
+  test('gives the empty string for the empty string', () => {
+    expect(lastLines('')).toBe('');
+  });
+
+  test('gives the empty string when every line is empty or blank', () => {
+    expect(lastLines('\n  \n\t\r\n\n')).toBe('');
+  });
+
+  test('joins lines with a line feed and drops carriage returns', () => {
+    expect(lastLines('first\r\nsecond\r\n')).toBe('first\nsecond');
+  });
+
+  test('keeps the last ten of twelve lines', () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
+    expect(lastLines(lines.join('\n'))).toBe(lines.slice(2).join('\n'));
+  });
+
+  test('gives one line with no line break whole', () => {
+    expect(lastLines('the only line')).toBe('the only line');
+  });
+});
