@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "svelte-kit sync && vitest run",
+    "dev": "vite dev",
     "build": "svelte-kit sync && vite build"
   },
   "dependencies": {
