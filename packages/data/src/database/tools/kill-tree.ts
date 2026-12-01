@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { runProgram } from './run-program.ts';
 
 const KILL_POLL_MS = 20;
-const KILL_DEADLINE_MS = 10_000;
+export const KILL_DEADLINE_MS = 10_000;
 
 /** Whether a process with this id exists, whether or not this user may signal it. */
 export function isProcessAlive(processId: number): boolean {

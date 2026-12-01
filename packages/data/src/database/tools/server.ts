@@ -11,7 +11,7 @@ import type {
   ServerStart,
 } from '../types/database.ts';
 import { findFreePort } from './free-port.ts';
-import { killTree } from './kill-tree.ts';
+import { KILL_DEADLINE_MS, killTree } from './kill-tree.ts';
 import { exitError, runProgram, startError } from './run-program.ts';
 
 /** How much of PostgreSQL's last output a failed start keeps for its error. */
@@ -38,8 +38,12 @@ const READY_STATUS = 'ready';
 // the same process id before. Two seconds allow for the server's clock and ours to differ;
 // measured on Windows, the file's start minus the second before the spawn was 0 or 1.
 const START_TIME_SLOP_SECONDS = 2;
-const STOP_FAST_SECONDS = 15;
-const STOP_IMMEDIATE_SECONDS = 5;
+// pg_ctl's own default wait (DEFAULT_WAIT 60 in pg_ctl.c): an orderly stop is given up only where
+// a plain `pg_ctl stop -m fast -w` would itself have reported failure.
+const STOP_FAST_SECONDS = 60;
+// PostgreSQL itself kills children that ignore an immediate stop after 5 s
+// (SIGKILL_CHILDREN_AFTER_SECS), so a wait of 5 s was on the edge.
+const STOP_IMMEDIATE_SECONDS = 10;
 // A read of the lock file can fail for a moment while the server rewrites it; one failure must
 // not decide that the server cannot be stopped in order.
 const LOCK_READ_ATTEMPTS = 5;
@@ -50,6 +54,12 @@ const STOP_RUNGS = [
   { mode: 'fast', seconds: STOP_FAST_SECONDS, ending: STOPPED_IN_ORDER },
   { mode: 'immediate', seconds: STOP_IMMEDIATE_SECONDS, ending: 'was stopped at once' },
 ] as const;
+
+/** The longest a start or a stop waits by itself before it gives up and says why. */
+export const SERVER_PATIENCE_MS =
+  START_SILENCE_MS +
+  (STOP_FAST_SECONDS + STOP_IMMEDIATE_SECONDS) * MS_PER_SECOND +
+  KILL_DEADLINE_MS;
 
 /** Whom the lock file names: this server, another one or none, or it could not be read. */
 type LockHolder =

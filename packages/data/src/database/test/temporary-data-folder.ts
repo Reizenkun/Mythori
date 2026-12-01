@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { databasePlaces } from '../tools/data-folder.ts';
 import { isProcessAlive } from '../tools/kill-tree.ts';
-import { readPostmasterFile } from '../tools/server.ts';
+import { readPostmasterFile, SERVER_PATIENCE_MS } from '../tools/server.ts';
 
-// A creation takes about 3.5 s on Windows; vitest's default of 5 s leaves no margin.
-export const DATABASE_TEST_TIMEOUT_MS = 60_000;
+// Longer than a start or a stop can wait by itself: a hung start or stop in a test must end
+// with the tool's own reason, not as a test that timed out.
+const TEST_MARGIN_MS = 30_000;
+export const DATABASE_TEST_TIMEOUT_MS = SERVER_PATIENCE_MS + TEST_MARGIN_MS;
 
 // Letters of three scripts and a space, so every database test works under a path the
 // programs can only handle when they read and write it as UTF-8.
