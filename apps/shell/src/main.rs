@@ -23,6 +23,7 @@ const GLOBAL_API_WITHOUT_BRIDGE: &str = "this build gives the page the Tauri API
 const EMBEDDED_ORIGIN: &str = "http://tauri.localhost";
 const LOGS_FOLDER: &str = "logs";
 const BACKEND_THREAD: &str = "backend";
+const MAIN_WINDOW: &str = "main";
 // Lets a test or a second development copy keep its journal apart from the user's.
 #[cfg(debug_assertions)]
 const SERVICE_FOLDER_VARIABLE: &str = "MYTHORI_SERVICE_FOLDER";
@@ -54,7 +55,12 @@ fn main() {
     check_bridge_matches_config(has_bridge, has_global_api)
         .expect("the configuration is unsafe to start");
 
+    // Registered first, so that a second copy leaves before it starts anything of its own.
+    let single_instance = tauri_plugin_single_instance::init(|app, _args, _folder| {
+        show_main_window(app);
+    });
     let builder = tauri::Builder::default()
+        .plugin(single_instance)
         .invoke_handler(tauri::generate_handler![backend_address])
         .setup(|app| {
             start_backend(app.handle());
@@ -79,6 +85,31 @@ async fn backend_address(shell: tauri::State<'_, Shell>) -> Result<BackendAddres
             detail: format!("the wait for the backend failed: {error}"),
         })
     })
+}
+
+// A second start of the program brings the first copy's window forward instead.
+fn show_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        note_if_open(app, "a second start found no main window to show");
+        return;
+    };
+    let shown = window
+        .unminimize()
+        .and_then(|()| window.show())
+        .and_then(|()| window.set_focus());
+    if let Err(error) = shown {
+        note_if_open(app, &format!("the main window could not be shown: {error}"));
+    }
+}
+
+// Before the journal opens there is no place to tell a failure.
+fn note_if_open(app: &AppHandle, text: &str) {
+    let Some(shell) = app.try_state::<Shell>() else {
+        return;
+    };
+    if let Some(journal) = shell.journal.get() {
+        journal.note(text);
+    }
 }
 
 // Without the job nothing would take the backend down with the shell, so no backend starts.
