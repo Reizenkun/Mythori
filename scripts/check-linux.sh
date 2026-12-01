@@ -21,6 +21,7 @@ readonly INSTALL_STEP_SECONDS=600
 readonly INSTALL_STOP_SECONDS=10
 readonly PGDG_SOURCE=/etc/apt/sources.list.d/pgdg.sources
 readonly PGDG_SETUP=/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+readonly CLUSTER_CONFIG=/etc/postgresql-common/createcluster.conf
 readonly CLUSTER_SETTING='create_main_cluster = false'
 readonly CLUSTER_DROP_IN=/etc/postgresql-common/createcluster.d/mythori-check.conf
 readonly APT_OPTIONS=(-y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
@@ -268,6 +269,21 @@ refuse_foreign_unit() {
     'The install would stop and disable it, so the check does not install here.'
 }
 
+# The drop-in decides only when the config reads its folder and no later file in it says
+# otherwise, so the install asks the package's own reader for the value in effect.
+refuse_cluster_creation() {
+  local value=''
+  if command -v pg_conftool > /dev/null; then
+    value=$(pg_conftool "$CLUSTER_CONFIG" show -bs create_main_cluster < /dev/null) || value=''
+  fi
+  if [[ $value == off ]]; then
+    return
+  fi
+  fail 1 "create_main_cluster is '${value:-not set}' in $CLUSTER_CONFIG: another file overrides" \
+    "$CLUSTER_DROP_IN or the config does not read its folder, so the server package would make" \
+    'a cluster.'
+}
+
 # Only the programs, with no cluster and no service: the tests start their own server.
 # Each step is skipped when its result is already there, so a run finishes an install
 # that an earlier run left half done.
@@ -291,6 +307,7 @@ install_postgres() {
     run_as_root systemctl disable --now "$POSTGRES_UNIT"
     distribution_changes+=("disabled and stopped $POSTGRES_UNIT")
   fi
+  refuse_cluster_creation
   run_as_root apt-get install "${APT_OPTIONS[@]}" "postgresql-$POSTGRES_MAJOR"
   report_distribution_changes
   echo "check-linux: installed PostgreSQL $POSTGRES_MAJOR into $POSTGRES_BIN (it stays)"
