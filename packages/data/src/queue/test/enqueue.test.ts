@@ -7,7 +7,13 @@ import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
 import { createQueue } from '../store/queue.ts';
 import type { Job, JobStatus, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
-import { closeQueueDatabase, emptyQueue, jobRow, openQueueDatabase } from './queue-database.ts';
+import {
+  closeQueueDatabase,
+  emptyQueue,
+  jobRow,
+  LEASE_MS,
+  openQueueDatabase,
+} from './queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const CLOSED_STATUSES = ['done', 'failed', 'cancelled'] as const;
@@ -122,9 +128,29 @@ describe('requeue', () => {
     },
   );
 
-  test('leaves a queued job as it is', async () => {
+  test('restarts a queued job with the basis given', async () => {
     const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+    await setJob(id, 'queued', {
+      attempts: 2,
+      errorClass: 'provider.timeout',
+      checkpoint: { read: 300 },
+    });
+    expect(await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }))).toBe(id);
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+      errorClass: null,
+      checkpoint: null,
+      basis: { card: '2' },
+    });
+    expect(await db.$count(jobs)).toBe(1);
+  });
+
+  test('leaves a running job as it is', async () => {
+    const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+    await queue.claim('w', {}, LEASE_MS);
     const before = await jobRow(db, id);
+    expect(before.status).toBe('running');
     expect(await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }))).toBe(id);
     expect(await jobRow(db, id)).toEqual(before);
   });
