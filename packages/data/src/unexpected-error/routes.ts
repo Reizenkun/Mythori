@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia';
+import { guardedStream, isGenerator } from './tools/guarded-stream.ts';
 import { journalText, unreadableErrorText } from './tools/journal-text.ts';
 import { isUnexpected } from './tools/unexpected.ts';
 import type {
@@ -25,10 +26,18 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       const body: UnexpectedErrorBody = { error: { code: 'server.unexpected' } };
       return body;
     })
-    .onAfterHandle({ as: 'global' }, ({ responseValue }) => {
+    .onAfterHandle({ as: 'global' }, async ({ responseValue, request, path }) => {
+      // Async because Elysia waits for a stream's first chunk inside its error handling only for a
+      // route it takes for async: a sync generator failing before that chunk then reaches onError.
       // Elysia sends a returned Error as JSON with its message: thrown, it goes to the hook above.
       if (responseValue instanceof Error) {
         throw responseValue;
+      }
+      // Elysia hands a stream's failure after its first chunk to console.warn with its whole text.
+      if (isGenerator(responseValue)) {
+        return guardedStream(responseValue, (error) => {
+          journal(write, { at: new Date(), method: request.method, path, error });
+        });
       }
     });
 }
