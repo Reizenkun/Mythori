@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ProcessRow, TreeRoot } from '../types/database.ts';
-import { runProgram, windowsSystemProgram } from './run-program.ts';
+import { reasonText, runProgram, windowsSystemProgram } from './run-program.ts';
 
 const KILL_POLL_MS = 20;
 // A kill needs at least three readings of the process table, one before the root is killed, one
@@ -272,6 +272,30 @@ async function readTableBefore(deadline: number): Promise<ProcessRow[]> {
   }
 }
 
+/**
+ * Why a kill on Windows gave up with processes of the tree left: the ids the last reading of the
+ * table found, why the last taskkill failed when it did, and why a later reading failed when one
+ * did. They were alive at that reading; after a taskkill that was cut off nothing has been read
+ * since, so the error does not say they are alive still.
+ */
+function treeLeftError(
+  rootId: number,
+  lastFound: readonly number[],
+  taskkillError: unknown,
+  readError: unknown,
+): Error {
+  const alive = lastFound.join(', ');
+  let message = `processes of the tree of ${rootId} were alive at the last reading of the process table: ${alive}`;
+  if (taskkillError !== null) {
+    message += `; the last taskkill failed: ${reasonText(taskkillError)}`;
+  }
+  if (readError !== null) {
+    message += `; ${reasonText(readError)}`;
+  }
+  const cause = readError ?? taskkillError;
+  return cause === null ? new Error(message) : new Error(message, { cause });
+}
+
 // The table is read first: a process's creation is in it only while the process lives, and the
 // root's creation is what its children are judged by. The look at Node's handle and the kill of
 // the root share one turn: while Node holds the root its id is its own, and nothing can run
@@ -300,23 +324,36 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
   // is set once isRunning() is false, as it is after the wait; Date.now() serves only a root that
   // breaks that contract.
   const goneAtMs = root.exitSeenAtMs() ?? Date.now();
+  // The tree as the last reading found it, and why the last taskkill failed, while none since
+  // has succeeded.
+  let lastFound: number[] = [];
+  let taskkillError: unknown = null;
   for (;;) {
-    const table = await readTableBefore(deadline);
-    const descendants = descendantsIn(table, root.processId, rootCreatedMs, goneAtMs);
-    if (descendants.length === 0) {
+    let table: ProcessRow[];
+    try {
+      table = await readTableBefore(deadline);
+    } catch (error) {
+      if (lastFound.length === 0) {
+        throw error;
+      }
+      throw treeLeftError(root.processId, lastFound, taskkillError, error);
+    }
+    lastFound = descendantsIn(table, root.processId, rootCreatedMs, goneAtMs);
+    if (lastFound.length === 0) {
       return;
     }
-    // A taskkill that hangs is cut off at the kill's own deadline, which then names the rest.
+    // A taskkill that hangs is cut off at the kill's own deadline; the error then names what the
+    // last reading found, and why that taskkill failed.
     const timeLeftMs = deadline - Date.now();
     if (timeLeftMs <= 0) {
-      throw new Error(
-        `processes still alive after killing ${root.processId}: ${descendants.join(', ')}`,
-      );
+      throw treeLeftError(root.processId, lastFound, taskkillError, null);
     }
     try {
-      await taskkill(descendants, timeLeftMs);
-    } catch {
+      await taskkill(lastFound, timeLeftMs);
+      taskkillError = null;
+    } catch (error) {
       // Some may have ended meanwhile, or the limit cut it off; the next reading decides.
+      taskkillError = error;
     }
     await delay(KILL_POLL_MS);
   }
@@ -336,7 +373,9 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
  * resolves only after every process listed under the root in /proc is gone; a root that is not
  * running is left at once with nothing read, since its children are no longer listed under it.
  * It rejects when the deadline passes first, or on Windows when the table cannot be read, after
- * it has killed a running root.
+ * it has killed a running root. On Windows, once a reading has found processes of the tree, the
+ * rejection names them as the last reading found them, with why the last taskkill failed when it
+ * did and why a later reading failed when one did.
  */
 export async function killTree(root: TreeRoot): Promise<void> {
   const deadline = Date.now() + KILL_DEADLINE_MS;

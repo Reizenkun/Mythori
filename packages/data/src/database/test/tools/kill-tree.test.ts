@@ -48,7 +48,12 @@ interface TaskkillRun {
  * and how much slower every one is while it is set.
  */
 const tableRead = vi.hoisted(() => ({ readsToFail: 0, slowerNextMs: 0, slowerEveryMs: 0 }));
-const taskkillRuns = vi.hoisted(() => ({ runs: [] as TaskkillRun[] }));
+/** Every taskkill the kill ran, how many of the next ones fail, and whether each never ends. */
+const taskkill = vi.hoisted(() => ({
+  runs: [] as TaskkillRun[],
+  isNeverEnding: false,
+  failsLeft: 0,
+}));
 // The time between the kill's own reading of the clock and the test's, either side of a call.
 const TIME_LEFT_SLACK_MS = 50;
 // Longer than the 3 s a reading of the table was once allowed; measured, a cold PowerShell under
@@ -56,9 +61,11 @@ const TIME_LEFT_SLACK_MS = 50;
 const SLOW_READ_MS = 3_500;
 
 // Lets a test make the next readings of the process table fail, or one of them slow, as a
-// PowerShell on a loaded machine would, and see the limit each taskkill was given.
+// PowerShell on a loaded machine would, see the limit each taskkill was given, and make a
+// taskkill fail or never end.
 vi.mock('../../tools/run-program.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
+  const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
   return {
     ...actual,
     runProgram: async (...args: Parameters<typeof actual.runProgram>): Promise<string> => {
@@ -80,7 +87,14 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
         return actual.runProgram(program, programArgs, leftMs);
       }
       if (program.endsWith('taskkill.exe')) {
-        taskkillRuns.runs.push({ limitMs: timeoutMs, calledAtMs: Date.now() });
+        taskkill.runs.push({ limitMs: timeoutMs, calledAtMs: Date.now() });
+        if (taskkill.failsLeft > 0) {
+          taskkill.failsLeft -= 1;
+          throw new Error('taskkill.exe failed, on purpose');
+        }
+        if (taskkill.isNeverEnding) {
+          return actual.runProgram(process.execPath, ['-e', NEVER_ENDING_SCRIPT], timeoutMs);
+        }
       }
       return actual.runProgram(...args);
     },
@@ -258,12 +272,12 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         rounds.push(started);
         await waitForChildren(file, started.child);
         const root = rootOf(started.child, started.startedAtMs);
-        taskkillRuns.runs.length = 0;
+        taskkill.runs.length = 0;
         const killStartedAtMs = Date.now();
         await killTree(root);
         expect(hasEnded(started.child), 'the root has ended').toBe(true);
         if (process.platform === 'win32') {
-          expectTaskkillsWithinTheKillsDeadline([...taskkillRuns.runs], killStartedAtMs);
+          expectTaskkillsWithinTheKillsDeadline([...taskkill.runs], killStartedAtMs);
         }
         children += (await recordedIds(file)).length;
         const killed = {
@@ -386,9 +400,9 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
             isRunning: () => false,
             exitSeenAtMs: () => rootExitSeenAtMs ?? Date.now(),
           };
-          taskkillRuns.runs.length = 0;
+          taskkill.runs.length = 0;
           await expect(killTree(root)).resolves.toBeUndefined();
-          expect(taskkillRuns.runs).toHaveLength(0);
+          expect(taskkill.runs).toHaveLength(0);
           const ids = await recordedIds(file);
           expect(ids.some((id) => isProcessAlive(id))).toBe(true);
         } finally {
@@ -490,6 +504,66 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       } finally {
         // The cleanup's own readings go through the same stand-in.
         tableRead.slowerEveryMs = 0;
+        await endRound(started);
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'names the processes last read alive and why taskkill failed, when taskkill never ends',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const mark = String(randomInt(MARK_FROM, MARK_TO));
+      const started = startChildren(file, mark);
+      try {
+        await waitForChildren(file, started.child);
+        taskkill.isNeverEnding = true;
+        const killing = killTree(rootOf(started.child, started.startedAtMs));
+        await expect(killing).rejects.toThrow('were alive at the last reading');
+        await expect(killing).rejects.toThrow('the last taskkill failed');
+        await expect(killing).rejects.toThrow('was cut off');
+        const message = await killing.then(
+          () => '',
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+        const listed = message.split('process table: ')[1]?.split(';')[0] ?? '';
+        const ids = listed.split(', ').filter((id) => id !== '');
+        expect(ids, 'the ids the error lists').not.toEqual([]);
+        const recorded = await recordedIds(file);
+        expect(ids.some((id) => recorded.includes(Number(id)))).toBe(true);
+        expect(hasEnded(started.child), 'the root has ended').toBe(true);
+      } finally {
+        // The cleanup's taskkill has no limit and goes through the same stand-in.
+        taskkill.isNeverEnding = false;
+        await endRound(started);
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'goes on after a taskkill that failed, and finishes the kill',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const mark = String(randomInt(MARK_FROM, MARK_TO));
+      const started = startChildren(file, mark);
+      try {
+        await waitForChildren(file, started.child);
+        const root = rootOf(started.child, started.startedAtMs);
+        taskkill.failsLeft = 1;
+        await expect(killTree(root)).resolves.toBeUndefined();
+        expect(taskkill.failsLeft, 'the failing taskkill ran').toBe(0);
+        const survivors = await survivorsOf({
+          rootId: root.processId,
+          startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
+          file,
+          mark,
+        });
+        expect(survivors).toEqual([]);
+      } finally {
+        taskkill.failsLeft = 0;
         await endRound(started);
       }
     },

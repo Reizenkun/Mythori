@@ -12,7 +12,7 @@ import type {
 } from '../types/database.ts';
 import { findFreePort } from './free-port.ts';
 import { KILL_DEADLINE_MS, killTree, plainWholeNumber } from './kill-tree.ts';
-import { exitError, runProgram, startError } from './run-program.ts';
+import { exitError, reasonText, runProgram, startError } from './run-program.ts';
 
 /** How much of PostgreSQL's last output a failed start keeps for its error. */
 const LOG_TAIL_CHARS = 8_000;
@@ -350,10 +350,6 @@ function lockRefusal(holder: LockHolder, clusterFolder: string): Error | null {
     );
   }
   return null;
-}
-
-function reasonText(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
 }
 
 // The middle rung, an orderly stop that fails and a stop at once that works, is reached by no
