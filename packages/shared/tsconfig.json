@@ -1,4 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
+  // Shared code runs in the window and in Node: the DOM library types the web-standard globals
+  // both have, such as URL. It does not stop a use of window or document.
+  "compilerOptions": { "lib": ["ES2025", "DOM"] },
   "include": ["src", "test"]
 }
