@@ -34,6 +34,31 @@ const SERVICE_KEY = 'sk-test-key-1234';
 const ADDRESS = 'http://localhost:1234/v1';
 const masterKey = randomMasterKey();
 
+// Google answers a wrong or expired key with 400, as it answers a bad argument: these are its
+// own bodies.
+const GOOGLE_EXPIRED_KEY = {
+  code: 400,
+  message: 'API key expired. Please renew the API key.',
+  status: 'INVALID_ARGUMENT',
+  details: [
+    {
+      '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+      reason: 'API_KEY_INVALID',
+      domain: 'googleapis.com',
+    },
+  ],
+};
+const GOOGLE_INVALID_KEY = {
+  code: 400,
+  message: 'API key not valid. Please pass a valid API key.',
+  status: 'INVALID_ARGUMENT',
+};
+const GOOGLE_BAD_ARGUMENT = {
+  code: 400,
+  message: 'Request contains an invalid argument.',
+  status: 'INVALID_ARGUMENT',
+};
+
 interface SeenRequest {
   url: URL;
   init: RequestInit | undefined;
@@ -211,6 +236,24 @@ describe('checkService', () => {
   test.each([401, 403])('an answer %i is a rejected key', async (status) => {
     const outcome = await check(answering(status, '{"error":"invalid key"}'));
     expect(outcome).toEqual({ status: 'error', failure: 'key_rejected' });
+  });
+
+  test.each([
+    ['the reason in its details', GOOGLE_EXPIRED_KEY],
+    ['its message alone', GOOGLE_INVALID_KEY],
+  ])('a Google answer 400 that names a bad key by %s is a rejected key', async (_, error) => {
+    const service = aService({ kind: 'google', baseUrl: null });
+    const outcome = await check(answering(400, JSON.stringify({ error })), service);
+    expect(outcome).toEqual({ status: 'error', failure: 'key_rejected' });
+  });
+
+  test('a Google answer 400 of another kind is a bad answer', async () => {
+    const service = aService({ kind: 'google', baseUrl: null });
+    const outcome = await check(
+      answering(400, JSON.stringify({ error: GOOGLE_BAD_ARGUMENT })),
+      service,
+    );
+    expect(outcome).toEqual({ status: 'error', failure: 'bad_response' });
   });
 
   test.each([

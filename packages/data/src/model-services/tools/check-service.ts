@@ -15,6 +15,10 @@ export const MODEL_ID_MAX_CHARACTERS = 500;
 // Enough of a failed answer's body to tell an account with no money from another failure.
 const FAILED_BODY_CHARACTERS = 2000;
 const BILLING_DETAIL_PREFIX = 'billing:';
+const BAD_REQUEST_STATUS = 400;
+// Google answers a wrong or expired key with 400, as it answers a bad argument: only the body
+// tells them apart, by the reason in its details or, in an answer without them, by its message.
+const KEY_REFUSAL_WORDS = /API_KEY_INVALID|API key not valid/;
 // PostgreSQL stores this character in no text and no jsonb, and one of them fails the whole list.
 const NULL_CHARACTER = '\u0000';
 
@@ -100,6 +104,14 @@ function isBilling(failure: FailedResponse): boolean {
   return classified.detail.startsWith(BILLING_DETAIL_PREFIX);
 }
 
+function isKeyRefusal(failure: FailedResponse): boolean {
+  const isRefusedStatus = failure.status === 401 || failure.status === 403;
+  if (isRefusedStatus) {
+    return true;
+  }
+  return failure.status === BAD_REQUEST_STATUS && KEY_REFUSAL_WORDS.test(failure.body);
+}
+
 /**
  * Why the list failed. The deadline goes first: a body it cut short reads as a bad answer. The
  * failed answer's body goes before its status: a service may refuse with 403 or 429 for want
@@ -120,8 +132,8 @@ function failureOf(
   if (lastFailure !== null && isBilling(lastFailure)) {
     return failed('billing');
   }
-  const isRefusedStatus = lastFailure?.status === 401 || lastFailure?.status === 403;
-  if (isRefusedStatus || error.code === 'provider.auth') {
+  const isKeyRefused = lastFailure !== null && isKeyRefusal(lastFailure);
+  if (isKeyRefused || error.code === 'provider.auth') {
     return failed('key_rejected');
   }
   return failed('bad_response');
