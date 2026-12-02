@@ -1,0 +1,112 @@
+import { randomUUID } from 'node:crypto';
+import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
+import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
+import { jobAttempts, jobs } from '../../database/index.ts';
+import type { Claimed, JobFilter, Querier, QueueStore } from '../types/queue.ts';
+
+/** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
+export function matching(filter: JobFilter): SQL | undefined {
+  const conditions: SQL[] = [];
+  if (filter.workspaceId !== undefined) {
+    conditions.push(eq(jobs.workspaceId, filter.workspaceId));
+  }
+  if (filter.projectId !== undefined) {
+    conditions.push(eq(jobs.projectId, filter.projectId));
+  }
+  const kinds = filter.kinds ?? [];
+  if (kinds.length > 0) {
+    conditions.push(inArray(jobs.kind, kinds));
+  }
+  return and(...conditions);
+}
+
+/**
+ * A job waiting, or running with a lease that has run out: its worker died. The status is first
+ * limited to the active ones, the list the claim index's predicate is built from, so that the
+ * condition implies the predicate and the index can serve it.
+ */
+function claimable(now: Date): SQL | undefined {
+  return and(
+    inArray(jobs.status, activeJobStatus.options),
+    or(eq(jobs.status, 'queued'), lt(jobs.leaseUntil, now)),
+  );
+}
+
+/**
+ * The pick of the next job a claim of the filter takes, by priority and then by age, with its row
+ * locked.
+ */
+export function nextJob(querier: Querier, now: Date, filter: JobFilter) {
+  // The row lock keeps two claimers off one job: without it eight claimers made 3,698 claims of
+  // 1,000 jobs in one run. Skipping a locked row lets a claimer take the next job instead of
+  // waiting.
+  return querier
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(claimable(now), matching(filter)))
+    .orderBy(asc(jobs.priority), asc(jobs.id))
+    .limit(1)
+    .for('update', { skipLocked: true });
+}
+
+/**
+ * Takes the next job the filter names, by priority and then by age, for a new attempt of the
+ * worker. Null when there is none.
+ */
+export function claim(
+  store: QueueStore,
+  worker: string,
+  filter: JobFilter,
+  leaseMs: number,
+): Promise<Claimed | null> {
+  const attemptId = randomUUID();
+  return store.db.transaction(async (transaction) => {
+    // Read once the transaction has its connection: a claim that waited for one longer than the
+    // lease would write a lease already run out, and another worker could take the job at once.
+    const now = new Date(store.now());
+    const leaseUntil = new Date(now.getTime() + leaseMs);
+    const next = nextJob(transaction, now, filter);
+    const [job] = await transaction
+      .update(jobs)
+      .set({ status: 'running', attemptId, leaseUntil, attempts: sql`${jobs.attempts} + 1` })
+      .where(eq(jobs.id, sql`(${next})`))
+      .returning();
+    if (job === undefined) {
+      return null;
+    }
+    // The attempt of a worker that died ends here: it would read running for ever.
+    await transaction
+      .update(jobAttempts)
+      .set({ status: 'discarded', endedAt: now })
+      .where(and(eq(jobAttempts.jobId, job.id), eq(jobAttempts.status, 'running')));
+    await transaction
+      .insert(jobAttempts)
+      .values({ attemptId, jobId: job.id, worker, status: 'running', startedAt: now });
+    return { job, attemptId };
+  });
+}
+
+/** Moves the lease on, never back; false when the attempt no longer owns the job. */
+export function heartbeat(store: QueueStore, claimed: Claimed, leaseMs: number): Promise<boolean> {
+  // A transaction for the clock's sake, as in the claim: read once the beat has its connection,
+  // so that a beat that waited for one longer than the lease does not write a lease already run
+  // out, while the job could be taken from the worker still at work on it.
+  return store.db.transaction(async (transaction) => {
+    const leaseUntil = new Date(store.now() + leaseMs);
+    // Two beats of one attempt can overlap, and the one with the later lease can be written
+    // first: the other, which waited for the row, keeps the later lease rather than writing
+    // its own.
+    const beaten = await transaction
+      .update(jobs)
+      .set({ leaseUntil: sql`greatest(${jobs.leaseUntil}, ${leaseUntil})` })
+      .where(
+        and(
+          eq(jobs.id, claimed.job.id),
+          eq(jobs.attemptId, claimed.attemptId),
+          eq(jobs.status, 'running'),
+        ),
+      )
+      .returning({ id: jobs.id });
+    return beaten.length === 1;
+  });
+}
