@@ -4,7 +4,7 @@ import type { Database } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
 import { createQueue } from '../store/queue.ts';
-import type { AttemptUsage, JobFilter, JobWrite, Queue } from '../types/queue.ts';
+import type { AttemptUsage, FailOptions, JobFilter, JobWrite, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 import {
   attemptOf,
@@ -153,4 +153,82 @@ test('a hand-back keeps the basis and leaves the job with no attempt and no leas
     leaseUntil: null,
     basis: { card: '1' },
   });
+});
+
+test('a failed attempt can requeue the job', async () => {
+  await queue.enqueue(database.job('translate', 's'));
+  const first = await claimOne(queue);
+  expect(await queue.fail(first, 'transient', { retry: true })).toBe(true);
+  const second = await claimOne(queue);
+  expect(second.job.attempts).toBe(2);
+});
+
+test('putting back a job finished meanwhile changes nothing', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  expect(await queue.complete(claimed, noWrite, { modelId: 'm', costUsd: 0.5 })).toBe('done');
+  const lateFailure = { retry: true, usage: { costUsd: 0.5 } };
+  expect(await queue.fail(claimed, 'aborted', lateFailure)).toBe(false);
+  expect((await attemptOf(db, claimed.attemptId)).status).toBe('ok');
+  expect((await jobRow(db, id)).costUsd).toBe(0.5);
+  const counted = await queue.counts(EVERY_JOB);
+  expect(counted).toMatchObject({ done: 1, queued: 0 });
+});
+
+test('a job that failed once keeps no error', async () => {
+  const completedId = await queue.enqueue(database.job('translate', 'a'));
+  const handedBackId = await queue.enqueue(database.job('translate', 'b'));
+  for (const worker of ['w1', 'w2']) {
+    const claimed = await claimOne(queue, worker);
+    expect(await queue.fail(claimed, 'transient', { retry: true })).toBe(true);
+  }
+  const completing = await claimOne(queue, 'w1');
+  const handingBack = await claimOne(queue, 'w2');
+  expect(completing.job.id).toBe(completedId);
+  expect(await queue.complete(completing, noWrite)).toBe('done');
+  expect(await queue.handBack(handingBack)).toBe(true);
+  expect((await jobRow(db, completedId)).errorClass).toBeNull();
+  expect((await jobRow(db, handedBackId)).errorClass).toBeNull();
+});
+
+test('a failed attempt that may not retry closes the job as failed, with the give-up write', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: false, onGiveUp: insertOtherJob };
+  expect(await queue.fail(claimed, 'internal', failure)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'failed',
+    errorClass: 'internal',
+    finishedAt: null,
+  });
+  expect(await db.$count(jobs)).toBe(2);
+});
+
+test('a give-up write that throws leaves the job and its attempt running', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: false, onGiveUp: failingWrite };
+  await expect(queue.fail(claimed, 'internal', failure)).rejects.toThrow('disk full');
+  expect((await jobRow(db, id)).status).toBe('running');
+  expect((await attemptOf(db, claimed.attemptId)).status).toBe('running');
+  expect(await db.$count(jobs)).toBe(1);
+});
+
+test('each failed attempt keeps what it spent, and the job sums it', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const failures: FailOptions[] = [
+    { retry: true, usage: { calls: 1, inputTokens: 100, outputTokens: 10, costUsd: 0.125 } },
+    { retry: true, usage: { calls: 2, inputTokens: 200, outputTokens: 20, costUsd: 0.25 } },
+    { retry: false, usage: { calls: 3, inputTokens: 300, outputTokens: 30, costUsd: 0.5 } },
+  ];
+  for (const failure of failures) {
+    const claimed = await claimOne(queue);
+    expect(await queue.fail(claimed, 'provider.timeout', failure)).toBe(true);
+    expect(await attemptOf(db, claimed.attemptId)).toMatchObject({
+      status: 'error',
+      errorClass: 'provider.timeout',
+      ...failure.usage,
+    });
+  }
+  expect(await jobRow(db, id)).toMatchObject({ status: 'failed', attempts: 3, costUsd: 0.875 });
 });

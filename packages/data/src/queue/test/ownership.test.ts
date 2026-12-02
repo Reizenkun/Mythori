@@ -12,12 +12,15 @@ import {
   closeQueueDatabase,
   emptyQueue,
   jobRow,
+  LEASE_MS,
   openQueueDatabase,
 } from './queue-database.ts';
 
 const START_MS = 1_000_000;
 // A lease the tests outlive by moving the clock past it.
 const SHORT_LEASE_MS = 1000;
+// How long an attempt goes on after it lost its job, before its late word comes.
+const LATE_MS = 500;
 const EVERY_JOB: JobFilter = {};
 
 let database: QueueDatabase;
@@ -79,7 +82,8 @@ test('complete after a cancel is lost', async () => {
 test('an attempt that lost its job keeps what it spent, once', async () => {
   const { stale, fresh } = await staleAndFresh();
   expect(await queue.complete(stale, noWrite, { costUsd: 0.25 })).toBe('lost');
-  expect(await queue.complete(stale, noWrite, { costUsd: 0.25 })).toBe('lost');
+  const lateFailure = { retry: true, usage: { costUsd: 0.25 } };
+  expect(await queue.fail(stale, 'aborted', lateFailure)).toBe(false);
   expect(await queue.complete(fresh, noWrite, { costUsd: 0.5 })).toBe('done');
   expect(await attemptOf(db, stale.attemptId)).toMatchObject({
     costUsd: 0.25,
@@ -157,4 +161,66 @@ test('a job asked for again while it runs starts over when it is handed back', a
     checkpoint: null,
     runAgain: false,
   });
+});
+
+test('an attempt that fails after a cancel keeps what it spent, with its error', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const failing = await claimOne(queue);
+  await queue.cancel(id);
+  clock += LATE_MS;
+  const failure = { retry: true, usage: { costUsd: 0.125 } };
+  expect(await queue.fail(failing, 'provider.timeout', failure)).toBe(false);
+  expect(await attemptOf(db, failing.attemptId)).toMatchObject({
+    status: 'discarded',
+    costUsd: 0.125,
+    errorClass: 'provider.timeout',
+    endedAt: new Date(clock),
+  });
+  expect((await jobRow(db, id)).costUsd).toBe(0.125);
+});
+
+test('a job asked for again while it runs is queued again by a fail that would give it up', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const given = await claimOne(queue);
+  await queue.requeue(database.job('translate', 's'));
+  let givenUp = 0;
+  const onGiveUp: JobWrite = async () => {
+    givenUp += 1;
+  };
+  expect(await queue.fail(given, 'internal', { retry: false, onGiveUp })).toBe(true);
+  expect(givenUp).toBe(0);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'queued', errorClass: null });
+});
+
+test('a job reopened after a cancel refuses its old attempt', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const old = await claimOne(queue, 'w1');
+  await queue.cancel(id);
+  await queue.requeue(database.job('translate', 's'));
+  const fresh = await claimOne(queue, 'w2');
+  const before = await jobRow(db, id);
+  const mustNotRun: JobWrite = async () => {
+    throw new Error('a write of the old attempt ran');
+  };
+  expect(await queue.checkpoint(old, { read: 1 }, mustNotRun)).toBe(false);
+  expect(await queue.complete(old, mustNotRun)).toBe('lost');
+  expect(await queue.handBack(old)).toBe(false);
+  const failure = { retry: true, onGiveUp: mustNotRun };
+  expect(await queue.fail(old, 'aborted', failure)).toBe(false);
+  expect(await jobRow(db, id)).toEqual(before);
+  expect(await queue.heartbeat(fresh, LEASE_MS)).toBe(true);
+  expect((await attemptOf(db, fresh.attemptId)).status).toBe('running');
+});
+
+test('a job cancelled while asked for again, then requeued, runs once', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const first = await claimOne(queue, 'w1');
+  await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+  await queue.cancel(id);
+  await queue.requeue(database.job('translate', 's', { basis: { card: '3' } }));
+  const second = await claimOne(queue, 'w2');
+  expect(second.job.basis).toEqual({ card: '3' });
+  expect(await queue.complete(second, noWrite)).toBe('done');
+  expect(await jobRow(db, id)).toMatchObject({ status: 'done', runAgain: false });
+  expect(await queue.complete(first, noWrite)).toBe('lost');
 });

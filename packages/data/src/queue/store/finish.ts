@@ -1,6 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { jobs } from '../../database/index.ts';
-import type { AttemptUsage, Claimed, JobCheckpoint, JobWrite, QueueStore } from '../types/queue.ts';
+import type {
+  AttemptEnd,
+  AttemptUsage,
+  Claimed,
+  FailOptions,
+  JobCheckpoint,
+  JobWrite,
+  QueueStore,
+} from '../types/queue.ts';
 import { costAdded, endAttempt, lockJob, owns, recordLost, runAgain } from './ownership.ts';
 
 /**
@@ -94,6 +102,49 @@ export function handBack(
       .where(eq(jobs.id, row.id));
     await endAttempt(transaction, claimed, 'ok', { at: now, usage });
     await runAgain(transaction, row);
+    return true;
+  });
+}
+
+/**
+ * Ends the attempt with the error, while it owns the job: the job waits for another attempt when
+ * the options allow a retry, and is closed as failed otherwise, with their give-up write in the
+ * same transaction. A job asked to run again while it ran starts over instead, and the give-up
+ * write is not made. False when the attempt no longer owns the job: only what the attempt spent,
+ * and its error, are kept.
+ */
+export function fail(
+  store: QueueStore,
+  claimed: Claimed,
+  errorClass: string,
+  options: FailOptions,
+): Promise<boolean> {
+  return store.db.transaction(async (transaction) => {
+    const row = await lockJob(transaction, claimed.job.id);
+    // Read once the row is locked, as in complete.
+    const end: AttemptEnd = { at: new Date(store.now()), errorClass, usage: options.usage };
+    if (!owns(row, claimed)) {
+      await recordLost(transaction, claimed, end);
+      return false;
+    }
+    // The count of attempts goes on from here, and a failed job has no finish time.
+    await transaction
+      .update(jobs)
+      .set({
+        status: options.retry ? 'queued' : 'failed',
+        errorClass,
+        attemptId: null,
+        leaseUntil: null,
+        costUsd: costAdded(options.usage),
+      })
+      .where(eq(jobs.id, row.id));
+    await endAttempt(transaction, claimed, 'error', end);
+    const isQueuedAgain = await runAgain(transaction, row);
+    // A job asked to run again goes on from its start: it is not given up.
+    const isGivenUp = !options.retry && !isQueuedAgain;
+    if (isGivenUp) {
+      await options.onGiveUp?.(transaction);
+    }
     return true;
   });
 }
