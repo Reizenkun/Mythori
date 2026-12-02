@@ -1,4 +1,9 @@
-# Mythori
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="readme/mythori-on-dark.svg">
+    <img src="readme/mythori-on-light.svg" alt="Mythori" height="48">
+  </picture>
+</h1>
 
 English | [Русский](README.ru.md)
 
