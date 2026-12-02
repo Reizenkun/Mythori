@@ -14,9 +14,9 @@ type HeaderSet = Record<string, string>;
 
 /** The backend's routes behind the guard of the local address. */
 export function buildApp(local: LocalAddress, journal: JournalWrite = writeJournal): AnyElysia {
-  // The answer to an unexpected error comes first and the answer to a rejected request next: a
-  // hook covers only the routes added after it, and an error inside the shared answer must still
-  // be answered. Elysia's own answers send the error's text and the rejected part back.
+  // The answers to an unexpected error and to a rejected request come before the guard and every
+  // route, because a hook covers only the routes added after it. Elysia's own answers send the
+  // error's text and the rejected part back.
   return new Elysia({ adapter: node() })
     .use(unexpectedErrorAnswer(journal))
     .use(invalidRequestAnswer())
