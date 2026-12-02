@@ -102,6 +102,16 @@ describe('claim', () => {
     ]);
   });
 
+  // The scopes run against the order of insertion, so neither the priority nor the scope can
+  // give the order.
+  test('two jobs of one priority are claimed in insertion order', async () => {
+    await queue.enqueue(database.job('translate', 'b'));
+    await queue.enqueue(database.job('translate', 'a'));
+    const first = await claimOne('w');
+    const second = await claimOne('w');
+    expect([first.job.scope, second.job.scope]).toEqual(['b', 'a']);
+  });
+
   test('a dead worker loses the job when its lease expires', async () => {
     await queue.enqueue(database.job('translate', 's'));
     const dead = await claimOne('w1', EVERY_JOB, SHORT_LEASE_MS);
