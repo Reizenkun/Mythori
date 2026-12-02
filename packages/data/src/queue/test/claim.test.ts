@@ -221,15 +221,13 @@ describe('claims at once', () => {
   });
 });
 
-// Each deleted job's foreign key looks up its attempts, and each claim looks for the next job:
-// both read the index, not every row.
-test('a job’s attempts and the jobs a claim takes are found through an index', async () => {
+// Each deleted job's foreign key looks up its attempts: it reads the index, not every row.
+test('a job’s attempts are found through an index', async () => {
   const indexes = await db.execute<{ table_name: string; first_column: string }>(sql`
     select t.relname as table_name, a.attname as first_column
       from pg_index x
       join pg_class t on t.oid = x.indrelid
       join pg_attribute a on a.attrelid = t.oid and a.attnum = x.indkey[0]
-     where t.relname in ('jobs', 'job_attempts')`);
+     where t.relname = 'job_attempts'`);
   expect(indexes.rows).toContainEqual({ table_name: 'job_attempts', first_column: 'job_id' });
-  expect(indexes.rows).toContainEqual({ table_name: 'jobs', first_column: 'status' });
 });

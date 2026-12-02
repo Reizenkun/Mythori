@@ -1,5 +1,5 @@
 {
-  "id": "4e178968-109c-4da7-8320-a61d4749d050",
+  "id": "ab30d821-382e-4acc-82e4-93ee8541f624",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -276,14 +276,16 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "model_choices_service_id_model_services_id_fk": {
-          "name": "model_choices_service_id_model_services_id_fk",
+        "model_choices_service_fk": {
+          "name": "model_choices_service_fk",
           "tableFrom": "model_choices",
           "tableTo": "model_services",
           "columnsFrom": [
+            "workspace_id",
             "service_id"
           ],
           "columnsTo": [
+            "workspace_id",
             "id"
           ],
           "onDelete": "no action",
@@ -484,7 +486,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "model_services_workspace_id_id_unique": {
+          "name": "model_services_workspace_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "model_services_kind_check": {
@@ -907,6 +918,12 @@
           "notNull": true,
           "default": false
         },
+        "run_again_basis": {
+          "name": "run_again_basis",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "cost_usd": {
           "name": "cost_usd",
           "type": "numeric",
@@ -933,12 +950,6 @@
           "name": "jobs_claim",
           "columns": [
             {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
               "expression": "priority",
               "isExpression": false,
               "asc": true,
@@ -957,8 +968,8 @@
           "method": "btree",
           "with": {}
         },
-        "jobs_active_scope": {
-          "name": "jobs_active_scope",
+        "jobs_standing_scope": {
+          "name": "jobs_standing_scope",
           "columns": [
             {
               "expression": "workspace_id",
@@ -986,7 +997,23 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" in ('queued', 'running')",
+          "where": "\"jobs\".\"status\" <> 'superseded'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "jobs_parent": {
+          "name": "jobs_parent",
+          "columns": [
+            {
+              "expression": "parent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"jobs\".\"parent_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1006,19 +1033,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "jobs_run_id_runs_id_fk": {
-          "name": "jobs_run_id_runs_id_fk",
-          "tableFrom": "jobs",
-          "tableTo": "runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "jobs_parent_id_jobs_id_fk": {
           "name": "jobs_parent_id_jobs_id_fk",
           "tableFrom": "jobs",
@@ -1027,6 +1041,21 @@
             "parent_id"
           ],
           "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "jobs_run_fk": {
+          "name": "jobs_run_fk",
+          "tableFrom": "jobs",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "workspace_id",
+            "run_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
             "id"
           ],
           "onDelete": "no action",
@@ -1153,6 +1182,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
@@ -1305,7 +1341,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "runs_workspace_id_id_unique": {
+          "name": "runs_workspace_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "runs_state_check": {

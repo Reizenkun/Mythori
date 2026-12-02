@@ -42,7 +42,7 @@ export function exitError(program: string, ending: string, output: string): Erro
 
 /**
  * Runs a program to its end; resolves with its output, rejects with the reason it failed. With
- * a limit, a program still running after it is stopped and rejects as any stopped program does.
+ * a limit, a program still running after it is cut off, and rejects saying so.
  */
 export function runProgram(
   program: string,
@@ -69,6 +69,12 @@ export function runProgram(
     child.on('close', (code, signal) => {
       if (code === 0) {
         resolve(output);
+        return;
+      }
+      // Only the limit kills the child: nothing else here holds it.
+      const isCutOff = timeoutMs !== undefined && child.killed;
+      if (isCutOff) {
+        reject(exitError(program, `did not end within ${timeoutMs} ms and was cut off`, output));
         return;
       }
       const ending = code === null ? `was stopped by ${signal}` : `exited with code ${code}`;

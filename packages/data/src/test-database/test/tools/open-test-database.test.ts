@@ -9,7 +9,7 @@ import type { TestDatabase } from '../../types/test-database.ts';
 const opening = vi.hoisted(() => ({
   failNext: null as Error | null,
   failedFolder: '',
-  wasFolderThere: false,
+  hasFolderAtFailure: false,
 }));
 
 vi.mock('../../../database/index.ts', async (importOriginal) => {
@@ -21,7 +21,7 @@ vi.mock('../../../database/index.ts', async (importOriginal) => {
       if (failure !== null) {
         opening.failNext = null;
         opening.failedFolder = setup.dataFolder;
-        opening.wasFolderThere = existsSync(setup.dataFolder);
+        opening.hasFolderAtFailure = existsSync(setup.dataFolder);
         throw failure;
       }
       return actual.openLocalDatabase(setup);
@@ -57,7 +57,7 @@ describe('openTestDatabase', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     const failure = new Error('the open failed on purpose');
     opening.failNext = failure;
     await expect(openTestDatabase()).rejects.toBe(failure);
-    expect(opening.wasFolderThere).toBe(true);
+    expect(opening.hasFolderAtFailure).toBe(true);
     expect(existsSync(opening.failedFolder)).toBe(false);
   });
 });

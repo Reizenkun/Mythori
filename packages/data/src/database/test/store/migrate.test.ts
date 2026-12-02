@@ -27,6 +27,9 @@ const BROKEN_SECOND = join(FIXTURES, 'broken-second');
 const MISSING_FILE = join(FIXTURES, 'missing-file');
 const WAITING_LINE = 'waiting for another program to finish';
 const POLL_MS = 20;
+// The run says it waits right after its first try for the lock; the deadline ends a wait for a
+// line that never comes while the test still holds the lock, well inside the test's own timeout.
+const WAITING_LINE_DEADLINE_MS = 30_000;
 const PROGRAMS_AT_ONCE = 4;
 // Where another drizzle program keeps its record by drizzle's defaults, with a moment newer
 // than every fixture migration.
@@ -153,12 +156,28 @@ describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const holder = await (await poolOn(connectionString)).connect();
     const logs: string[] = [];
     let isSettled = false;
+    const markSettled = (): void => {
+      isSettled = true;
+    };
     try {
       await holder.query('select pg_advisory_lock($1)', [MIGRATIONS_LOCK_KEY]);
-      const running = apply(await poolOn(connectionString), TWO_STEPS, logs).finally(() => {
-        isSettled = true;
-      });
+      const running = apply(await poolOn(connectionString), TWO_STEPS, logs);
+      // Watches the run without taking its outcome, which the awaits below report. With no
+      // handler from the start, a failure before the loop sees it was also reported as an
+      // unhandled rejection (measured).
+      running.then(markSettled, markSettled);
+      const deadline = performance.now() + WAITING_LINE_DEADLINE_MS;
       while (!logs.join('').includes(WAITING_LINE)) {
+        if (isSettled) {
+          // A run that failed throws its own reason here.
+          await running;
+          throw new Error('the run ended without saying it waits for the lock');
+        }
+        if (performance.now() > deadline) {
+          throw new Error(
+            `the run did not say within ${WAITING_LINE_DEADLINE_MS} ms that it waits for the lock`,
+          );
+        }
         await delay(POLL_MS);
       }
       expect(isSettled).toBe(false);

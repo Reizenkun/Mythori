@@ -59,6 +59,7 @@ CREATE TABLE "model_services" (
 	"status_detail" text,
 	"checked_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "model_services_workspace_id_id_unique" UNIQUE("workspace_id","id"),
 	CONSTRAINT "model_services_kind_check" CHECK ("model_services"."kind" in ('anthropic', 'openai', 'google', 'openrouter', 'openai-compatible')),
 	CONSTRAINT "model_services_structured_mode_check" CHECK ("model_services"."structured_mode" in ('native', 'prompt')),
 	CONSTRAINT "model_services_status_check" CHECK ("model_services"."status" in ('ok', 'error', 'unchecked'))
@@ -124,6 +125,7 @@ CREATE TABLE "jobs" (
 	"checkpoint" jsonb,
 	"parent_id" bigint,
 	"run_again" boolean DEFAULT false NOT NULL,
+	"run_again_basis" jsonb,
 	"cost_usd" numeric DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"finished_at" timestamp with time zone,
@@ -146,6 +148,7 @@ CREATE TABLE "model_calls" (
 	"cost_usd" numeric DEFAULT 0 NOT NULL,
 	"response" text,
 	"error_detail" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "model_calls_field_check" CHECK ("model_calls"."field" in ('junior', 'middle', 'strong', 'uncensored', 'extraction_agent'))
 );
 --> statement-breakpoint
@@ -159,25 +162,27 @@ CREATE TABLE "runs" (
 	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"ended_at" timestamp with time zone,
 	"report" jsonb,
+	CONSTRAINT "runs_workspace_id_id_unique" UNIQUE("workspace_id","id"),
 	CONSTRAINT "runs_state_check" CHECK ("runs"."state" in ('running', 'paused', 'stopping', 'ended'))
 );
 --> statement-breakpoint
 ALTER TABLE "workspaces" ADD CONSTRAINT "workspaces_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "model_choices" ADD CONSTRAINT "model_choices_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "model_choices" ADD CONSTRAINT "model_choices_service_id_model_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."model_services"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "model_choices" ADD CONSTRAINT "model_choices_service_fk" FOREIGN KEY ("workspace_id","service_id") REFERENCES "public"."model_services"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "model_service_models" ADD CONSTRAINT "model_service_models_service_id_model_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."model_services"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "model_services" ADD CONSTRAINT "model_services_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "role_holds" ADD CONSTRAINT "role_holds_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "job_attempts" ADD CONSTRAINT "job_attempts_job_id_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."jobs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "jobs" ADD CONSTRAINT "jobs_run_id_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."runs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "jobs" ADD CONSTRAINT "jobs_parent_id_jobs_id_fk" FOREIGN KEY ("parent_id") REFERENCES "public"."jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "jobs" ADD CONSTRAINT "jobs_run_fk" FOREIGN KEY ("workspace_id","run_id") REFERENCES "public"."runs"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "model_calls" ADD CONSTRAINT "model_calls_attempt_id_job_attempts_attempt_id_fk" FOREIGN KEY ("attempt_id") REFERENCES "public"."job_attempts"("attempt_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "runs" ADD CONSTRAINT "runs_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "runs" ADD CONSTRAINT "runs_started_by_users_id_fk" FOREIGN KEY ("started_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "events_workspace_channel_id" ON "events" USING btree ("workspace_id","channel","id");--> statement-breakpoint
 CREATE INDEX "job_attempts_job" ON "job_attempts" USING btree ("job_id");--> statement-breakpoint
-CREATE INDEX "jobs_claim" ON "jobs" USING btree ("status","priority","id") WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
-CREATE UNIQUE INDEX "jobs_active_scope" ON "jobs" USING btree ("workspace_id","project_id","kind","scope") NULLS NOT DISTINCT WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
+CREATE INDEX "jobs_claim" ON "jobs" USING btree ("priority","id") WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
+CREATE UNIQUE INDEX "jobs_standing_scope" ON "jobs" USING btree ("workspace_id","project_id","kind","scope") NULLS NOT DISTINCT WHERE "jobs"."status" <> 'superseded';--> statement-breakpoint
+CREATE INDEX "jobs_parent" ON "jobs" USING btree ("parent_id") WHERE "jobs"."parent_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "model_calls_attempt_seq" ON "model_calls" USING btree ("attempt_id","seq");
