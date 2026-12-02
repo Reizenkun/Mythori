@@ -1,0 +1,122 @@
+import { and, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
+import type { Transaction } from '../../database/index.ts';
+import { jobAttempts, jobs } from '../../database/index.ts';
+import type { AttemptEnd, AttemptUsage, Claimed, Job } from '../types/queue.ts';
+
+/** The job's row, locked until the transaction ends; undefined when the job is gone. */
+export async function lockJob(transaction: Transaction, jobId: number): Promise<Job | undefined> {
+  const [row] = await transaction.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
+  return row;
+}
+
+/** Whether the attempt owns the job: the job is there, running, under the attempt's id. */
+export function owns(row: Job | undefined, claimed: Claimed): row is Job {
+  if (row === undefined) {
+    return false;
+  }
+  const isRunning = row.status === 'running';
+  return isRunning && row.attemptId === claimed.attemptId;
+}
+
+/** The job's cost with what the attempt spent added, summed by the database. */
+export function costAdded(usage: AttemptUsage | undefined): SQL {
+  return sql`${jobs.costUsd} + ${usage?.costUsd ?? 0}`;
+}
+
+/** The attempt's columns of what it spent: a field the usage leaves out is written empty. */
+function usageColumns(usage: AttemptUsage = {}) {
+  return {
+    serviceId: usage.serviceId ?? null,
+    modelId: usage.modelId ?? null,
+    inputTokens: usage.inputTokens ?? null,
+    cachedInputTokens: usage.cachedInputTokens ?? null,
+    outputTokens: usage.outputTokens ?? null,
+    costUsd: usage.costUsd ?? null,
+    calls: usage.calls ?? null,
+    unreadable: usage.unreadable ?? null,
+    repaired: usage.repaired ?? null,
+  };
+}
+
+/** Ends the record of the attempt that owns its job: its status, when, its error, what it spent. */
+export async function endAttempt(
+  transaction: Transaction,
+  claimed: Claimed,
+  status: 'ok' | 'error',
+  end: AttemptEnd,
+): Promise<void> {
+  await transaction
+    .update(jobAttempts)
+    .set({
+      status,
+      endedAt: end.at,
+      errorClass: end.errorClass ?? null,
+      ...usageColumns(end.usage),
+    })
+    .where(eq(jobAttempts.attemptId, claimed.attemptId));
+}
+
+/**
+ * Keeps what an attempt that lost its job spent: its record ends as discarded, and its cost goes
+ * to the job when the job is still there. An error the record already holds stays unless the end
+ * names one.
+ */
+export async function recordLost(
+  transaction: Transaction,
+  claimed: Claimed,
+  end: AttemptEnd,
+): Promise<void> {
+  // Only a record no operation of its own has ended, and only while it holds no cost: a late
+  // answer that comes twice would otherwise add its cost to the job twice.
+  const recorded = await transaction
+    .update(jobAttempts)
+    .set({
+      status: 'discarded',
+      errorClass: sql`coalesce(${end.errorClass ?? null}, ${jobAttempts.errorClass})`,
+      endedAt: end.at,
+      ...usageColumns(end.usage),
+    })
+    .where(
+      and(
+        eq(jobAttempts.attemptId, claimed.attemptId),
+        inArray(jobAttempts.status, ['running', 'discarded']),
+        isNull(jobAttempts.costUsd),
+      ),
+    )
+    .returning({ attemptId: jobAttempts.attemptId });
+  if (recorded.length === 0) {
+    return;
+  }
+  await transaction
+    .update(jobs)
+    .set({ costUsd: costAdded(end.usage) })
+    .where(eq(jobs.id, claimed.job.id));
+}
+
+/**
+ * Queues the job again when it was asked to run again while it ran, from the basis that request
+ * gave: true when it did. The row is the one read under its lock in this transaction.
+ */
+export async function runAgain(transaction: Transaction, row: Job): Promise<boolean> {
+  if (!row.runAgain) {
+    return false;
+  }
+  // The same start a requeue gives a job that is not running; what the job has cost stays.
+  await transaction
+    .update(jobs)
+    .set({
+      status: 'queued',
+      attempts: 0,
+      basis: row.runAgainBasis,
+      runAgain: false,
+      runAgainBasis: null,
+      errorClass: null,
+      finishedAt: null,
+      checkpoint: null,
+      attemptId: null,
+      leaseUntil: null,
+      closedReason: null,
+    })
+    .where(eq(jobs.id, row.id));
+  return true;
+}

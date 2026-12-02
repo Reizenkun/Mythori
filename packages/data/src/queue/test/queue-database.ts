@@ -5,7 +5,7 @@ import type { Database } from '../../database/index.ts';
 import { jobAttempts, jobs, workspaces } from '../../database/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
 import { openTestDatabase } from '../../test-database/index.ts';
-import type { Job, NewJob } from '../types/queue.ts';
+import type { Claimed, Job, NewJob, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 
 /** A lease no test outlives unless it moves the clock past it. */
@@ -61,6 +61,27 @@ export async function jobRow(db: Database, id: number): Promise<Job> {
 /** Every attempt, the first started first. */
 export async function attemptRows(db: Database): Promise<(typeof jobAttempts.$inferSelect)[]> {
   return await db.select().from(jobAttempts).orderBy(asc(jobAttempts.startedAt));
+}
+
+/** The record of one attempt; throws when there is none. */
+export async function attemptOf(
+  db: Database,
+  attemptId: string,
+): Promise<typeof jobAttempts.$inferSelect> {
+  const [row] = await db.select().from(jobAttempts).where(eq(jobAttempts.attemptId, attemptId));
+  if (row === undefined) {
+    throw new Error(`there is no attempt ${attemptId}`);
+  }
+  return row;
+}
+
+/** A claim of any job with the usual lease that the test counts on: no job taken is an error. */
+export async function claimOne(queue: Queue, worker = 'w'): Promise<Claimed> {
+  const claimed = await queue.claim(worker, {}, LEASE_MS);
+  if (claimed === null) {
+    throw new Error(`${worker} took no job`);
+  }
+  return claimed;
 }
 
 function nodesOf(explained: ExplainedNode): { node: string; index: string | null }[] {
