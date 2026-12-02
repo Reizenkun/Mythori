@@ -51,13 +51,15 @@ const insertOtherJob: JobWrite = async (transaction) => {
   });
 };
 
+/** The same write, and then a failure: what it wrote must not stay. */
+const failingWrite: JobWrite = async (transaction) => {
+  await insertOtherJob(transaction);
+  throw new Error('disk full');
+};
+
 test('a write that throws rolls the job back', async () => {
   await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
-  const failingWrite: JobWrite = async (transaction) => {
-    await insertOtherJob(transaction);
-    throw new Error('disk full');
-  };
   await expect(queue.complete(claimed, failingWrite)).rejects.toThrow('disk full');
   expect((await queue.counts(EVERY_JOB)).running).toBe(1);
   expect(await db.$count(jobs)).toBe(1);
@@ -107,4 +109,48 @@ test('an attempt whose lease ran out, with no other claimer, still completes', a
   const claimed = await claimOne(queue);
   clock += LEASE_MS + 1;
   expect(await queue.complete(claimed, noWrite)).toBe('done');
+});
+
+test('a long job handed back waits with where it stands', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const first = await claimOne(queue);
+  expect(await queue.checkpoint(first, { read: 300 }, noWrite)).toBe(true);
+  const usage: AttemptUsage = { modelId: 'm', outputTokens: 70, costUsd: 0.25 };
+  expect(await queue.handBack(first, usage)).toBe(true);
+  expect((await attemptOf(db, first.attemptId)).status).toBe('ok');
+  const second = await claimOne(queue);
+  expect(second.job).toMatchObject({ id, checkpoint: { read: 300 }, attempts: 1 });
+  expect((await jobRow(db, id)).costUsd).toBe(0.25);
+  expect(await queue.handBack(first)).toBe(false);
+  expect((await jobRow(db, id)).costUsd).toBe(0.25);
+  expect((await queue.counts(EVERY_JOB)).running).toBe(1);
+});
+
+test('a checkpoint by an attempt that lost the job is false, and its write never runs', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const running = await claimOne(queue);
+  await queue.cancel(id);
+  expect(await queue.checkpoint(running, { read: 300 }, failingWrite)).toBe(false);
+  expect((await jobRow(db, id)).checkpoint).toBeNull();
+  expect(await db.$count(jobs)).toBe(1);
+});
+
+test('a checkpoint whose write throws leaves no checkpoint and no row of the write', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  await expect(queue.checkpoint(claimed, { read: 300 }, failingWrite)).rejects.toThrow('disk full');
+  expect((await jobRow(db, id)).checkpoint).toBeNull();
+  expect(await db.$count(jobs)).toBe(1);
+});
+
+test('a hand-back keeps the basis and leaves the job with no attempt and no lease', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+  const claimed = await claimOne(queue);
+  expect(await queue.handBack(claimed)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'queued',
+    attemptId: null,
+    leaseUntil: null,
+    basis: { card: '1' },
+  });
 });

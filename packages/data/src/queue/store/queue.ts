@@ -4,7 +4,7 @@ import { cancel } from './cancel.ts';
 import { claim, heartbeat } from './claim.ts';
 import { counts } from './counts.ts';
 import { enqueue, requeue } from './enqueue.ts';
-import { complete } from './finish.ts';
+import { checkpoint, complete, handBack } from './finish.ts';
 
 /**
  * The queue of jobs over a database. Its times come from the clock: a test moves it, and the
@@ -17,6 +17,8 @@ export function createQueue(db: Database, now: Clock = Date.now): Queue {
     requeue: (job) => requeue(store, job),
     claim: (worker, filter, leaseMs) => claim(store, worker, filter, leaseMs),
     heartbeat: (claimed, leaseMs) => heartbeat(store, claimed, leaseMs),
+    checkpoint: (claimed, where, write) => checkpoint(store, claimed, where, write),
+    handBack: (claimed, usage) => handBack(store, claimed, usage),
     complete: (claimed, write, usage) => complete(store, claimed, write, usage),
     cancel: (jobId) => cancel(store, jobId),
     counts: (filter) => counts(store, filter),

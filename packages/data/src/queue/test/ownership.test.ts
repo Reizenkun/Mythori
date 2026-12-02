@@ -131,3 +131,30 @@ test('the second run starts with the basis the requeue gave', async () => {
   const second = await claimOne(queue);
   expect(second.job).toMatchObject({ basis: { card: '2' }, attempts: 1 });
 });
+
+test('an attempt that hands back a cancelled job keeps what it spent', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const long = await claimOne(queue);
+  await queue.cancel(id);
+  expect(await queue.handBack(long, { costUsd: 0.0625 })).toBe(false);
+  expect(await attemptOf(db, long.attemptId)).toMatchObject({
+    costUsd: 0.0625,
+    status: 'discarded',
+  });
+  expect((await jobRow(db, id)).costUsd).toBe(0.0625);
+});
+
+test('a job asked for again while it runs starts over when it is handed back', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const long = await claimOne(queue);
+  expect(await queue.checkpoint(long, { read: 3 }, noWrite)).toBe(true);
+  await queue.requeue(database.job('translate', 's'));
+  expect(await queue.handBack(long)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'queued',
+    attempts: 0,
+    basis: null,
+    checkpoint: null,
+    runAgain: false,
+  });
+});

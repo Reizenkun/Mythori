@@ -105,6 +105,18 @@ export interface Queue {
   /** Moves the lease on; false when the attempt no longer owns the job. */
   heartbeat(claimed: Claimed, leaseMs: number): Promise<boolean>;
   /**
+   * Records where the job stands, with the caller's write in the same transaction, while the
+   * attempt owns it; the lease is left as it is. False when the attempt no longer owns the job:
+   * the write is not made.
+   */
+  checkpoint(claimed: Claimed, where: JobCheckpoint, write: JobWrite): Promise<boolean>;
+  /**
+   * Puts the job back to wait for the next claim, with its basis and where it stands, while the
+   * attempt owns it; a job asked to run again while it ran starts over instead. False when the
+   * attempt no longer owns the job: only what the attempt spent is kept.
+   */
+  handBack(claimed: Claimed, usage?: AttemptUsage): Promise<boolean>;
+  /**
    * Ends the job as done, with the caller's write in the same transaction, while the attempt owns
    * it; a job asked to run again while it ran is queued again. 'lost' when the attempt no longer
    * owns the job: the write is not made, and only what the attempt spent is kept.
