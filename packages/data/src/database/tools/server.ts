@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import { reasonOf } from '../../errors/index.ts';
 import type {
   PostgresPrograms,
   PostmasterFile,
@@ -13,7 +12,7 @@ import type {
 } from '../types/database.ts';
 import { findFreePort } from './free-port.ts';
 import { KILL_DEADLINE_MS, killTree, plainWholeNumber } from './kill-tree.ts';
-import { exitError, runProgram, startError } from './run-program.ts';
+import { exitError, reasonText, runProgram, startError } from './run-program.ts';
 
 /** How much of PostgreSQL's last output a failed start keeps for its error. */
 const LOG_TAIL_CHARS = 8_000;
@@ -47,9 +46,10 @@ const STOP_FAST_SECONDS = 60;
 // (SIGKILL_CHILDREN_AFTER_SECS), so a wait of 5 s was on the edge.
 const STOP_IMMEDIATE_SECONDS = 10;
 // pg_ctl waits as sleeps of 100 ms, each with a look at postmaster.pid, and on Windows a sleep
-// lasts to the next 15.6 ms tick of the timer: measured, 50 of them took 5,469 ms, so a wait of
-// 60 s runs to about 65.6 s, 1.16 times its seconds. The limit stretches the wait by more, so
-// that pg_ctl's own verdict on a slow stop comes before the limit does.
+// lasts to the next 15.6 ms tick of the timer. Measured: 50 of them took 5,469 ms, 1.094 times
+// their 5 s, so a wait of 60 s runs to about 65.6 s. The bound is one 15.6 ms tick past each
+// 100 ms sleep, 1.16 times. The limit's 1.2 is above both, so that pg_ctl's own verdict on a slow
+// stop comes before the limit does.
 const PG_CTL_SLEEP_STRETCH = 1.2;
 // Above the stretched wait, for pg_ctl's start and its work between sleeps. A pg_ctl that hangs
 // before its wait begins (a file it cannot open, a child that does not end) is cut off then, as
@@ -98,6 +98,7 @@ interface ServerProcess {
   exited: Promise<void>;
   outputsEnded: Promise<void>;
   isRunning(): boolean;
+  exitSeenAtMs(): number | null;
   ending(): string | null;
   startFailure(): Error | null;
   tail(): string;
@@ -156,6 +157,7 @@ function spawnServer(start: ServerStart): ServerProcess {
     windowsHide: true,
   });
   let isRunning = true;
+  let exitSeenAtMs: number | null = null;
   let ending: string | null = null;
   let startFailure: Error | null = null;
   let tail = '';
@@ -175,6 +177,7 @@ function spawnServer(start: ServerStart): ServerProcess {
   const exited = new Promise<void>((resolve) => {
     child.on('exit', (code, signal) => {
       isRunning = false;
+      exitSeenAtMs = Date.now();
       ending = code === null ? `was stopped by ${signal}` : `exited with code ${code}`;
       resolve();
     });
@@ -190,6 +193,7 @@ function spawnServer(start: ServerStart): ServerProcess {
     exited,
     outputsEnded,
     isRunning: () => isRunning,
+    exitSeenAtMs: () => exitSeenAtMs,
     ending: () => ending,
     startFailure: () => startFailure,
     tail: () => tail,
@@ -209,6 +213,7 @@ function runningServer(
     spawnedAtMs: server.spawnedAtMs,
     exited: server.exited,
     isRunning: server.isRunning,
+    exitSeenAtMs: server.exitSeenAtMs,
   };
 }
 
@@ -225,14 +230,14 @@ async function silenceError(
     const stop = await bringDown(start.programs, runningServer(start, server, processId));
     parts.push(`it ${stop.ending}`);
     if (stop.reason !== null) {
-      parts.push(`the orderly stop failed: ${reasonOf(stop.reason)}`);
+      parts.push(`the orderly stop failed: ${reasonText(stop.reason)}`);
     }
   } catch (error) {
     // The silence, the read error and the output stay: they say why it was brought down.
-    parts.push(`it could not be brought down: ${reasonOf(error)}`);
+    parts.push(`it could not be brought down: ${reasonText(error)}`);
   }
   if (lastReadError !== null) {
-    parts.push(`the last read of its lock file failed: ${reasonOf(lastReadError)}`);
+    parts.push(`the last read of its lock file failed: ${reasonText(lastReadError)}`);
   }
   const output = server.tail();
   const ending = output === '' ? '; it printed nothing' : `; what it printed:\n${output}`;
@@ -341,7 +346,7 @@ function lockRefusal(holder: LockHolder, clusterFolder: string): Error | null {
   }
   if (holder.kind === 'unreadable') {
     return new Error(
-      `the lock file of ${clusterFolder} could not be read: ${reasonOf(holder.error)}`,
+      `the lock file of ${clusterFolder} could not be read: ${reasonText(holder.error)}`,
       { cause: holder.error },
     );
   }
@@ -397,7 +402,8 @@ export async function stopServer(programs: PostgresPrograms, server: RunningServ
   if (stop.ending === STOPPED_IN_ORDER) {
     return;
   }
-  const failure = stop.reason === null ? '' : `; the orderly stop failed: ${reasonOf(stop.reason)}`;
+  const failure =
+    stop.reason === null ? '' : `; the orderly stop failed: ${reasonText(stop.reason)}`;
   const outcome =
     stop.ending === ENDED_ON_ITS_OWN
       ? 'ended while it was being stopped; it is not known whether the next start will recover'

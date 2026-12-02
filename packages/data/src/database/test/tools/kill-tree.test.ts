@@ -1,29 +1,31 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   descendantsIn,
   isProcessAlive,
   KILL_DEADLINE_MS,
   killTree,
-  readProcessTable,
 } from '../../tools/kill-tree.ts';
-import { runProgram, windowsSystemProgram } from '../../tools/run-program.ts';
 import type { ProcessRow, TreeRoot } from '../../types/database.ts';
+import {
+  endRound,
+  hasEnded,
+  recordedIds,
+  startChildren,
+  survivorsIn,
+  survivorsOf,
+  waitForChildren,
+} from '../kill-tree-rounds.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   removeTemporaryDataFolders,
   temporaryDataFolder,
 } from '../temporary-data-folder.ts';
 
-const START_CHILDREN = fileURLToPath(new URL('../fixtures/start-children.ts', import.meta.url));
 const ROUNDS = 5;
-const CHILDREN_BEFORE_KILL = 20;
-const IDS_POLL_MS = 10;
 // Six digits, put into a child's command line, so its survival is told by who started it.
 const MARK_FROM = 100_000;
 const MARK_TO = 1_000_000;
@@ -41,9 +43,17 @@ interface TaskkillRun {
   calledAtMs: number;
 }
 
-/** How the next readings of the process table go: how many fail, and how much slower one is. */
-const tableRead = vi.hoisted(() => ({ readsToFail: 0, slowerNextMs: 0 }));
-const taskkillRuns = vi.hoisted(() => ({ runs: [] as TaskkillRun[] }));
+/**
+ * How the next readings of the process table go: how many fail, how much slower the next one is,
+ * and how much slower every one is while it is set.
+ */
+const tableRead = vi.hoisted(() => ({ readsToFail: 0, slowerNextMs: 0, slowerEveryMs: 0 }));
+/** Every taskkill the kill ran, how many of the next ones fail, and whether each never ends. */
+const taskkill = vi.hoisted(() => ({
+  runs: [] as TaskkillRun[],
+  isNeverEnding: false,
+  failsLeft: 0,
+}));
 // The time between the kill's own reading of the clock and the test's, either side of a call.
 const TIME_LEFT_SLACK_MS = 50;
 // Longer than the 3 s a reading of the table was once allowed; measured, a cold PowerShell under
@@ -51,9 +61,11 @@ const TIME_LEFT_SLACK_MS = 50;
 const SLOW_READ_MS = 3_500;
 
 // Lets a test make the next readings of the process table fail, or one of them slow, as a
-// PowerShell on a loaded machine would, and see the limit each taskkill was given.
+// PowerShell on a loaded machine would, see the limit each taskkill was given, and make a
+// taskkill fail or never end.
 vi.mock('../../tools/run-program.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
+  const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
   return {
     ...actual,
     runProgram: async (...args: Parameters<typeof actual.runProgram>): Promise<string> => {
@@ -63,8 +75,9 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
         tableRead.readsToFail -= 1;
         throw new Error('powershell.exe did not answer, on purpose');
       }
-      if (isTableRead && tableRead.slowerNextMs > 0) {
-        const slowerMs = tableRead.slowerNextMs;
+      const slowerMs =
+        tableRead.slowerNextMs > 0 ? tableRead.slowerNextMs : tableRead.slowerEveryMs;
+      if (isTableRead && slowerMs > 0) {
         tableRead.slowerNextMs = 0;
         // The delay runs under the reading's own limit, as a slow PowerShell start would.
         const startedAtMs = Date.now();
@@ -74,7 +87,14 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
         return actual.runProgram(program, programArgs, leftMs);
       }
       if (program.endsWith('taskkill.exe')) {
-        taskkillRuns.runs.push({ limitMs: timeoutMs, calledAtMs: Date.now() });
+        taskkill.runs.push({ limitMs: timeoutMs, calledAtMs: Date.now() });
+        if (taskkill.failsLeft > 0) {
+          taskkill.failsLeft -= 1;
+          throw new Error('taskkill.exe failed, on purpose');
+        }
+        if (taskkill.isNeverEnding) {
+          return actual.runProgram(process.execPath, ['-e', NEVER_ENDING_SCRIPT], timeoutMs);
+        }
       }
       return actual.runProgram(...args);
     },
@@ -94,182 +114,21 @@ function expectTaskkillsWithinTheKillsDeadline(
   }
 }
 
-async function recordedIds(file: string): Promise<number[]> {
-  let text: string;
-  try {
-    text = await readFile(file, 'utf8');
-  } catch (error) {
-    const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-    if (isMissing) {
-      return [];
-    }
-    throw error;
-  }
-  const ids: number[] = [];
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed !== '') {
-      ids.push(Number(trimmed));
-    }
-  }
-  return ids;
-}
-
-function hasEnded(child: ChildProcess): boolean {
-  return child.exitCode !== null || child.signalCode !== null;
-}
-
 /** The root a test hands to killTree: its own child, held through Node's handle. */
 function rootOf(child: ChildProcess, spawnedAtMs: number): TreeRoot {
   if (child.pid === undefined) {
     throw new Error('the process did not start');
   }
-  return { processId: child.pid, spawnedAtMs, isRunning: () => !hasEnded(child) };
-}
-
-async function waitForChildren(file: string, parent: ChildProcess): Promise<void> {
-  for (;;) {
-    if (hasEnded(parent)) {
-      throw new Error(
-        `the process that starts children ended before it started ${CHILDREN_BEFORE_KILL}`,
-      );
-    }
-    const ids = await recordedIds(file);
-    if (ids.length >= CHILDREN_BEFORE_KILL) {
-      return;
-    }
-    await delay(IDS_POLL_MS);
-  }
-}
-
-/**
- * The children of a round's root in a table: started by it during its life, from the round's
- * start to the moment its exit was seen, the rule the kill itself uses. A process created later
- * with the root's id as parent was started by another process that got the dead root's id.
- */
-function survivorsIn(rows: readonly ProcessRow[], round: KillRound): ProcessRow[] {
-  const survivors: ProcessRow[] = [];
-  for (const row of rows) {
-    const isOfRootsLife = row.createdMs >= round.startedAtMs && row.createdMs <= round.goneAtMs;
-    if (row.parent === round.rootId && isOfRootsLife) {
-      survivors.push(row);
-    }
-  }
-  return survivors;
-}
-
-/**
- * The children of a round's root still in the table. Each says when it was created, against the
- * round's start and the root's seen exit.
- */
-async function survivorsOnWindows(round: KillRound): Promise<string[]> {
-  const rows = await readProcessTable(KILL_DEADLINE_MS);
-  const survivors: string[] = [];
-  for (const row of survivorsIn(rows, round)) {
-    const afterStartMs = row.createdMs - round.startedAtMs;
-    const afterExitMs = row.createdMs - round.goneAtMs;
-    survivors.push(
-      `${row.id}, created ${afterStartMs} ms after the round's start and ${afterExitMs} ms after the root's exit was seen`,
-    );
-  }
-  return survivors;
-}
-
-/** The recorded children still running with the round's mark in their command line. */
-async function survivorsElsewhere(ids: readonly number[], mark: string): Promise<number[]> {
-  const survivors: number[] = [];
-  for (const id of ids) {
-    let commandLine: string;
-    try {
-      commandLine = await readFile(`/proc/${id}/cmdline`, 'utf8');
-    } catch (error) {
-      const isGone = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      if (isGone) {
-        continue;
-      }
-      throw error;
-    }
-    if (commandLine.includes(mark)) {
-      survivors.push(id);
-    }
-  }
-  return survivors;
-}
-
-async function survivorsOf(round: KillRound): Promise<string[]> {
-  if (process.platform === 'win32') {
-    return survivorsOnWindows(round);
-  }
-  const survivors = await survivorsElsewhere(await recordedIds(round.file), round.mark);
-  return survivors.map((id) => String(id));
-}
-
-interface KillRound {
-  rootId: number;
-  startedAtMs: number;
-  /** When Node saw the root's exit. */
-  goneAtMs: number;
-  file: string;
-  mark: string;
-}
-
-/** A root of the fixture this test started: when it was started, and when its exit was seen. */
-interface StartedRoot {
-  child: ChildProcess;
-  startedAtMs: number;
-  goneAtMs: number | null;
-}
-
-function startChildren(file: string, mark: string): StartedRoot {
-  const startedAtMs = Date.now();
-  const child = spawn(process.execPath, [START_CHILDREN, file, mark], {
-    stdio: 'ignore',
-    windowsHide: true,
-  });
-  const started: StartedRoot = { child, startedAtMs, goneAtMs: null };
+  let exitSeenAtMs = hasEnded(child) ? Date.now() : null;
   child.once('exit', () => {
-    started.goneAtMs = Date.now();
+    exitSeenAtMs = Date.now();
   });
-  return started;
-}
-
-/**
- * Leaves no process of a round, also when the kill under test failed. On Windows a child is
- * created suspended and resumed by its parent: a root killed between the two leaves that child
- * suspended, and it never ends by itself (seen: a PING -n 20 still there minutes later). Elsewhere
- * a child runs on and ends by itself after 20 s.
- */
-async function endRound(started: StartedRoot): Promise<void> {
-  if (!hasEnded(started.child)) {
-    started.child.kill('SIGKILL');
-  }
-  while (!hasEnded(started.child)) {
-    await delay(IDS_POLL_MS);
-  }
-  const rootId = started.child.pid;
-  if (process.platform !== 'win32' || rootId === undefined) {
-    return;
-  }
-  // Told as the kill tells them: started by this root during its life, at this reading.
-  const goneAtMs = started.goneAtMs ?? Date.now();
-  const left = descendantsIn(
-    await readProcessTable(KILL_DEADLINE_MS),
-    rootId,
-    started.startedAtMs,
-    goneAtMs,
-  );
-  if (left.length === 0) {
-    return;
-  }
-  const args = ['/F'];
-  for (const id of left) {
-    args.push('/PID', String(id));
-  }
-  try {
-    await runProgram(windowsSystemProgram('taskkill.exe'), args);
-  } catch {
-    // Some ended by themselves meanwhile.
-  }
+  return {
+    processId: child.pid,
+    spawnedAtMs,
+    isRunning: () => !hasEnded(child),
+    exitSeenAtMs: () => exitSeenAtMs,
+  };
 }
 
 afterEach(removeTemporaryDataFolders);
@@ -289,11 +148,16 @@ function grandchild(createdAfterRootMs: number): ProcessRow {
   return { id: GRANDCHILD, parent: CHILD, createdMs: ROOT_CREATED_MS + createdAfterRootMs };
 }
 
+/** A later process that got the root's id, started by some other process. */
+function owner(createdAfterRootMs: number): ProcessRow {
+  return { id: ROOT, parent: 900, createdMs: ROOT_CREATED_MS + createdAfterRootMs };
+}
+
 const AFTER_GONE_MS = ROOT_GONE_MS - ROOT_CREATED_MS;
 
 describe('survivorsIn, the count of what a kill left', () => {
   test('counts only children the root started during its own life', () => {
-    const round: KillRound = {
+    const round = {
       rootId: ROOT,
       startedAtMs: ROOT_CREATED_MS,
       goneAtMs: ROOT_GONE_MS,
@@ -352,6 +216,43 @@ describe('descendantsIn', () => {
       [],
     ],
     ["a row with the root's own id", [{ id: ROOT, parent: ROOT, createdMs: ROOT_CREATED_MS }], []],
+    [
+      "a child created after the next owner of the root's id",
+      [child(AFTER_GONE_MS + 100), owner(AFTER_GONE_MS + 50)],
+      [],
+    ],
+    [
+      "a child created in the next owner's own millisecond",
+      [child(AFTER_GONE_MS + 50), owner(AFTER_GONE_MS + 50)],
+      [],
+    ],
+    [
+      'a child created 1 ms before the next owner',
+      [child(AFTER_GONE_MS + 49), owner(AFTER_GONE_MS + 50)],
+      [CHILD],
+    ],
+    ['a child of the root, beside a later owner', [child(10), owner(AFTER_GONE_MS + 50)], [CHILD]],
+    [
+      "a child after a next owner that came before the root's exit was seen",
+      [child(AFTER_GONE_MS - 20), owner(AFTER_GONE_MS - 50)],
+      [],
+    ],
+    [
+      "the next owner's row before the child's",
+      [owner(AFTER_GONE_MS + 50), child(AFTER_GONE_MS + 100)],
+      [],
+    ],
+    [
+      "a grandchild of the root's child, beside a later owner",
+      [child(10), grandchild(AFTER_GONE_MS + MINUTE_MS), owner(AFTER_GONE_MS + 50)],
+      [CHILD, GRANDCHILD],
+    ],
+    ["a row with the root's own creation is no next owner", [owner(0), child(10)], [CHILD]],
+    [
+      "a grandchild of the next owner's child",
+      [owner(AFTER_GONE_MS + 50), child(AFTER_GONE_MS + 100), grandchild(AFTER_GONE_MS + 150)],
+      [],
+    ],
   ])('%s', (_name, rows, expected) => {
     expect(descendantsIn(rows, ROOT, ROOT_CREATED_MS, ROOT_GONE_MS)).toEqual(expected);
   });
@@ -360,7 +261,7 @@ describe('descendantsIn', () => {
 describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('ends every child of a process that starts children while it is killed', async () => {
     const folder = await temporaryDataFolder();
-    const rounds: StartedRoot[] = [];
+    const rounds: ReturnType<typeof startChildren>[] = [];
     const survivors: string[] = [];
     let children = 0;
     try {
@@ -371,15 +272,15 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         rounds.push(started);
         await waitForChildren(file, started.child);
         const root = rootOf(started.child, started.startedAtMs);
-        taskkillRuns.runs.length = 0;
+        taskkill.runs.length = 0;
         const killStartedAtMs = Date.now();
         await killTree(root);
         expect(hasEnded(started.child), 'the root has ended').toBe(true);
         if (process.platform === 'win32') {
-          expectTaskkillsWithinTheKillsDeadline([...taskkillRuns.runs], killStartedAtMs);
+          expectTaskkillsWithinTheKillsDeadline([...taskkill.runs], killStartedAtMs);
         }
         children += (await recordedIds(file)).length;
-        const killed: KillRound = {
+        const killed = {
           rootId: root.processId,
           startedAtMs: started.startedAtMs,
           goneAtMs: started.goneAtMs ?? Date.now(),
@@ -432,7 +333,12 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     });
     try {
       const processId = rootOf(sleeper, Date.now()).processId;
-      const ended: TreeRoot = { processId, spawnedAtMs: Date.now(), isRunning: () => false };
+      const ended: TreeRoot = {
+        processId,
+        spawnedAtMs: Date.now(),
+        isRunning: () => false,
+        exitSeenAtMs: () => Date.now(),
+      };
       await expect(killTree(ended)).resolves.toBeUndefined();
       expect(isProcessAlive(processId)).toBe(true);
     } finally {
@@ -445,6 +351,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       processId: NO_SUCH_PROCESS,
       spawnedAtMs: Date.now(),
       isRunning: () => false,
+      exitSeenAtMs: () => Date.now(),
     };
     await expect(killTree(root)).resolves.toBeUndefined();
   });
@@ -458,8 +365,51 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         looks += 1;
         return looks === 1;
       },
+      exitSeenAtMs: () => Date.now(),
     };
     await expect(killTree(root)).resolves.toBeUndefined();
+  });
+
+  describe.runIf(process.platform === 'win32')("a later owner of the root's id", () => {
+    test.each([
+      ['the owner still runs', false],
+      ['the owner has ended', true],
+    ])(
+      "leaves alone the children of a later owner of the root's id: %s",
+      async (_name, hasOwnerEnded) => {
+        const folder = await temporaryDataFolder();
+        const file = join(folder, 'children');
+        const mark = String(randomInt(MARK_FROM, MARK_TO));
+        // The later owner of the id: a process that starts children of its own.
+        const started = startChildren(file, mark);
+        try {
+          await waitForChildren(file, started.child);
+          const ownerId = rootOf(started.child, started.startedAtMs).processId;
+          if (hasOwnerEnded) {
+            started.child.kill('SIGKILL');
+            while (!hasEnded(started.child)) {
+              await delay(ROOT_END_POLL_MS);
+            }
+          }
+          // A root that held this id before the owner and whose exit was seen: beside a running
+          // owner, only now; beside an ended owner, a second before the owner was started.
+          const rootExitSeenAtMs = hasOwnerEnded ? started.startedAtMs - 1_000 : null;
+          const root: TreeRoot = {
+            processId: ownerId,
+            spawnedAtMs: started.startedAtMs - MINUTE_MS,
+            isRunning: () => false,
+            exitSeenAtMs: () => rootExitSeenAtMs ?? Date.now(),
+          };
+          taskkill.runs.length = 0;
+          await expect(killTree(root)).resolves.toBeUndefined();
+          expect(taskkill.runs).toHaveLength(0);
+          const ids = await recordedIds(file);
+          expect(ids.some((id) => isProcessAlive(id))).toBe(true);
+        } finally {
+          await endRound(started);
+        }
+      },
+    );
   });
 
   test.runIf(process.platform === 'win32')(
@@ -526,6 +476,95 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         if (!hasEnded(sleeper)) {
           sleeper.kill('SIGKILL');
         }
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'finishes the kill when every reading of the process table is slow',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const mark = String(randomInt(MARK_FROM, MARK_TO));
+      const started = startChildren(file, mark);
+      try {
+        await waitForChildren(file, started.child);
+        const root = rootOf(started.child, started.startedAtMs);
+        tableRead.slowerEveryMs = SLOW_READ_MS;
+        await expect(killTree(root)).resolves.toBeUndefined();
+        tableRead.slowerEveryMs = 0;
+        const survivors = await survivorsOf({
+          rootId: root.processId,
+          startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
+          file,
+          mark,
+        });
+        expect(survivors).toEqual([]);
+      } finally {
+        // The cleanup's own readings go through the same stand-in.
+        tableRead.slowerEveryMs = 0;
+        await endRound(started);
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'names the processes last read alive and why taskkill failed, when taskkill never ends',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const mark = String(randomInt(MARK_FROM, MARK_TO));
+      const started = startChildren(file, mark);
+      try {
+        await waitForChildren(file, started.child);
+        taskkill.isNeverEnding = true;
+        const killing = killTree(rootOf(started.child, started.startedAtMs));
+        await expect(killing).rejects.toThrow('were alive at the last reading');
+        await expect(killing).rejects.toThrow('the last taskkill failed');
+        await expect(killing).rejects.toThrow('was cut off');
+        const message = await killing.then(
+          () => '',
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+        const listed = message.split('process table: ')[1]?.split(';')[0] ?? '';
+        const ids = listed.split(', ').filter((id) => id !== '');
+        expect(ids, 'the ids the error lists').not.toEqual([]);
+        const recorded = await recordedIds(file);
+        expect(ids.some((id) => recorded.includes(Number(id)))).toBe(true);
+        expect(hasEnded(started.child), 'the root has ended').toBe(true);
+      } finally {
+        // The cleanup's taskkill has no limit and goes through the same stand-in.
+        taskkill.isNeverEnding = false;
+        await endRound(started);
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'goes on after a taskkill that failed, and finishes the kill',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const mark = String(randomInt(MARK_FROM, MARK_TO));
+      const started = startChildren(file, mark);
+      try {
+        await waitForChildren(file, started.child);
+        const root = rootOf(started.child, started.startedAtMs);
+        taskkill.failsLeft = 1;
+        await expect(killTree(root)).resolves.toBeUndefined();
+        expect(taskkill.failsLeft, 'the failing taskkill ran').toBe(0);
+        const survivors = await survivorsOf({
+          rootId: root.processId,
+          startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
+          file,
+          mark,
+        });
+        expect(survivors).toEqual([]);
+      } finally {
+        taskkill.failsLeft = 0;
+        await endRound(started);
       }
     },
   );

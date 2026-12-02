@@ -62,6 +62,8 @@ export interface TreeRoot {
    * so its id cannot be another process's.
    */
   isRunning(): boolean;
+  /** Date.now() when Node saw the process exit; null while isRunning() is true. */
+  exitSeenAtMs(): number | null;
 }
 
 /** Receives what PostgreSQL prints, in pieces as they arrive: a piece may hold several lines or part of one. */
@@ -97,4 +99,6 @@ export interface RunningServer {
   /** Resolves when the server's process has ended, however it ended. */
   exited: Promise<void>;
   isRunning(): boolean;
+  /** Date.now() when Node saw the process exit; null while isRunning() is true. */
+  exitSeenAtMs(): number | null;
 }
