@@ -27,14 +27,15 @@ import {
 import { startTestServer } from '../test-server.ts';
 
 /**
- * One call of spawn: the program, and the process id and moment of the process it started, and
- * whether Node still holds that process.
+ * One call of spawn: the program, and the process id and moment of the process it started,
+ * whether Node still holds that process, and when Node saw it exit.
  */
 interface SpawnCall {
   program: string;
   processId: number | undefined;
   spawnedAtMs: number;
   isRunning(): boolean;
+  exitSeenAtMs(): number | null;
 }
 
 const spawned = vi.hoisted(() => ({ calls: [] as SpawnCall[] }));
@@ -49,11 +50,17 @@ vi.mock('node:child_process', async (importOriginal) => {
       const spawnedAtMs = Date.now();
       const child = realSpawn(...args);
       const isRunning = (): boolean => child.exitCode === null && child.signalCode === null;
+      // Attached in the spawn's own turn, so the exit cannot come before the listener.
+      let exitSeenAtMs: number | null = null;
+      child.once('exit', () => {
+        exitSeenAtMs = Date.now();
+      });
       spawned.calls.push({
         program: String(args[0]),
         processId: child.pid,
         spawnedAtMs,
         isRunning,
+        exitSeenAtMs: () => exitSeenAtMs,
       });
       return child;
     },
@@ -114,7 +121,12 @@ function lastServer(): TreeRoot {
   if (call?.processId === undefined) {
     throw new Error('no postgres process was started');
   }
-  return { processId: call.processId, spawnedAtMs: call.spawnedAtMs, isRunning: call.isRunning };
+  return {
+    processId: call.processId,
+    spawnedAtMs: call.spawnedAtMs,
+    isRunning: call.isRunning,
+    exitSeenAtMs: call.exitSeenAtMs,
+  };
 }
 
 beforeAll(async () => {
