@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import { reasonOf } from '../../errors/index.ts';
 import type {
   PostgresPrograms,
   PostmasterFile,
@@ -225,14 +224,14 @@ async function silenceError(
     const stop = await bringDown(start.programs, runningServer(start, server, processId));
     parts.push(`it ${stop.ending}`);
     if (stop.reason !== null) {
-      parts.push(`the orderly stop failed: ${reasonOf(stop.reason)}`);
+      parts.push(`the orderly stop failed: ${reasonText(stop.reason)}`);
     }
   } catch (error) {
     // The silence, the read error and the output stay: they say why it was brought down.
-    parts.push(`it could not be brought down: ${reasonOf(error)}`);
+    parts.push(`it could not be brought down: ${reasonText(error)}`);
   }
   if (lastReadError !== null) {
-    parts.push(`the last read of its lock file failed: ${reasonOf(lastReadError)}`);
+    parts.push(`the last read of its lock file failed: ${reasonText(lastReadError)}`);
   }
   const output = server.tail();
   const ending = output === '' ? '; it printed nothing' : `; what it printed:\n${output}`;
@@ -341,11 +340,15 @@ function lockRefusal(holder: LockHolder, clusterFolder: string): Error | null {
   }
   if (holder.kind === 'unreadable') {
     return new Error(
-      `the lock file of ${clusterFolder} could not be read: ${reasonOf(holder.error)}`,
+      `the lock file of ${clusterFolder} could not be read: ${reasonText(holder.error)}`,
       { cause: holder.error },
     );
   }
   return null;
+}
+
+function reasonText(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
 }
 
 // The middle rung, an orderly stop that fails and a stop at once that works, is reached by no
@@ -397,7 +400,8 @@ export async function stopServer(programs: PostgresPrograms, server: RunningServ
   if (stop.ending === STOPPED_IN_ORDER) {
     return;
   }
-  const failure = stop.reason === null ? '' : `; the orderly stop failed: ${reasonOf(stop.reason)}`;
+  const failure =
+    stop.reason === null ? '' : `; the orderly stop failed: ${reasonText(stop.reason)}`;
   const outcome =
     stop.ending === ENDED_ON_ITS_OWN
       ? 'ended while it was being stopped; it is not known whether the next start will recover'
