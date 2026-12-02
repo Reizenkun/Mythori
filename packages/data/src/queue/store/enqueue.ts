@@ -76,9 +76,14 @@ export function requeue(store: QueueStore, job: NewJob): Promise<number> {
     if (standing === undefined) {
       return insertOrFind(transaction, job, createdAt);
     }
-    // A running job is at work: queued again from its start, it would be taken from its attempt.
+    // A running job is at work, and queued again now it would be taken from its attempt: it is
+    // marked instead, and the basis given is kept for the run that follows.
     const isRunning = standing.status === 'running';
     if (isRunning) {
+      await transaction
+        .update(jobs)
+        .set({ runAgain: true, runAgainBasis: job.basis ?? null })
+        .where(eq(jobs.id, standing.id));
       return standing.id;
     }
     await transaction

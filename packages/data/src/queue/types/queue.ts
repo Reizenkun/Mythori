@@ -57,7 +57,8 @@ export interface Queue {
   enqueue(job: NewJob): Promise<number>;
   /**
    * Like enqueue, but a job of the key that is not running is queued again from its start, with
-   * the basis given; a running one is left as it is. Returns the job's id.
+   * the basis given; a running one is marked to run again, and the basis given is kept for that
+   * run. Returns the job's id.
    */
   requeue(job: NewJob): Promise<number>;
   /**

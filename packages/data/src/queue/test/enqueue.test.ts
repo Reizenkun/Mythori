@@ -148,13 +148,57 @@ describe('requeue', () => {
     expect(await db.$count(jobs)).toBe(1);
   });
 
-  test('leaves a running job as it is', async () => {
+  test('a job asked for again while it runs is marked', async () => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    await queue.claim('w', {}, LEASE_MS);
+    expect(await queue.requeue(database.job('translate', 's'))).toBe(id);
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'running',
+      runAgain: true,
+      runAgainBasis: null,
+    });
+    expect(await db.$count(jobs)).toBe(1);
+  });
+
+  test('the basis given is kept for the run that follows, and the run at work is untouched', async () => {
     const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
     await queue.claim('w', {}, LEASE_MS);
     const before = await jobRow(db, id);
-    expect(before.status).toBe('running');
-    expect(await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }))).toBe(id);
-    expect(await jobRow(db, id)).toEqual(before);
+    await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+    expect(await jobRow(db, id)).toEqual({
+      ...before,
+      runAgain: true,
+      runAgainBasis: { card: '2' },
+    });
+  });
+
+  test('a later requeue replaces the kept basis', async () => {
+    const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+    await queue.claim('w', {}, LEASE_MS);
+    await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+    await queue.requeue(database.job('translate', 's', { basis: { card: '3' } }));
+    expect(await jobRow(db, id)).toMatchObject({ runAgain: true, runAgainBasis: { card: '3' } });
+    await queue.requeue(database.job('translate', 's'));
+    expect(await jobRow(db, id)).toMatchObject({ runAgain: true, runAgainBasis: null });
+  });
+
+  test('a job whose worker died is marked too, and keeps the mark when another takes it', async () => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    await queue.claim('w1', {}, LEASE_MS);
+    const later = createQueue(db, () => NOW_MS + LEASE_MS + 1);
+    await later.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'running',
+      runAgain: true,
+      runAgainBasis: { card: '2' },
+    });
+    const taken = await later.claim('w2', {}, LEASE_MS);
+    expect(taken?.job).toMatchObject({
+      id,
+      attempts: 2,
+      runAgain: true,
+      runAgainBasis: { card: '2' },
+    });
   });
 
   test('adds a job when the scope has none', async () => {
