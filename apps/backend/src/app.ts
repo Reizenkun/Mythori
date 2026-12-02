@@ -1,4 +1,5 @@
 import { node } from '@elysiajs/node';
+import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
 import { judgeRequest } from './local-guard.ts';
@@ -11,7 +12,10 @@ type HeaderSet = Record<string, string>;
 
 /** The backend's routes behind the guard of the local address. */
 export function buildApp(local: LocalAddress): AnyElysia {
+  // The answer to a rejected request comes first: a hook covers only the routes added after it,
+  // and Elysia's own answer to a request that fails its schema sends the rejected part back.
   return new Elysia({ adapter: node() })
+    .use(invalidRequestAnswer())
     .onRequest(({ request, set }) => {
       const facts = factsOf(request);
       const cors = corsHeaders(facts.origin, local);
