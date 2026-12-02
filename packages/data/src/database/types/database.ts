@@ -3,6 +3,9 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 /** The database as the other parts query it. */
 export type Database = NodePgDatabase;
 
+/** What a store function gets inside db.transaction. */
+export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+
 export interface OpenDatabase {
   db: Database;
   /**
@@ -11,6 +14,16 @@ export interface OpenDatabase {
    * call's promise.
    */
   close(): Promise<void>;
+}
+
+/** The one user and the one workspace of a local database. */
+export interface FirstAccount {
+  userId: string;
+  workspaceId: string;
+}
+
+export interface LocalDatabase extends OpenDatabase {
+  account: FirstAccount;
 }
 
 export interface LocalDatabaseSetup {

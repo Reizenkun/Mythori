@@ -1,6 +1,7 @@
 {
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!**/*.md"] },
+  // drizzle-kit writes the migrations and rewrites their journal at each run: they keep its format.
+  "files": { "includes": ["**", "!**/*.md", "!packages/data/migrations"] },
   "plugins": [
     {
       // A later line wins. A test lies in the test/ folder of its package; data, machine and web

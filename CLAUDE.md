@@ -94,6 +94,14 @@ npm run build -w @mythori/web
 
 `npx biome check --write <paths>` applies Biome's fixes and formatting.
 
+A table changed: edit its schema in `packages/data/src/database/store/schema/`, then from `packages/data`:
+
+```
+npx drizzle-kit generate --name=<words that say what changed>
+```
+
+A second run must print "No schema changes, nothing to migrate". Only one branch at a time adds a migration, made on top of the latest `main`: drizzle applies only the migrations newer than the newest one a database has applied, and skips an older one without a word.
+
 Rust in the shell, from `apps/shell`:
 
 ```
