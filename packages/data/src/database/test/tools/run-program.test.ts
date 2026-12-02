@@ -9,9 +9,9 @@ function runScript(script: string): Promise<string> {
 describe('runProgram', () => {
   const nodeName = basename(process.execPath);
 
-  test('stops a program that runs past its limit, and says it was stopped', async () => {
+  test('stops a program that runs past its limit, and says it was cut off', async () => {
     const sleeping = runProgram(process.execPath, ['-e', 'setTimeout(() => {}, 10_000)'], 300);
-    await expect(sleeping).rejects.toThrow('was stopped by SIGTERM');
+    await expect(sleeping).rejects.toThrow('did not end within 300 ms and was cut off');
   });
 
   test('resolves with what the program wrote to both outputs', async () => {

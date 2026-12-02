@@ -40,11 +40,21 @@ const READY_STATUS = 'ready';
 // measured on Windows, the file's start minus the second before the spawn was 0 or 1.
 const START_TIME_SLOP_SECONDS = 2;
 // pg_ctl's own default wait (DEFAULT_WAIT 60 in pg_ctl.c): an orderly stop is given up only where
-// a plain `pg_ctl stop -m fast -w` would itself have reported failure.
+// a plain `pg_ctl stop -m fast -w` would itself have reported failure. pg_ctl counts this wait as
+// sleeps, not by the clock, so it lasts longer than its seconds; see PG_CTL_SLEEP_STRETCH.
 const STOP_FAST_SECONDS = 60;
 // PostgreSQL itself kills children that ignore an immediate stop after 5 s
 // (SIGKILL_CHILDREN_AFTER_SECS), so a wait of 5 s was on the edge.
 const STOP_IMMEDIATE_SECONDS = 10;
+// pg_ctl waits as sleeps of 100 ms, each with a look at postmaster.pid, and on Windows a sleep
+// lasts to the next 15.6 ms tick of the timer: measured, 50 of them took 5,469 ms, so a wait of
+// 60 s runs to about 65.6 s, 1.16 times its seconds. The limit stretches the wait by more, so
+// that pg_ctl's own verdict on a slow stop comes before the limit does.
+const PG_CTL_SLEEP_STRETCH = 1.2;
+// Above the stretched wait, for pg_ctl's start and its work between sleeps. A pg_ctl that hangs
+// before its wait begins (a file it cannot open, a child that does not end) is cut off then, as
+// a failed rung.
+const PG_CTL_MARGIN_MS = 5_000;
 // A read of the lock file can fail for a moment while the server rewrites it; one failure must
 // not decide that the server cannot be stopped in order.
 const LOCK_READ_ATTEMPTS = 5;
@@ -56,10 +66,16 @@ const STOP_RUNGS = [
   { mode: 'immediate', seconds: STOP_IMMEDIATE_SECONDS, ending: 'was stopped at once' },
 ] as const;
 
+/** The limit of a pg_ctl stop that waits this many seconds by its own count. */
+function pgCtlLimitMs(waitSeconds: number): number {
+  return Math.ceil(waitSeconds * MS_PER_SECOND * PG_CTL_SLEEP_STRETCH) + PG_CTL_MARGIN_MS;
+}
+
 /** The longest a start or a stop waits by itself before it gives up and says why. */
 export const SERVER_PATIENCE_MS =
   START_SILENCE_MS +
-  (STOP_FAST_SECONDS + STOP_IMMEDIATE_SECONDS) * MS_PER_SECOND +
+  pgCtlLimitMs(STOP_FAST_SECONDS) +
+  pgCtlLimitMs(STOP_IMMEDIATE_SECONDS) +
   KILL_DEADLINE_MS;
 
 /** Whom the lock file names: this server, another one or none, or it could not be read. */
@@ -351,8 +367,9 @@ async function bringDown(programs: PostgresPrograms, server: RunningServer): Pro
       break;
     }
     const args = ['stop', '-D', server.clusterFolder, '-m', rung.mode, '-w', '-t'];
+    const limitMs = pgCtlLimitMs(rung.seconds);
     try {
-      await runProgram(programs.pgCtl, [...args, String(rung.seconds)]);
+      await runProgram(programs.pgCtl, [...args, String(rung.seconds)], limitMs);
       await server.exited;
       return { ending: rung.ending, reason };
     } catch (error) {
