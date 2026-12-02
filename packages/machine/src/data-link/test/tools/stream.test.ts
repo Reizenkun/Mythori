@@ -161,6 +161,20 @@ describe('readEvents: the request and its refusals', () => {
     expect(call?.body).toBeNull();
   });
 
+  // A followed redirect would carry the token to wherever it points: fetch drops only its own
+  // credentials on the way.
+  test('follows no redirect, and one ends as an unreachable data without the token', async () => {
+    const calls = stubFetch(() => {
+      throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
+    });
+    const { error } = await readAll(readEvents({ ...ADDRESS, token: MARKED_TOKEN }));
+    expect(calls[0]?.redirect).toBe('error');
+    expect(error?.message).toBe('data cannot be reached: unexpected redirect');
+    for (const message of messagesOf(error)) {
+      expect(message).not.toContain(MARKED_TOKEN);
+    }
+  });
+
   test.each(refusals)(
     '$name throws its reason and leaves no timer',
     async ({ answer, message }) => {

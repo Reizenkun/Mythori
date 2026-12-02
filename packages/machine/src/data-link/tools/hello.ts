@@ -20,6 +20,8 @@ async function postHello(
       method: 'POST',
       headers,
       body: JSON.stringify(hello),
+      // A followed redirect would take the token along: fetch drops only its own credentials.
+      redirect: 'error',
       signal,
     });
   } catch (error) {

@@ -5,6 +5,7 @@ interface FetchCall {
   method: string;
   headers: Headers;
   body: string | null;
+  redirect: NonNullable<RequestInit['redirect']>;
   signal: AbortSignal;
 }
 
@@ -24,6 +25,7 @@ function callOf(input: string | URL | Request, init: RequestInit): FetchCall {
     method: init.method ?? 'GET',
     headers: new Headers(init.headers),
     body: hasBody ? String(init.body) : null,
+    redirect: init.redirect ?? 'follow',
     signal: init.signal ?? new AbortController().signal,
   };
 }

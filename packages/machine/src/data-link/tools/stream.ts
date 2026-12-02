@@ -55,6 +55,8 @@ async function fetchEvents(address: DataAddress, connection: Connection): Promis
   try {
     return await fetch(urlOf(address, MACHINE_EVENTS_PATH), {
       headers,
+      // A followed redirect would take the token along: fetch drops only its own credentials.
+      redirect: 'error',
       signal: connection.signal,
     });
   } catch (error) {
