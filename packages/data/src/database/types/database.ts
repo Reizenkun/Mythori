@@ -1,3 +1,23 @@
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+
+/** The database as the other parts query it. */
+export type Database = NodePgDatabase;
+
+export interface OpenDatabase {
+  db: Database;
+  /**
+   * Ends the connections, waiting for queries in flight; for the local database then stops
+   * the server and rejects when it was not stopped in order. A second call returns the first
+   * call's promise.
+   */
+  close(): Promise<void>;
+}
+
+export interface LocalDatabaseSetup {
+  dataFolder: string;
+  onLog: LogSink;
+}
+
 /** The three PostgreSQL programs the part runs: full paths on Windows, names found through PATH elsewhere. */
 export interface PostgresPrograms {
   initdb: string;
