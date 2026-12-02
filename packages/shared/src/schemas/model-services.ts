@@ -24,6 +24,9 @@ export const serviceCheckFailure = z.enum([
   'key_unreadable',
 ]);
 
+/** Why a service of a kind that needs an address is refused without one: on its start and on a change. */
+export const NEEDS_ADDRESS_MESSAGE = 'This kind of service needs an address.';
+
 /** Every kind but an OpenAI-compatible one has a default address of its own. */
 export function needsAddress(kind: ServiceKind): boolean {
   return kind === 'openai-compatible';
@@ -49,7 +52,7 @@ export const serviceInput = z
   })
   .refine((input) => input.baseUrl !== null || !needsAddress(input.kind), {
     path: ['baseUrl'],
-    error: 'This kind of service needs an address.',
+    error: NEEDS_ADDRESS_MESSAGE,
   });
 
 export const serviceUpdate = z

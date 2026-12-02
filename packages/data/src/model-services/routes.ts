@@ -1,4 +1,5 @@
 import {
+  NEEDS_ADDRESS_MESSAGE,
   needsAddress,
   serviceInput,
   serviceParams,
@@ -26,8 +27,6 @@ import type { ModelServicesAccess, NewService, ServiceChange } from './types/mod
 
 const NOT_FOUND = { error: { code: 'service.not_found' } };
 const CHANGED = { error: { code: 'service.changed' } };
-// The words of the same refusal on a new service, in the shared schema.
-const NEEDS_ADDRESS_MESSAGE = 'This kind of service needs an address.';
 
 /** The key as it is stored: encrypted here, so the plain key reaches no store function. */
 function storedKeyOf(masterKey: MasterKey, apiKey: string | null): EncryptedServiceKey | null {
