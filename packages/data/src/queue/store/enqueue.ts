@@ -95,6 +95,9 @@ export function requeue(store: QueueStore, job: NewJob): Promise<number> {
         finishedAt: null,
         basis: job.basis ?? null,
         checkpoint: null,
+        runAgain: false,
+        runAgainBasis: null,
+        closedReason: null,
       })
       .where(eq(jobs.id, standing.id));
     return standing.id;

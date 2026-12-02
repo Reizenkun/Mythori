@@ -111,6 +111,9 @@ describe('requeue', () => {
         costUsd: 0.5,
         checkpoint: { read: 300 },
         attemptId,
+        runAgain: true,
+        runAgainBasis: { card: '0' },
+        closedReason: 'a reason',
       });
       expect(await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }))).toBe(
         id,
@@ -125,6 +128,9 @@ describe('requeue', () => {
         costUsd: 0.5,
         priority: 50,
         attemptId,
+        runAgain: false,
+        runAgainBasis: null,
+        closedReason: null,
       });
       expect(await db.$count(jobs)).toBe(1);
     },
@@ -199,6 +205,21 @@ describe('requeue', () => {
       runAgain: true,
       runAgainBasis: { card: '2' },
     });
+  });
+
+  test('a job asked for again, cancelled and requeued waits for one run', async () => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    await queue.claim('w', {}, LEASE_MS);
+    await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+    await queue.cancel(id);
+    expect(await queue.requeue(database.job('translate', 's', { basis: { card: '3' } }))).toBe(id);
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'queued',
+      basis: { card: '3' },
+      runAgain: false,
+      runAgainBasis: null,
+    });
+    expect(await db.$count(jobs)).toBe(1);
   });
 
   test('adds a job when the scope has none', async () => {

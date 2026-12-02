@@ -60,6 +60,19 @@ test('cancel takes ownership away from a running attempt', async () => {
   });
 });
 
+test('a cancelled job is no longer asked to run again', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  await queue.claim('w', EVERY_JOB, LEASE_MS);
+  await queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+  expect((await jobRow(db, id)).runAgain).toBe(true);
+  await queue.cancel(id);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'cancelled',
+    runAgain: false,
+    runAgainBasis: null,
+  });
+});
+
 test('a done job stays as it is', async () => {
   const id = await queue.enqueue(database.job('translate', 's'));
   await db

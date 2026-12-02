@@ -68,7 +68,10 @@ export interface Queue {
   claim(worker: string, filter: JobFilter, leaseMs: number): Promise<Claimed | null>;
   /** Moves the lease on; false when the attempt no longer owns the job. */
   heartbeat(claimed: Claimed, leaseMs: number): Promise<boolean>;
-  /** Cancels a queued or running job: a running attempt loses it at once. */
+  /**
+   * Cancels a queued or running job: a running attempt loses it at once, and a request to run it
+   * again is dropped.
+   */
   cancel(jobId: number): Promise<void>;
   /** How many of the jobs the filter names stand at each status; a status with none counts 0. */
   counts(filter: JobFilter): Promise<Record<JobStatus, number>>;
