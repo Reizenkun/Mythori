@@ -1,0 +1,78 @@
+import type { Database, jobs, Transaction } from '../../database/index.ts';
+
+/** A job's row as the queue reads it. */
+export type Job = typeof jobs.$inferSelect;
+
+export type JobStatus = Job['status'];
+
+/** What a job was made from, by name: a later check compares it with what is there now. */
+export type JobBasis = Record<string, string>;
+
+/** The time in milliseconds: Date.now, or a clock a test moves. */
+export type Clock = () => number;
+
+/**
+ * A job to add. Its key is the workspace, the project, the kind and the scope; a job with no
+ * project has a key of its own, as the unique index counts it.
+ */
+export interface NewJob {
+  workspaceId: string;
+  projectId?: string | null;
+  kind: string;
+  scope: string;
+  priority?: number;
+  basis?: JobBasis;
+}
+
+/** Which jobs a claim may take: every field given narrows them; an empty list of kinds does not. */
+export interface JobFilter {
+  workspaceId?: string;
+  projectId?: string;
+  kinds?: readonly string[];
+}
+
+/**
+ * A job taken by one attempt. The attempt owns the job while the job's attemptId is this one and
+ * it is running.
+ */
+export interface Claimed {
+  job: Job;
+  attemptId: string;
+}
+
+/** Where a query runs: the database itself, or a transaction on it. */
+export type Querier = Database | Transaction;
+
+/** What every store function of the queue works with. */
+export interface QueueStore {
+  db: Database;
+  now: Clock;
+}
+
+export interface Queue {
+  /**
+   * Adds a queued job unless its key already has one that is not superseded, done, failed and
+   * cancelled ones included. Returns the job's id.
+   */
+  enqueue(job: NewJob): Promise<number>;
+  /**
+   * Like enqueue, but a job of the key that is not running is queued again from its start, with
+   * the basis given; a running one is marked to run again, and the basis given is kept for that
+   * run. Returns the job's id.
+   */
+  requeue(job: NewJob): Promise<number>;
+  /**
+   * Takes the next job the filter names for a new attempt of the worker: a queued one, or a
+   * running one whose lease has run out. Null when there is none.
+   */
+  claim(worker: string, filter: JobFilter, leaseMs: number): Promise<Claimed | null>;
+  /** Moves the lease on; false when the attempt no longer owns the job. */
+  heartbeat(claimed: Claimed, leaseMs: number): Promise<boolean>;
+  /**
+   * Cancels a queued or running job: a running attempt loses it at once, and a request to run it
+   * again is dropped.
+   */
+  cancel(jobId: number): Promise<void>;
+  /** How many of the jobs the filter names stand at each status; a status with none counts 0. */
+  counts(filter: JobFilter): Promise<Record<JobStatus, number>>;
+}
