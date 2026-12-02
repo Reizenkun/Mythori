@@ -1,0 +1,37 @@
+/** What the shell writes to the backend's standard input as one JSON line when it starts it. */
+export interface LaunchLine {
+  token: string;
+  windowOrigin: string;
+}
+
+/** What the guard of the local address checks a request against. */
+export interface LocalAddress {
+  token: string;
+  windowOrigin: string;
+  /** 0 until the server listens: the system picks the port. */
+  port: number;
+}
+
+/** The parts of a request the guard reads; null when the request does not carry the header. */
+export interface RequestFacts {
+  method: string;
+  host: string | null;
+  origin: string | null;
+  token: string | null;
+  /** The access-control-request-method header of a preflight. */
+  requestedMethod: string | null;
+}
+
+export type RefusalCode = 'auth.host_forbidden' | 'auth.origin_forbidden' | 'auth.token_invalid';
+
+export type GuardVerdict =
+  | { kind: 'pass' }
+  | { kind: 'preflight' }
+  | { kind: 'refuse'; status: 401 | 403; code: RefusalCode };
+
+export interface ListeningServer {
+  port: number;
+  /** The address the listening socket is bound to, as the socket itself reports it. */
+  address: string;
+  close(): Promise<void>;
+}
