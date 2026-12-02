@@ -46,6 +46,8 @@ class ServiceGate {
   private changedAt = 0;
   /** No request before this. */
   private until = 0;
+  /** Aborted when an answer narrows the gap: the requests asleep on the wider one look again. */
+  private wake = new AbortController();
 
   /** Waits until a request may go, and counts it. Returns at once when `signal` is aborted. */
   async pass(signal?: AbortSignal): Promise<void> {
@@ -63,7 +65,9 @@ class ServiceGate {
         this.sent.push(now);
         return;
       }
-      await sleep(ready - now, signal);
+      const woken =
+        signal === undefined ? this.wake.signal : AbortSignal.any([signal, this.wake.signal]);
+      await sleep(ready - now, woken);
     }
   }
 
@@ -91,7 +95,15 @@ class ServiceGate {
   heard(rate: RateHeaders) {
     if (rate.waitMs !== undefined) this.until = Math.max(this.until, Date.now() + rate.waitMs);
     // The gap is the last answer's: one that says no count, or a spent one, leaves none.
-    this.counted = rate.gapMs ?? 0;
+    const counted = rate.gapMs ?? 0;
+    const isNarrower = counted < this.counted;
+    this.counted = counted;
+    // Answers come back out of order: a request asleep on a wider gap would
+    // sleep it out while the requests after it went on this one.
+    if (isNarrower) {
+      this.wake.abort();
+      this.wake = new AbortController();
+    }
   }
 
   private forget(now: number) {
@@ -140,17 +152,39 @@ export function resetGates() {
   gates.clear();
 }
 
+/** The words after a rate («per minute», «requests/min»), right after the digit its number ends in. */
+const MINUTE_WORDS = /(?<=\d)\s*(?:requests?\s*)?(?:per|\/|a|each)\s*min(?:ute)?\b/i;
+/** The number a text ends in, with thousands separators and a fraction or without. */
+const NUMBER_AT_END = /$(?<=(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?))/;
+
+function digitsBeforeMinuteWords(text: string): string | undefined {
+  const words = MINUTE_WORDS.exec(text);
+  if (words === null) return undefined;
+  return NUMBER_AT_END.exec(text.slice(0, words.index))?.[1];
+}
+
+/** OpenAI's form: "requests per min (RPM): Limit 60". */
+function digitsOfRequestLimit(text: string): string | undefined {
+  for (const heading of text.matchAll(/requests per min[^:]*/gi)) {
+    const limit = /:\s*limit\s*(\d{1,3}(?:,\d{3})+|\d+)/iy;
+    limit.lastIndex = heading.index + heading[0].length;
+    const digits = limit.exec(text)?.[1];
+    if (digits !== undefined) return digits;
+  }
+  return undefined;
+}
+
 /**
  * The rate a refusal names, per minute: "limited to 60 per minute",
  * "60 requests/min", "1,200 per minute", OpenAI's "on requests per min (RPM):
  * Limit 60". A number may have thousands separators and a fraction.
+ *
+ * Read from the words back to the number: a pattern that began at the number
+ * began again at every digit of a run and read the rest of it, and 60,000
+ * digits took 3.7 seconds.
  */
 export function namedPerMinute(text: string): number | undefined {
-  const perMinute =
-    /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:requests?\s*)?(?:per|\/|a|each)\s*min(?:ute)?\b/i;
-  const rpmLimit = /requests per min(?:ute)?[^:]*:\s*limit\s*(\d{1,3}(?:,\d{3})+|\d+)/i;
-  const match = perMinute.exec(text) ?? rpmLimit.exec(text);
-  const digits = match?.[1];
+  const digits = digitsBeforeMinuteWords(text) ?? digitsOfRequestLimit(text);
   const n = digits === undefined ? NaN : Number(digits.replaceAll(',', ''));
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }

@@ -62,7 +62,7 @@ test('a service that holds the request without answering is given up at the time
 
 // A model that thinks long before it answers keeps the line silent, and a fetch with a time limit gives up
 // on it with a TimeoutError: asked again it waits as long, and one scene was asked five times over as if it
-// were a hiccup. Node's own five minutes without a byte end in another error, which comes back as transient.
+// were a hiccup. Node's own five minutes without a byte end in another error, which is a timeout too.
 test('a connection that gives up waiting ends the call as a timeout, sent once', async () => {
   let sent = 0;
   const fetch = (async () => {

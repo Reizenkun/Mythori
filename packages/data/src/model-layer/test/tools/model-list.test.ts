@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { listModels, ModelListError } from '../../tools/model-list.ts';
+import { listModels, ModelListError, publishedPrices } from '../../tools/model-list.ts';
+import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
 
 type Route = (url: URL, init?: RequestInit) => { status?: number; body: unknown } | undefined;
 
@@ -683,6 +684,34 @@ describe('model lists', () => {
     ]);
   });
 
+  // Only the window was taken from the general list, and the output limit it named was lost.
+  test('beside a list of language models, a model keeps the output limit the general list names', async () => {
+    const prices = { prompt_text_token_price: 20000, completion_text_token_price: 60000 };
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://gateway.example/v1', apiKey: 'k' },
+      fakeFetch((url) => {
+        if (url.pathname === '/v1/language-models')
+          return {
+            body: {
+              models: [
+                { id: 'grok-4.7', ...prices },
+                { id: 'grok-new', ...prices },
+              ],
+            },
+          };
+        if (url.pathname === '/v1/models')
+          return {
+            body: { data: [{ id: 'grok-4.7', context_length: 500000, max_output_tokens: 8192 }] },
+          };
+        return undefined;
+      }),
+    );
+    expect(models).toMatchObject([
+      { id: 'grok-4.7', contextLength: 500000, maxOutputTokens: 8192 },
+      { id: 'grok-new', contextLength: null, maxOutputTokens: null },
+    ]);
+  });
+
   // xAI's general list came to hold an image model priced per picture (`pricing` as a list of sizes): the reader took that for a priced list and gave up the language models, with their images, efforts and prices.
   test('a price that names no price of text does not make a general list a priced one', async () => {
     const models = await listModels(
@@ -758,6 +787,147 @@ describe('model lists', () => {
     expect(models.map((m) => m.id)).toStrictEqual(expected);
   });
 
+  // An entry that is no object, or a Google entry without a string name, threw a TypeError: the whole list was lost.
+  test('an entry of an OpenAI-style list that is no object is left out, not the list', async () => {
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://example.test/v1' },
+      fakeFetch(() => ({ body: { data: [null, 7, { id: 'a' }] } })),
+    );
+    expect(models.map((m) => m.id)).toEqual(['a']);
+  });
+
+  test.each([
+    [
+      'that is no object',
+      [null, { name: 'models/b', supportedGenerationMethods: ['generateContent'] }],
+    ],
+    [
+      'without a string name',
+      [
+        { supportedGenerationMethods: ['generateContent'] },
+        { name: 7, supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/b', supportedGenerationMethods: ['generateContent'] },
+      ],
+    ],
+  ])('a Google entry %s is left out, not the list', async (_, entries) => {
+    const models = await listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({ body: { models: entries } })),
+    );
+    expect(models.map((m) => m.id)).toEqual(['b']);
+  });
+
+  test('an entry of an Anthropic list that is no object is left out, not the list', async () => {
+    const models = await listModels(
+      { kind: 'anthropic', name: 'a', apiKey: 'k' },
+      fakeFetch((url) =>
+        url.hostname === 'api.anthropic.com'
+          ? { body: { data: [null, { id: 'claude-c', display_name: 'C' }], has_more: false } }
+          : undefined,
+      ),
+    );
+    expect(models.map((m) => m.id)).toEqual(['claude-c']);
+  });
+
+  test('an entry of a list of language models that is no object is left out, not the list', async () => {
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://example.test/v1' },
+      fakeFetch((url) => {
+        if (url.pathname === '/v1/language-models')
+          return {
+            body: {
+              models: [
+                null,
+                { id: 'grok', prompt_text_token_price: 20000, completion_text_token_price: 60000 },
+              ],
+            },
+          };
+        if (url.pathname === '/v1/models') return { body: { data: [{ id: 'grok' }] } };
+        return undefined;
+      }),
+    );
+    expect(models.map((m) => m.id)).toEqual(['grok']);
+  });
+
+  // A field of the wrong shape threw a TypeError, and the whole list was lost.
+  test.each([
+    ['a word', 'free'],
+    ['a number', 1],
+    ['a yes', true],
+  ])('a pricing that is %s names no price, and the list is read', async (_, pricing) => {
+    const models = await listModels(
+      { kind: 'openai-compatible', name: 'x', baseUrl: 'https://example.test/v1' },
+      fakeFetch(() => ({
+        body: {
+          data: [
+            { id: 'a', pricing },
+            { id: 'b', pricing: { prompt: '0.000002', completion: '0.00001' } },
+          ],
+        },
+      })),
+    );
+    expect(models.map((m) => [m.id, m.pricing])).toEqual([
+      ['a', null],
+      ['b', { input: 2, output: 10, cacheRead: null }],
+    ]);
+  });
+
+  test.each([
+    ['an object', {}],
+    ['a number', 7],
+    ['a word', 'generateContent'],
+  ])('a Google entry whose methods are %s is left out, not the list', async (_, methods) => {
+    const models = await listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({
+        body: {
+          models: [
+            { name: 'models/a', supportedGenerationMethods: methods },
+            { name: 'models/b', supportedGenerationMethods: ['generateContent'] },
+          ],
+        },
+      })),
+    );
+    expect(models.map((m) => m.id)).toEqual(['b']);
+  });
+
+  // A list that is no array was read as an empty one: an answer that could not be read showed as a service with no models.
+  const notLists: [string, unknown][] = [
+    ['an object', {}],
+    ['a word', 'models'],
+    ['a number', 7],
+  ];
+  const anthropicOnly = (body: object) =>
+    fakeFetch((url) => (url.hostname === 'api.anthropic.com' ? { body } : undefined));
+
+  test.each(notLists)('an Anthropic list whose data is %s is refused', async (_, data) => {
+    const run = listModels({ kind: 'anthropic', name: 'a', apiKey: 'k' }, anthropicOnly({ data }));
+    await expect(run).rejects.toMatchObject({ code: 'provider.bad_response' });
+  });
+
+  test.each(notLists)('a Google list whose models are %s is refused', async (_, models) => {
+    const run = listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({ body: { models } })),
+    );
+    await expect(run).rejects.toMatchObject({ code: 'provider.bad_response' });
+  });
+
+  test.each([
+    ['names no list', {}],
+    ['names a null one', { data: null, models: null }],
+  ])('an Anthropic or Google answer that %s is an empty list, as before', async (_, body) => {
+    const anthropic = await listModels(
+      { kind: 'anthropic', name: 'a', apiKey: 'k' },
+      anthropicOnly(body),
+    );
+    const google = await listModels(
+      { kind: 'google', name: 'g', apiKey: 'k' },
+      fakeFetch(() => ({ body })),
+    );
+    expect([anthropic, google]).toEqual([[], []]);
+  });
+
   // A rejected key or a server that does not answer was asked twice, once with ?detailed and once without: each check of a hanging server waited out two timeouts.
   test('a rejected key or no answer to the detailed list is not asked again without it', async () => {
     const asked: string[] = [];
@@ -791,5 +961,84 @@ describe('model lists', () => {
     );
     await expect(run).rejects.toBeInstanceOf(ModelListError);
     await expect(run).rejects.toMatchObject({ code: 'provider.auth' });
+  });
+});
+
+// Every slash at the end of a base address, and every space before the note of
+// a price row's name, began a reading of the rest of the run: 100,000 of them
+// took 3 to 6 seconds.
+describe('a base address and the name of a price row', () => {
+  const head =
+    '| Model | Base input tokens | Cache hits and refreshes | Output tokens |\n| :--- | :--- | :--- | :--- |\n';
+  const prices = ' | $4 / MTok | $0.20 / MTok | $20 / MTok |';
+  const provider = (baseUrl: string) => ({
+    kind: 'openai-compatible' as const,
+    name: 'x',
+    baseUrl,
+  });
+
+  test.each([
+    ['a name, spaces and a letter', `${head}| Claude X${' '.repeat(100_000)}y${prices}`],
+    ['brackets, a line break and a letter', `${head}| ${'('.repeat(100_000)}\rx${prices}`],
+    [
+      'rows of a name, spaces and a letter',
+      head + `| Claude X${' '.repeat(2000)}y${prices}\n`.repeat(2000),
+    ],
+  ])('a price page of %s is read in time', (_, page) => {
+    expect(elapsedMs(() => publishedPrices(page))).toBeLessThan(HOSTILE_LIMIT_MS);
+  });
+
+  test('a base address with a long run of slashes inside is read in time', async () => {
+    const answer = (async () =>
+      new Response(JSON.stringify({ data: [{ id: 'a' }] }))) as typeof fetch;
+    const start = performance.now();
+    const models = await listModels(
+      provider(`https://example.test/v1${'/'.repeat(100_000)}x`),
+      answer,
+    );
+    const took = performance.now() - start;
+    expect(took).toBeLessThan(HOSTILE_LIMIT_MS);
+    expect(models.map((m) => m.id)).toEqual(['a']);
+  });
+
+  test.each([
+    ['https://example.test/v1', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test/v1/', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test/v1//', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test/v1///', 'https://example.test/v1/models?detailed=true'],
+    ['https://example.test//v1/', 'https://example.test//v1/models?detailed=true'],
+    ['https://example.test/v1/?a=/', 'https://example.test/v1/?a=/models?detailed=true'],
+  ])('the base address %s asks %s first', async (baseUrl, first) => {
+    const asked: string[] = [];
+    const answer = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      return new Response(JSON.stringify({ data: [{ id: 'a' }] }));
+    }) as typeof fetch;
+    await listModels(provider(baseUrl), answer);
+    expect(asked[0]).toBe(first);
+  });
+
+  test.each([
+    ['Claude Opus 5.5', ['Claude Opus 5.5']],
+    [
+      'Claude Mythos 5.2 ([limited availability](https://support.claude.com/en/articles/1))',
+      ['Claude Mythos 5.2'],
+    ],
+    ['Claude Haiku 5.5 (for prompts up to 100,000 tokens)', ['Claude Haiku 5.5']],
+    ['Claude Haiku 5.5(note)', ['Claude Haiku 5.5']],
+    ['Claude Haiku 5.5   (note)', ['Claude Haiku 5.5']],
+    ['Claude Haiku 5.5\t(note)', ['Claude Haiku 5.5']],
+    ['Claude X (a) (b)', ['Claude X']],
+    ['Claude X (a) b', ['Claude X']],
+    ['Claude X (', ['Claude X']],
+    ['Claude X )', ['Claude X )']],
+    ['(note)', []],
+    ['Claude (a)\r(b)', ['Claude (a)']],
+    ['Claude (a)\rb', ['Claude (a)\rb']],
+    ['Claude\u00a0(a)', ['Claude']],
+    ['Claude [a]', ['Claude [a]']],
+    ['Claude X <sup>1</sup>', ['Claude X <sup>1</sup>']],
+  ])('the price row %j is named %j', (cell, names) => {
+    expect([...publishedPrices(`${head}| ${cell}${prices}`).keys()]).toEqual(names);
   });
 });

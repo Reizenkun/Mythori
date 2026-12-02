@@ -32,9 +32,9 @@ export const DEFAULT_OUTPUT_TOKENS = 8000;
  * answers: the limit leaves a slow model room to write all it may (75 ms a
  * token), and never less than five minutes. Node's fetch gives up on a request
  * that brings no byte for five minutes, before the answer starts or between two
- * pieces of it, and that failure comes back as the connection's, not as this
- * limit's. Work for a model is cut to fit, as the parts of a long scene's
- * analysis are.
+ * pieces of it, and that failure comes back as a timeout too, as this limit's
+ * does, in the connection's words. Work for a model is cut to fit, as the parts
+ * of a long scene's analysis are.
  */
 export function callTimeLimit(maxOutputTokens: number): number {
   return Math.max(5 * 60_000, maxOutputTokens * 75);

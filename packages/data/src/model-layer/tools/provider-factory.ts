@@ -164,24 +164,46 @@ function tableThinking(modelId: string): ModelThinking {
   };
 }
 
+type ClaudeLevel = 'low' | 'medium' | 'high';
+/** Claude's levels this program sends, least first. */
+const CLAUDE_LEVELS: readonly ClaudeLevel[] = ['low', 'medium', 'high'];
+
+/**
+ * The effort a model is sent for `asked`: that level when its list holds it,
+ * else the nearest lower level it holds, else the least above; undefined when
+ * it holds none of the three. A level outside them (xhigh, max) is never
+ * sent: the output room is counted for these three only (thinkingRoom).
+ */
+function effortTaken(efforts: string[], asked: ClaudeLevel): ClaudeLevel | undefined {
+  const held = CLAUDE_LEVELS.filter((level) => efforts.includes(level));
+  const askedAt = CLAUDE_LEVELS.indexOf(asked);
+  const atOrBelow = held.filter((level) => CLAUDE_LEVELS.indexOf(level) <= askedAt);
+  return atOrBelow.at(-1) ?? held[0];
+}
+
 /**
  * Thinking off as the model takes it: `disabled`, else `between_tools`
  * (Sonnet 5.5). A model that takes neither always thinks (Opus 5.5, Fable),
- * so it gets the least effort it takes instead.
+ * so it gets the least effort it takes instead. A model whose list holds none
+ * of the three levels is sent no effort: an adaptive one its thinking alone,
+ * as when it is asked to think, and any other nothing.
  */
 function thinkingOff(model: ModelThinking): Record<string, OptionValue> {
   if (model.disabled) return { thinking: { type: 'disabled' } };
   if (model.betweenTools) return { thinking: { type: 'between_tools' } };
-  const leastEffort =
-    ['low', 'medium', 'high'].find((effort) => model.efforts.includes(effort)) ?? 'low';
-  return { effort: leastEffort };
+  const leastEffort = effortTaken(model.efforts, 'low');
+  if (leastEffort !== undefined) return { effort: leastEffort };
+  return model.adaptive ? { thinking: { type: 'adaptive' } } : {};
 }
 
 /**
  * Claude's thinking: adaptive with the effort, or on a budget, as the
  * service's list says the model takes it (`listed`), else as the SDK's table
  * knows it. «none», and a model that cannot think, turn thinking off. While
- * thinking, the SDK leaves the step's temperature out, as the API asks.
+ * thinking, the SDK leaves the step's temperature out, as the API asks. An
+ * effort the model's list does not hold is refused by the service, so the
+ * effort sent is one it holds (effortTaken); with none of the three, the
+ * model thinks adaptively at its own default.
  */
 function claudeThinking(
   modelId: string,
@@ -192,8 +214,10 @@ function claudeThinking(
   const canThink = model.adaptive || model.enabled;
   if (reasoning === 'none' || !canThink) return thinkingOff(model);
   const { level, budget } = THINKING[reasoning];
-  if (model.adaptive) return { thinking: { type: 'adaptive' }, effort: level };
-  return { thinking: { type: 'enabled', budgetTokens: budget } };
+  if (!model.adaptive) return { thinking: { type: 'enabled', budgetTokens: budget } };
+  const effort = effortTaken(model.efforts, level);
+  if (effort === undefined) return { thinking: { type: 'adaptive' } };
+  return { thinking: { type: 'adaptive' }, effort };
 }
 
 /**
@@ -230,11 +254,16 @@ function levelRoom(level: OptionValue | undefined): number {
  * counts the reasoning too (its reasoning guide): an effort gets its level's
  * budget. An OpenAI-compatible service gets none: whether its max_tokens
  * counts the thinking is the service's own, and no document settles it for
- * them all (OpenRouter's does).
+ * them all (OpenRouter's does). A Claude model sent adaptive thinking without
+ * an effort thinks at its own default, which the program does not know, so it
+ * gets the room of the highest level the program sends.
  */
 export function thinkingRoom(options: ProviderOptions | undefined): number {
   const effort = options?.anthropic?.effort;
   if (effort !== undefined) return levelRoom(effort);
+  const thinking = options?.anthropic?.thinking;
+  const isAdaptiveAlone = typeof thinking === 'object' && thinking.type === 'adaptive';
+  if (isAdaptiveAlone) return levelRoom('high');
   const reasoning = options?.openai?.reasoningEffort;
   const isOpenAiLevel = typeof reasoning === 'string' && reasoning in THINKING;
   if (isOpenAiLevel) return THINKING[reasoning as keyof typeof THINKING].budget;

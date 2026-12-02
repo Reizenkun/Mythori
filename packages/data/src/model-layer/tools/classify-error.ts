@@ -13,9 +13,26 @@ const POLICY_WORDS =
 
 const isPolicyText = (text: string) => BLOCK_REASONS.test(text) || POLICY_WORDS.test(text);
 
+const CONTEXT_WORDS =
+  /context[_ ]?(?:length|window|limit|size)|maximum context|too long|token limit/i;
+
+/**
+ * «maximum», then «tokens» further on the same line. Each line is looked at
+ * once, from its first «maximum» on: one pattern for both words began again at
+ * every «maximum» and read the rest of the line from each, and a body of
+ * 40,000 of them took 4.7 seconds.
+ */
+function saysMaximumTokens(text: string): boolean {
+  for (const [fromMaximum] of text.matchAll(/maximum.*/gi)) {
+    if (/tokens/i.test(fromMaximum)) return true;
+  }
+  return false;
+}
+
 /** A request longer than the model takes. «Context» alone is no sign: it names a parameter (`context_management`) or a place («not supported in this context»). */
-const CONTEXT_EXCEEDED =
-  /context[_ ]?(?:length|window|limit|size)|maximum context|too long|maximum.*tokens|token limit/i;
+function isContextExceeded(text: string): boolean {
+  return CONTEXT_WORDS.test(text) || saysMaximumTokens(text);
+}
 
 /** Classifies a finished response by its finish reason, before looking at the text. */
 export function classifyFinish(
@@ -91,6 +108,30 @@ function serviceWords(chain: ErrorChain): string {
   return words.join(' ');
 }
 
+/**
+ * How a connection gives up waiting on a service that sends nothing. Bun's
+ * fetch throws a TimeoutError after six minutes without a byte. Node's (undici)
+ * gives these codes, through the SDK or bare: no headers, or no more of a
+ * body begun, after 300 seconds (306 measured on Node 24.21 against a local
+ * server that sent nothing). A connection that could not be made is no such
+ * wait (UND_ERR_CONNECT_TIMEOUT): the service was not reached, and asking
+ * again may reach it.
+ */
+const SILENCE_CODES: readonly string[] = ['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'];
+
+function isSilence(error: ApiErrorLike): boolean {
+  return error.name === 'TimeoutError' || SILENCE_CODES.includes(error.code ?? '');
+}
+
+/** The outer message, and the silent wait's own when the outer one does not already say it. */
+function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
+  const said = outer.message ?? '';
+  const own = silence.message ?? '';
+  const parts = said.includes(own) ? [said] : [said, own];
+  const detail = parts.filter((part) => part !== '').join(': ');
+  return (detail || 'the connection timed out').slice(0, 300);
+}
+
 /** Classifies a thrown error (HTTP failures, network problems). */
 export function classifyThrown(error: unknown): Classified {
   const chain = chainOf(error);
@@ -127,17 +168,15 @@ export function classifyThrown(error: unknown): Classified {
     return { errorClass: 'fatal_config', detail: `HTTP ${status}: the key was rejected` };
   if (status === 404)
     return { errorClass: 'fatal_config', detail: 'HTTP 404: the model or endpoint does not exist' };
-  if (status === 400 && CONTEXT_EXCEEDED.test(body)) {
+  if (status === 400 && isContextExceeded(body)) {
     return { errorClass: 'truncated', detail: 'request exceeds the model context' };
   }
   if (status && status >= 500) return { errorClass: 'transient', detail: `HTTP ${status}` };
-  // The connection gave up waiting, as Bun's fetch does after six minutes without
-  // a byte: asking again would wait as long, so it is a timeout like the call's own.
-  if (!status && chain.some((c) => c.name === 'TimeoutError'))
-    return {
-      errorClass: 'timeout',
-      detail: (outer.message ?? 'the connection timed out').slice(0, 300),
-    };
+  // The connection gave up waiting on a silent service: asking again would wait
+  // as long, so it is a timeout like the call's own.
+  const silence = chain.find(isSilence);
+  if (!status && silence !== undefined)
+    return { errorClass: 'timeout', detail: silenceDetail(outer, silence) };
   if (
     !status &&
     /timeout|ECONNRESET|ETIMEDOUT|socket|network|fetch failed|aborted|terminated/i.test(
@@ -173,9 +212,34 @@ export function optionRefused(error: unknown): 'tier' | 'reasoning' | null {
   // A key, an account or a model turned down (401, 403, 404) is turned down
   // without the option too, and a request too long may count its reasoning tokens.
   const isRequestRefused = status === 400 || status === 422;
-  if (!isRequestRefused || CONTEXT_EXCEEDED.test(body)) return null;
+  if (!isRequestRefused || isContextExceeded(body)) return null;
   if (/service[_ ]tier|flex/i.test(body)) return 'tier';
   return /reasoning|thinking|effort/i.test(body) ? 'reasoning' : null;
+}
+
+/** A code fence, of three backticks or of three tildes. */
+const FENCES: readonly string[] = ['```', '~~~'];
+
+/**
+ * The answer inside the code fence a model may put around it, «json» after
+ * the opening one or not. Taken off by plain string operations: the pattern
+ * that did it began again at every space of a run, and an answer followed by
+ * 120,000 spaces and a letter took 6 seconds.
+ */
+function unfenced(text: string): string {
+  let answer = text.trim();
+  const opening = FENCES.find((fence) => answer.startsWith(fence));
+  if (opening !== undefined) {
+    answer = answer.slice(opening.length);
+    if (answer.startsWith('json')) answer = answer.slice('json'.length);
+    answer = answer.trimStart();
+  }
+  const closing = FENCES.find((fence) => answer.endsWith(fence));
+  if (closing !== undefined) {
+    answer = answer.slice(0, -closing.length);
+    answer = answer.trimEnd();
+  }
+  return answer;
 }
 
 /** Parses model text that should be JSON and tells invalid JSON from a schema mismatch. */
@@ -189,7 +253,7 @@ export function parseStructured<T>(
       | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
   },
 ): { ok: true; data: T } | { ok: false; classified: Classified } {
-  const json = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  const json = unfenced(text);
   let value: unknown;
   try {
     value = JSON.parse(json);

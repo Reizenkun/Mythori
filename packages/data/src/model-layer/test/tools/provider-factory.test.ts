@@ -95,3 +95,102 @@ test('a level of thinking grows the output limit by its budget, so the answer ke
   expect(thinkingRoom({ openai: { reasoningEffort: 'high' } })).toBe(12_000);
   expect(thinkingRoom({ anthropic: { effort: 'low' } })).toBe(1600);
 });
+
+// An adaptive Claude model was sent the effort asked even where the service's
+// list said it does not take that level, and the service refused the call.
+const thinkingOf = (efforts: string[], how: { adaptive: boolean; disabled: boolean }) => ({
+  ...how,
+  enabled: !how.adaptive,
+  betweenTools: false,
+  efforts,
+});
+const sentFor = (thinking: ReturnType<typeof thinkingOf>, reasoning: (typeof LEVELS)[number]) =>
+  providerOptionsFor({ kind: 'anthropic' }, 'claude-haiku-5-5', { reasoning, thinking })?.anthropic;
+const adaptiveOf = (efforts: string[]) => thinkingOf(efforts, { adaptive: true, disabled: true });
+
+const effortRows: [string[], (typeof LEVELS)[number], string | undefined][] = [
+  [['low', 'medium', 'high'], 'medium', 'medium'],
+  [['low', 'medium', 'high', 'xhigh', 'max'], 'high', 'high'],
+  [['low', 'high'], 'medium', 'low'],
+  [['low'], 'high', 'low'],
+  [['low', 'medium'], 'high', 'medium'],
+  [['medium', 'high'], 'low', 'medium'],
+  [['medium', 'high'], 'minimal', 'medium'],
+  [['high'], 'low', 'high'],
+  [['high', 'xhigh', 'max'], 'medium', 'high'],
+  [[], 'medium', undefined],
+  [['xhigh', 'max'], 'high', undefined],
+];
+
+test.each(effortRows)(
+  'an adaptive model whose list holds %j, asked %s, is sent the effort %s: the nearest lower, else the least above, else none',
+  (efforts, reasoning, effort) => {
+    const expected =
+      effort === undefined
+        ? { thinking: { type: 'adaptive' } }
+        : { thinking: { type: 'adaptive' }, effort };
+    expect(sentFor(adaptiveOf(efforts), reasoning)).toStrictEqual(expected);
+  },
+);
+
+const alwaysThinks = (efforts: string[]) =>
+  thinkingOf(efforts, { adaptive: true, disabled: false });
+
+test('a model that always thinks gets the least effort it takes, or its thinking alone when its list holds none, and a model on a budget its budget', () => {
+  expect(sentFor(alwaysThinks(['medium', 'high']), 'none')).toStrictEqual({ effort: 'medium' });
+  expect(sentFor(alwaysThinks([]), 'none')).toStrictEqual({ thinking: { type: 'adaptive' } });
+  const onBudget = thinkingOf(['high'], { adaptive: false, disabled: true });
+  expect(sentFor(onBudget, 'low')).toStrictEqual({
+    thinking: { type: 'enabled', budgetTokens: 1600 },
+  });
+});
+
+test.each([
+  [
+    'an adaptive model whose list holds only levels above high',
+    alwaysThinks(['xhigh', 'max']),
+    { thinking: { type: 'adaptive' } },
+  ],
+  [
+    'a model that cannot stop thinking, on a budget, with no effort listed',
+    thinkingOf([], { adaptive: false, disabled: false }),
+    {},
+  ],
+])('at none, %s is sent no effort', (_, thinking, expected) => {
+  expect(sentFor(thinking, 'none')).toStrictEqual(expected);
+});
+
+// A model sent adaptive thinking without an effort thinks at its own default,
+// and its output limit grew by nothing for it.
+const asked = (efforts: string[], reasoning: (typeof LEVELS)[number]) =>
+  providerOptionsFor({ kind: 'anthropic' }, 'claude-haiku-5-5', {
+    reasoning,
+    thinking: adaptiveOf(efforts),
+  });
+
+test.each([
+  [
+    'adaptive thinking alone',
+    () => thinkingRoom({ anthropic: { thinking: { type: 'adaptive' } } }),
+  ],
+  ['a model whose list is empty, asked medium', () => thinkingRoom(asked([], 'medium'))],
+  [
+    'a model whose list holds only levels above high, asked high',
+    () => thinkingRoom(asked(['xhigh', 'max'], 'high')),
+  ],
+  [
+    'a model that always thinks and lists no effort, at none',
+    () => thinkingRoom({ anthropic: sentFor(alwaysThinks([]), 'none') ?? {} }),
+  ],
+])('%s gets the room of the highest level the program sends', (_, room) => {
+  expect(room()).toBe(12_000);
+});
+
+test.each([
+  ['an effort', { anthropic: { thinking: { type: 'adaptive' }, effort: 'medium' } }, 4800],
+  // The SDK adds a budget to the limit itself.
+  ['a budget', { anthropic: { thinking: { type: 'enabled', budgetTokens: 4800 } } }, 0],
+  ['thinking off', { anthropic: { thinking: { type: 'disabled' } } }, 0],
+])('%s keeps its room', (_, options, room) => {
+  expect(thinkingRoom(options)).toBe(room);
+});

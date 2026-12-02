@@ -47,8 +47,28 @@ const finiteNumber = (value: unknown): number | null => {
   return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : null;
 };
 
+// A run of slashes at the end is entered only at its first slash: every slash
+// of a run began a reading of the rest of it, and 100,000 took 5.6 seconds.
 const base = (provider: ProviderConfig) =>
-  (provider.baseUrl || DEFAULT_BASE_URLS[provider.kind] || '').replace(/\/+$/, '');
+  (provider.baseUrl || DEFAULT_BASE_URLS[provider.kind] || '').replace(/(?<!\/)\/+$/, '');
+
+/** The entries of a list that are objects: one that is not (null, a number) is left out, not the whole list. */
+function entriesOf<T>(list: T[] | undefined): T[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((entry) => typeof entry === 'object' && entry !== null);
+}
+
+/**
+ * The entries of one page of a list: none when the page names no list. A list
+ * that is no array is refused: read as an empty one, an answer that could not
+ * be read showed as a service with no models.
+ */
+function pageEntries<T>(list: T[] | null | undefined, url: string, field: string): T[] {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list))
+    throw new ModelListError('provider.bad_response', `${url}: no "${field}" array`);
+  return entriesOf(list);
+}
 
 const flag = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
 const takesImages = (modalities: unknown): boolean | null =>
@@ -97,6 +117,21 @@ function dollarsOf(cell: string | undefined): number | null {
 }
 
 /**
+ * A row's name without the note after it («Claude Haiku 5.5 (for prompts up
+ * to 100,000 tokens)»). A note opens at a bracket and runs to the cell's end,
+ * so a bracket with a line break after it opens none. Read without a pattern:
+ * the one that did it began again at every space before a note, and 100,000
+ * spaces took 3 seconds.
+ */
+function nameOf(cell: string): string {
+  const lineBreaks = ['\n', '\r', '\u2028', '\u2029'];
+  const lastBreak = Math.max(...lineBreaks.map((lineBreak) => cell.lastIndexOf(lineBreak)));
+  const note = cell.indexOf('(', lastBreak + 1);
+  if (note === -1) return cell;
+  return cell.slice(0, note).trimEnd();
+}
+
+/**
  * The prices of the page's first table of models, by the model's name as the
  * list names it too («Claude Opus 5.5»). A note after the name is no part of
  * it; of two rows of one model the first counts, its price for a prompt of
@@ -119,7 +154,7 @@ export function publishedPrices(page: string): Map<string, Prices> {
   for (const line of lines.slice(head + 2)) {
     if (!line.startsWith('|')) break;
     const row = cellsOf(line);
-    const name = (row[0] ?? '').replace(/\s*\(.*$/, '');
+    const name = nameOf(row[0] ?? '');
     const input = dollarsOf(row[at.input]);
     const output = dollarsOf(row[at.output]);
     if (!name || input === null || output === null || prices.has(name)) continue;
@@ -168,7 +203,7 @@ async function anthropic(provider: ProviderConfig, fetchImpl: Fetch): Promise<Mo
       has_more?: boolean;
       last_id?: string;
     };
-    for (const model of body.data ?? []) {
+    for (const model of pageEntries(body.data, url, 'data')) {
       out.push({
         id: model.id,
         name: model.display_name ?? null,
@@ -229,8 +264,13 @@ async function google(provider: ProviderConfig, fetchImpl: Fetch): Promise<Model
   const first = await firstGooglePage(provider, fetchImpl, list);
   let body = first.body;
   for (let page = 0; page < 20; page++) {
-    for (const model of body.models ?? []) {
-      if (!model.supportedGenerationMethods?.includes('generateContent')) continue;
+    for (const model of pageEntries(body.models, list, 'models')) {
+      // Methods that are no array say nothing: the entry is left out, as one without generateContent.
+      const methods = model.supportedGenerationMethods;
+      const isChatModel = Array.isArray(methods) && methods.includes('generateContent');
+      if (!isChatModel) continue;
+      // A model without a name has no id to be picked by.
+      if (typeof model.name !== 'string') continue;
       out.push({
         id: model.name.replace(/^models\//, ''),
         name: model.displayName ?? null,
@@ -348,10 +388,11 @@ function fromParameters(
 }
 
 function fromOpenAiStyle(model: OpenAiStyleModel): ModelInfo {
+  // A `pricing` that is no object (a word, a number) names no price.
+  const isPricingObject = typeof model.pricing === 'object' && model.pricing !== null;
+  const pricing = isPricingObject ? model.pricing : undefined;
   const nano =
-    model.pricing && 'input_nano_usd_per_million_tokens' in model.pricing
-      ? nanoPricing(model.pricing)
-      : null;
+    pricing && 'input_nano_usd_per_million_tokens' in pricing ? nanoPricing(pricing) : null;
   return {
     id: model.id,
     name: model.name ?? null,
@@ -360,7 +401,7 @@ function fromOpenAiStyle(model: OpenAiStyleModel): ModelInfo {
       finiteNumber(model.max_output_tokens) ??
       finiteNumber(model.maximum_output_tokens) ??
       finiteNumber(model.top_provider?.max_completion_tokens),
-    pricing: nano?.pricing ?? listedPricing(model.pricing),
+    pricing: nano?.pricing ?? listedPricing(pricing),
     subscription: subscriptionOf(model.subscription),
     serviceTiers: Array.isArray(model.supported_service_tiers)
       ? model.supported_service_tiers
@@ -392,7 +433,7 @@ async function openAiStyle(provider: ProviderConfig, fetchImpl: Fetch): Promise<
   if (!Array.isArray(body.data))
     throw new ModelListError('provider.bad_response', `${url}: no "data" array`);
   // What a plan covers comes only from the model list: no service's own catalog is read by its address (2026-11-08).
-  return body.data.map((model) => fromOpenAiStyle(model));
+  return entriesOf(body.data).map((model) => fromOpenAiStyle(model));
 }
 
 interface XaiModel {
@@ -414,7 +455,7 @@ const xaiDollars = (value: unknown): number | null => {
  * A list of language models beside the general one, in the form xAI keeps:
  * the prices, what each model takes in and its reasoning efforts; only the
  * general list, which also holds image and video models, has each model's
- * window. Prices are the base ones: past a request's long-context threshold
+ * window and output limit. Prices are the base ones: past a request's long-context threshold
  * (200K) xAI bills it at a higher rate. Null when the service keeps none.
  */
 async function languageModels(
@@ -428,14 +469,15 @@ async function languageModels(
     () => null,
   )) as { models?: XaiModel[] } | null;
   if (!Array.isArray(body?.models)) return null;
-  const windows = new Map(general.map((model) => [model.id, model.contextLength]));
-  return body.models.map((model) => {
+  const generalModels = new Map(general.map((model) => [model.id, model]));
+  return entriesOf(body.models).map((model) => {
     const efforts = model.capabilities?.reasoning_effort;
+    const inGeneral = generalModels.get(model.id);
     return {
       id: model.id,
       name: null,
-      contextLength: windows.get(model.id) ?? null,
-      maxOutputTokens: null,
+      contextLength: inGeneral?.contextLength ?? null,
+      maxOutputTokens: inGeneral?.maxOutputTokens ?? null,
       pricing: {
         input: xaiDollars(model.prompt_text_token_price),
         output: xaiDollars(model.completion_text_token_price),
@@ -474,12 +516,13 @@ function modelsOf(provider: ProviderConfig, fetchImpl: Fetch): Promise<ModelInfo
  * reasoning effort; 3: a `pricing` without a price of text is no price; 4: that
  * a model reasons, from a list that names no effort; 5: prices per token or
  * per million by the list's own unit, not the kind of provider; 6: a negative
- * price is none; 7: how a Claude model thinks). A list stored by an
+ * price is none; 7: how a Claude model thinks; 8: the output limit the general
+ * list names is kept beside a list of language models). A list stored by an
  * older reader is fetched again by itself: the
  * user's services were last listed days before the app could read which
  * models take images, and showed none of it.
  */
-export const MODEL_LIST_VERSION = 7;
+export const MODEL_LIST_VERSION = 8;
 
 export async function listModels(
   provider: ProviderConfig,
