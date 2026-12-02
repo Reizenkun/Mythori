@@ -4,7 +4,12 @@ import type { ProcessRow, TreeRoot } from '../types/database.ts';
 import { runProgram, windowsSystemProgram } from './run-program.ts';
 
 const KILL_POLL_MS = 20;
-export const KILL_DEADLINE_MS = 10_000;
+// A kill needs at least three readings of the process table, one before the root is killed, one
+// after it and one that finds nothing left, with a taskkill between them. Under load a reading
+// has taken over 3 s, and a kill on a loaded machine had used about 8 s when a later reading got
+// only 1,989 ms and was cut off. The deadline leaves room for three slow readings; a kill on a
+// quiet machine still ends at its first clean reading.
+export const KILL_DEADLINE_MS = 30_000;
 // 200 ms after the root was seen gone allow for a child it was creating as it died.
 const END_SLOP_MS = 200;
 const PROCESS_TABLE_FIELDS = 3;

@@ -82,8 +82,6 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
   };
 });
 
-// The test's own limit: a stop that waits for a pg_ctl that never ends must fail it, not hang it.
-const NEVER_ENDING_STOP_TEST_MS = 30_000;
 // pg_ctl counts its wait in sleeps of 100 ms, and on Windows each lasts to the next 15.6 ms tick
 // of the timer: measured, 50 of them took 5,469 ms, so a wait runs up to 1.16 times its seconds.
 const MEASURED_WORST_SLEEP_STRETCH = 1.16;
@@ -269,8 +267,10 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
 });
 
 describe('stopServer and a pg_ctl that never ends', () => {
+  // A pg_ctl run without a limit never resolves, so a stop that waits for it fails this test at
+  // its limit instead of hanging it. The kill at the end of the ladder may take its own 30 s.
   test("cuts pg_ctl off a little after each rung's own wait, and goes on down the ladder", {
-    timeout: NEVER_ENDING_STOP_TEST_MS,
+    timeout: DATABASE_TEST_TIMEOUT_MS,
   }, async () => {
     const server = await start();
     pgCtl.stops.length = 0;

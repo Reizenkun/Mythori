@@ -41,8 +41,11 @@ interface TaskkillRun {
   calledAtMs: number;
 }
 
-/** How the next readings of the process table go: how many fail, and how much slower one is. */
-const tableRead = vi.hoisted(() => ({ readsToFail: 0, slowerNextMs: 0 }));
+/**
+ * How the next readings of the process table go: how many fail, how much slower the next one is,
+ * and how much slower every one is while it is set.
+ */
+const tableRead = vi.hoisted(() => ({ readsToFail: 0, slowerNextMs: 0, slowerEveryMs: 0 }));
 const taskkillRuns = vi.hoisted(() => ({ runs: [] as TaskkillRun[] }));
 // The time between the kill's own reading of the clock and the test's, either side of a call.
 const TIME_LEFT_SLACK_MS = 50;
@@ -63,8 +66,9 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
         tableRead.readsToFail -= 1;
         throw new Error('powershell.exe did not answer, on purpose');
       }
-      if (isTableRead && tableRead.slowerNextMs > 0) {
-        const slowerMs = tableRead.slowerNextMs;
+      const slowerMs =
+        tableRead.slowerNextMs > 0 ? tableRead.slowerNextMs : tableRead.slowerEveryMs;
+      if (isTableRead && slowerMs > 0) {
         tableRead.slowerNextMs = 0;
         // The delay runs under the reading's own limit, as a slow PowerShell start would.
         const startedAtMs = Date.now();
@@ -526,6 +530,35 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         if (!hasEnded(sleeper)) {
           sleeper.kill('SIGKILL');
         }
+      }
+    },
+  );
+
+  test.runIf(process.platform === 'win32')(
+    'finishes the kill when every reading of the process table is slow',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const mark = String(randomInt(MARK_FROM, MARK_TO));
+      const started = startChildren(file, mark);
+      try {
+        await waitForChildren(file, started.child);
+        const root = rootOf(started.child, started.startedAtMs);
+        tableRead.slowerEveryMs = SLOW_READ_MS;
+        await expect(killTree(root)).resolves.toBeUndefined();
+        tableRead.slowerEveryMs = 0;
+        const survivors = await survivorsOf({
+          rootId: root.processId,
+          startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
+          file,
+          mark,
+        });
+        expect(survivors).toEqual([]);
+      } finally {
+        // The cleanup's own readings go through the same stand-in.
+        tableRead.slowerEveryMs = 0;
+        await endRound(started);
       }
     },
   );
