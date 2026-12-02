@@ -1,0 +1,64 @@
+import { node } from '@elysiajs/node';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { type AnyElysia, Elysia } from 'elysia';
+import { judgeRequest } from './local-guard.ts';
+import type { LocalAddress, RequestFacts } from './types/launch.ts';
+
+// How long the window may reuse a preflight's answer; 7200 is the most Chromium keeps.
+const PREFLIGHT_MAX_AGE_SECONDS = 7200;
+
+type HeaderSet = Record<string, string>;
+
+/** The backend's routes behind the guard of the local address. */
+export function buildApp(local: LocalAddress): AnyElysia {
+  return new Elysia({ adapter: node() })
+    .onRequest(({ request, set }) => {
+      const facts = factsOf(request);
+      const cors = corsHeaders(facts.origin, local);
+      const verdict = judgeRequest(facts, local);
+      if (verdict.kind === 'preflight') {
+        return preflightResponse(facts, request, cors);
+      }
+      if (verdict.kind === 'refuse') {
+        return Response.json(
+          { error: { code: verdict.code } },
+          { status: verdict.status, headers: cors },
+        );
+      }
+      Object.assign(set.headers, cors);
+    })
+    .get('/api/health', () => ({ status: 'ok' }));
+}
+
+function factsOf(request: Request): RequestFacts {
+  const headers = request.headers;
+  return {
+    method: request.method,
+    host: headers.get('host'),
+    origin: headers.get('origin'),
+    token: headers.get(LAUNCH_TOKEN_HEADER),
+    requestedMethod: headers.get('access-control-request-method'),
+  };
+}
+
+// The window reads an answer, a refusal too, only when it names the window's origin.
+function corsHeaders(origin: string | null, local: LocalAddress): HeaderSet {
+  const isWindow = origin === local.windowOrigin;
+  if (!isWindow) {
+    return {};
+  }
+  return { 'access-control-allow-origin': local.windowOrigin, vary: 'origin' };
+}
+
+function preflightResponse(facts: RequestFacts, request: Request, cors: HeaderSet): Response {
+  const headers = new Headers(cors);
+  const requestedHeaders = request.headers.get('access-control-request-headers');
+  if (facts.requestedMethod !== null) {
+    headers.set('access-control-allow-methods', facts.requestedMethod);
+  }
+  if (requestedHeaders !== null) {
+    headers.set('access-control-allow-headers', requestedHeaders);
+  }
+  headers.set('access-control-max-age', String(PREFLIGHT_MAX_AGE_SECONDS));
+  return new Response(null, { status: 204, headers });
+}
