@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { Database } from '../../database/index.ts';
 import { jobAttempts, jobs } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import { nextJob } from '../store/claim.ts';
 import { createQueue } from '../store/queue.ts';
 import type { Claimed, JobFilter, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
@@ -14,6 +15,7 @@ import {
   jobRow,
   LEASE_MS,
   openQueueDatabase,
+  planOf,
 } from './queue-database.ts';
 
 const START_MS = 1_000_000;
@@ -23,6 +25,7 @@ const EVERY_JOB: JobFilter = {};
 const RACED_JOBS = 1000;
 const CLAIMERS_AT_ONCE = 8;
 const RACE_TIMEOUT_MS = 60_000;
+const WAITING_JOBS = 20;
 
 let database: QueueDatabase;
 let db: Database;
@@ -230,4 +233,20 @@ test('a job’s attempts are found through an index', async () => {
       join pg_attribute a on a.attrelid = t.oid and a.attnum = x.indkey[0]
      where t.relname = 'job_attempts'`);
   expect(indexes.rows).toContainEqual({ table_name: 'job_attempts', first_column: 'job_id' });
+});
+
+// A claim that sorts every waiting job grows slower with the queue: the claim index gives the
+// jobs in the claim's own order. The planner reads the plan from its statistics, and those of a
+// table where no job waits, as a race of claims leaves them, make it sort the few rows that
+// match instead: the test gives it the statistics of jobs waiting, the case the index is for.
+test('a claim picks its job through the claim index, with no sort', async () => {
+  for (let i = 0; i < WAITING_JOBS; i++) {
+    await queue.enqueue(database.job('translate', `s${i}`));
+  }
+  await db.execute(sql`analyze ${jobs}`);
+  const plan = await planOf(db, nextJob(db, new Date(clock), EVERY_JOB));
+  expect(plan).toContainEqual({ node: 'Index Scan', index: 'jobs_claim' });
+  const nodes = plan.map((step) => step.node);
+  expect(nodes).not.toContain('Sort');
+  expect(nodes).not.toContain('Seq Scan');
 });

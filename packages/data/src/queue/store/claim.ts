@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import { jobAttempts, jobs } from '../../database/index.ts';
-import type { Claimed, JobFilter, QueueStore } from '../types/queue.ts';
+import type { Claimed, JobFilter, Querier, QueueStore } from '../types/queue.ts';
 
 /** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
 export function matching(filter: JobFilter): SQL | undefined {
@@ -32,6 +32,23 @@ function claimable(now: Date): SQL | undefined {
 }
 
 /**
+ * The pick of the next job a claim of the filter takes, by priority and then by age, with its row
+ * locked.
+ */
+export function nextJob(querier: Querier, now: Date, filter: JobFilter) {
+  // The row lock keeps two claimers off one job: without it eight claimers made 3,698 claims of
+  // 1,000 jobs in one run. Skipping a locked row lets a claimer take the next job instead of
+  // waiting.
+  return querier
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(claimable(now), matching(filter)))
+    .orderBy(asc(jobs.priority), asc(jobs.id))
+    .limit(1)
+    .for('update', { skipLocked: true });
+}
+
+/**
  * Takes the next job the filter names, by priority and then by age, for a new attempt of the
  * worker. Null when there is none.
  */
@@ -45,15 +62,7 @@ export function claim(
   const leaseUntil = new Date(now.getTime() + leaseMs);
   const attemptId = randomUUID();
   return store.db.transaction(async (transaction) => {
-    // The row lock keeps two claimers off one job: without it eight claimers made 3,767 claims
-    // of 1,000 jobs. Skipping a locked row lets a claimer take the next job instead of waiting.
-    const next = transaction
-      .select({ id: jobs.id })
-      .from(jobs)
-      .where(and(claimable(now), matching(filter)))
-      .orderBy(asc(jobs.priority), asc(jobs.id))
-      .limit(1)
-      .for('update', { skipLocked: true });
+    const next = nextJob(transaction, now, filter);
     const [job] = await transaction
       .update(jobs)
       .set({ status: 'running', attemptId, leaseUntil, attempts: sql`${jobs.attempts} + 1` })

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { Database } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import { standingJob } from '../store/enqueue.ts';
 import { createQueue } from '../store/queue.ts';
 import type { Job, JobStatus, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
@@ -13,6 +14,7 @@ import {
   jobRow,
   LEASE_MS,
   openQueueDatabase,
+  planOf,
 } from './queue-database.ts';
 
 const NOW_MS = 1_000_000;
@@ -174,4 +176,12 @@ describe('requeue', () => {
     expect((await jobRow(db, old)).status).toBe('superseded');
     expect((await jobRow(db, id)).status).toBe('queued');
   });
+});
+
+// Each enqueue of a planning pass looks first. Measured with 50,000 jobs, a pass of 1,000
+// enqueues took about 3.1 s when each look read the whole table, 0.15 s through the index.
+test('the look for a key’s standing job goes through the unique index', async () => {
+  const plan = await planOf(db, standingJob(db, database.job('translate', 's')));
+  expect(plan).toContainEqual({ node: 'Index Scan', index: 'jobs_standing_scope' });
+  expect(plan.map((step) => step.node)).not.toContain('Seq Scan');
 });

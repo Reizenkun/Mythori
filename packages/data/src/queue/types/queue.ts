@@ -1,4 +1,4 @@
-import type { Database, jobs } from '../../database/index.ts';
+import type { Database, jobs, Transaction } from '../../database/index.ts';
 
 /** A job's row as the queue reads it. */
 export type Job = typeof jobs.$inferSelect;
@@ -39,6 +39,9 @@ export interface Claimed {
   job: Job;
   attemptId: string;
 }
+
+/** Where a query runs: the database itself, or a transaction on it. */
+export type Querier = Database | Transaction;
 
 /** What every store function of the queue works with. */
 export interface QueueStore {
