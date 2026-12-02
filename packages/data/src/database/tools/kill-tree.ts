@@ -7,9 +7,9 @@ const KILL_POLL_MS = 20;
 export const KILL_DEADLINE_MS = 10_000;
 // 200 ms after the root was seen gone allow for a child it was creating as it died.
 const END_SLOP_MS = 200;
-// Measured: one reading of 319 processes takes about 310 ms.
-const PROCESS_TABLE_TIMEOUT_MS = 3_000;
 const PROCESS_TABLE_FIELDS = 3;
+const UNREADABLE_TABLE =
+  'the process table could not be read, so the killed tree is not proven gone';
 // One line per process: its id, its parent's id and its creation in Unix milliseconds. wmic is
 // gone from current Windows 11, and tasklist does not show parents.
 const PROCESS_TABLE_COMMAND =
@@ -186,12 +186,12 @@ async function killTreeElsewhere(root: TreeRoot, deadline: number): Promise<void
   await waitUntilGone(processes, processId, deadline);
 }
 
-async function taskkill(processIds: readonly number[]): Promise<void> {
+async function taskkill(processIds: readonly number[], timeoutMs: number): Promise<void> {
   const args = ['/F'];
   for (const id of processIds) {
     args.push('/PID', String(id));
   }
-  await runProgram(windowsSystemProgram('taskkill.exe'), args);
+  await runProgram(windowsSystemProgram('taskkill.exe'), args, timeoutMs);
 }
 
 function processRow(line: string): ProcessRow | null {
@@ -208,16 +208,15 @@ function processRow(line: string): ProcessRow | null {
   return { id, parent, createdMs };
 }
 
-/** The system's process table, on Windows: one row for each process. */
-export async function readProcessTable(): Promise<ProcessRow[]> {
-  const unreadable = 'the process table could not be read, so the killed tree is not proven gone';
+/** The system's process table, on Windows: one row for each process, read within the limit. */
+export async function readProcessTable(timeoutMs: number): Promise<ProcessRow[]> {
   const powershell = windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe');
   let output: string;
   try {
     const args = ['-NoProfile', '-NonInteractive', '-Command', PROCESS_TABLE_COMMAND];
-    output = await runProgram(powershell, args, PROCESS_TABLE_TIMEOUT_MS);
+    output = await runProgram(powershell, args, timeoutMs);
   } catch (error) {
-    throw new Error(unreadable, { cause: error });
+    throw new Error(UNREADABLE_TABLE, { cause: error });
   }
   const rows: ProcessRow[] = [];
   for (const line of output.split('\n')) {
@@ -227,11 +226,33 @@ export async function readProcessTable(): Promise<ProcessRow[]> {
     }
     const row = processRow(trimmed);
     if (row === null) {
-      throw new Error(`${unreadable}: ${trimmed}`);
+      throw new Error(`${UNREADABLE_TABLE}: ${trimmed}`);
     }
     rows.push(row);
   }
   return rows;
+}
+
+/**
+ * The process table, read with all the time left until the kill's deadline, and read again after
+ * a failed reading while time is left. Measured: a reading takes about 310 ms on an idle machine,
+ * but a cold PowerShell under the load of many test files took more than 3 s; a kill is most
+ * needed on a loaded machine, so no reading is cut off before the kill's own deadline.
+ */
+async function readTableBefore(deadline: number): Promise<ProcessRow[]> {
+  let lastError: unknown = null;
+  for (;;) {
+    const timeLeftMs = deadline - Date.now();
+    if (timeLeftMs <= 0) {
+      throw lastError ?? new Error(`${UNREADABLE_TABLE}: no time was left before the deadline`);
+    }
+    try {
+      return await readProcessTable(timeLeftMs);
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(KILL_POLL_MS);
+  }
 }
 
 // The table is read first: a process's creation is in it only while the process lives, and the
@@ -242,9 +263,9 @@ export async function readProcessTable(): Promise<ProcessRow[]> {
 async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void> {
   let rows: ProcessRow[];
   try {
-    rows = await readProcessTable();
+    rows = await readTableBefore(deadline);
   } catch (error) {
-    // A PowerShell slow to start must not leave the server alive.
+    // A table that cannot be read before the deadline must not leave the server alive.
     killIfHeld(root);
     throw error;
   }
@@ -259,20 +280,22 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
   const rootCreatedMs = rootRow?.createdMs ?? root.spawnedAtMs;
   const goneAtMs = Date.now();
   for (;;) {
-    const table = await readProcessTable();
+    const table = await readTableBefore(deadline);
     const descendants = descendantsIn(table, root.processId, rootCreatedMs, goneAtMs);
     if (descendants.length === 0) {
       return;
     }
-    try {
-      await taskkill(descendants);
-    } catch {
-      // Some may have ended meanwhile; the next reading of the table decides.
-    }
-    if (Date.now() > deadline) {
+    // A taskkill that hangs is cut off at the kill's own deadline, which then names the rest.
+    const timeLeftMs = deadline - Date.now();
+    if (timeLeftMs <= 0) {
       throw new Error(
         `processes still alive after killing ${root.processId}: ${descendants.join(', ')}`,
       );
+    }
+    try {
+      await taskkill(descendants, timeLeftMs);
+    } catch {
+      // Some may have ended meanwhile, or the limit cut it off; the next reading decides.
     }
     await delay(KILL_POLL_MS);
   }

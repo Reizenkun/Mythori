@@ -51,6 +51,43 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
+/** One pg_ctl stop the stop ran: the wait it gave pg_ctl, and the limit it gave the run. */
+interface PgCtlStop {
+  waitSeconds: number;
+  limitMs: number | undefined;
+}
+
+const pgCtl = vi.hoisted(() => ({ isNeverEnding: false, stops: [] as PgCtlStop[] }));
+
+// Lets a test make pg_ctl's stop a program that never ends. Given no limit the stop then waits
+// for ever, as it would with a real pg_ctl that hangs; given one, a sleeping stand-in runs under
+// a short limit instead, so the test does not wait a minute for the cut-off.
+vi.mock('../../tools/run-program.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
+  const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
+  const SHORT_LIMIT_MS = 300;
+  return {
+    ...actual,
+    runProgram: (program: string, args: readonly string[], timeoutMs?: number): Promise<string> => {
+      const isStop = args[0] === 'stop';
+      if (!pgCtl.isNeverEnding || !isStop) {
+        return actual.runProgram(program, args, timeoutMs);
+      }
+      pgCtl.stops.push({ waitSeconds: Number(args.at(-1)), limitMs: timeoutMs });
+      if (timeoutMs === undefined) {
+        return new Promise(() => {});
+      }
+      return actual.runProgram(process.execPath, ['-e', NEVER_ENDING_SCRIPT], SHORT_LIMIT_MS);
+    },
+  };
+});
+
+// The test's own limit: a stop that waits for a pg_ctl that never ends must fail it, not hang it.
+const NEVER_ENDING_STOP_TEST_MS = 30_000;
+// pg_ctl counts its wait in sleeps of 100 ms, and on Windows each lasts to the next 15.6 ms tick
+// of the timer: measured, 50 of them took 5,469 ms, so a wait runs up to 1.16 times its seconds.
+const MEASURED_WORST_SLEEP_STRETCH = 1.16;
+
 function busyError(): NodeJS.ErrnoException {
   return Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
 }
@@ -107,6 +144,8 @@ beforeAll(async () => {
 }, DATABASE_TEST_TIMEOUT_MS);
 
 afterEach(async () => {
+  // A test stopped by its own limit has not reached its finally.
+  pgCtl.isNeverEnding = false;
   for (const server of startedServers) {
     if (server.isRunning()) {
       await stopServer(programs, server);
@@ -226,6 +265,31 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       postmasterRead.pause = null;
     }
     expect(killedProcessId).not.toBeNull();
+  });
+});
+
+describe('stopServer and a pg_ctl that never ends', () => {
+  test("cuts pg_ctl off a little after each rung's own wait, and goes on down the ladder", {
+    timeout: NEVER_ENDING_STOP_TEST_MS,
+  }, async () => {
+    const server = await start();
+    pgCtl.stops.length = 0;
+    pgCtl.isNeverEnding = true;
+    let stop: Promise<void>;
+    try {
+      stop = stopServer(programs, server);
+      await expect(stop).rejects.toThrow('was killed');
+    } finally {
+      pgCtl.isNeverEnding = false;
+    }
+    await expect(stop).rejects.toThrow('was cut off');
+    expect(isProcessAlive(server.processId)).toBe(false);
+    expect(pgCtl.stops).toHaveLength(2);
+    // Each limit lets pg_ctl's own wait run out first, at its slowest measured stretch.
+    for (const pgCtlStop of pgCtl.stops) {
+      const slowestOwnWaitMs = pgCtlStop.waitSeconds * MS_PER_SECOND * MEASURED_WORST_SLEEP_STRETCH;
+      expect(pgCtlStop.limitMs).toBeGreaterThan(slowestOwnWaitMs);
+    }
   });
 });
 
