@@ -103,6 +103,12 @@ fn spawn(program: &BackendProgram, stderr: Stdio) -> io::Result<Child> {
 // with the shell.
 fn start(plan: &LaunchPlan<'_>, child: &mut Child, token: &str) -> Result<(u16, ChildStdin), Halt> {
     if let Err(error) = plan.job.hold(child.as_handle()) {
+        // The job refuses a backend that has already exited; then its exit code tells why, and
+        // the job is not at fault.
+        let has_exited = matches!(child.try_wait(), Ok(Some(_)));
+        if has_exited {
+            return Err(Halt::Exited);
+        }
         let detail = format!("the job did not take the backend: {error}");
         return Err(Halt::Failed(launch_failure(FailureCode::Job, detail)));
     }
@@ -363,6 +369,35 @@ mod tests {
 
         assert_eq!(failure.code, FailureCode::PortLine);
         assert!(is_empty_within(&job, END_LIMIT), "the stand-in lives on");
+    }
+
+    // A backend can exit between its spawn and the job's hold. The test makes that certain: the
+    // stand-in has exited before the launch's steps after the spawn run.
+    #[test]
+    fn a_backend_gone_before_the_job_takes_it_is_exited_with_its_code() {
+        let folder = TestFolder::new();
+        let job = new_job();
+        let journal = open_journal(&folder);
+        let program = stand_in("process.exit(3)");
+        let stderr = journal.stdio().expect("no stdio from the journal");
+        let mut child = spawn(&program, stderr).expect("the stand-in did not start");
+        let status = child.wait().expect("the stand-in's exit could not be read");
+        assert_eq!(status.code(), Some(3));
+        let refusal = new_job().hold(child.as_handle());
+        assert!(refusal.is_err(), "a job took a process that had exited");
+        let plan = LaunchPlan {
+            program: &program,
+            job: &job,
+            journal: &journal,
+            window_origin: WINDOW_ORIGIN,
+            port_deadline: PORT_DEADLINE,
+        };
+
+        let halt = start(&plan, &mut child, "token").expect_err("an exited stand-in started");
+        let failure = end_after(halt, &mut child);
+
+        assert_eq!(failure.code, FailureCode::Exited, "{}", failure.detail);
+        assert!(failure.detail.contains("code 3"), "{}", failure.detail);
     }
 
     #[test]
