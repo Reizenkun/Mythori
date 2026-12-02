@@ -186,6 +186,16 @@ test.each([
   expect(read(`{"n":1,"text":"a"}${after}`)).toEqual(expected);
 });
 
+// Three tildes make a code fence as three backticks do. The line right before
+// a closing fence of tildes was left out, and an answer that held only that
+// line read as nothing.
+test.each([
+  ['the last of two lines', `~~~json\n{"n":1,"text":"a"}\n${next}\n~~~`, both],
+  ['the only line of the answer', '~~~json\n{"n":1,"text":"a"}\n~~~', [first]],
+])('%s, before a closing fence of tildes, is read', (_, raw, expected) => {
+  expect(read(raw)).toEqual(expected);
+});
+
 test.each([
   ['a semicolon', ';'],
   ['a quote', '"'],
@@ -203,6 +213,7 @@ test.each([
   ['a brace', '{'],
   ['a closing brace', '}'],
   ['a fence', '```'],
+  ['a fence of tildes', '~~~'],
 ])('a quote before a brace and %s inside the text is still read short', (_, sign) => {
   expect(read(`{"n":1,"text":"Use "}${sign} here."}`)).toEqual([[1, 'Use ', null]]);
 });
