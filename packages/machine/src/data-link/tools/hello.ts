@@ -65,7 +65,7 @@ export async function sayHello(address: DataAddress, hello: MachineHello): Promi
   try {
     const response = await postHello(address, hello, connection.signal);
     if (!response.ok) {
-      throw new Error(`data refused hello: ${await refusalText(response)}`);
+      throw new Error(`data refused hello: ${await refusalText(response, connection.signal)}`);
     }
     return await readAnswer(response, connection.signal);
   } finally {

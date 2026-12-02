@@ -120,6 +120,12 @@ const failures = [
     message: SILENT,
     waitMs: HELLO_DEADLINE_MS,
   },
+  {
+    name: 'a refusal whose body never ends',
+    answer: (call: FetchCall) => fakeStream(call, { status: 500, contentType: JSON_TYPE }).response,
+    message: SILENT,
+    waitMs: HELLO_DEADLINE_MS,
+  },
 ];
 
 afterEach(() => {
@@ -206,6 +212,11 @@ describe('sayHello', () => {
     {
       name: 'a body that never ends',
       answer: (call: FetchCall) => fakeStream(call, { contentType: JSON_TYPE }).response,
+    },
+    {
+      name: 'a refusal whose body never ends',
+      answer: (call: FetchCall) =>
+        fakeStream(call, { status: 500, contentType: JSON_TYPE }).response,
     },
   ])(
     '$name is given up at the deadline, not before, and the request is closed',

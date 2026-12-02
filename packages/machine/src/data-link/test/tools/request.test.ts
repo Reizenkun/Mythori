@@ -4,6 +4,14 @@ import type { DataAddress } from '../../types/data-link.ts';
 
 const ADDRESS: DataAddress = { baseUrl: 'http://127.0.0.1:4100', token: 'token-a' };
 
+function brokenBody(): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.error(new TypeError('terminated'));
+    },
+  });
+}
+
 function withCode(message: string, code: string): Error {
   return Object.assign(new Error(message), { code });
 }
@@ -47,7 +55,20 @@ describe('refusalText', () => {
       text: '503',
     },
   ])('a refusal with $name reads "$text"', async ({ response, text }) => {
-    expect(await refusalText(response)).toBe(text);
+    expect(await refusalText(response, new AbortController().signal)).toBe(text);
+  });
+
+  test('a body that breaks while the connection is aborted gives the abort its reason', async () => {
+    const connection = new AbortController();
+    const reason = new Error('data did not answer in 10 s');
+    connection.abort(reason);
+    const response = new Response(brokenBody(), { status: 500 });
+    await expect(refusalText(response, connection.signal)).rejects.toBe(reason);
+  });
+
+  test('a body that breaks on its own gives the status alone', async () => {
+    const response = new Response(brokenBody(), { status: 500 });
+    expect(await refusalText(response, new AbortController().signal)).toBe('500');
   });
 });
 

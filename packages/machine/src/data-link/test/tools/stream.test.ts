@@ -271,6 +271,21 @@ describe('readEvents: time limits', () => {
     expect(calls[0]?.signal.aborted).toBe(true);
   });
 
+  // The connect limit still runs while the refusal's body is read: its reason, not the bare
+  // status, says why the stream did not open.
+  test('a refusal whose body never ends is given up at the connect limit', async () => {
+    useFakeTimers();
+    const calls = stubFetch(
+      (call) => fakeStream(call, { status: 500, contentType: 'application/json' }).response,
+    );
+    const reading = startReading(readEvents(ADDRESS));
+    await vi.advanceTimersByTimeAsync(CONNECT_DEADLINE_MS);
+    const { error } = await reading.outcome;
+    expect(error?.message).toBe('data did not answer in 10 s');
+    expect(calls[0]?.signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   test('a stream silent for the whole limit is given up', async () => {
     useFakeTimers();
     streaming();

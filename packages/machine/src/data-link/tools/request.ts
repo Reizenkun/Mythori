@@ -48,9 +48,16 @@ function errorCodeOf(body: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-/** The status of a refusal, with the code data gave for it: "401 auth.token_invalid", or "500". */
-export async function refusalText(response: Response): Promise<string> {
-  const body: unknown = await response.json().catch(() => null);
+/**
+ * The status of a refusal, with the code data gave for it: "401 auth.token_invalid", or "500".
+ * A body cut short by the connection's abort rejects with the abort's reason, such as a time
+ * limit; a body that broke on its own, or is not JSON, gives the status alone.
+ */
+export async function refusalText(response: Response, signal: AbortSignal): Promise<string> {
+  const body: unknown = await response.json().catch(() => {
+    signal.throwIfAborted();
+    return null;
+  });
   const code = errorCodeOf(body);
   if (code === null) {
     return String(response.status);

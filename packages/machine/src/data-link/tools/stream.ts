@@ -74,7 +74,8 @@ async function openStream(address: DataAddress, connection: Connection): Promise
   connection.limit(CONNECT_DEADLINE_MS, `data did not answer in ${seconds(CONNECT_DEADLINE_MS)}`);
   const response = await fetchEvents(address, connection);
   if (!response.ok) {
-    throw new Error(`data refused the event stream: ${await refusalText(response)}`);
+    const refusal = await refusalText(response, connection.signal);
+    throw new Error(`data refused the event stream: ${refusal}`);
   }
   connection.clearLimit();
   const contentType = response.headers.get('content-type');
