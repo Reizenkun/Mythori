@@ -83,8 +83,9 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
 });
 
 // pg_ctl counts its wait in sleeps of 100 ms, and on Windows each lasts to the next 15.6 ms tick
-// of the timer: measured, 50 of them took 5,469 ms, so a wait runs up to 1.16 times its seconds.
-const MEASURED_WORST_SLEEP_STRETCH = 1.16;
+// of the timer. Measured: 50 of them took 5,469 ms, 1.094 times their 5 s, so a wait of 60 s runs
+// to about 65.6 s. The bound is one 15.6 ms tick past each 100 ms sleep, 1.16 times.
+const WORST_SLEEP_STRETCH = 1.16;
 
 function busyError(): NodeJS.ErrnoException {
   return Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
@@ -291,9 +292,9 @@ describe('stopServer and a pg_ctl that never ends', () => {
     await expect(stop).rejects.toThrow('was cut off');
     expect(isProcessAlive(server.processId)).toBe(false);
     expect(pgCtl.stops).toHaveLength(2);
-    // Each limit lets pg_ctl's own wait run out first, at its slowest measured stretch.
+    // Each limit lets pg_ctl's own wait run out first, at the bound of its stretch.
     for (const pgCtlStop of pgCtl.stops) {
-      const slowestOwnWaitMs = pgCtlStop.waitSeconds * MS_PER_SECOND * MEASURED_WORST_SLEEP_STRETCH;
+      const slowestOwnWaitMs = pgCtlStop.waitSeconds * MS_PER_SECOND * WORST_SLEEP_STRETCH;
       expect(pgCtlStop.limitMs).toBeGreaterThan(slowestOwnWaitMs);
     }
   });
