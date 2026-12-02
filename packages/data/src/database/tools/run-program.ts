@@ -40,6 +40,10 @@ export function exitError(program: string, ending: string, output: string): Erro
   return new Error(`${name} ${ending}:\n${reason}`);
 }
 
+export function reasonText(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
 /**
  * Runs a program to its end; resolves with its output, rejects with the reason it failed. With
  * a limit, a program still running after it is cut off, and rejects saying so.
