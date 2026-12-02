@@ -8,6 +8,7 @@ import { createQueue } from '../store/queue.ts';
 import type { JobFilter, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 import {
+  attemptRows,
   closeQueueDatabase,
   emptyQueue,
   jobRow,
@@ -58,6 +59,27 @@ test('cancel takes ownership away from a running attempt', async () => {
     attemptId: null,
     leaseUntil: null,
   });
+});
+
+test('a cancelled running job’s attempt is discarded at the cancel’s time', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  await queue.claim('w', EVERY_JOB, LEASE_MS);
+  const cancelMs = NOW_MS + 500;
+  await createQueue(db, () => cancelMs).cancel(id);
+  expect(await attemptRows(db)).toMatchObject([
+    { status: 'discarded', endedAt: new Date(cancelMs) },
+  ]);
+});
+
+test('a cancel leaves another job’s attempt running', async () => {
+  const cancelledId = await queue.enqueue(database.job('translate', 'a'));
+  const keptId = await queue.enqueue(database.job('translate', 'b'));
+  await queue.claim('w1', EVERY_JOB, LEASE_MS);
+  await queue.claim('w2', EVERY_JOB, LEASE_MS);
+  await queue.cancel(cancelledId);
+  const attempts = await attemptRows(db);
+  const keptAttempts = attempts.filter((attempt) => attempt.jobId === keptId);
+  expect(keptAttempts).toMatchObject([{ status: 'running', endedAt: null }]);
 });
 
 test('a cancelled job is no longer asked to run again', async () => {
