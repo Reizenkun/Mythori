@@ -71,11 +71,40 @@ describe('journalText: what failed', () => {
     expect(record).not.toContain(PARAMETER);
   });
 
-  test('an AggregateError with an empty message gives the reasons inside it', () => {
-    const error = new AggregateError([new Error('first'), new Error('second')]);
+  test('an AggregateError with an empty message gives the errors inside it', () => {
+    const error = new AggregateError([new Error('one'), new Error('two')]);
     expect(recordOf(error)).toBe(
-      `${HEADER}\n  AggregateError: first; second\n${framesOf(error)}\n`,
+      `${HEADER}\n  AggregateError: Error: one; Error: two\n${framesOf(error)}\n`,
     );
+  });
+
+  test.each([
+    ['thrown', (inner: Error) => new AggregateError([inner])],
+    [
+      'as a cause',
+      (inner: Error) => new Error('save failed', { cause: new AggregateError([inner]) }),
+    ],
+  ])('a failed query inside an AggregateError %s keeps its parameters out', (_name, wrap) => {
+    const query = 'select key from services where id = $1';
+    const record = recordOf(wrap(new DrizzleQueryError(query, [PARAMETER])));
+    expect(record).toContain(`failed database query: ${query} (parameters left out)`);
+    expect(record).not.toContain(PARAMETER);
+    expect(record).not.toContain('params:');
+  });
+
+  test('seven errors inside an AggregateError give five and the count of the rest', () => {
+    const inner = Array.from({ length: 7 }, (_, n) => new Error(`inner ${n}`));
+    const shown = [0, 1, 2, 3, 4].map((n) => `Error: inner ${n}`).join('; ');
+    expect(recordOf(new AggregateError(inner)).split('\n')[1]).toBe(
+      `  AggregateError: ${shown}; ... (2 more)`,
+    );
+  });
+
+  test('an AggregateError inside an AggregateError gives its name and count only', () => {
+    const nested = new AggregateError([new Error('deep member'), new Error('another')]);
+    const record = recordOf(new AggregateError([nested, new Error('two')]));
+    expect(record.split('\n')[1]).toBe('  AggregateError: AggregateError of 2 errors; Error: two');
+    expect(record).not.toContain('deep member');
   });
 
   test('a thrown string gives its text and no stack', () => {
@@ -293,5 +322,43 @@ describe('journalText: hostile inputs finish at once', () => {
     expect(elapsedMs).toBeLessThan(QUICK_MS);
     // The header, the error, five causes and the frames, each cut to its limit.
     expect(record.length).toBeLessThan(10 * CLIP_LENGTH);
+  });
+
+  test('a long message changed in its last character after the stack was read', () => {
+    const length = 400_000;
+    const error = new Error('a'.repeat(length));
+    expect(error.stack).toContain('a'.repeat(length));
+    error.message = `${'a'.repeat(length - 1)}b`;
+    const startedAt = performance.now();
+    const record = recordOf(error);
+    const elapsedMs = performance.now() - startedAt;
+    expect(elapsedMs).toBeLessThan(QUICK_MS);
+    expect(record.endsWith(`\n${NO_STACK}\n`)).toBe(true);
+  });
+});
+
+describe('journalText: the stack of named errors', () => {
+  function thrownBy(work: () => unknown): Error {
+    try {
+      work();
+    } catch (error) {
+      if (error instanceof Error) {
+        return error;
+      }
+    }
+    throw new Error('the work threw no Error');
+  }
+
+  test('a Node error with a code shows its frames', () => {
+    const error = thrownBy(() => new URL('not a url'));
+    const record = recordOf(error);
+    expect(record).not.toContain(NO_STACK);
+    expect(record.endsWith(`\n${framesOf(error)}\n`)).toBe(true);
+  });
+
+  test('a name of 300 characters shows no stack', () => {
+    const error = new Error('boom');
+    error.name = 'N'.repeat(300);
+    expect(recordOf(error).endsWith(`\n${NO_STACK}\n`)).toBe(true);
   });
 });
