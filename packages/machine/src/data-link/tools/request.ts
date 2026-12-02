@@ -3,6 +3,11 @@ import type { DataAddress } from '../types/data-link.ts';
 
 const MS_PER_SECOND = 1000;
 
+// What a header value cannot hold. fetch refuses such a value before the request leaves, and its
+// error quotes the whole value, or names a character of it.
+const LINE_BREAKS_AND_NUL = ['\r', '\n', '\0'];
+const MAX_HEADER_CHAR_CODE = 0xff;
+
 /** A time limit as a message names it: "10 s". */
 export function seconds(ms: number): string {
   return `${ms / MS_PER_SECOND} s`;
@@ -12,7 +17,21 @@ export function urlOf(address: DataAddress, path: string): string {
   return new URL(path, address.baseUrl).href;
 }
 
+function isHeaderValue(value: string): boolean {
+  for (const char of value) {
+    const isBeyondLatin1 = (char.codePointAt(0) ?? 0) > MAX_HEADER_CHAR_CODE;
+    if (isBeyondLatin1 || LINE_BREAKS_AND_NUL.includes(char)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The header that carries the token; a token no header can carry is refused without being named. */
 export function tokenHeader(address: DataAddress): Record<string, string> {
+  if (!isHeaderValue(address.token)) {
+    throw new Error('the launch token is not a valid header value');
+  }
   return { [LAUNCH_TOKEN_HEADER]: address.token };
 }
 

@@ -7,6 +7,16 @@ import { fakeStream, stubFetch } from '../fake-data.ts';
 
 const ADDRESS: DataAddress = { baseUrl: 'http://127.0.0.1:4100', token: 'token-a' };
 const MARKED_TOKEN = 'marked-token-9a42';
+
+// The two halves of a token around a character no header value may hold.
+const TOKEN_START = 'token-start-6b1e';
+const TOKEN_END = 'token-end-c93f';
+const UNSENDABLE_TOKENS = [
+  { name: 'a line feed', token: `${TOKEN_START}\n${TOKEN_END}` },
+  { name: 'a carriage return', token: `${TOKEN_START}\r${TOKEN_END}` },
+  { name: 'a NUL', token: `${TOKEN_START}\0${TOKEN_END}` },
+  { name: 'a character beyond Latin-1', token: `${TOKEN_START}\u0101${TOKEN_END}` },
+];
 const HELLO: MachineHello = {
   programVersion: '0.4.0',
   system: 'windows-x64',
@@ -202,4 +212,23 @@ describe('sayHello', () => {
     expect(error?.message).toBe("data's answer to hello broke: terminated");
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+describe('sayHello: a token that cannot be sent', () => {
+  // fetch refuses such a token before the request leaves, and its error quotes the whole value.
+  test.each(UNSENDABLE_TOKENS)(
+    'a token with $name is refused before any request, and no message holds it',
+    async ({ token }) => {
+      useFakeTimers();
+      const calls = stubFetch(() => Response.json({ compatible: true }));
+      const { error } = await sayAfter(0, { ...ADDRESS, token });
+      expect(calls).toHaveLength(0);
+      expect(error?.message).toBe('the launch token is not a valid header value');
+      for (const message of messagesOf(error)) {
+        expect(message).not.toContain(TOKEN_START);
+        expect(message).not.toContain(TOKEN_END);
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 });

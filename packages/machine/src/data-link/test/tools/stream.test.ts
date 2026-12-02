@@ -9,6 +9,16 @@ import { fakeStream, stubFetch } from '../fake-data.ts';
 const ADDRESS: DataAddress = { baseUrl: 'http://127.0.0.1:4100', token: 'token-a' };
 const MARKED_TOKEN = 'marked-token-5d1c9e';
 
+// The two halves of a token around a character no header value may hold.
+const TOKEN_START = 'token-start-6b1e';
+const TOKEN_END = 'token-end-c93f';
+const UNSENDABLE_TOKENS = [
+  { name: 'a line feed', token: `${TOKEN_START}\n${TOKEN_END}` },
+  { name: 'a carriage return', token: `${TOKEN_START}\r${TOKEN_END}` },
+  { name: 'a NUL', token: `${TOKEN_START}\0${TOKEN_END}` },
+  { name: 'a character beyond Latin-1', token: `${TOKEN_START}\u0101${TOKEN_END}` },
+];
+
 const PING_AT = 1796185571949;
 const PING_FRAME = `event: ping\ndata: ${PING_AT}\n\n`;
 
@@ -359,4 +369,22 @@ describe('readEvents: stops', () => {
     expect(calls[0]?.signal.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+describe('readEvents: a token that cannot be sent', () => {
+  // fetch refuses such a token before the request leaves, and its error quotes the whole value.
+  test.each(UNSENDABLE_TOKENS)(
+    'a token with $name is refused before any request, and no message holds it',
+    async ({ token }) => {
+      const calls = sending(PING_FRAME);
+      const { events, error } = await readAll(readEvents({ ...ADDRESS, token }));
+      expect(events).toEqual([]);
+      expect(calls).toHaveLength(0);
+      expect(error?.message).toBe('the launch token is not a valid header value');
+      for (const message of messagesOf(error)) {
+        expect(message).not.toContain(TOKEN_START);
+        expect(message).not.toContain(TOKEN_END);
+      }
+    },
+  );
 });

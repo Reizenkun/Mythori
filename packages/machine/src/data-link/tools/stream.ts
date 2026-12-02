@@ -50,9 +50,11 @@ function isStopped(signal: AbortSignal | undefined): boolean {
 }
 
 async function fetchEvents(address: DataAddress, connection: Connection): Promise<Response> {
+  // Before the try: a token that cannot be sent is its own fault, not an unreachable data.
+  const headers = tokenHeader(address);
   try {
     return await fetch(urlOf(address, MACHINE_EVENTS_PATH), {
-      headers: tokenHeader(address),
+      headers,
       signal: connection.signal,
     });
   } catch (error) {

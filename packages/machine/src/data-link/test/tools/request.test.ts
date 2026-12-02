@@ -16,6 +16,17 @@ describe('urlOf and tokenHeader', () => {
   test('the token goes in the launch token header', () => {
     expect(tokenHeader(ADDRESS)).toEqual({ 'x-launch-token': 'token-a' });
   });
+
+  test.each([
+    { name: 'a line feed', token: 'token-start\ntoken-end' },
+    { name: 'a carriage return', token: 'token-start\rtoken-end' },
+    { name: 'a NUL', token: 'token-start\0token-end' },
+    { name: 'a character beyond Latin-1', token: 'token-start\u0101token-end' },
+  ])('a token with $name is refused without being named', ({ token }) => {
+    expect(() => tokenHeader({ ...ADDRESS, token })).toThrow(
+      new Error('the launch token is not a valid header value'),
+    );
+  });
 });
 
 describe('refusalText', () => {

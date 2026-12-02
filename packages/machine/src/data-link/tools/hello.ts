@@ -13,10 +13,12 @@ async function postHello(
   hello: MachineHello,
   signal: AbortSignal,
 ): Promise<Response> {
+  // Before the try: a token that cannot be sent is its own fault, not an unreachable data.
+  const headers = { ...tokenHeader(address), 'content-type': JSON_TYPE };
   try {
     return await fetch(urlOf(address, MACHINE_HELLO_PATH), {
       method: 'POST',
-      headers: { ...tokenHeader(address), 'content-type': JSON_TYPE },
+      headers,
       body: JSON.stringify(hello),
       signal,
     });
