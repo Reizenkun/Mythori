@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { asc, eq, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Database } from '../../database/index.ts';
 import { jobAttempts, jobs, workspaces } from '../../database/index.ts';
@@ -9,6 +10,10 @@ import type { QueueDatabase } from '../types/queue-database.ts';
 
 /** A lease no test outlives unless it moves the clock past it. */
 export const LEASE_MS = 60_000;
+
+// How often the wait for a lock looks, and how long it looks before it gives up.
+const LOCK_WAIT_POLL_MS = 5;
+const LOCK_WAIT_LIMIT_MS = 5000;
 
 /** A node of a plan as PostgreSQL's explain writes it in JSON, with the nodes under it. */
 interface ExplainedNode {
@@ -87,4 +92,23 @@ export function planOf(
     }
     return nodesOf(explained.Plan);
   });
+}
+
+/**
+ * Resolves once a statement on the test's server waits for a lock; throws when none does within
+ * 5 s.
+ */
+export async function untilLockWait(db: Database): Promise<void> {
+  const deadline = Date.now() + LOCK_WAIT_LIMIT_MS;
+  while (Date.now() < deadline) {
+    const result = await db.execute<{ waiting: number }>(
+      sql`select count(*)::int as waiting from pg_locks where not granted`,
+    );
+    const waiting = result.rows[0]?.waiting ?? 0;
+    if (waiting > 0) {
+      return;
+    }
+    await delay(LOCK_WAIT_POLL_MS);
+  }
+  throw new Error(`no statement came to wait for a lock within ${LOCK_WAIT_LIMIT_MS} ms`);
 }

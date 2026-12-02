@@ -15,11 +15,14 @@ import {
   LEASE_MS,
   openQueueDatabase,
   planOf,
+  untilLockWait,
 } from './queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const CLOSED_STATUSES = ['done', 'failed', 'cancelled'] as const;
 const ENQUEUES_AT_ONCE = 8;
+// Longer than the wait for a lock, so that a wait that never comes fails with its own reason.
+const HELD_TEST_TIMEOUT_MS = 15_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -42,6 +45,27 @@ async function setJob(id: number, status: JobStatus, more: Partial<Job> = {}): P
     .update(jobs)
     .set({ status, ...more })
     .where(eq(jobs.id, id));
+}
+
+/** A job row inserted by another connection and left uncommitted until released. */
+function heldJob(values: typeof jobs.$inferInsert): {
+  id: Promise<number>;
+  release: () => void;
+  done: Promise<void>;
+} {
+  const inserted = Promise.withResolvers<number>();
+  const released = Promise.withResolvers<void>();
+  const done = db.transaction(async (transaction) => {
+    const [row] = await transaction.insert(jobs).values(values).returning({ id: jobs.id });
+    if (row === undefined) {
+      throw new Error('the held job was not inserted');
+    }
+    inserted.resolve(row.id);
+    await released.promise;
+  });
+  // A failed insert ends the wait for the id with its own error, not with the test's timeout.
+  done.catch((error: unknown) => inserted.reject(error));
+  return { id: inserted.promise, release: () => released.resolve(), done };
 }
 
 describe('enqueue', () => {
@@ -240,6 +264,64 @@ describe('requeue', () => {
     expect(id).not.toBe(old);
     expect((await jobRow(db, old)).status).toBe('superseded');
     expect((await jobRow(db, id)).status).toBe('queued');
+  });
+
+  test('a requeue that meets an enqueue of the same new key restarts that job with its own basis', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const held = heldJob({
+      workspaceId: database.workspaceId,
+      kind: 'translate',
+      scope: 's',
+      status: 'queued',
+      basis: { card: '1' },
+    });
+    try {
+      const heldId = await held.id;
+      const requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+      await untilLockWait(db);
+      held.release();
+      await held.done;
+      expect(await requeued).toBe(heldId);
+      expect(await jobRow(db, heldId)).toMatchObject({
+        status: 'queued',
+        attempts: 0,
+        basis: { card: '2' },
+      });
+      expect(await db.$count(jobs)).toBe(1);
+    } finally {
+      held.release();
+    }
+  });
+
+  test('a requeue that meets an enqueue of the same new key marks that job when a worker took it meanwhile', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const held = heldJob({
+      workspaceId: database.workspaceId,
+      kind: 'translate',
+      scope: 's',
+      status: 'running',
+      attemptId: randomUUIDv7(),
+      leaseUntil: new Date(NOW_MS + LEASE_MS),
+      attempts: 1,
+    });
+    try {
+      const heldId = await held.id;
+      const requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+      await untilLockWait(db);
+      held.release();
+      await held.done;
+      expect(await requeued).toBe(heldId);
+      expect(await jobRow(db, heldId)).toMatchObject({
+        status: 'running',
+        runAgain: true,
+        runAgainBasis: { card: '2' },
+        basis: null,
+      });
+    } finally {
+      held.release();
+    }
   });
 });
 

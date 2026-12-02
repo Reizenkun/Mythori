@@ -1,4 +1,5 @@
 import { and, eq, isNull, ne } from 'drizzle-orm';
+import type { Transaction } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
 import type { JobStatus, NewJob, Querier, QueueStore } from '../types/queue.ts';
 
@@ -31,8 +32,20 @@ function keyText(job: NewJob): string {
   return `workspace ${job.workspaceId}, project ${project}, kind ${job.kind}, scope ${job.scope}`;
 }
 
-/** Inserts the job as queued and returns its id; when another got in first, that one's id. */
-async function insertOrFind(querier: Querier, job: NewJob, createdAt: Date): Promise<number> {
+/** The error when the unique index refused the job as a second one of its key, yet none stands. */
+function refusedYetNoneStands(job: NewJob): Error {
+  return new Error(`a job of ${keyText(job)} was refused as a second one, yet none is there`);
+}
+
+/**
+ * Inserts the job as queued: its id, or undefined when the unique index of the standing jobs
+ * refused the row.
+ */
+async function insertQueued(
+  querier: Querier,
+  job: NewJob,
+  createdAt: Date,
+): Promise<number | undefined> {
   const [inserted] = await querier
     .insert(jobs)
     .values({
@@ -47,14 +60,23 @@ async function insertOrFind(querier: Querier, job: NewJob, createdAt: Date): Pro
     })
     .onConflictDoNothing()
     .returning({ id: jobs.id });
+  return inserted?.id;
+}
+
+/**
+ * For enqueue: the inserted id; when the row was refused, the id of the job that stands; throws
+ * when none does.
+ */
+async function insertOrFind(querier: Querier, job: NewJob, createdAt: Date): Promise<number> {
+  const inserted = await insertQueued(querier, job, createdAt);
   if (inserted !== undefined) {
-    return inserted.id;
+    return inserted;
   }
   // The unique index of the standing jobs refused the row: another job of the key came in
   // between the look and the insert, whatever has become of it since.
   const [winner] = await standingJob(querier, job);
   if (winner === undefined) {
-    throw new Error(`a job of ${keyText(job)} was refused as a second one, yet none is there`);
+    throw refusedYetNoneStands(job);
   }
   return winner.id;
 }
@@ -68,38 +90,60 @@ export async function enqueue(store: QueueStore, job: NewJob): Promise<number> {
   return insertOrFind(store.db, job, createdAt);
 }
 
+/**
+ * What a requeue does to the key's standing job, its row locked: a running one is marked, any
+ * other is queued again from its start. Undefined when none stands.
+ */
+async function requeueStanding(transaction: Transaction, job: NewJob): Promise<number | undefined> {
+  // Locked, so that the status acted on below is the one this transaction read.
+  const [standing] = await standingJob(transaction, job).for('update');
+  if (standing === undefined) {
+    return undefined;
+  }
+  // A running job is at work, and queued again now it would be taken from its attempt: it is
+  // marked instead, and the basis given is kept for the run that follows.
+  const isRunning = standing.status === 'running';
+  if (isRunning) {
+    await transaction
+      .update(jobs)
+      .set({ runAgain: true, runAgainBasis: job.basis ?? null })
+      .where(eq(jobs.id, standing.id));
+    return standing.id;
+  }
+  await transaction
+    .update(jobs)
+    .set({
+      status: 'queued',
+      attempts: 0,
+      errorClass: null,
+      finishedAt: null,
+      basis: job.basis ?? null,
+      checkpoint: null,
+      runAgain: false,
+      runAgainBasis: null,
+      closedReason: null,
+    })
+    .where(eq(jobs.id, standing.id));
+  return standing.id;
+}
+
 export function requeue(store: QueueStore, job: NewJob): Promise<number> {
   const createdAt = new Date(store.now());
   return store.db.transaction(async (transaction) => {
-    // Locked, so that the status acted on below is the one this transaction read.
-    const [standing] = await standingJob(transaction, job).for('update');
-    if (standing === undefined) {
-      return insertOrFind(transaction, job, createdAt);
+    const standing = await requeueStanding(transaction, job);
+    if (standing !== undefined) {
+      return standing;
     }
-    // A running job is at work, and queued again now it would be taken from its attempt: it is
-    // marked instead, and the basis given is kept for the run that follows.
-    const isRunning = standing.status === 'running';
-    if (isRunning) {
-      await transaction
-        .update(jobs)
-        .set({ runAgain: true, runAgainBasis: job.basis ?? null })
-        .where(eq(jobs.id, standing.id));
-      return standing.id;
+    const inserted = await insertQueued(transaction, job, createdAt);
+    if (inserted !== undefined) {
+      return inserted;
     }
-    await transaction
-      .update(jobs)
-      .set({
-        status: 'queued',
-        attempts: 0,
-        errorClass: null,
-        finishedAt: null,
-        basis: job.basis ?? null,
-        checkpoint: null,
-        runAgain: false,
-        runAgainBasis: null,
-        closedReason: null,
-      })
-      .where(eq(jobs.id, standing.id));
-    return standing.id;
+    // The refused insert means another job of the key came in after the first look: the requeue
+    // acts on that one, as if it had come after it.
+    const latecomer = await requeueStanding(transaction, job);
+    if (latecomer === undefined) {
+      throw refusedYetNoneStands(job);
+    }
+    return latecomer;
   });
 }
