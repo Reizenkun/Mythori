@@ -2,15 +2,23 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { databasePlaces } from '../tools/data-folder.ts';
-import { readPostmasterFile } from '../tools/server.ts';
-import { isProcessAlive } from './kill-tree.ts';
+import { isProcessAlive } from '../tools/kill-tree.ts';
+import { runProgram, windowsSystemProgram } from '../tools/run-program.ts';
+import { readPostmasterFile, SERVER_PATIENCE_MS } from '../tools/server.ts';
 
-// A creation takes about 3.5 s on Windows; vitest's default of 5 s leaves no margin.
-export const DATABASE_TEST_TIMEOUT_MS = 60_000;
+// Longer than a start or a stop can wait by itself: a hung start or stop in a test must end
+// with the tool's own reason, not as a test that timed out.
+const TEST_MARGIN_MS = 30_000;
+export const DATABASE_TEST_TIMEOUT_MS = SERVER_PATIENCE_MS + TEST_MARGIN_MS;
 
 // Letters of three scripts and a space, so every database test works under a path the
 // programs can only handle when they read and write it as UTF-8.
 export const NON_LATIN_FOLDER_NAME = 'αβγ жзи 字';
+
+/** The Users group, by SID for icacls, since its name differs by the system's language. */
+export const USERS_SID = '*S-1-5-32-545';
+// How an access list names the Users group: an entry for it lets every user of the machine in.
+export const USERS_ENTRY = ';BU)';
 
 const roots: string[] = [];
 
@@ -20,6 +28,18 @@ export async function temporaryDataFolder(): Promise<string> {
   roots.push(root);
   const dataFolder = join(root, NON_LATIN_FOLDER_NAME);
   await mkdir(dataFolder);
+  return dataFolder;
+}
+
+/**
+ * A data folder on which every user of the machine may read, as a careless one would be; on
+ * Windows only, where a new file takes its folder's rights. Users by SID, since its name
+ * differs by the system's language.
+ */
+export async function temporaryDataFolderReadableByUsers(): Promise<string> {
+  const dataFolder = await temporaryDataFolder();
+  const icacls = windowsSystemProgram('icacls.exe');
+  await runProgram(icacls, [dataFolder, '/grant', `${USERS_SID}:(OI)(CI)RX`]);
   return dataFolder;
 }
 

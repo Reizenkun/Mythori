@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createCluster, hasCluster } from '../../tools/cluster.ts';
@@ -14,6 +14,8 @@ import {
 
 const PASSWORD_LENGTH = 48;
 const LAST_ASCII_CODE = 0x7f;
+const PERMISSION_BITS = 0o777;
+const LEFTOVER_TEXT = 'left by a killed process';
 
 function hasLetterOutsideAscii(text: string): boolean {
   for (const letter of text) {
@@ -54,6 +56,27 @@ describe('createCluster', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     expect(existsSync(join(places.clusterFolder, 'PG_VERSION'))).toBe(true);
     expect(existsSync(places.unfinishedClusterFolder)).toBe(false);
   });
+
+  test('a leftover password draft in the unfinished cluster folder is not taken for the password', async () => {
+    const places = databasePlaces(await temporaryDataFolder());
+    await mkdir(places.unfinishedClusterFolder);
+    const leftover = join(places.unfinishedClusterFolder, 'pg-password');
+    await writeFile(leftover, LEFTOVER_TEXT);
+    await createCluster(programs, places);
+    const password = await readFile(places.passwordFile, 'utf8');
+    expect(password).not.toBe(LEFTOVER_TEXT);
+    expect(password).toHaveLength(PASSWORD_LENGTH);
+  });
+
+  test.runIf(process.platform !== 'win32')(
+    'gives the cluster folder 700 and the password file 600',
+    async () => {
+      const places = databasePlaces(await temporaryDataFolder());
+      await createCluster(programs, places);
+      expect((await stat(places.clusterFolder)).mode & PERMISSION_BITS).toBe(0o700);
+      expect((await stat(places.passwordFile)).mode & PERMISSION_BITS).toBe(0o600);
+    },
+  );
 
   test('refuses a folder that already has a cluster, and leaves its password alone', async () => {
     const places = databasePlaces(await temporaryDataFolder());

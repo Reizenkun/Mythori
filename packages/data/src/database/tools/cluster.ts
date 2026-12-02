@@ -1,10 +1,12 @@
-import { rename, rm, stat } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabasePlaces, PostgresPrograms } from '../types/database.ts';
-import { createPassword } from './data-folder.ts';
+import { makeOwnerOnly } from './access/owner-only.ts';
+import { createPassword, renameWhenFree } from './data-folder.ts';
 import { runProgram } from './run-program.ts';
 
 export const DATABASE_USER = 'postgres';
+const OWNER_ONLY_FOLDER_MODE = 0o700;
 
 /** Whether the data folder holds a finished cluster. */
 export async function hasCluster(places: DatabasePlaces): Promise<boolean> {
@@ -51,6 +53,10 @@ export async function createCluster(
     maxRetries: 5,
     retryDelay: 100,
   });
+  // Closed before anything is written into it: the password's draft and all that initdb writes
+  // inherit its rights from their first moment, whatever the data folder lets others do.
+  await mkdir(places.unfinishedClusterFolder, { mode: OWNER_ONLY_FOLDER_MODE });
+  await makeOwnerOnly(places.unfinishedClusterFolder);
   await createPassword(places);
   await runProgram(programs.initdb, [
     `--pgdata=${places.unfinishedClusterFolder}`,
@@ -62,5 +68,5 @@ export async function createCluster(
   ]);
   // A process killed during the first start leaves only pg-new, which the next creation
   // replaces; pg appears only whole.
-  await rename(places.unfinishedClusterFolder, places.clusterFolder);
+  await renameWhenFree(places.unfinishedClusterFolder, places.clusterFolder);
 }

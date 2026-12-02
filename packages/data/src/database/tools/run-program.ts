@@ -1,8 +1,17 @@
 import { spawn } from 'node:child_process';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 
 /** How many lines of a failed program's output its error carries: the reason is at the end. */
 export const REASON_LINES = 10;
+
+/** The path of a program that lies under System32; an error when SystemRoot is not set. */
+export function windowsSystemProgram(relativePath: string): string {
+  const systemRoot = process.env.SystemRoot;
+  if (systemRoot === undefined) {
+    throw new Error(`SystemRoot is not set, so ${relativePath} cannot be found`);
+  }
+  return join(systemRoot, 'System32', relativePath);
+}
 
 /** The last non-blank lines of a program's output, without carriage returns. */
 export function lastLines(text: string): string {
@@ -31,10 +40,25 @@ export function exitError(program: string, ending: string, output: string): Erro
   return new Error(`${name} ${ending}:\n${reason}`);
 }
 
-/** Runs a program to its end; resolves with its output, rejects with the reason it failed. */
-export function runProgram(program: string, args: readonly string[]): Promise<string> {
+export function reasonText(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
+/**
+ * Runs a program to its end; resolves with its output, rejects with the reason it failed. With
+ * a limit, a program still running after it is cut off, and rejects saying so.
+ */
+export function runProgram(
+  program: string,
+  args: readonly string[],
+  timeoutMs?: number,
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(program, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      timeout: timeoutMs,
+    });
     let output = '';
     const collect = (chunk: string): void => {
       output += chunk;
@@ -49,6 +73,12 @@ export function runProgram(program: string, args: readonly string[]): Promise<st
     child.on('close', (code, signal) => {
       if (code === 0) {
         resolve(output);
+        return;
+      }
+      // Only the limit kills the child: nothing else here holds it.
+      const isCutOff = timeoutMs !== undefined && child.killed;
+      if (isCutOff) {
+        reject(exitError(program, `did not end within ${timeoutMs} ms and was cut off`, output));
         return;
       }
       const ending = code === null ? `was stopped by ${signal}` : `exited with code ${code}`;
