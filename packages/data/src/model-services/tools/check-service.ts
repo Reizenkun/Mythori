@@ -2,7 +2,7 @@ import type { ServiceCheckFailure } from '@mythori/shared/types/model-services.t
 import type { MasterKey } from '../../keys/index.ts';
 import { decryptServiceKey, KeyUnreadableError } from '../../keys/index.ts';
 import type { ModelInfo, ProviderConfig } from '../../model-layer/index.ts';
-import { classifyThrown, listModels, ModelListError } from '../../model-layer/index.ts';
+import { classifyThrown, confirmKey, listModels, ModelListError } from '../../model-layer/index.ts';
 import type { CheckOutcome, ServiceRow } from '../types/model-services.ts';
 
 /** One deadline for the whole check, every request of the list included: the user waits on it. */
@@ -148,9 +148,10 @@ function failureOf(
 }
 
 /**
- * Fetches the service's list of models with its key, within one deadline. A key that cannot be
- * read sends no request. A list the database could not store is a bad answer. An error that is
- * not the list's own is thrown on.
+ * Fetches the service's list of models with its key, within one deadline; a service whose list
+ * is public is first asked about the key itself. A key that cannot be read sends no request. A
+ * list the database could not store is a bad answer. An error that is not the list's own is
+ * thrown on.
  */
 export async function checkService(
   service: ServiceRow,
@@ -170,7 +171,10 @@ export async function checkService(
   const timer = setTimeout(() => deadline.abort(), CHECK_TIMEOUT_MS);
   const watched = watchFetch(fetchImpl, deadline.signal);
   try {
-    const models = await listModels(providerOf(service, apiKey), watched.fetch);
+    const provider = providerOf(service, apiKey);
+    // A key the service refuses ends the check before the list: the last good list stays.
+    await confirmKey(provider, watched.fetch);
+    const models = await listModels(provider, watched.fetch);
     return listOutcome(models);
   } catch (error) {
     return failureOf(error, deadline.signal.aborted, watched.lastFailure());

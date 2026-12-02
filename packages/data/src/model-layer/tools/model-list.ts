@@ -539,3 +539,19 @@ export async function listModels(
   const named = models.filter((model) => typeof model.id === 'string');
   return named.sort((a, b) => a.id.localeCompare(b.id));
 }
+
+/**
+ * Asks a service whose list of models is public about the key itself. OpenRouter answers its
+ * list to a wrong key and to none alike (measured 2026-12-02), so only its key request tells a
+ * key it refuses. Another kind gets no request: its list asks for the key. Fails as the list
+ * does, with a ModelListError.
+ */
+export async function confirmKey(
+  provider: ProviderConfig,
+  fetchImpl: Fetch = fetch,
+): Promise<void> {
+  if (provider.kind !== 'openrouter') return;
+  const headers: Record<string, string> = { ...provider.headers };
+  if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
+  await getJson(fetchImpl, `${base(provider)}/key`, headers);
+}

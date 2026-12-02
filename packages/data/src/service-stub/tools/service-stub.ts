@@ -4,6 +4,7 @@ import type { ServiceStub, ServiceStubSetup, StubRequest } from '../types/servic
 
 const LOOPBACK_HOST = '127.0.0.1';
 const MODEL_LIST_PATH = '/v1/models';
+const KEY_PATH = '/v1/key';
 
 interface StubAnswer {
   status: number;
@@ -39,15 +40,24 @@ function stubRequestOf(request: IncomingMessage): StubRequest {
   };
 }
 
+function isKeyRejected(request: StubRequest, setup: ServiceStubSetup): boolean {
+  return setup.apiKey !== null && request.authorization !== `Bearer ${setup.apiKey}`;
+}
+
 function answerTo(request: StubRequest, setup: ServiceStubSetup): StubAnswer {
   const pathname = new URL(request.path, `http://${LOOPBACK_HOST}`).pathname;
-  const isModelList = request.method === 'GET' && pathname === MODEL_LIST_PATH;
-  if (!isModelList) {
+  const isGet = request.method === 'GET';
+  const isKeyRequest = isGet && pathname === KEY_PATH;
+  const isModelList = isGet && pathname === MODEL_LIST_PATH;
+  if (!isKeyRequest && !isModelList) {
     return { status: 404, body: { error: { message: 'not found' } } };
   }
-  const isKeyRejected = setup.apiKey !== null && request.authorization !== `Bearer ${setup.apiKey}`;
-  if (isKeyRejected) {
+  const isPublicList = isModelList && setup.isListPublic === true;
+  if (!isPublicList && isKeyRejected(request, setup)) {
     return { status: 401, body: { error: { message: 'invalid api key' } } };
+  }
+  if (isKeyRequest) {
+    return { status: 200, body: { data: { label: 'stub' } } };
   }
   return { status: 200, body: { object: 'list', data: setup.models } };
 }
