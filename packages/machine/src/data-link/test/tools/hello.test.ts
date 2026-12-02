@@ -269,3 +269,15 @@ describe('sayHello: a token that cannot be sent', () => {
     },
   );
 });
+
+describe('sayHello: an address the token may not go to', () => {
+  test('plain http to another machine is refused before any request', async () => {
+    useFakeTimers();
+    const calls = stubFetch(() => Response.json({ compatible: true }));
+    const { error } = await sayAfter(0, { ...ADDRESS, baseUrl: 'http://data.example' });
+    expect(error?.message).toBe(
+      "data's address is plain http to another machine: the launch token goes there only over https",
+    );
+    expect(calls).toHaveLength(0);
+  });
+});

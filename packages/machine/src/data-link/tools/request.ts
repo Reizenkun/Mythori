@@ -1,4 +1,5 @@
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { isPlainHttpOutside, isServiceAddress } from '@mythori/shared/service-address.ts';
 import type { DataAddress } from '../types/data-link.ts';
 
 const MS_PER_SECOND = 1000;
@@ -27,8 +28,25 @@ function isHeaderValue(value: string): boolean {
   return true;
 }
 
-/** The header that carries the token; a token no header can carry is refused without being named. */
+// Neither message names the address: it can carry a user name and a password.
+function checkTokenAddress(baseUrl: string): void {
+  // First: the plain-http check reads an empty address as the default one and lets it pass.
+  if (!isServiceAddress(baseUrl)) {
+    throw new Error("data's address must be http or https, with no user name or password");
+  }
+  if (isPlainHttpOutside(baseUrl)) {
+    throw new Error(
+      "data's address is plain http to another machine: the launch token goes there only over https",
+    );
+  }
+}
+
+/**
+ * The header that carries the token, given only for an address the token may travel to: this
+ * machine, or any machine over https. A token no header can carry is refused without being named.
+ */
 export function tokenHeader(address: DataAddress): Record<string, string> {
+  checkTokenAddress(address.baseUrl);
   if (!isHeaderValue(address.token)) {
     throw new Error('the launch token is not a valid header value');
   }

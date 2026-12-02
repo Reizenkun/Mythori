@@ -3,6 +3,65 @@ import { causeText, refusalText, tokenHeader, urlOf } from '../../tools/request.
 import type { DataAddress } from '../../types/data-link.ts';
 
 const ADDRESS: DataAddress = { baseUrl: 'http://127.0.0.1:4100', token: 'token-a' };
+const MARKED_TOKEN = 'marked-token-41d8';
+const MARKED_PASSWORD = 'marked-password-77c2';
+
+const PLAIN_HTTP =
+  "data's address is plain http to another machine: the launch token goes there only over https";
+const NOT_AN_ADDRESS = "data's address must be http or https, with no user name or password";
+
+// This machine over http, in the forms the URL reader folds into one, or any machine over https.
+const TOKEN_ADDRESSES = [
+  'http://127.0.0.1:4100',
+  'http://localhost:4100',
+  'http://LOCALHOST:4100',
+  'HTTP://127.0.0.1:4100',
+  'http://[::1]:4100',
+  'http://[0:0:0:0:0:0:0:1]:4100',
+  'http://127.1:4100',
+  'http://2130706433',
+  'http://0x7f.0.0.1',
+  'https://data.example',
+  'https://192.168.1.5:4100',
+  'https://127.0.0.1:4100',
+];
+
+// Another machine over http, the host fetch would reach being read the way fetch reads it.
+const PLAIN_HTTP_OUTSIDE = [
+  'http://data.example',
+  'HTTP://DATA.EXAMPLE',
+  'http://192.168.1.5:4100',
+  'http://127.0.0.1.example.com',
+  'http://data.example#@127.0.0.1',
+  'http://data.example/?@127.0.0.1',
+  'http://0.0.0.0:4100',
+  'http://[::ffff:127.0.0.1]',
+  'http://localhost.',
+  ' http://data.example',
+];
+
+const NOT_SERVICE_ADDRESSES = [
+  'http://127.0.0.1@data.example',
+  'http://user:pw@127.0.0.1:4100',
+  'https://user@data.example',
+  'ftp://data.example',
+  'ws://127.0.0.1:4100',
+  'file:///c:/x',
+  'data.example:4100',
+  '//data.example',
+  'not a url',
+  'http://',
+  '',
+];
+
+function refusalMessageOf(address: DataAddress): string {
+  try {
+    tokenHeader(address);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error('the address was not refused');
+}
 
 function brokenBody(): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -34,6 +93,38 @@ describe('urlOf and tokenHeader', () => {
     expect(() => tokenHeader({ ...ADDRESS, token })).toThrow(
       new Error('the launch token is not a valid header value'),
     );
+  });
+});
+
+describe('tokenHeader: the address the token goes to', () => {
+  test.each(TOKEN_ADDRESSES)('gives the header for %j', (baseUrl) => {
+    expect(tokenHeader({ baseUrl, token: 'token-a' })).toEqual({ 'x-launch-token': 'token-a' });
+  });
+
+  test.each(PLAIN_HTTP_OUTSIDE)('refuses %j as plain http to another machine', (baseUrl) => {
+    expect(() => tokenHeader({ baseUrl, token: 'token-a' })).toThrow(new Error(PLAIN_HTTP));
+  });
+
+  test.each(NOT_SERVICE_ADDRESSES)('refuses %j as no http or https address', (baseUrl) => {
+    expect(() => tokenHeader({ baseUrl, token: 'token-a' })).toThrow(new Error(NOT_AN_ADDRESS));
+  });
+
+  test.each([
+    ...PLAIN_HTTP_OUTSIDE,
+    ...NOT_SERVICE_ADDRESSES,
+    `http://user:${MARKED_PASSWORD}@127.0.0.1:4100`,
+    `https://user:${MARKED_PASSWORD}@data.example`,
+    `http://data.example/?password=${MARKED_PASSWORD}`,
+  ])('a refusal of %j names neither the token nor a password', (baseUrl) => {
+    const message = refusalMessageOf({ baseUrl, token: MARKED_TOKEN });
+    expect([PLAIN_HTTP, NOT_AN_ADDRESS]).toContain(message);
+    expect(message).not.toContain(MARKED_TOKEN);
+    expect(message).not.toContain(MARKED_PASSWORD);
+  });
+
+  test('an address refused as plain http comes before a token no header can carry', () => {
+    const address = { baseUrl: 'http://data.example', token: 'token-start\ntoken-end' };
+    expect(() => tokenHeader(address)).toThrow(new Error(PLAIN_HTTP));
   });
 });
 

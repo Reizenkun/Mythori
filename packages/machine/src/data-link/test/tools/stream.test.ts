@@ -417,3 +417,16 @@ describe('readEvents: a token that cannot be sent', () => {
     },
   );
 });
+
+describe('readEvents: an address the token may not go to', () => {
+  test('plain http to another machine is refused at the first read, before any request', async () => {
+    const calls = sending(PING_FRAME);
+    const events = readEvents({ ...ADDRESS, baseUrl: 'http://data.example' });
+    await expect(events.next()).rejects.toThrow(
+      new Error(
+        "data's address is plain http to another machine: the launch token goes there only over https",
+      ),
+    );
+    expect(calls).toHaveLength(0);
+  });
+});
