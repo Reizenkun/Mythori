@@ -1,4 +1,4 @@
-import { type AnyElysia, Elysia } from 'elysia';
+import { type AnyElysia, Elysia, t } from 'elysia';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { invalidRequestAnswer } from '../routes.ts';
@@ -26,6 +26,15 @@ const refinedBody = z
     error: ADDRESS_MESSAGE,
   });
 
+// Elysia's own validator: it gives an issue's path as a JSON Pointer, not in the dotted form.
+const typeboxBody = t.Object({ key: t.String(), name: t.String() });
+const typeboxNestedBody = t.Object({
+  key: t.String(),
+  a: t.Object({ b: t.Array(t.Object({ c: t.String() })) }),
+});
+const typeboxEscapedBody = t.Object({ key: t.String(), 'x/y~z': t.String() });
+const typeboxListBody = t.Array(t.String());
+
 interface Answer {
   status: number;
   contentType: string | null;
@@ -43,6 +52,10 @@ function servedApp() {
     .get('/services/:id', ({ params }) => params, { params: z.object({ id: z.uuid() }) })
     .post('/nested', ({ body }) => body, { body: nestedBody })
     .post('/refined', ({ body }) => body, { body: refinedBody })
+    .post('/typebox', ({ body }) => body, { body: typeboxBody })
+    .post('/typebox/nested', ({ body }) => body, { body: typeboxNestedBody })
+    .post('/typebox/escaped', ({ body }) => body, { body: typeboxEscapedBody })
+    .post('/typebox/list', ({ body }) => body, { body: typeboxListBody })
     .use(plugin);
 }
 
@@ -105,6 +118,38 @@ describe('the answer to a request that fails its schema', () => {
       issuePath: 'a.b.1.c',
     },
   ])('answers $name with 422 and the issue path, without the key', async (row) => {
+    const answer = await postJson(servedApp(), row.path, row.body);
+    expect(answer.status).toBe(422);
+    expect(issuesOf(answer)).toEqual({ on: 'body', paths: [row.issuePath] });
+    expectNoEcho(answer);
+  });
+
+  test.each([
+    {
+      name: 'a wrong field',
+      path: '/typebox',
+      body: { key: SERVICE_KEY, name: 5 },
+      issuePath: 'name',
+    },
+    {
+      name: 'a wrong item in a nested list',
+      path: '/typebox/nested',
+      body: { key: SERVICE_KEY, a: { b: [{ c: SERVICE_KEY }, { c: 5 }] } },
+      issuePath: 'a.b.1.c',
+    },
+    {
+      name: 'a field whose name holds a slash and a tilde',
+      path: '/typebox/escaped',
+      body: { key: SERVICE_KEY, 'x/y~z': 5 },
+      issuePath: 'x/y~z',
+    },
+    {
+      name: 'a body of the wrong type',
+      path: '/typebox/list',
+      body: { key: SERVICE_KEY },
+      issuePath: 'root',
+    },
+  ])('answers $name on a TypeBox route with the dotted issue path', async (row) => {
     const answer = await postJson(servedApp(), row.path, row.body);
     expect(answer.status).toBe(422);
     expect(issuesOf(answer)).toEqual({ on: 'body', paths: [row.issuePath] });
