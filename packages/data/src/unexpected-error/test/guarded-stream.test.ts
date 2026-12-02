@@ -1,3 +1,4 @@
+import { sse } from 'elysia';
 import { describe, expect, test, vi } from 'vitest';
 import { guardedStream, isGenerator } from '../tools/guarded-stream.ts';
 
@@ -117,5 +118,51 @@ describe('guardedStream', () => {
     expect(await stream.return(undefined)).toEqual({ value: undefined, done: true });
     expect(hasFinished).toBe(true);
     expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('sends an error of the inner cleanup to onFail when its reader stops early', async () => {
+    async function* failingCleanup() {
+      try {
+        yield 'a';
+        yield 'b';
+      } finally {
+        fail(MARKER);
+      }
+    }
+    const onFail = vi.fn();
+    const stream = guardedStream(failingCleanup(), onFail);
+    expect(await stream.next()).toEqual({ value: 'a', done: false });
+    await expect(stream.return(undefined)).resolves.toEqual({ value: undefined, done: true });
+    expect(onFail).toHaveBeenCalledTimes(1);
+    expect(onFail).toHaveBeenCalledWith(expect.objectContaining({ message: MARKER }));
+  });
+
+  test.each([
+    [
+      'a sync generator',
+      function* () {
+        yield* [];
+        return 'answer';
+      },
+    ],
+    [
+      'an async generator',
+      async function* () {
+        yield* [];
+        return 'answer';
+      },
+    ],
+  ])('keeps the return value of %s that ends before any chunk', async (_name, answering) => {
+    const stream = guardedStream(answering(), vi.fn());
+    expect(await stream.next()).toEqual({ value: 'answer', done: true });
+  });
+
+  test.each([
+    ['marked', sse(asyncChunks()), true],
+    ['not marked', asyncChunks(), false],
+  ])('passes the mark of server-sent events on when the inner is %s', (_name, inner, isMarked) => {
+    const stream = guardedStream(inner, vi.fn());
+    const hasMark = 'sse' in stream && stream.sse === true;
+    expect(hasMark).toBe(isMarked);
   });
 });

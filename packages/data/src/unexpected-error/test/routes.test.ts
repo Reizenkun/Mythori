@@ -342,38 +342,65 @@ describe('unexpectedErrorAnswer: streams', () => {
   }
 
   function streamRoutes() {
-    return new Elysia()
-      .get('/async', async function* () {
-        yield 'a';
-        yield 'b';
-      })
-      .get('/sync', function* () {
-        yield 'a';
-        yield 'b';
-      })
-      .get(
-        '/events',
-        async function* ({ query }) {
-          yield sse({ event: 'first', data: query.name });
-          yield sse({ event: 'second', data: { n: 2 } });
-        },
-        { query: z.object({ name: z.string() }) },
-      )
-      .get('/async-late', async function* () {
-        yield 'a';
-        fail(MARKER);
-      })
-      .get('/sync-late', function* () {
-        yield 'a';
-        fail(MARKER);
-      })
-      .get('/sync-early', function* () {
-        yield fail(MARKER);
-      })
-      .get('/query-late', async function* () {
-        yield 'a';
-        throw new DrizzleQueryError(QUERY, [MARKER]);
-      });
+    return (
+      new Elysia()
+        .get('/async', async function* () {
+          yield 'a';
+          yield 'b';
+        })
+        .get('/sync', function* () {
+          yield 'a';
+          yield 'b';
+        })
+        .get(
+          '/events',
+          async function* ({ query }) {
+            yield sse({ event: 'first', data: query.name });
+            yield sse({ event: 'second', data: { n: 2 } });
+          },
+          { query: z.object({ name: z.string() }) },
+        )
+        .get('/async-late', async function* () {
+          yield 'a';
+          fail(MARKER);
+        })
+        .get('/sync-late', function* () {
+          yield 'a';
+          fail(MARKER);
+        })
+        .get('/sync-early', function* () {
+          yield fail(MARKER);
+        })
+        .get('/query-late', async function* () {
+          yield 'a';
+          throw new DrizzleQueryError(QUERY, [MARKER]);
+        })
+        // A generator that yields nothing and answers with its return value.
+        .get('/denied', async function* () {
+          yield* [];
+          return status(403, { code: 'denied' });
+        })
+        .get('/sync-answer', function* () {
+          yield* [];
+          return 'answer';
+        })
+        .get('/returns-error', async function* () {
+          yield* [];
+          return new Error(MARKER);
+        })
+        .get('/sse-async', () => sse(asyncLetters()))
+        .get('/sse-sync', () => sse(syncLetters()))
+    );
+  }
+
+  async function* asyncLetters() {
+    yield 'a';
+    yield 'b';
+  }
+
+  function* syncLetters() {
+    yield 'a';
+    yield 'b';
   }
 
   function guardedApp(write: JournalWrite) {
@@ -441,6 +468,28 @@ describe('unexpectedErrorAnswer: streams', () => {
     expect(bare.text).toContain(expectedText);
     expect(guarded).toEqual(bare);
     expect(records).toEqual([]);
+  });
+
+  test.each([
+    ['a status returned before any chunk', '/denied', 403, '{"code":"denied"}'],
+    ['a string returned by a sync generator', '/sync-answer', 200, 'answer'],
+    ['server-sent events of an async generator', '/sse-async', 200, 'data: a'],
+    ['server-sent events of a sync generator', '/sse-sync', 200, 'data: a'],
+  ])('%s gives the same answer with and without it', async (_name, path, expectedStatus, text) => {
+    const { records, write } = journal();
+    const bare = await readAnswer(new Elysia().use(streamRoutes()), path);
+    const guarded = await readAnswer(guardedApp(write), path);
+    expect(bare.status).toBe(expectedStatus);
+    expect(bare.text).toContain(text);
+    expect(guarded).toEqual(bare);
+    expect(records).toEqual([]);
+  });
+
+  test('an Error returned before any chunk is answered like a thrown one', async () => {
+    const { records, write } = journal();
+    expectUnexpectedAnswer(await send(guardedApp(write), '/returns-error'));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain(MARKER);
   });
 
   test('without it, a stream that fails after its first chunk hands the error to console.warn', async () => {
