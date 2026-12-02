@@ -45,6 +45,12 @@ export function classifyFinish(
     return { errorClass: 'refusal', detail: `finish: ${raw}` };
   if (finishReason === 'length')
     return { errorClass: 'truncated', detail: 'output hit the token limit' };
+  // A stream cut before the service said it was done: what came may read as a whole answer and not be one.
+  if (finishReason === 'interrupted')
+    return {
+      errorClass: 'transient',
+      detail: 'the stream was interrupted before the answer was done',
+    };
   return null;
 }
 

@@ -4,3 +4,37 @@ export interface PostgresPrograms {
   postgres: string;
   pgCtl: string;
 }
+
+/** Where the database keeps its things inside the data folder. */
+export interface DatabasePlaces {
+  clusterFolder: string;
+  unfinishedClusterFolder: string;
+  passwordFile: string;
+}
+
+/** Receives what PostgreSQL prints, in pieces as they arrive: a piece may hold several lines or part of one. */
+export type LogSink = (text: string) => void;
+
+/** What the server's own postmaster.pid says: its process id, its start and its status. */
+export interface PostmasterFile {
+  processId: number;
+  /** The second the server started, by the system's clock; null when that line is not one. */
+  startedAtSeconds: number | null;
+  status: string;
+}
+
+export interface ServerStart {
+  programs: PostgresPrograms;
+  clusterFolder: string;
+  port: number;
+  onLog: LogSink;
+}
+
+export interface RunningServer {
+  processId: number;
+  port: number;
+  clusterFolder: string;
+  /** Resolves when the server's process has ended, however it ended. */
+  exited: Promise<void>;
+  isRunning(): boolean;
+}
