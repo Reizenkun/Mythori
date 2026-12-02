@@ -19,7 +19,6 @@ const BAD_REQUEST_STATUS = 400;
 // Google answers a wrong or expired key with 400, as it answers a bad argument: only the body
 // tells them apart, by the reason in its details or, in an answer without them, by its message.
 const KEY_REFUSAL_WORDS = /API_KEY_INVALID|API key not valid/;
-// PostgreSQL stores this character in no text and no jsonb, and one of them fails the whole list.
 const NULL_CHARACTER = '\u0000';
 
 interface FailedResponse {
@@ -73,22 +72,31 @@ function failed(failure: ServiceCheckFailure): CheckOutcome {
   return { status: 'error', failure };
 }
 
-function holdsNullCharacter(value: unknown): boolean {
+/**
+ * A text PostgreSQL cannot keep as it is. A null character it stores nowhere. A lone half of a
+ * surrogate pair, as a text cut in the middle of an emoji leaves it, has no UTF-8 form: jsonb
+ * refuses it, and a text column gets U+FFFD in its place, so a stored id would differ silently.
+ */
+function isUnstorableText(text: string): boolean {
+  return text.includes(NULL_CHARACTER) || !text.isWellFormed();
+}
+
+function holdsUnstorableText(value: unknown): boolean {
   if (typeof value === 'string') {
-    return value.includes(NULL_CHARACTER);
+    return isUnstorableText(value);
   }
   if (Array.isArray(value)) {
-    return value.some(holdsNullCharacter);
+    return value.some(holdsUnstorableText);
   }
   if (typeof value === 'object' && value !== null) {
-    return Object.values(value).some(holdsNullCharacter);
+    return Object.values(value).some(holdsUnstorableText);
   }
   return false;
 }
 
 function isStorable(model: ModelInfo): boolean {
   const isIdTooLong = model.id.length > MODEL_ID_MAX_CHARACTERS;
-  return !isIdTooLong && !holdsNullCharacter(model);
+  return !isIdTooLong && !holdsUnstorableText(model);
 }
 
 function listOutcome(models: ModelInfo[]): CheckOutcome {

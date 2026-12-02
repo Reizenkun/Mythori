@@ -190,6 +190,19 @@ describe('checkService', () => {
     expect(await check(listing200([model]))).toEqual({ status: 'error', failure: 'bad_response' });
   });
 
+  // The first half of an emoji, as a text cut in the middle of one leaves it.
+  test.each([
+    ['its id', { id: 'model-\ud83d' }],
+    ['its name', { id: 'model-a', name: 'Model \ud83d' }],
+  ])('a lone surrogate in %s is a bad answer', async (_, model) => {
+    expect(await check(listing200([model]))).toEqual({ status: 'error', failure: 'bad_response' });
+  });
+
+  test('a whole emoji is ok', async () => {
+    const outcome = await check(listing200([{ id: 'model-a', name: 'Model \u{1f600}' }]));
+    expect(outcome).toMatchObject({ status: 'ok', models: [{ name: 'Model \u{1f600}' }] });
+  });
+
   test("an error that is not the list's own is thrown on, and leaves no timer", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const bug = new Error('a fault of the program');
