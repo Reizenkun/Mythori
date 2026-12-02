@@ -1,4 +1,5 @@
 import { node } from '@elysiajs/node';
+import { machineLinkRoutes } from '@mythori/data/src/machine-link/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
 import { judgeRequest } from './local-guard.ts';
@@ -27,7 +28,8 @@ export function buildApp(local: LocalAddress): AnyElysia {
       }
       Object.assign(set.headers, cors);
     })
-    .get('/api/health', () => ({ status: 'ok' }));
+    .get('/api/health', () => ({ status: 'ok' }))
+    .use(machineLinkRoutes());
 }
 
 function factsOf(request: Request): RequestFacts {

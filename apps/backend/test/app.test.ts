@@ -1,4 +1,5 @@
 import { connect } from 'node:net';
+import { MACHINE_CONTRACT, MACHINE_HELLO_PATH } from '@mythori/shared/contract/machine-link.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp } from '../src/app.ts';
@@ -7,6 +8,11 @@ import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
 
 const TOKEN = 'c'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
+const HELLO = JSON.stringify({
+  programVersion: '0.0.0',
+  system: 'windows-x64',
+  contract: MACHINE_CONTRACT,
+});
 
 /** Resolves when a TCP connection to the port opens, rejects with the reason it could not. */
 function connectTo(port: number): Promise<void> {
@@ -67,6 +73,26 @@ describe('the app on a real port', () => {
     expect(answer.status).toBe(204);
     expect(answer.headers.get('access-control-allow-origin')).toBe(WINDOW_ORIGIN);
     expect(answer.headers.get('access-control-allow-headers')).toBe(LAUNCH_TOKEN_HEADER);
+  });
+
+  test("answers the machine's hello to a request with the token", async () => {
+    const answer = await fetch(`${base}${MACHINE_HELLO_PATH}`, {
+      method: 'POST',
+      headers: { [LAUNCH_TOKEN_HEADER]: TOKEN, 'content-type': 'application/json' },
+      body: HELLO,
+    });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ compatible: true });
+  });
+
+  test("refuses the machine's hello without the token", async () => {
+    const answer = await fetch(`${base}${MACHINE_HELLO_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: HELLO,
+    });
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
   });
 
   test('answers 404 to an unknown path with the token', async () => {
