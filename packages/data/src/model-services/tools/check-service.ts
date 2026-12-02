@@ -5,7 +5,10 @@ import type { ModelInfo, ProviderConfig } from '../../model-layer/index.ts';
 import { classifyThrown, confirmKey, listModels, ModelListError } from '../../model-layer/index.ts';
 import type { CheckOutcome, ServiceRow } from '../types/model-services.ts';
 
-/** One deadline for the whole check, every request of the list included: the user waits on it. */
+/**
+ * One deadline for the whole check, the key request and every request of the list included: the
+ * user waits on it.
+ */
 export const CHECK_TIMEOUT_MS = 20_000;
 /**
  * An id is the key of its row's index, which PostgreSQL holds to 2,704 bytes: 500 UTF-16 units
