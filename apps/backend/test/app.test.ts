@@ -1,5 +1,9 @@
 import { connect } from 'node:net';
-import { MACHINE_CONTRACT, MACHINE_HELLO_PATH } from '@mythori/shared/contract/machine-link.ts';
+import {
+  MACHINE_CONTRACT,
+  MACHINE_EVENTS_PATH,
+  MACHINE_HELLO_PATH,
+} from '@mythori/shared/contract/machine-link.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp } from '../src/app.ts';
@@ -13,6 +17,8 @@ const HELLO = JSON.stringify({
   system: 'windows-x64',
   contract: MACHINE_CONTRACT,
 });
+// Sent in a refused hello: an answer that holds it repeats what was sent.
+const MARKER = 'marker-3f8a';
 
 /** Resolves when a TCP connection to the port opens, rejects with the reason it could not. */
 function connectTo(port: number): Promise<void> {
@@ -91,6 +97,26 @@ describe('the app on a real port', () => {
       headers: { 'content-type': 'application/json' },
       body: HELLO,
     });
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
+  });
+
+  // The part's own answer to a rejected request must hold inside the app too: Elysia's would
+  // repeat what was sent.
+  test('refuses a malformed hello with its code alone', async () => {
+    const answer = await fetch(`${base}${MACHINE_HELLO_PATH}`, {
+      method: 'POST',
+      headers: { [LAUNCH_TOKEN_HEADER]: TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify({ programVersion: MARKER, system: MARKER, contract: 0 }),
+    });
+    const text = await answer.text();
+    expect(answer.status).toBe(422);
+    expect(JSON.parse(text)).toEqual({ error: { code: 'request.invalid' } });
+    expect(text).not.toContain(MARKER);
+  });
+
+  test("refuses the machine's event stream without the token", async () => {
+    const answer = await fetch(`${base}${MACHINE_EVENTS_PATH}`);
     expect(answer.status).toBe(401);
     expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
   });
