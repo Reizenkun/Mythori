@@ -15,6 +15,14 @@ export const LEASE_MS = 60_000;
 const LOCK_WAIT_POLL_MS = 5;
 const LOCK_WAIT_LIMIT_MS = 5000;
 
+/** PostgreSQL's code for a lock that could not be had within the time allowed. */
+export const LOCK_NOT_AVAILABLE = '55P03';
+
+// The longest a held row stays held: past the queue's own limit on a wait for a row, so that the
+// limit ends the wait first, and short of a held test's timeout, so that a wait the queue does
+// not end fails with its own reason instead of holding the row from the tests after it.
+const ROW_HOLD_LIMIT_MS = 10_000;
+
 /** A node of a plan as PostgreSQL's explain writes it in JSON, with the nodes under it. */
 interface ExplainedNode {
   'Node Type': string;
@@ -73,6 +81,31 @@ export async function attemptOf(
     throw new Error(`there is no attempt ${attemptId}`);
   }
   return row;
+}
+
+/**
+ * The job's row locked for update by a transaction of another connection, until released and for
+ * ROW_HOLD_LIMIT_MS at most. Release it in a finally.
+ */
+export function heldRow(
+  db: Database,
+  jobId: number,
+): { locked: Promise<void>; release: () => void; done: Promise<void> } {
+  const locked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
+  const done = db.transaction(async (transaction) => {
+    await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for('update');
+    locked.resolve();
+    await released.promise;
+  });
+  // A failed lock ends the wait for it with its own error, not with the test's timeout.
+  done.catch((error: unknown) => locked.reject(error));
+  const release = (): void => {
+    clearTimeout(holdLimit);
+    released.resolve();
+  };
+  return { locked: locked.promise, release, done };
 }
 
 /** A claim of any job with the usual lease that the test counts on: no job taken is an error. */

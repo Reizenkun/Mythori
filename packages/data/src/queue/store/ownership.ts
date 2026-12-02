@@ -3,8 +3,28 @@ import type { Transaction } from '../../database/index.ts';
 import { jobAttempts, jobs } from '../../database/index.ts';
 import type { AttemptEnd, AttemptUsage, Claimed, Job } from '../types/queue.ts';
 
-/** The job's row, locked until the transaction ends; undefined when the job is gone. */
+/**
+ * How long an operation waits for a job's row before it gives up with PostgreSQL's error 55P03.
+ * Without a limit, a transaction that holds the row and never ends would hold every operation on
+ * the job, and the worker behind it, for ever, with nothing on the screen.
+ */
+export const LOCK_WAIT_LIMIT_MS = 5000;
+
+/**
+ * Limits each wait for a lock in the rest of the transaction, the caller's write included; the
+ * setting ends with the transaction.
+ */
+export async function limitLockWait(transaction: Transaction): Promise<void> {
+  // The command refuses a bound parameter: its text is built from the constant alone.
+  await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_WAIT_LIMIT_MS}`));
+}
+
+/**
+ * The job's row, locked until the transaction ends, with the wait for it limited; undefined when
+ * the job is gone.
+ */
 export async function lockJob(transaction: Transaction, jobId: number): Promise<Job | undefined> {
+  await limitLockWait(transaction);
   const [row] = await transaction.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
   return row;
 }

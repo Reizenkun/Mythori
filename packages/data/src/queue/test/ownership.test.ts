@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import { LOCK_WAIT_LIMIT_MS } from '../store/ownership.ts';
 import { createQueue } from '../store/queue.ts';
 import type { Claimed, JobFilter, JobWrite, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
@@ -11,8 +12,10 @@ import {
   claimOne,
   closeQueueDatabase,
   emptyQueue,
+  heldRow,
   jobRow,
   LEASE_MS,
+  LOCK_NOT_AVAILABLE,
   openQueueDatabase,
 } from './queue-database.ts';
 
@@ -22,6 +25,8 @@ const SHORT_LEASE_MS = 1000;
 // How long an attempt goes on after it lost its job, before its late word comes.
 const LATE_MS = 500;
 const EVERY_JOB: JobFilter = {};
+// Longer than the queue's wait for a row, so that the wait's own limit ends it first.
+const HELD_TEST_TIMEOUT_MS = 15_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -223,4 +228,35 @@ test('a job cancelled while asked for again, then requeued, runs once', async ()
   expect(await queue.complete(second, noWrite)).toBe('done');
   expect(await jobRow(db, id)).toMatchObject({ status: 'done', runAgain: false });
   expect(await queue.complete(first, noWrite)).toBe('lost');
+});
+
+test('an operation on a job waits for its row five seconds at most, its write included', async () => {
+  await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  let limitInEffect: string | undefined;
+  const readLimit: JobWrite = async (transaction) => {
+    const shown = await transaction.execute<{ lock_timeout: string }>(sql`show lock_timeout`);
+    limitInEffect = shown.rows[0]?.lock_timeout;
+  };
+  expect(await queue.complete(claimed, readLimit)).toBe('done');
+  expect(limitInEffect).toBe('5s');
+});
+
+test('a hand-back that waits for a row another transaction holds gives up after five seconds', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const before = await jobRow(db, id);
+  const held = heldRow(db, id);
+  try {
+    await held.locked;
+    const startedMs = performance.now();
+    await expect(queue.handBack(claimed)).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+    expect(performance.now() - startedMs).toBeGreaterThanOrEqual(LOCK_WAIT_LIMIT_MS);
+    expect(await jobRow(db, id)).toEqual(before);
+  } finally {
+    held.release();
+    await held.done;
+  }
 });
