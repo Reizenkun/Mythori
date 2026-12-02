@@ -105,7 +105,16 @@ function rootOf(child: ChildProcess, spawnedAtMs: number): TreeRoot {
   if (child.pid === undefined) {
     throw new Error('the process did not start');
   }
-  return { processId: child.pid, spawnedAtMs, isRunning: () => !hasEnded(child) };
+  let exitSeenAtMs = hasEnded(child) ? Date.now() : null;
+  child.once('exit', () => {
+    exitSeenAtMs = Date.now();
+  });
+  return {
+    processId: child.pid,
+    spawnedAtMs,
+    isRunning: () => !hasEnded(child),
+    exitSeenAtMs: () => exitSeenAtMs,
+  };
 }
 
 afterEach(removeTemporaryDataFolders);
@@ -123,6 +132,11 @@ function child(createdAfterRootMs: number): ProcessRow {
 
 function grandchild(createdAfterRootMs: number): ProcessRow {
   return { id: GRANDCHILD, parent: CHILD, createdMs: ROOT_CREATED_MS + createdAfterRootMs };
+}
+
+/** A later process that got the root's id, started by some other process. */
+function owner(createdAfterRootMs: number): ProcessRow {
+  return { id: ROOT, parent: 900, createdMs: ROOT_CREATED_MS + createdAfterRootMs };
 }
 
 const AFTER_GONE_MS = ROOT_GONE_MS - ROOT_CREATED_MS;
@@ -188,6 +202,43 @@ describe('descendantsIn', () => {
       [],
     ],
     ["a row with the root's own id", [{ id: ROOT, parent: ROOT, createdMs: ROOT_CREATED_MS }], []],
+    [
+      "a child created after the next owner of the root's id",
+      [child(AFTER_GONE_MS + 100), owner(AFTER_GONE_MS + 50)],
+      [],
+    ],
+    [
+      "a child created in the next owner's own millisecond",
+      [child(AFTER_GONE_MS + 50), owner(AFTER_GONE_MS + 50)],
+      [],
+    ],
+    [
+      'a child created 1 ms before the next owner',
+      [child(AFTER_GONE_MS + 49), owner(AFTER_GONE_MS + 50)],
+      [CHILD],
+    ],
+    ['a child of the root, beside a later owner', [child(10), owner(AFTER_GONE_MS + 50)], [CHILD]],
+    [
+      "a child after a next owner that came before the root's exit was seen",
+      [child(AFTER_GONE_MS - 20), owner(AFTER_GONE_MS - 50)],
+      [],
+    ],
+    [
+      "the next owner's row before the child's",
+      [owner(AFTER_GONE_MS + 50), child(AFTER_GONE_MS + 100)],
+      [],
+    ],
+    [
+      "a grandchild of the root's child, beside a later owner",
+      [child(10), grandchild(AFTER_GONE_MS + MINUTE_MS), owner(AFTER_GONE_MS + 50)],
+      [CHILD, GRANDCHILD],
+    ],
+    ["a row with the root's own creation is no next owner", [owner(0), child(10)], [CHILD]],
+    [
+      "a grandchild of the next owner's child",
+      [owner(AFTER_GONE_MS + 50), child(AFTER_GONE_MS + 100), grandchild(AFTER_GONE_MS + 150)],
+      [],
+    ],
   ])('%s', (_name, rows, expected) => {
     expect(descendantsIn(rows, ROOT, ROOT_CREATED_MS, ROOT_GONE_MS)).toEqual(expected);
   });
@@ -268,7 +319,12 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     });
     try {
       const processId = rootOf(sleeper, Date.now()).processId;
-      const ended: TreeRoot = { processId, spawnedAtMs: Date.now(), isRunning: () => false };
+      const ended: TreeRoot = {
+        processId,
+        spawnedAtMs: Date.now(),
+        isRunning: () => false,
+        exitSeenAtMs: () => Date.now(),
+      };
       await expect(killTree(ended)).resolves.toBeUndefined();
       expect(isProcessAlive(processId)).toBe(true);
     } finally {
@@ -281,6 +337,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       processId: NO_SUCH_PROCESS,
       spawnedAtMs: Date.now(),
       isRunning: () => false,
+      exitSeenAtMs: () => Date.now(),
     };
     await expect(killTree(root)).resolves.toBeUndefined();
   });
@@ -294,8 +351,51 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         looks += 1;
         return looks === 1;
       },
+      exitSeenAtMs: () => Date.now(),
     };
     await expect(killTree(root)).resolves.toBeUndefined();
+  });
+
+  describe.runIf(process.platform === 'win32')("a later owner of the root's id", () => {
+    test.each([
+      ['the owner still runs', false],
+      ['the owner has ended', true],
+    ])(
+      "leaves alone the children of a later owner of the root's id: %s",
+      async (_name, hasOwnerEnded) => {
+        const folder = await temporaryDataFolder();
+        const file = join(folder, 'children');
+        const mark = String(randomInt(MARK_FROM, MARK_TO));
+        // The later owner of the id: a process that starts children of its own.
+        const started = startChildren(file, mark);
+        try {
+          await waitForChildren(file, started.child);
+          const ownerId = rootOf(started.child, started.startedAtMs).processId;
+          if (hasOwnerEnded) {
+            started.child.kill('SIGKILL');
+            while (!hasEnded(started.child)) {
+              await delay(ROOT_END_POLL_MS);
+            }
+          }
+          // A root that held this id before the owner and whose exit was seen: beside a running
+          // owner, only now; beside an ended owner, a second before the owner was started.
+          const rootExitSeenAtMs = hasOwnerEnded ? started.startedAtMs - 1_000 : null;
+          const root: TreeRoot = {
+            processId: ownerId,
+            spawnedAtMs: started.startedAtMs - MINUTE_MS,
+            isRunning: () => false,
+            exitSeenAtMs: () => rootExitSeenAtMs ?? Date.now(),
+          };
+          taskkillRuns.runs.length = 0;
+          await expect(killTree(root)).resolves.toBeUndefined();
+          expect(taskkillRuns.runs).toHaveLength(0);
+          const ids = await recordedIds(file);
+          expect(ids.some((id) => isProcessAlive(id))).toBe(true);
+        } finally {
+          await endRound(started);
+        }
+      },
+    );
   });
 
   test.runIf(process.platform === 'win32')(

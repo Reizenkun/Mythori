@@ -165,9 +165,14 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       status: 'ready',
     });
     expect(logs.join('')).not.toBe('');
+    expect(server.exitSeenAtMs()).toBeNull();
 
+    const beforeStopMs = Date.now();
     await stopServer(programs, server);
+    const afterStopMs = Date.now();
     expect(server.isRunning()).toBe(false);
+    expect(server.exitSeenAtMs()).toBeGreaterThanOrEqual(beforeStopMs);
+    expect(server.exitSeenAtMs()).toBeLessThanOrEqual(afterStopMs);
     expect(isProcessAlive(server.processId)).toBe(false);
     expect(await readPostmasterFile(clusterFolder)).toBeNull();
     await expect(server.exited).resolves.toBeUndefined();
@@ -253,6 +258,7 @@ describe('startServer and stopServer', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
         processId: file.processId,
         spawnedAtMs: startedAtMs,
         isRunning: () => isProcessAlive(file.processId),
+        exitSeenAtMs: () => (isProcessAlive(file.processId) ? null : Date.now()),
       });
       await delay(EXIT_NOTICE_MS);
       return undefined;

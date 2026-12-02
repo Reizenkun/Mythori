@@ -97,6 +97,7 @@ interface ServerProcess {
   exited: Promise<void>;
   outputsEnded: Promise<void>;
   isRunning(): boolean;
+  exitSeenAtMs(): number | null;
   ending(): string | null;
   startFailure(): Error | null;
   tail(): string;
@@ -155,6 +156,7 @@ function spawnServer(start: ServerStart): ServerProcess {
     windowsHide: true,
   });
   let isRunning = true;
+  let exitSeenAtMs: number | null = null;
   let ending: string | null = null;
   let startFailure: Error | null = null;
   let tail = '';
@@ -174,6 +176,7 @@ function spawnServer(start: ServerStart): ServerProcess {
   const exited = new Promise<void>((resolve) => {
     child.on('exit', (code, signal) => {
       isRunning = false;
+      exitSeenAtMs = Date.now();
       ending = code === null ? `was stopped by ${signal}` : `exited with code ${code}`;
       resolve();
     });
@@ -189,6 +192,7 @@ function spawnServer(start: ServerStart): ServerProcess {
     exited,
     outputsEnded,
     isRunning: () => isRunning,
+    exitSeenAtMs: () => exitSeenAtMs,
     ending: () => ending,
     startFailure: () => startFailure,
     tail: () => tail,
@@ -208,6 +212,7 @@ function runningServer(
     spawnedAtMs: server.spawnedAtMs,
     exited: server.exited,
     isRunning: server.isRunning,
+    exitSeenAtMs: server.exitSeenAtMs,
   };
 }
 

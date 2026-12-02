@@ -10,7 +10,10 @@ const KILL_POLL_MS = 20;
 // only 1,989 ms and was cut off. The deadline leaves room for three slow readings; a kill on a
 // quiet machine still ends at its first clean reading.
 export const KILL_DEADLINE_MS = 30_000;
-// 200 ms after the root was seen gone allow for a child it was creating as it died.
+// Node notes the root's exit by its own clock, and the system dates a process's creation by its
+// clock: 200 ms allow for the difference between the two. Measured: in a fresh Node process the
+// creation times of six processes lay inside the milliseconds Node noted before and after each
+// spawn.
 const END_SLOP_MS = 200;
 const PROCESS_TABLE_FIELDS = 3;
 const UNREADABLE_TABLE =
@@ -49,9 +52,11 @@ export function isProcessAlive(processId: number): boolean {
 }
 
 /**
- * The processes of a root's tree in one process table: a row is taken when its parent is the
- * root or a row taken from this table, and it was created at or after that parent; a child of
- * the root also no later than just after the root was seen gone. The root itself is not taken.
+ * The processes of a root's tree in one process table, read after the root was gone: a row is
+ * taken when its parent is the root or a row taken from this table, and it was created at or
+ * after that parent. A child of the root is taken only when it was also created no later than
+ * just after the root was seen gone, and before the next owner of the root's id, a row with that
+ * id created after the root, when the table holds one. The root itself is not taken.
  */
 export function descendantsIn(
   rows: readonly ProcessRow[],
@@ -63,6 +68,11 @@ export function descendantsIn(
   // a former owner of that id died before this process was created, so anything that former
   // owner started is older than the row, and is not taken.
   const latestRootChild = goneAtMs + END_SLOP_MS;
+  // What a later owner of the root's id started names the root's id as parent too, and was
+  // created at or after that owner. Both creations are the system's, so no clock allowance lies
+  // between them. A row with the root's own creation is the root itself, not a later owner.
+  const nextOwner = rows.find((row) => row.id === rootId && row.createdMs > rootCreatedMs);
+  const nextOwnerCreatedMs = nextOwner?.createdMs ?? Number.POSITIVE_INFINITY;
   const taken = new Set<number>();
   // Each parent of the current level with its creation.
   let parents = new Map([[rootId, rootCreatedMs]]);
@@ -75,7 +85,9 @@ export function descendantsIn(
         continue;
       }
       const isAfterParent = row.createdMs >= parentCreatedMs;
-      const isRootChildTooLate = row.parent === rootId && row.createdMs > latestRootChild;
+      const isRootChildTooLate =
+        row.parent === rootId &&
+        (row.createdMs > latestRootChild || row.createdMs >= nextOwnerCreatedMs);
       if (isAfterParent && !isRootChildTooLate) {
         taken.add(row.id);
         nextParents.set(row.id, row.createdMs);
@@ -283,7 +295,11 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
   }
   // No row: the root ended by itself before or during the reading.
   const rootCreatedMs = rootRow?.createdMs ?? root.spawnedAtMs;
-  const goneAtMs = Date.now();
+  // The moment Node saw the root's exit, not this line's: a root that ended long before the kill
+  // would otherwise count as its own what a later owner of its id started meanwhile. The moment
+  // is set once isRunning() is false, as it is after the wait; Date.now() serves only a root that
+  // breaks that contract.
+  const goneAtMs = root.exitSeenAtMs() ?? Date.now();
   for (;;) {
     const table = await readTableBefore(deadline);
     const descendants = descendantsIn(table, root.processId, rootCreatedMs, goneAtMs);
@@ -309,7 +325,10 @@ async function killTreeOnWindows(root: TreeRoot, deadline: number): Promise<void
 /**
  * The last resort for a server that would not stop: kills it with every process under it and
  * waits until all are gone, so none keeps the data folder. Covered: the root, its children, and
- * their children as long as the parent is still in the table at the reading.
+ * their children as long as the parent is still in the table at the reading. On Windows a child
+ * of the root is one created during the root's life, up to the moment root.exitSeenAtMs() names,
+ * and before any later process that got the root's id; what that later process started is left
+ * alone.
  *
  * It signals a process by the root's id only in the same turn in which root.isRunning() said
  * yes, and resolves only when root.isRunning() is false. On Windows it resolves only after a
