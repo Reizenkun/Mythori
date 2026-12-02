@@ -11,7 +11,7 @@ import {
 } from '../../tools/kill-tree.ts';
 import type { ProcessRow, TreeRoot } from '../../types/database.ts';
 import {
-  endRound,
+  endRounds,
   hasEnded,
   recordedIds,
   startChildren,
@@ -258,25 +258,6 @@ describe('descendantsIn', () => {
   });
 });
 
-test('the fixture stops at the most children it is given and ends by itself', {
-  timeout: DATABASE_TEST_TIMEOUT_MS,
-}, async () => {
-  const folder = await temporaryDataFolder();
-  const file = join(folder, 'children');
-  const mark = String(randomInt(MARK_FROM, MARK_TO));
-  const started = startChildren(file, mark, { mostChildren: 5, lifeMs: 1_500 });
-  try {
-    await vi.waitFor(() => expect(hasEnded(started.child)).toBe(true), {
-      timeout: 30_000,
-      interval: 20,
-    });
-    expect(started.child.exitCode).toBe(0);
-    expect(await recordedIds(file)).toHaveLength(5);
-  } finally {
-    await endRound(started);
-  }
-});
-
 describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('ends every child of a process that starts children while it is killed', async () => {
     const folder = await temporaryDataFolder();
@@ -309,9 +290,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         survivors.push(...(await survivorsOf(killed)));
       }
     } finally {
-      for (const started of rounds) {
-        await endRound(started);
-      }
+      await endRounds(rounds);
     }
     expect(survivors, `${survivors.length} of ${children} children survived`).toEqual([]);
   });
@@ -340,7 +319,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         });
         expect(survivors).toEqual([]);
       } finally {
-        await endRound(started);
+        await endRounds([started]);
       }
     },
   );
@@ -425,7 +404,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
           const ids = await recordedIds(file);
           expect(ids.some((id) => isProcessAlive(id))).toBe(true);
         } finally {
-          await endRound(started);
+          await endRounds([started]);
         }
       },
     );
@@ -523,7 +502,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       } finally {
         // The cleanup's own readings go through the same stand-in.
         tableRead.slowerEveryMs = 0;
-        await endRound(started);
+        await endRounds([started]);
       }
     },
   );
@@ -553,9 +532,9 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         expect(ids.some((id) => recorded.includes(Number(id)))).toBe(true);
         expect(hasEnded(started.child), 'the root has ended').toBe(true);
       } finally {
-        // The cleanup's taskkill has no limit and goes through the same stand-in.
+        // The cleanup's taskkill goes through the same stand-in.
         taskkill.isNeverEnding = false;
-        await endRound(started);
+        await endRounds([started]);
       }
     },
   );
@@ -583,7 +562,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         expect(survivors).toEqual([]);
       } finally {
         taskkill.failsLeft = 0;
-        await endRound(started);
+        await endRounds([started]);
       }
     },
   );

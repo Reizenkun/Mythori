@@ -16,6 +16,13 @@ export const MOST_CHILDREN = 500;
 // How long a round's root lives unless it is killed: longer than a round's kill may take, and
 // over in two minutes when a failed test leaves the root behind.
 const ROOT_LIFE_MS = 120_000;
+// How long a killed root may take to end before the cleanup says so.
+const ROOT_END_LIMIT_MS = 10_000;
+// How long the cleanup may read the table and kill what the roots started. Each reading and each
+// taskkill gets the time left, so one that hangs ends the cleanup with its reason.
+const SWEEP_LIMIT_MS = 2 * KILL_DEADLINE_MS;
+// The pause after a reading of the table that failed, before the next one.
+const SWEEP_RETRY_MS = 100;
 
 export async function recordedIds(file: string): Promise<number[]> {
   let text: string;
@@ -159,41 +166,108 @@ export function startChildren(
   return started;
 }
 
-/**
- * Leaves no process of a round, also when the kill under test failed. On Windows a child is
- * created suspended and resumed by its parent: a root killed between the two leaves that child
- * suspended, and it never ends by itself (seen: a PING -n 20 still there minutes later). Elsewhere
- * a child runs on and ends by itself after 20 s.
- */
-export async function endRound(started: StartedRoot): Promise<void> {
-  if (!hasEnded(started.child)) {
-    started.child.kill('SIGKILL');
+/** Kills every root that has not ended, and waits until all have; rejects naming one that did not in time. */
+async function endRoots(rounds: readonly StartedRoot[]): Promise<void> {
+  for (const started of rounds) {
+    if (!hasEnded(started.child)) {
+      started.child.kill('SIGKILL');
+    }
   }
-  while (!hasEnded(started.child)) {
+  const limitAtMs = Date.now() + ROOT_END_LIMIT_MS;
+  for (;;) {
+    const running = rounds.find((started) => !hasEnded(started.child));
+    if (running === undefined) {
+      return;
+    }
+    if (Date.now() > limitAtMs) {
+      throw new Error(
+        `fixture root ${running.child.pid} did not end within ${ROOT_END_LIMIT_MS} ms of its kill`,
+      );
+    }
     await delay(IDS_POLL_MS);
   }
-  const rootId = started.child.pid;
-  if (process.platform !== 'win32' || rootId === undefined) {
+}
+
+/** What the ended roots started, in one table, each told as the kill tells it: by its parent and its creation during the root's life. */
+function descendantsOfRounds(
+  rows: readonly ProcessRow[],
+  rounds: readonly StartedRoot[],
+): number[] {
+  const found = new Set<number>();
+  for (const started of rounds) {
+    const rootId = started.child.pid;
+    if (rootId === undefined) {
+      continue;
+    }
+    const goneAtMs = started.goneAtMs ?? Date.now();
+    for (const id of descendantsIn(rows, rootId, started.startedAtMs, goneAtMs)) {
+      found.add(id);
+    }
+  }
+  return [...found];
+}
+
+function notProvenGone(sweepLimitMs: number, lastError: unknown): Error {
+  const message = `the children of the fixture roots are not proven gone after ${sweepLimitMs} ms`;
+  return lastError === null ? new Error(message) : new Error(message, { cause: lastError });
+}
+
+/**
+ * Kills what the ended roots started until a reading of the table, taken after the last taskkill,
+ * finds none. Each reading and each taskkill gets the time left; when none is left, rejects with
+ * the last error as the cause.
+ */
+async function sweepChildren(rounds: readonly StartedRoot[], sweepLimitMs: number): Promise<void> {
+  const deadline = Date.now() + sweepLimitMs;
+  let lastError: unknown = null;
+  for (;;) {
+    const readingTimeMs = deadline - Date.now();
+    if (readingTimeMs <= 0) {
+      throw notProvenGone(sweepLimitMs, lastError);
+    }
+    let rows: ProcessRow[];
+    try {
+      rows = await readProcessTable(readingTimeMs);
+    } catch (error) {
+      lastError = error;
+      await delay(SWEEP_RETRY_MS);
+      continue;
+    }
+    const left = descendantsOfRounds(rows, rounds);
+    if (left.length === 0) {
+      return;
+    }
+    const taskkillTimeMs = deadline - Date.now();
+    if (taskkillTimeMs <= 0) {
+      throw notProvenGone(sweepLimitMs, lastError);
+    }
+    const args = ['/F'];
+    for (const id of left) {
+      args.push('/PID', String(id));
+    }
+    try {
+      await runProgram(windowsSystemProgram('taskkill.exe'), args, taskkillTimeMs);
+    } catch (error) {
+      // Some may have ended meanwhile, or the limit cut it off; the next reading decides.
+      lastError = error;
+    }
+  }
+}
+
+/**
+ * Leaves no process of the rounds, also when the kill under test failed: ends every root first,
+ * then on Windows kills what the roots started, and rejects when it cannot prove them gone within
+ * `sweepLimitMs`. On Windows a child is created suspended and resumed by its parent: a root killed
+ * between the two leaves that child suspended, and it never ends by itself (seen: a PING -n 20
+ * still there minutes later). Elsewhere a child runs on and ends by itself after 20 s.
+ */
+export async function endRounds(
+  rounds: readonly StartedRoot[],
+  sweepLimitMs: number = SWEEP_LIMIT_MS,
+): Promise<void> {
+  await endRoots(rounds);
+  if (process.platform !== 'win32') {
     return;
   }
-  // Told as the kill tells them: started by this root during its life, at this reading.
-  const goneAtMs = started.goneAtMs ?? Date.now();
-  const left = descendantsIn(
-    await readProcessTable(KILL_DEADLINE_MS),
-    rootId,
-    started.startedAtMs,
-    goneAtMs,
-  );
-  if (left.length === 0) {
-    return;
-  }
-  const args = ['/F'];
-  for (const id of left) {
-    args.push('/PID', String(id));
-  }
-  try {
-    await runProgram(windowsSystemProgram('taskkill.exe'), args);
-  } catch {
-    // Some ended by themselves meanwhile.
-  }
+  await sweepChildren(rounds, sweepLimitMs);
 }
