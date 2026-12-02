@@ -35,11 +35,17 @@ async function getJson(
   if (res.status === 401 || res.status === 403)
     throw new ModelListError('provider.auth', `${url}: HTTP ${res.status}`);
   if (!res.ok) throw new ModelListError('provider.bad_response', `${url}: HTTP ${res.status}`);
+  let body: unknown;
   try {
-    return await res.json();
+    body = await res.json();
   } catch {
     throw new ModelListError('provider.bad_response', `${url}: not JSON`);
   }
+  // Every reader takes the fields of an object: off null it threw a TypeError, which a check of
+  // the service passed on as a fault of the program, and off a number or a word it read no list.
+  const isObject = typeof body === 'object' && body !== null && !Array.isArray(body);
+  if (!isObject) throw new ModelListError('provider.bad_response', `${url}: not a JSON object`);
+  return body;
 }
 
 const finiteNumber = (value: unknown): number | null => {

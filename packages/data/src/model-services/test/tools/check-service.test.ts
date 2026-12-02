@@ -273,6 +273,7 @@ describe('checkService', () => {
     ['a failed answer', answering(500, 'internal error')],
     ['an answer that is not JSON', answering(200, 'not json')],
     ['an answer with no list', answering(200, '{"models":"none"}')],
+    ['an answer of null', answering(200, 'null')],
   ])('%s is a bad answer', async (_, route) => {
     expect(await check(route)).toEqual({ status: 'error', failure: 'bad_response' });
   });
