@@ -5,6 +5,7 @@ import {
   MACHINE_HELLO_PATH,
 } from '@mythori/shared/contract/machine-link.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { t } from 'elysia';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { listenLoopback } from '../src/listen.ts';
@@ -20,6 +21,12 @@ const HELLO = JSON.stringify({
 // Sent in a refused hello: an answer that holds it repeats what was sent.
 const MARKER = 'marker-3f8a';
 
+// Shaped like a service's key, so an answer that sends it back shows.
+const SERVICE_KEY = 'sk-test-0123456789abcdefghijkl';
+
+// A body whose name is not text, so it fails the probe route's schema.
+const REJECTED_BODY = JSON.stringify({ key: SERVICE_KEY, name: 5 });
+
 /** Resolves when a TCP connection to the port opens, rejects with the reason it could not. */
 function connectTo(port: number): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -34,7 +41,12 @@ function connectTo(port: number): Promise<void> {
 
 async function startApp(): Promise<{ local: LocalAddress; server: ListeningServer }> {
   const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
-  const server = await listenLoopback(buildApp(local));
+  // The app has no route with a schema of its own yet; the probe stands for a part's routes. Its
+  // schema names the key: Elysia's own answer leaves out a field the schema does not name.
+  const app = buildApp(local).post('/api/probe', () => ({ status: 'ok' }), {
+    body: t.Object({ key: t.String(), name: t.String() }),
+  });
+  const server = await listenLoopback(app);
   local.port = server.port;
   return { local, server };
 }
@@ -101,9 +113,9 @@ describe('the app on a real port', () => {
     expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
   });
 
-  // The part's own answer to a rejected request must hold inside the app too: Elysia's would
+  // The app's answer to a rejected request covers the machine's routes too: Elysia's own would
   // repeat what was sent.
-  test('refuses a malformed hello with its code alone', async () => {
+  test('refuses a malformed hello without repeating it', async () => {
     const answer = await fetch(`${base}${MACHINE_HELLO_PATH}`, {
       method: 'POST',
       headers: { [LAUNCH_TOKEN_HEADER]: TOKEN, 'content-type': 'application/json' },
@@ -111,12 +123,37 @@ describe('the app on a real port', () => {
     });
     const text = await answer.text();
     expect(answer.status).toBe(422);
-    expect(JSON.parse(text)).toEqual({ error: { code: 'request.invalid' } });
+    expect(JSON.parse(text)).toMatchObject({ error: { code: 'request.invalid', on: 'body' } });
     expect(text).not.toContain(MARKER);
   });
 
   test("refuses the machine's event stream without the token", async () => {
     const answer = await fetch(`${base}${MACHINE_EVENTS_PATH}`);
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
+  });
+
+  test('answers a body that fails its schema with 422 and the window header, without the body', async () => {
+    const answer = await fetch(`${base}/api/probe`, {
+      method: 'POST',
+      headers: {
+        [LAUNCH_TOKEN_HEADER]: TOKEN,
+        origin: WINDOW_ORIGIN,
+        'content-type': 'application/json',
+      },
+      body: REJECTED_BODY,
+    });
+    expect(answer.status).toBe(422);
+    expect(answer.headers.get('access-control-allow-origin')).toBe(WINDOW_ORIGIN);
+    expect(await answer.text()).not.toContain(SERVICE_KEY);
+  });
+
+  test('refuses a request without the token before its body is checked', async () => {
+    const answer = await fetch(`${base}/api/probe`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: REJECTED_BODY,
+    });
     expect(answer.status).toBe(401);
     expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
   });
