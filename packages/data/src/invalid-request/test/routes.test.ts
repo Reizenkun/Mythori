@@ -223,6 +223,16 @@ describe('the answer to a request that fails its schema', () => {
     expectNoEcho(answer);
   });
 
+  // Elysia hands the hook an error's own code, so a foreign error can call itself VALIDATION; it
+  // holds no issues, and a hook that read them would throw and leave the request unanswered.
+  test('leaves to Elysia a foreign error that calls itself VALIDATION', async () => {
+    const app = new Elysia().use(invalidRequestAnswer()).get('/foreign', () => {
+      throw Object.assign(new Error('marker'), { code: 'VALIDATION', status: 422 });
+    });
+    const answer = await send(app, '/foreign');
+    expect(answer.text).not.toContain('request.invalid');
+  });
+
   // Why the app uses the hook before any route: a route added earlier gets Elysia's own answer,
   // which sends the body back with the key in it.
   test('does not cover a route added before it', async () => {
