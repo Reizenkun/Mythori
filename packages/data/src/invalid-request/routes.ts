@@ -1,5 +1,6 @@
 import { Elysia } from 'elysia';
 import { invalidRequestBody } from './tools/invalid-request-body.ts';
+import { dottedPathOf, hasDottedPaths } from './tools/issue-path.ts';
 
 /**
  * Answers a request whose part fails its schema with where it failed and why. Elysia's own
@@ -15,7 +16,13 @@ export function invalidRequestAnswer() {
       if (code !== 'VALIDATION') {
         return;
       }
-      const issues = error.all.map((issue) => ({ path: issue.path, message: issue.message }));
+      // A route with a TypeBox schema gets its paths as JSON Pointers: the answer gives every
+      // path in the one dotted form.
+      const isDotted = hasDottedPaths(error.validator);
+      const issues = error.all.map((issue) => {
+        const path = isDotted ? issue.path : dottedPathOf(issue.path);
+        return { path, message: issue.message };
+      });
       set.status = 422;
       return invalidRequestBody(error.type, issues);
     },
