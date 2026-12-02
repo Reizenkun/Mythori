@@ -228,6 +228,22 @@ describe('heartbeat', () => {
     expect((await jobRow(db, alive.job.id)).leaseUntil).toEqual(new Date(clock + LEASE_MS));
     expect(await queue.heartbeat(alive, LEASE_MS)).toBe(true);
   });
+
+  // Two beats of one attempt can overlap: the one with the later lease may be written first, and
+  // the one that waited for the row after it.
+  test('never moves the lease back when an earlier beat is written after a later one', async () => {
+    await queue.enqueue(database.job('translate', 's'));
+    const running = await claimOne('w1', EVERY_JOB, SHORT_LEASE_MS);
+    const laterBeatMs = START_MS + SHORT_LEASE_MS / 2;
+    const earlierBeatMs = START_MS + SHORT_LEASE_MS / 4;
+    clock = laterBeatMs;
+    expect(await queue.heartbeat(running, SHORT_LEASE_MS)).toBe(true);
+    clock = earlierBeatMs;
+    expect(await queue.heartbeat(running, SHORT_LEASE_MS)).toBe(true);
+    expect((await jobRow(db, running.job.id)).leaseUntil).toEqual(
+      new Date(laterBeatMs + SHORT_LEASE_MS),
+    );
+  });
 });
 
 describe('claims at once', () => {

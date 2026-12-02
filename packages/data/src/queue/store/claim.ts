@@ -86,16 +86,18 @@ export function claim(
   });
 }
 
-/** Moves the lease on; false when the attempt no longer owns the job. */
+/** Moves the lease on, never back; false when the attempt no longer owns the job. */
 export async function heartbeat(
   store: QueueStore,
   claimed: Claimed,
   leaseMs: number,
 ): Promise<boolean> {
   const leaseUntil = new Date(store.now() + leaseMs);
+  // Two beats of one attempt can overlap, and the one with the later lease can be written first:
+  // the other, which waited for the row, keeps the later lease rather than writing its own.
   const beaten = await store.db
     .update(jobs)
-    .set({ leaseUntil })
+    .set({ leaseUntil: sql`greatest(${jobs.leaseUntil}, ${leaseUntil})` })
     .where(
       and(
         eq(jobs.id, claimed.job.id),
