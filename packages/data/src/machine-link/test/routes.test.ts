@@ -3,10 +3,10 @@ import {
   MACHINE_EVENTS_PATH,
   MACHINE_HELLO_PATH,
   MACHINE_PING_EVENT,
-  machineHello,
 } from '@mythori/shared/contract/machine-link.ts';
 import { Elysia } from 'elysia';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { invalidRequestAnswer } from '../../invalid-request/index.ts';
 import { readFrames, settle } from '../../test-stream/index.ts';
 import { machineLinkRoutes } from '../routes.ts';
 
@@ -20,6 +20,8 @@ const HELLO = {
 const TOO_LONG = MARKER.padEnd(65, 'x');
 
 const JSON_TYPE = 'application/json';
+// The app's answer to a body that fails its schema; its issues follow.
+const INVALID_BODY = { error: { code: 'request.invalid', on: 'body' } };
 
 const invalidHellos = [
   { name: 'no program version', hello: { system: HELLO.system, contract: HELLO.contract } },
@@ -55,7 +57,7 @@ function postHello(body: string | null, contentType: string | null = JSON_TYPE):
     headers,
     body,
   });
-  return machineLinkRoutes().handle(request);
+  return new Elysia().use(invalidRequestAnswer()).use(machineLinkRoutes()).handle(request);
 }
 
 afterEach(() => {
@@ -115,16 +117,15 @@ describe(`POST ${MACHINE_HELLO_PATH}`, () => {
       const response = await postHello(JSON.stringify(hello));
       const text = await response.text();
       expect(response.status).toBe(422);
-      expect(JSON.parse(text)).toEqual({ error: { code: 'request.invalid' } });
+      expect(JSON.parse(text)).toMatchObject(INVALID_BODY);
       expect(text).not.toContain(MARKER);
     },
   );
 
-  test('a body that is not JSON is refused as unreadable, without repeating it', async () => {
+  test('a body that is not JSON is refused without repeating it', async () => {
     const response = await postHello(`{"system":"${MARKER}"`);
     const text = await response.text();
     expect(response.status).toBe(400);
-    expect(JSON.parse(text)).toEqual({ error: { code: 'request.unreadable' } });
     expect(text).not.toContain(MARKER);
   });
 
@@ -135,7 +136,7 @@ describe(`POST ${MACHINE_HELLO_PATH}`, () => {
     const response = await postHello(body, contentType);
     const text = await response.text();
     expect(response.status).toBe(422);
-    expect(JSON.parse(text)).toEqual({ error: { code: 'request.invalid' } });
+    expect(JSON.parse(text)).toMatchObject(INVALID_BODY);
     expect(text).not.toContain(MARKER);
   });
 
@@ -143,19 +144,5 @@ describe(`POST ${MACHINE_HELLO_PATH}`, () => {
     const response = await postHello(JSON.stringify({ ...HELLO, extra: MARKER }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ compatible: true });
-  });
-
-  test('a request refused outside the part keeps the answer of the app around it', async () => {
-    const app = new Elysia()
-      .use(machineLinkRoutes())
-      .post('/elsewhere', ({ body }) => body, { body: machineHello });
-    const request = new Request('http://localhost/elsewhere', {
-      method: 'POST',
-      headers: { 'content-type': JSON_TYPE },
-      body: JSON.stringify({ ...HELLO, contract: 0 }),
-    });
-    const response = await app.handle(request);
-    expect(response.status).toBe(422);
-    expect(await response.text()).not.toContain('request.invalid');
   });
 });

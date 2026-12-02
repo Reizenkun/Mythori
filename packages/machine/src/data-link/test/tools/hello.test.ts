@@ -77,7 +77,17 @@ const failures = [
   },
   {
     name: 'a refused hello',
-    answer: () => Response.json({ error: { code: 'request.invalid' } }, { status: 422 }),
+    answer: () =>
+      Response.json(
+        {
+          error: {
+            code: 'request.invalid',
+            on: 'body',
+            issues: [{ path: 'contract', message: 'Too small: expected number to be >0' }],
+          },
+        },
+        { status: 422 },
+      ),
     message: 'data refused hello: 422 request.invalid',
     waitMs: 0,
   },

@@ -11,19 +11,9 @@ import { pingFrames } from './tools/stream.ts';
 
 export function machineLinkRoutes() {
   return (
+    // The app around these routes answers a rejected request: alone, Elysia's answer would
+    // repeat what was sent.
     new Elysia()
-      // Elysia's own answer to a rejected request repeats what was sent; this one names the
-      // fault only. Every other error keeps Elysia's answer.
-      .onError(({ code, set }) => {
-        if (code === 'VALIDATION') {
-          set.status = 422;
-          return { error: { code: 'request.invalid' } };
-        }
-        if (code === 'PARSE') {
-          set.status = 400;
-          return { error: { code: 'request.unreadable' } };
-        }
-      })
       .get(MACHINE_EVENTS_PATH, async function* ({ request }) {
         // The stream ends on the request's own abort: a cancelled body alone would keep the
         // timer until the next ping.
