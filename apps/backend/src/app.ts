@@ -1,7 +1,9 @@
 import { node } from '@elysiajs/node';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
+import { type JournalWrite, unexpectedErrorAnswer } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
+import { writeJournal } from './journal.ts';
 import { judgeRequest } from './local-guard.ts';
 import type { LocalAddress, RequestFacts } from './types/launch.ts';
 
@@ -11,10 +13,12 @@ const PREFLIGHT_MAX_AGE_SECONDS = 7200;
 type HeaderSet = Record<string, string>;
 
 /** The backend's routes behind the guard of the local address. */
-export function buildApp(local: LocalAddress): AnyElysia {
-  // The answer to a rejected request comes first: a hook covers only the routes added after it,
-  // and Elysia's own answer to a request that fails its schema sends the rejected part back.
+export function buildApp(local: LocalAddress, journal: JournalWrite = writeJournal): AnyElysia {
+  // The answer to an unexpected error comes first and the answer to a rejected request next: a
+  // hook covers only the routes added after it, and an error inside the shared answer must still
+  // be answered. Elysia's own answers send the error's text and the rejected part back.
   return new Elysia({ adapter: node() })
+    .use(unexpectedErrorAnswer(journal))
     .use(invalidRequestAnswer())
     .onRequest(({ request, set }) => {
       const facts = factsOf(request);
