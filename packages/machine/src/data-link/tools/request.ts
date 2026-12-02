@@ -1,6 +1,13 @@
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import type { DataAddress } from '../types/data-link.ts';
 
+const MS_PER_SECOND = 1000;
+
+/** A time limit as a message names it: "10 s". */
+export function seconds(ms: number): string {
+  return `${ms / MS_PER_SECOND} s`;
+}
+
 export function urlOf(address: DataAddress, path: string): string {
   return new URL(path, address.baseUrl).href;
 }

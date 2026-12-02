@@ -6,13 +6,12 @@ import {
 import type { MachineEvent } from '@mythori/shared/types/machine-link.ts';
 import { type EventSourceMessage, EventSourceParserStream } from 'eventsource-parser/stream';
 import type { DataAddress } from '../types/data-link.ts';
-import { causeText, refusalText, tokenHeader, urlOf } from './request.ts';
+import { causeText, refusalText, seconds, tokenHeader, urlOf } from './request.ts';
 
 export const CONNECT_DEADLINE_MS = 10_000;
 // Three missed pings: one late ping is no reason to drop the connection.
 export const SILENCE_MS = 3 * MACHINE_PING_MS;
 
-const MS_PER_SECOND = 1000;
 const EVENT_STREAM_TYPE = 'text/event-stream';
 // A ping carries the time data sent it, in milliseconds.
 const PING_TIME = /^\d+$/;
@@ -48,10 +47,6 @@ class Connection {
 // that follow, while the abort can come during any of them.
 function isStopped(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
-}
-
-function seconds(ms: number): string {
-  return `${ms / MS_PER_SECOND} s`;
 }
 
 async function fetchEvents(address: DataAddress, connection: Connection): Promise<Response> {
