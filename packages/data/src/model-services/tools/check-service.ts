@@ -1,0 +1,160 @@
+import type { ServiceCheckFailure } from '@mythori/shared/types/model-services.ts';
+import type { MasterKey } from '../../keys/index.ts';
+import { decryptServiceKey, KeyUnreadableError } from '../../keys/index.ts';
+import type { ModelInfo, ProviderConfig } from '../../model-layer/index.ts';
+import { classifyThrown, listModels, ModelListError } from '../../model-layer/index.ts';
+import type { CheckOutcome, ServiceRow } from '../types/model-services.ts';
+
+/** One deadline for the whole check, every request of the list included: the user waits on it. */
+export const CHECK_TIMEOUT_MS = 20_000;
+/**
+ * An id is the key of its row's index, which PostgreSQL holds to 2,704 bytes: 500 UTF-16 units
+ * are at most 1,500 bytes of UTF-8.
+ */
+export const MODEL_ID_MAX_CHARACTERS = 500;
+// Enough of a failed answer's body to tell an account with no money from another failure.
+const FAILED_BODY_CHARACTERS = 2000;
+const BILLING_DETAIL_PREFIX = 'billing:';
+// PostgreSQL stores this character in no text and no jsonb, and one of them fails the whole list.
+const NULL_CHARACTER = '\u0000';
+
+interface FailedResponse {
+  status: number;
+  body: string;
+}
+
+interface WatchedFetch {
+  fetch: typeof fetch;
+  /** The last answer that was not ok, while no ok one has come after it. */
+  lastFailure(): FailedResponse | null;
+}
+
+/** The fetch the check lists with: every request ends at the deadline, and a failed answer is kept. */
+function watchFetch(fetchImpl: typeof fetch, deadline: AbortSignal): WatchedFetch {
+  let lastFailure: FailedResponse | null = null;
+  const watched: typeof fetch = async (input, init) => {
+    const callerSignal = init?.signal ?? null;
+    const signal = callerSignal === null ? deadline : AbortSignal.any([deadline, callerSignal]);
+    const response = await fetchImpl(input, { ...init, signal });
+    if (response.ok) {
+      lastFailure = null;
+      return response;
+    }
+    const body = await response.clone().text();
+    lastFailure = { status: response.status, body: body.slice(0, FAILED_BODY_CHARACTERS) };
+    return response;
+  };
+  return { fetch: watched, lastFailure: () => lastFailure };
+}
+
+function keyOf(service: ServiceRow, masterKey: MasterKey): string | null {
+  if (service.keyCipher === null) {
+    return null;
+  }
+  return decryptServiceKey(masterKey, service.keyCipher);
+}
+
+function providerOf(service: ServiceRow, apiKey: string | null): ProviderConfig {
+  return {
+    kind: service.kind,
+    name: service.name,
+    baseUrl: service.baseUrl,
+    apiKey,
+    headers: service.headers,
+    structuredMode: service.structuredMode ?? undefined,
+  };
+}
+
+function failed(failure: ServiceCheckFailure): CheckOutcome {
+  return { status: 'error', failure };
+}
+
+function holdsNullCharacter(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return value.includes(NULL_CHARACTER);
+  }
+  if (Array.isArray(value)) {
+    return value.some(holdsNullCharacter);
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value).some(holdsNullCharacter);
+  }
+  return false;
+}
+
+function isStorable(model: ModelInfo): boolean {
+  const isIdTooLong = model.id.length > MODEL_ID_MAX_CHARACTERS;
+  return !isIdTooLong && !holdsNullCharacter(model);
+}
+
+function listOutcome(models: ModelInfo[]): CheckOutcome {
+  const isListStorable = models.every(isStorable);
+  if (!isListStorable) {
+    return failed('bad_response');
+  }
+  return { status: 'ok', models };
+}
+
+function isBilling(failure: FailedResponse): boolean {
+  const classified = classifyThrown({ statusCode: failure.status, responseBody: failure.body });
+  return classified.detail.startsWith(BILLING_DETAIL_PREFIX);
+}
+
+/**
+ * Why the list failed. The deadline goes first: a body it cut short reads as a bad answer. The
+ * failed answer's body goes before its status: a service may refuse with 403 or 429 for want
+ * of money.
+ */
+function failureOf(
+  error: unknown,
+  hasDeadlineFired: boolean,
+  lastFailure: FailedResponse | null,
+): CheckOutcome {
+  const isListError = error instanceof ModelListError;
+  if (!isListError) {
+    throw error;
+  }
+  if (hasDeadlineFired || error.code === 'provider.unreachable') {
+    return failed('unreachable');
+  }
+  if (lastFailure !== null && isBilling(lastFailure)) {
+    return failed('billing');
+  }
+  const isRefusedStatus = lastFailure?.status === 401 || lastFailure?.status === 403;
+  if (isRefusedStatus || error.code === 'provider.auth') {
+    return failed('key_rejected');
+  }
+  return failed('bad_response');
+}
+
+/**
+ * Fetches the service's list of models with its key, within one deadline. A key that cannot be
+ * read sends no request. A list the database could not store is a bad answer. An error that is
+ * not the list's own is thrown on.
+ */
+export async function checkService(
+  service: ServiceRow,
+  masterKey: MasterKey,
+  fetchImpl: typeof fetch,
+): Promise<CheckOutcome> {
+  let apiKey: string | null;
+  try {
+    apiKey = keyOf(service, masterKey);
+  } catch (error) {
+    if (error instanceof KeyUnreadableError) {
+      return failed('key_unreadable');
+    }
+    throw error;
+  }
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), CHECK_TIMEOUT_MS);
+  const watched = watchFetch(fetchImpl, deadline.signal);
+  try {
+    const models = await listModels(providerOf(service, apiKey), watched.fetch);
+    return listOutcome(models);
+  } catch (error) {
+    return failureOf(error, deadline.signal.aborted, watched.lastFailure());
+  } finally {
+    clearTimeout(timer);
+  }
+}
