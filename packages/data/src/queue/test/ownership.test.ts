@@ -257,16 +257,39 @@ test('a job cancelled while asked for again, then requeued, runs once', async ()
   expect(await queue.complete(first, noWrite)).toBe('lost');
 });
 
-test('an operation on a job waits for its row five seconds at most, its write included', async () => {
+/** A write that reads the limit on a wait for a lock in its own transaction, and what it read. */
+function lockWaitReader(): { write: JobWrite; shown: () => string | undefined } {
+  let shown: string | undefined;
+  const write: JobWrite = async (transaction) => {
+    const result = await transaction.execute<{ lock_timeout: string }>(sql`show lock_timeout`);
+    shown = result.rows[0]?.lock_timeout;
+  };
+  return { write, shown: () => shown };
+}
+
+test('a complete waits for the job’s row five seconds at most, its write included', async () => {
   await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
-  let limitInEffect: string | undefined;
-  const readLimit: JobWrite = async (transaction) => {
-    const shown = await transaction.execute<{ lock_timeout: string }>(sql`show lock_timeout`);
-    limitInEffect = shown.rows[0]?.lock_timeout;
-  };
-  expect(await queue.complete(claimed, readLimit)).toBe('done');
-  expect(limitInEffect).toBe('5s');
+  const reader = lockWaitReader();
+  expect(await queue.complete(claimed, reader.write)).toBe('done');
+  expect(reader.shown()).toBe('5s');
+});
+
+test('a checkpoint waits for the job’s row five seconds at most, its write included', async () => {
+  await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const reader = lockWaitReader();
+  expect(await queue.checkpoint(claimed, { read: 1 }, reader.write)).toBe(true);
+  expect(reader.shown()).toBe('5s');
+});
+
+test('a fail waits for the job’s row five seconds at most, its give-up write included', async () => {
+  await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const reader = lockWaitReader();
+  const failure = { retry: false, onGiveUp: reader.write };
+  expect(await queue.fail(claimed, 'internal', failure)).toBe(true);
+  expect(reader.shown()).toBe('5s');
 });
 
 test('a hand-back that waits for a row another transaction holds gives up after five seconds', {
