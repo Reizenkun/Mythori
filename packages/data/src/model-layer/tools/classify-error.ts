@@ -211,7 +211,8 @@ export function optionRefused(error: unknown): 'tier' | 'reasoning' | null {
   return /reasoning|thinking|effort/i.test(body) ? 'reasoning' : null;
 }
 
-const FENCE = '```';
+/** A code fence, of three backticks or of three tildes. */
+const FENCES: readonly string[] = ['```', '~~~'];
 
 /**
  * The answer inside the code fence a model may put around it, «json» after
@@ -221,13 +222,15 @@ const FENCE = '```';
  */
 function unfenced(text: string): string {
   let answer = text.trim();
-  if (answer.startsWith(FENCE)) {
-    answer = answer.slice(FENCE.length);
+  const opening = FENCES.find((fence) => answer.startsWith(fence));
+  if (opening !== undefined) {
+    answer = answer.slice(opening.length);
     if (answer.startsWith('json')) answer = answer.slice('json'.length);
     answer = answer.trimStart();
   }
-  if (answer.endsWith(FENCE)) {
-    answer = answer.slice(0, -FENCE.length);
+  const closing = FENCES.find((fence) => answer.endsWith(fence));
+  if (closing !== undefined) {
+    answer = answer.slice(0, -closing.length);
     answer = answer.trimEnd();
   }
   return answer;

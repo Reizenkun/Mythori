@@ -8,6 +8,7 @@ describe('a fence around an answer', () => {
   const schema = z.object({ a: z.number() });
   const answer = '{"a":1}';
   const fence = '```';
+  const tildes = '~~~';
   const spaces = ' '.repeat(120_000);
   const read = (text: string) => {
     const result = parseStructured(text, schema);
@@ -35,6 +36,8 @@ describe('a fence around an answer', () => {
     ['after a byte order mark', `\ufeff${answer}`],
     ['fenced as json', `${fence}json\n${answer}\n${fence}`],
     ['fenced', `${fence}\n${answer}\n${fence}`],
+    ['fenced in tildes as json', `${tildes}json\n${answer}\n${tildes}`],
+    ['fenced in tildes', `${tildes}\n${answer}\n${tildes}`],
     ['fenced as json on one line', `${fence}json${answer}${fence}`],
     ['fenced on one line', `${fence}${answer}${fence}`],
     ['fenced as json, with Windows line ends', `${fence}json\r\n${answer}\r\n${fence}`],
