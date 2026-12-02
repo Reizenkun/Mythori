@@ -81,14 +81,40 @@ test('the fixture stops at the most children it is given and ends by itself', {
 });
 
 describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
-  test("the cleanup ends a round's root", async () => {
+  test("the cleanup ends a round's root and what it started", async () => {
     const folder = await temporaryDataFolder();
     const file = join(folder, 'children');
-    const started = startChildren(file, String(randomInt(MARK_FROM, MARK_TO)));
+    const mark = String(randomInt(MARK_FROM, MARK_TO));
+    const started = startChildren(file, mark);
     await waitForChildren(file, started.child);
+    const rootId = rootOf(started.child, started.startedAtMs).processId;
     await endRounds([started]);
     expect(hasEnded(started.child), 'the root has ended').toBe(true);
+    const survivors = await survivorsOf({
+      rootId,
+      startedAtMs: started.startedAtMs,
+      goneAtMs: started.goneAtMs ?? Date.now(),
+      file,
+      mark,
+    });
+    expect(survivors).toEqual([]);
   });
+
+  test.runIf(process.platform !== 'win32')(
+    'the cleanup says so when its time is up before the children are proven gone',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const started = startChildren(file, String(randomInt(MARK_FROM, MARK_TO)));
+      try {
+        await waitForChildren(file, started.child);
+        await expect(endRounds([started], 0)).rejects.toThrow('not proven gone after 0 ms');
+        expect(hasEnded(started.child), 'the root has ended').toBe(true);
+      } finally {
+        await endRounds([started]);
+      }
+    },
+  );
 
   test.runIf(process.platform === 'win32')(
     'the cleanup goes on after a reading of the process table that failed',

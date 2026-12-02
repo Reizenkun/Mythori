@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { descendantsIn, KILL_DEADLINE_MS, readProcessTable } from '../tools/kill-tree.ts';
@@ -135,11 +135,16 @@ interface KillRound {
   mark: string;
 }
 
-/** A root of the fixture this test started: when it was started, and when its exit was seen. */
+/**
+ * A root of the fixture this test started: when it was started, when its exit was seen, and the
+ * file and mark it was given.
+ */
 interface StartedRoot {
   child: ChildProcess;
   startedAtMs: number;
   goneAtMs: number | null;
+  file: string;
+  mark: string;
 }
 
 /** What bounds a root of the fixture: the most children it starts, and how long it lives unless it is killed. */
@@ -159,7 +164,7 @@ export function startChildren(
     stdio: 'ignore',
     windowsHide: true,
   });
-  const started: StartedRoot = { child, startedAtMs, goneAtMs: null };
+  const started: StartedRoot = { child, startedAtMs, goneAtMs: null, file, mark };
   child.once('exit', () => {
     started.goneAtMs = Date.now();
   });
@@ -254,20 +259,93 @@ async function sweepChildren(rounds: readonly StartedRoot[], sweepLimitMs: numbe
   }
 }
 
+/** Whether a command line is of the round: a child with its mark, or a copy of its root not yet its child program. */
+function isOfRound(argv: readonly string[], started: StartedRoot): boolean {
+  const isChild = argv[0] === 'sleep' && argv[1]?.endsWith(`.${started.mark}`) === true;
+  const isRootCopy = argv.includes(started.file) && argv.includes(started.mark);
+  return isChild || isRootCopy;
+}
+
+/**
+ * The processes of the rounds still running off Windows, told by their command lines in all of
+ * /proc. The ids file does not serve: a root killed between starting a child and recording its id
+ * leaves a child the file does not name.
+ */
+async function markedElsewhere(rounds: readonly StartedRoot[]): Promise<number[]> {
+  const found: number[] = [];
+  for (const name of await readdir('/proc')) {
+    const isProcess = /^\d+$/.test(name);
+    if (!isProcess) {
+      continue;
+    }
+    let commandLine: string;
+    try {
+      commandLine = await readFile(`/proc/${name}/cmdline`, 'utf8');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const isGone = code === 'ENOENT' || code === 'ESRCH';
+      if (isGone) {
+        continue;
+      }
+      throw error;
+    }
+    const argv = commandLine.split('\0');
+    if (rounds.some((started) => isOfRound(argv, started))) {
+      found.push(Number(name));
+    }
+  }
+  return found;
+}
+
+/** Kills off Windows what the ended roots started until a scan of /proc finds none, within `sweepLimitMs`. */
+async function sweepElsewhere(rounds: readonly StartedRoot[], sweepLimitMs: number): Promise<void> {
+  const deadline = Date.now() + sweepLimitMs;
+  let lastError: unknown = null;
+  for (;;) {
+    if (deadline - Date.now() <= 0) {
+      throw notProvenGone(sweepLimitMs, lastError);
+    }
+    let left: number[];
+    try {
+      left = await markedElsewhere(rounds);
+    } catch (error) {
+      lastError = error;
+      await delay(SWEEP_RETRY_MS);
+      continue;
+    }
+    if (left.length === 0) {
+      return;
+    }
+    for (const id of left) {
+      try {
+        process.kill(id, 'SIGKILL');
+      } catch (error) {
+        const isGone = (error as NodeJS.ErrnoException).code === 'ESRCH';
+        if (!isGone) {
+          lastError = error;
+        }
+      }
+    }
+    await delay(IDS_POLL_MS);
+  }
+}
+
 /**
  * Leaves no process of the rounds, also when the kill under test failed: ends every root first,
- * then on Windows kills what the roots started, and rejects when it cannot prove them gone within
+ * then kills what the roots started, and rejects when it cannot prove them gone within
  * `sweepLimitMs`. On Windows a child is created suspended and resumed by its parent: a root killed
  * between the two leaves that child suspended, and it never ends by itself (seen: a PING -n 20
- * still there minutes later). Elsewhere a child runs on and ends by itself after 20 s.
+ * still there minutes later). Elsewhere the children are told by the round's mark in their
+ * command line.
  */
 export async function endRounds(
   rounds: readonly StartedRoot[],
   sweepLimitMs: number = SWEEP_LIMIT_MS,
 ): Promise<void> {
   await endRoots(rounds);
-  if (process.platform !== 'win32') {
+  if (process.platform === 'win32') {
+    await sweepChildren(rounds, sweepLimitMs);
     return;
   }
-  await sweepChildren(rounds, sweepLimitMs);
+  await sweepElsewhere(rounds, sweepLimitMs);
 }
