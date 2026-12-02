@@ -7,8 +7,8 @@ import {
 } from '@mythori/shared/contract/machine-link.ts';
 import { Elysia } from 'elysia';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { readFrames, settle } from '../../test-stream/index.ts';
 import { machineLinkRoutes } from '../routes.ts';
-import { readFrames } from './read-frames.ts';
 
 // Every refused hello carries it: an answer that holds it repeats what was sent.
 const MARKER = 'marker-5e0b';
@@ -35,14 +35,6 @@ const invalidHellos = [
   { name: 'the contract 1.5', hello: { ...HELLO, contract: 1.5 } },
   { name: 'the contract "1"', hello: { ...HELLO, contract: '1' } },
 ];
-
-// A macrotask runs after every promise reaction queued so far. setImmediate is not among the
-// faked timers.
-function settle(): Promise<void> {
-  return new Promise((resolve) => {
-    setImmediate(resolve);
-  });
-}
 
 async function open() {
   const controller = new AbortController();
