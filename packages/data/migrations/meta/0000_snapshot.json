@@ -1,5 +1,5 @@
 {
-  "id": "e90f157e-f0fd-4d5d-b95c-a6bdf5ace1f1",
+  "id": "ab30d821-382e-4acc-82e4-93ee8541f624",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -918,6 +918,12 @@
           "notNull": true,
           "default": false
         },
+        "run_again_basis": {
+          "name": "run_again_basis",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "cost_usd": {
           "name": "cost_usd",
           "type": "numeric",
@@ -944,12 +950,6 @@
           "name": "jobs_claim",
           "columns": [
             {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
               "expression": "priority",
               "isExpression": false,
               "asc": true,
@@ -968,8 +968,8 @@
           "method": "btree",
           "with": {}
         },
-        "jobs_active_scope": {
-          "name": "jobs_active_scope",
+        "jobs_standing_scope": {
+          "name": "jobs_standing_scope",
           "columns": [
             {
               "expression": "workspace_id",
@@ -997,7 +997,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" in ('queued', 'running')",
+          "where": "\"jobs\".\"status\" <> 'superseded'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1182,6 +1182,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {

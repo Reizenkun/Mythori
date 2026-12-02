@@ -1,10 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { openServerDatabase } from '../../store/open.ts';
 import { users, workspaces } from '../../store/schema/accounts.ts';
-import { oneOf } from '../../store/schema/columns.ts';
 import { events } from '../../store/schema/events.ts';
 import {
   modelChoices,
@@ -30,7 +28,8 @@ const NOT_A_WORD = 'not-a-word' as never;
 // No row has these.
 const MISSING_UUID = randomUUIDv7();
 const MISSING_ID = 999_999_999;
-const CLOSED_JOB_STATUSES = ['done', 'failed', 'cancelled', 'superseded'] as const;
+// A closed job that still stands on its scope: only a superseded one steps aside.
+const CLOSED_STANDING_STATUSES = ['done', 'failed', 'cancelled'] as const;
 
 /** The rows the tests hang their own rows on. */
 interface Place {
@@ -273,6 +272,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       checkpoint: null,
       parentId: null,
       runAgain: false,
+      runAgainBasis: null,
       costUsd: 0,
       createdAt: expect.any(Date),
       finishedAt: null,
@@ -301,7 +301,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
     });
   });
 
-  test('model_calls', async () => {
+  test('model_calls, whose time the database fills', async () => {
     const values = callValues(place.attemptId);
     const [row] = await db.insert(modelCalls).values(values).returning();
     expect(row).toEqual({
@@ -314,6 +314,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       costUsd: 0,
       response: null,
       errorDetail: null,
+      createdAt: expect.any(Date),
     });
   });
 
@@ -489,7 +490,7 @@ describe('deletes', () => {
   });
 });
 
-describe('one active job per scope', () => {
+describe('one standing job per scope', () => {
   let workspaceId: string;
 
   function addJob(values: Partial<typeof jobs.$inferInsert> = {}): Promise<string> {
@@ -525,23 +526,34 @@ describe('one active job per scope', () => {
     expect(await sqlState(newJob({ kind: 'beside', workspaceId: otherWorkspace }))).toBe('ok');
   });
 
-  test.each(CLOSED_JOB_STATUSES)('takes a new active job beside a %s one', async (status) => {
+  test.each(CLOSED_STANDING_STATUSES)('refuses a new job beside a %s one', async (status) => {
     const kind = `after ${status}`;
     expect(await addJob({ kind, status })).toBe('ok');
-    expect(await addJob({ kind })).toBe('ok');
+    expect(await addJob({ kind })).toBe(UNIQUE_VIOLATION);
   });
 
-  test('takes two closed jobs on one scope', async () => {
-    expect(await addJob({ kind: 'closed twice', status: 'done' })).toBe('ok');
-    expect(await addJob({ kind: 'closed twice', status: 'done' })).toBe('ok');
+  test('takes a new job beside a superseded one', async () => {
+    expect(await addJob({ kind: 'after superseded', status: 'superseded' })).toBe('ok');
+    expect(await addJob({ kind: 'after superseded' })).toBe('ok');
+  });
+
+  test('refuses two done jobs on one scope, and takes two superseded ones', async () => {
+    expect(await addJob({ kind: 'done twice', status: 'done' })).toBe('ok');
+    expect(await addJob({ kind: 'done twice', status: 'done' })).toBe(UNIQUE_VIOLATION);
+    expect(await addJob({ kind: 'superseded twice', status: 'superseded' })).toBe('ok');
+    expect(await addJob({ kind: 'superseded twice', status: 'superseded' })).toBe('ok');
+  });
+
+  test('refuses a superseded job set back to done beside a standing one', async () => {
+    const supersededId = await newJob({ workspaceId, kind: 'set back', status: 'superseded' });
+    expect(await addJob({ kind: 'set back' })).toBe('ok');
+    const setBack = db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, supersededId));
+    expect(await sqlState(setBack)).toBe(UNIQUE_VIOLATION);
   });
 
   test('an insert that does nothing on a conflict adds no row', async () => {
     const values = { workspaceId, kind: 'conflict', scope: 'scope', status: 'queued' } as const;
     await db.insert(jobs).values(values);
-    const scope = [jobs.workspaceId, jobs.projectId, jobs.kind, jobs.scope];
-    const isActive = oneOf(jobs.status, activeJobStatus.options);
-    await db.insert(jobs).values(values).onConflictDoNothing({ target: scope, where: isActive });
     await db.insert(jobs).values(values).onConflictDoNothing();
     const sameScope = sql`${jobs.workspaceId} = ${workspaceId} and ${jobs.kind} = 'conflict'`;
     expect(await db.$count(jobs, sameScope)).toBe(1);

@@ -125,6 +125,7 @@ CREATE TABLE "jobs" (
 	"checkpoint" jsonb,
 	"parent_id" bigint,
 	"run_again" boolean DEFAULT false NOT NULL,
+	"run_again_basis" jsonb,
 	"cost_usd" numeric DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"finished_at" timestamp with time zone,
@@ -147,6 +148,7 @@ CREATE TABLE "model_calls" (
 	"cost_usd" numeric DEFAULT 0 NOT NULL,
 	"response" text,
 	"error_detail" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "model_calls_field_check" CHECK ("model_calls"."field" in ('junior', 'middle', 'strong', 'uncensored', 'extraction_agent'))
 );
 --> statement-breakpoint
@@ -180,7 +182,7 @@ ALTER TABLE "runs" ADD CONSTRAINT "runs_workspace_id_workspaces_id_fk" FOREIGN K
 ALTER TABLE "runs" ADD CONSTRAINT "runs_started_by_users_id_fk" FOREIGN KEY ("started_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "events_workspace_channel_id" ON "events" USING btree ("workspace_id","channel","id");--> statement-breakpoint
 CREATE INDEX "job_attempts_job" ON "job_attempts" USING btree ("job_id");--> statement-breakpoint
-CREATE INDEX "jobs_claim" ON "jobs" USING btree ("status","priority","id") WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
-CREATE UNIQUE INDEX "jobs_active_scope" ON "jobs" USING btree ("workspace_id","project_id","kind","scope") NULLS NOT DISTINCT WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
+CREATE INDEX "jobs_claim" ON "jobs" USING btree ("priority","id") WHERE "jobs"."status" in ('queued', 'running');--> statement-breakpoint
+CREATE UNIQUE INDEX "jobs_standing_scope" ON "jobs" USING btree ("workspace_id","project_id","kind","scope") NULLS NOT DISTINCT WHERE "jobs"."status" <> 'superseded';--> statement-breakpoint
 CREATE INDEX "jobs_parent" ON "jobs" USING btree ("parent_id") WHERE "jobs"."parent_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "model_calls_attempt_seq" ON "model_calls" USING btree ("attempt_id","seq");

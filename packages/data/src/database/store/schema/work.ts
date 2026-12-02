@@ -68,21 +68,27 @@ export const jobs = pgTable(
     checkpoint: jsonb('checkpoint'),
     parentId: bigint('parent_id', { mode: 'number' }).references((): AnyPgColumn => jobs.id),
     runAgain: boolean('run_again').notNull().default(false),
+    // The basis given when another run was asked for while the job ran, kept for that run.
+    runAgainBasis: jsonb('run_again_basis'),
     costUsd: numeric('cost_usd', { mode: 'number' }).notNull().default(0),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     finishedAt: timestamptz('finished_at'),
   },
   (table) => [
     check('jobs_status_check', oneOf(table.status, jobStatus.options)),
+    // In the claim's own order: led by the status, the index could not give the order by priority
+    // across both statuses, and every claim sorted the whole active set. Measured with 50,000
+    // queued jobs: 6.26 ms a claim led by the status, 0.54 ms in this order.
     index('jobs_claim')
-      .on(table.status, table.priority, table.id)
+      .on(table.priority, table.id)
       .where(oneOf(table.status, activeJobStatus.options)),
-    // One active job per scope, an empty project counted as a value: the index is NULLS NOT
-    // DISTINCT. drizzle's index builder has no such word, so the migration that made the index
-    // has it written in by hand. A migration that makes this index again must write it in too.
-    uniqueIndex('jobs_active_scope')
+    // One standing job per scope, every status but superseded, an empty project counted as a
+    // value: the index is NULLS NOT DISTINCT. drizzle's index builder has no such word, so the
+    // migration that made the index has it written in by hand. A migration that makes this index
+    // again must write it in too.
+    uniqueIndex('jobs_standing_scope')
       .on(table.workspaceId, table.projectId, table.kind, table.scope)
-      .where(oneOf(table.status, activeJobStatus.options)),
+      .where(sql`${table.status} <> 'superseded'`),
     // Measured: deleting 20,000 jobs took 2.6 s without it, 0.14 s with it.
     index('jobs_parent').on(table.parentId).where(sql`${table.parentId} is not null`),
     foreignKey({
@@ -146,6 +152,8 @@ export const modelCalls = pgTable(
     costUsd: numeric('cost_usd', { mode: 'number' }).notNull().default(0),
     response: text('response'),
     errorDetail: text('error_detail'),
+    // When the call was recorded, so that use can be counted over time.
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (table) => [
     check('model_calls_field_check', oneOf(table.field, modelField.options)),
