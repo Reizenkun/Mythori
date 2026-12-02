@@ -13,7 +13,9 @@ import type {
  * backend's journal. Elysia's own answer sends the error's message to the window, and a failed
  * query's message carries its SQL and its parameters, a service key's cipher among them. A hook
  * covers only the routes added after it: the app uses this one before any route. It adds no
- * route: routes.ts is the place a part's shape has for a hook on requests.
+ * route: routes.ts is the place a part's shape has for a hook on requests. A part answers its own
+ * failures with status(), not with an onError of its own: this hook runs first and answers every
+ * error it does not know with 500.
  */
 export function unexpectedErrorAnswer(write: JournalWrite) {
   return new Elysia({ name: 'unexpected-error' })
@@ -23,6 +25,8 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       }
       journal(write, { at: new Date(), method: request.method, path, error });
       set.status = 500;
+      // A route or a hook may have set another type before it failed; the body is JSON.
+      set.headers['content-type'] = 'application/json';
       const body: UnexpectedErrorBody = { error: { code: 'server.unexpected' } };
       return body;
     })

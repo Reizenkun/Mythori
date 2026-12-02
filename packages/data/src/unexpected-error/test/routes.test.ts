@@ -171,6 +171,27 @@ describe('unexpectedErrorAnswer: the answer and the record', () => {
     expect(answer.headers.get('x-request-mark')).toBe('kept');
   });
 
+  test('is sent as JSON when the route set another content type', async () => {
+    const { write } = journal();
+    const app = new Elysia().use(unexpectedErrorAnswer(write)).get('/boom', ({ set }) => {
+      set.headers['content-type'] = 'text/plain';
+      fail(MARKER);
+    });
+    expectUnexpectedAnswer(await send(app, '/boom'));
+  });
+
+  test('is sent as JSON when a hook on the request set another content type', async () => {
+    const { write } = journal();
+    const app = new Elysia()
+      .use(unexpectedErrorAnswer(write))
+      .onRequest(({ set }) => {
+        set.headers['content-type'] = 'text/html';
+        fail(MARKER);
+      })
+      .get('/ok', () => 'ok');
+    expectUnexpectedAnswer(await send(app, '/ok'));
+  });
+
   test('an error whose message cannot be read gets the answer and the fixed record', async () => {
     const { records, write } = journal();
     const app = new Elysia().use(unexpectedErrorAnswer(write)).get('/boom', () => {
