@@ -4,6 +4,7 @@ import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { gateModel, gateOf, resetGates, sleep } from '../../../tools/service-gate.ts';
 import { structuredCall } from '../../../tools/structured-call.ts';
 import { chatAnswer } from './chat-answer.ts';
+import { between, passes } from './gate-passes.ts';
 
 const schema = z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) });
 const provider = {
@@ -12,10 +13,6 @@ const provider = {
   baseUrl: 'http://127.0.0.1:9/v1',
   apiKey: 'k',
 };
-
-/** How long after the `earlier` time in `at` the `later` one came: NaN when one is missing, and no comparison passes on NaN. */
-const between = (at: number[], later: number, earlier: number) =>
-  Number(at[later]) - Number(at[earlier]);
 
 describe('a service that takes only so many requests a minute', () => {
   beforeEach(resetGates);
@@ -45,22 +42,6 @@ describe('a service that takes only so many requests a minute', () => {
     const gate = gateOf(model);
     if (gate === null) throw new Error('the model has no gate');
     return { refused: vi.spyOn(gate, 'refused'), heard: vi.spyOn(gate, 'heard') };
-  };
-  /**
-   * When the gate let each request go: the gap it keeps is between these. Measured where the request reaches
-   * the service, the SDK's work in between took up to 12 ms longer for one request than for the next on a busy
-   * machine, and 488 ms of a 500 ms gap failed 2 runs of this file in 10.
-   */
-  const passes = (model: object) => {
-    const gate = gateOf(model);
-    if (gate === null) throw new Error('the model has no gate');
-    const pass = gate.pass.bind(gate);
-    const at: number[] = [];
-    vi.spyOn(gate, 'pass').mockImplementation(async (signal?: AbortSignal) => {
-      await pass(signal);
-      at.push(Date.now());
-    });
-    return at;
   };
 
   test('jobs handed out together reach the service a little apart', async () => {

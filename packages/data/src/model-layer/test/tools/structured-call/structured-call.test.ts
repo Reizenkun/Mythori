@@ -5,6 +5,7 @@ import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { sleep } from '../../../tools/service-gate.ts';
 import { callTimeLimit, structuredCall } from '../../../tools/structured-call.ts';
 import type { ScriptedReply } from '../../../types/mock.ts';
+import { EARLY_TIMER_MS } from '../../elapsed.ts';
 import { chatAnswer, claudeAnswer, responsesAnswer, sse } from './chat-answer.ts';
 
 // A service that takes the request and never answers (an overloaded free
@@ -72,7 +73,9 @@ test('a connection that gives up waiting ends the call as a timeout, sent once',
   }) as unknown as typeof globalThis.fetch;
   const result = await call(fetch, { timeoutMs: 10_000 });
   expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'timeout' } });
-  expect(result.kind === 'failed' && result.classified.waitedMs).toBeGreaterThanOrEqual(50);
+  expect(result.kind === 'failed' && result.classified.waitedMs).toBeGreaterThanOrEqual(
+    50 - EARLY_TIMER_MS,
+  );
   expect(sent).toBe(1);
 });
 

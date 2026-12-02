@@ -5,7 +5,9 @@ import { createLanguageModel, providerOptionsFor } from '../../../tools/provider
 import { sleep } from '../../../tools/service-gate.ts';
 import { structuredCall } from '../../../tools/structured-call.ts';
 import type { CallParams } from '../../../types/provider-factory.ts';
+import { EARLY_TIMER_MS } from '../../elapsed.ts';
 import { chatAnswer, claudeAnswer, geminiAnswer, responsesAnswer } from './chat-answer.ts';
+import { between, passes } from './gate-passes.ts';
 
 // The flex tier must reach the HTTP body through the AI SDK.
 test('the service tier from the step profile is sent in the request body', async () => {
@@ -81,12 +83,12 @@ test('a model without Flex answers the same call on the ordinary tier', async ()
   expect(endpoint.bodies.map((b) => b.service_tier ?? null)).toEqual(['flex', null]);
 });
 
-/** One model that turns Flex down with `refusal` before it answers, as one run's chunks share it; when each request was sent, and with which tier. */
+/** One model that turns Flex down with `refusal` before it answers, as one run's chunks share it; with which tier each request was sent, and when its gate let each go. */
 function sharedModel(refusal: { status: number; message: string }, apiKey: string) {
-  const sent: { at: number; tier: unknown }[] = [];
+  const sent: { tier: unknown }[] = [];
   const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    sent.push({ at: Date.now(), tier: body.service_tier ?? null });
+    sent.push({ tier: body.service_tier ?? null });
     if (body.service_tier === undefined)
       return chatAnswer(body, '{"items":[{"n":1,"text":"Привет"}]}');
     await sleep(100);
@@ -107,6 +109,7 @@ function sharedModel(refusal: { status: number; message: string }, apiKey: strin
     baseUrl: 'https://example.invalid/v1',
   };
   const model = createLanguageModel(provider, 'some/model', fetch);
+  const passed = passes(model);
   const call = () =>
     structuredCall({
       model,
@@ -116,7 +119,7 @@ function sharedModel(refusal: { status: number; message: string }, apiKey: strin
       structured: 'prompt',
       providerOptions: providerOptionsFor(provider, 'some/model', { serviceTier: 'flex' }),
     });
-  return { sent, call };
+  return { sent, call, passed };
 }
 
 // A model without Flex whose list names no tiers: each chunk of a run cost two requests, the first always refused,
@@ -128,10 +131,11 @@ test('a model that does not take Flex is asked without it from then on, and the 
   );
   const first = await model.call();
   expect(first.kind).toBe('ok');
-  expect(first.usage.ms).toBeGreaterThanOrEqual(100);
+  expect(first.usage.ms).toBeGreaterThanOrEqual(100 - EARLY_TIMER_MS);
   expect((await model.call()).kind).toBe('ok');
   expect(model.sent.map((s) => s.tier)).toEqual(['flex', null, null]);
-  expect(Number(model.sent[1]?.at) - Number(model.sent[0]?.at)).toBeGreaterThanOrEqual(190);
+  expect(model.passed).toHaveLength(3);
+  expect(between(model.passed, 1, 0)).toBeGreaterThanOrEqual(190);
 });
 
 test('Flex with no room for now is asked again on the next call', async () => {
