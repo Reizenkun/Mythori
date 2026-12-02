@@ -161,6 +161,10 @@ test.each([
   ['the join and a brace', `{"n":1,"text":"Use "mergeWithNext":true} here."},${next}`],
   ['a brace and a full stop', `{"n":1,"text":"Use "}."},${next}`],
   ['a brace and a quote', `{"n":1,"text":"Use "}"},${next}`],
+  // A text often holds a tilde or two: they make no fence.
+  ['a brace and a tilde', `{"n":1,"text":"Use "}~ here."},${next}`],
+  ['a brace, a space and a tilde', `{"n":1,"text":"Use "} ~ here."},${next}`],
+  ['a brace and two tildes', `{"n":1,"text":"Use "}~~ here."},${next}`],
 ])(
   'a quote before %s inside the text is no end of the line: it is left out, the next is read',
   (_, raw) => {
