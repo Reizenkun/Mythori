@@ -1,0 +1,49 @@
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import type { DataAddress } from '../types/data-link.ts';
+
+export function urlOf(address: DataAddress, path: string): string {
+  return new URL(path, address.baseUrl).href;
+}
+
+export function tokenHeader(address: DataAddress): Record<string, string> {
+  return { [LAUNCH_TOKEN_HEADER]: address.token };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+// data answers a refusal with { error: { code } }. Any other body tells no more than the status.
+function errorCodeOf(body: unknown): string | null {
+  if (!isRecord(body) || !isRecord(body.error)) {
+    return null;
+  }
+  const { code } = body.error;
+  return typeof code === 'string' ? code : null;
+}
+
+/** The status of a refusal, with the code data gave for it: "401 auth.token_invalid", or "500". */
+export async function refusalText(response: Response): Promise<string> {
+  const body: unknown = await response.json().catch(() => null);
+  const code = errorCodeOf(body);
+  if (code === null) {
+    return String(response.status);
+  }
+  return `${response.status} ${code}`;
+}
+
+/**
+ * Why a request failed, in the fewest words: the code of its cause, such as ECONNREFUSED, or else
+ * the cause's message. fetch itself only says "fetch failed".
+ */
+export function causeText(error: unknown): string {
+  const hasCause = error instanceof Error && error.cause !== undefined;
+  const cause = hasCause ? error.cause : error;
+  if (isRecord(cause) && typeof cause.code === 'string') {
+    return cause.code;
+  }
+  if (cause instanceof Error) {
+    return cause.message;
+  }
+  return String(cause);
+}

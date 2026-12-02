@@ -1,0 +1,64 @@
+import { describe, expect, test } from 'vitest';
+import { causeText, refusalText, tokenHeader, urlOf } from '../../tools/request.ts';
+import type { DataAddress } from '../../types/data-link.ts';
+
+const ADDRESS: DataAddress = { baseUrl: 'http://127.0.0.1:4100', token: 'token-a' };
+
+function withCode(message: string, code: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+describe('urlOf and tokenHeader', () => {
+  test('a path joins the base address', () => {
+    expect(urlOf(ADDRESS, '/machine/events')).toBe('http://127.0.0.1:4100/machine/events');
+  });
+
+  test('the token goes in the launch token header', () => {
+    expect(tokenHeader(ADDRESS)).toEqual({ 'x-launch-token': 'token-a' });
+  });
+});
+
+describe('refusalText', () => {
+  test.each([
+    {
+      name: 'an error code',
+      response: Response.json({ error: { code: 'auth.token_invalid' } }, { status: 401 }),
+      text: '401 auth.token_invalid',
+    },
+    {
+      name: 'a body that is not JSON',
+      response: new Response('Internal Server Error', { status: 500 }),
+      text: '500',
+    },
+    {
+      name: 'JSON without an error code',
+      response: Response.json({ error: 'busy' }, { status: 503 }),
+      text: '503',
+    },
+  ])('a refusal with $name reads "$text"', async ({ response, text }) => {
+    expect(await refusalText(response)).toBe(text);
+  });
+});
+
+describe('causeText', () => {
+  test.each([
+    {
+      name: 'the code of the cause',
+      error: new TypeError('fetch failed', { cause: withCode('connect refused', 'ECONNREFUSED') }),
+      text: 'ECONNREFUSED',
+    },
+    {
+      name: 'the message of a cause without a code',
+      error: new TypeError('fetch failed', { cause: new Error('getaddrinfo failed') }),
+      text: 'getaddrinfo failed',
+    },
+    {
+      name: 'the message of an error without a cause',
+      error: new TypeError('terminated'),
+      text: 'terminated',
+    },
+    { name: 'a thrown value that is not an error', error: 'closed', text: 'closed' },
+  ])('gives $name', ({ error, text }) => {
+    expect(causeText(error)).toBe(text);
+  });
+});

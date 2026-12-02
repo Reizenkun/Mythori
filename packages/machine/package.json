@@ -8,6 +8,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mythori/shared": "0.0.0"
+    "@mythori/shared": "0.0.0",
+    "eventsource-parser": "3.1.1"
   }
 }
