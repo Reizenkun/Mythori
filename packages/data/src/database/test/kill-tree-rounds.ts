@@ -9,6 +9,13 @@ import type { ProcessRow } from '../types/database.ts';
 const START_CHILDREN = fileURLToPath(new URL('./fixtures/start-children.ts', import.meta.url));
 const CHILDREN_BEFORE_KILL = 20;
 const IDS_POLL_MS = 10;
+// The most children a round's root starts. The kill reads the process table before it kills the
+// root, and that reading may take the kill's whole deadline: a root with no limit left 1,902
+// children of one failed round running, and every process more slows the next reading.
+export const MOST_CHILDREN = 500;
+// How long a round's root lives unless it is killed: longer than a round's kill may take, and
+// over in two minutes when a failed test leaves the root behind.
+const ROOT_LIFE_MS = 120_000;
 
 export async function recordedIds(file: string): Promise<number[]> {
   let text: string;
@@ -128,9 +135,20 @@ interface StartedRoot {
   goneAtMs: number | null;
 }
 
-export function startChildren(file: string, mark: string): StartedRoot {
+/** What bounds a root of the fixture: the most children it starts, and how long it lives unless it is killed. */
+interface RoundLimits {
+  mostChildren: number;
+  lifeMs: number;
+}
+
+export function startChildren(
+  file: string,
+  mark: string,
+  limits: RoundLimits = { mostChildren: MOST_CHILDREN, lifeMs: ROOT_LIFE_MS },
+): StartedRoot {
   const startedAtMs = Date.now();
-  const child = spawn(process.execPath, [START_CHILDREN, file, mark], {
+  const args = [START_CHILDREN, file, mark, String(limits.mostChildren), String(limits.lifeMs)];
+  const child = spawn(process.execPath, args, {
     stdio: 'ignore',
     windowsHide: true,
   });

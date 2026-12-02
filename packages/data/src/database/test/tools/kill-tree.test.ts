@@ -258,6 +258,25 @@ describe('descendantsIn', () => {
   });
 });
 
+test('the fixture stops at the most children it is given and ends by itself', {
+  timeout: DATABASE_TEST_TIMEOUT_MS,
+}, async () => {
+  const folder = await temporaryDataFolder();
+  const file = join(folder, 'children');
+  const mark = String(randomInt(MARK_FROM, MARK_TO));
+  const started = startChildren(file, mark, { mostChildren: 5, lifeMs: 1_500 });
+  try {
+    await vi.waitFor(() => expect(hasEnded(started.child)).toBe(true), {
+      timeout: 30_000,
+      interval: 20,
+    });
+    expect(started.child.exitCode).toBe(0);
+    expect(await recordedIds(file)).toHaveLength(5);
+  } finally {
+    await endRound(started);
+  }
+});
+
 describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('ends every child of a process that starts children while it is killed', async () => {
     const folder = await temporaryDataFolder();
