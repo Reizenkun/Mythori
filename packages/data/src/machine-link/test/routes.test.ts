@@ -1,7 +1,15 @@
 import { MACHINE_EVENTS_PATH, MACHINE_PING_EVENT } from '@mythori/shared/contract/machine-link.ts';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { machineLinkRoutes } from '../routes.ts';
 import { readFrames } from './read-frames.ts';
+
+// A macrotask runs after every promise reaction queued so far. setImmediate is not among the
+// faked timers.
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
 
 async function open() {
   const controller = new AbortController();
@@ -11,6 +19,10 @@ async function open() {
   const response = await machineLinkRoutes().handle(request);
   return { response, frames: readFrames(response), close: () => controller.abort() };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe(`GET ${MACHINE_EVENTS_PATH}`, () => {
   test('answers as an event stream whose first frame is a ping with its time', async () => {
@@ -30,5 +42,18 @@ describe(`GET ${MACHINE_EVENTS_PATH}`, () => {
     await client.frames.until((read) => read.length >= 1);
     client.close();
     await expect(client.frames.toEnd()).resolves.toHaveLength(1);
+  });
+
+  // Elysia closes the body on the abort by itself, so only the timer shows whether the stream
+  // heard the abort too.
+  test('an abort of the request stops the wait for the next ping', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const client = await open();
+    await client.frames.until((read) => read.length >= 1);
+    await settle();
+    expect(vi.getTimerCount()).toBe(1);
+    client.close();
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
