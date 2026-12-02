@@ -34,8 +34,8 @@ pub fn installed_program(resource_folder: &Path) -> Result<BackendProgram, Launc
 }
 
 // A development build runs the backend's TypeScript source with the Node on PATH, as the
-// repository's checks do.
-#[cfg(debug_assertions)]
+// repository's checks do. The tests use it in every profile.
+#[cfg(any(debug_assertions, test))]
 pub fn development_program() -> BackendProgram {
     let entry = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
