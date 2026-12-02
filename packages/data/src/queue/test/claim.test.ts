@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -29,6 +30,10 @@ const RACED_JOBS = 1000;
 const CLAIMERS_AT_ONCE = 8;
 const RACE_TIMEOUT_MS = 60_000;
 const WAITING_JOBS = 20;
+// A statement queues for the held connection at once. The wait gives up well inside a test's own
+// timeout, so that a statement that never comes fails with its own reason.
+const CONNECTION_WAIT_POLL_MS = 5;
+const CONNECTION_WAIT_LIMIT_MS = 2000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -61,16 +66,53 @@ async function claimOne(
   return claimed;
 }
 
+/** A pool of one connection on the test's own database, and the transaction that holds it. */
+interface HeldPool {
+  db: Database;
+  /** Resolves once the holder has the connection. */
+  started: Promise<void>;
+  /** Resolves once a statement waits in the pool's queue for the held connection. */
+  untilWaiting(): Promise<void>;
+  /** Lets the holder end, so that the waiting statement takes the connection. */
+  release(): void;
+  /** Releases the holder and ends the pool: for a finally. */
+  end(): Promise<void>;
+}
+
 /**
- * A second pool on the test's own database, of one connection: a claim made through it while
- * that connection is taken waits for it.
+ * A second pool on the test's own database, of one connection, which a transaction holds until
+ * released: a claim or a heartbeat made through it waits for that connection.
  */
-function poolOfOne(): { db: Database; pool: Pool } {
+function heldPoolOfOne(): HeldPool {
   // drizzle keeps the pool it was opened on as $client; the part's Database type leaves it out.
   const shared = (db as Database & { $client: Pool }).$client;
   // pg keeps the password out of the options' enumerable keys, so a spread would drop it.
   const pool = new pg.Pool({ ...shared.options, password: shared.options.password, max: 1 });
-  return { db: drizzle(pool), pool };
+  const heldDb = drizzle(pool);
+  const started = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const holding = heldDb.transaction(async () => {
+    started.resolve();
+    await released.promise;
+  });
+  // A holder that cannot start ends the wait with its own error, not with the test's timeout.
+  holding.catch((error: unknown) => started.reject(error));
+  const untilWaiting = async (): Promise<void> => {
+    const deadline = Date.now() + CONNECTION_WAIT_LIMIT_MS;
+    while (pool.waitingCount === 0) {
+      if (Date.now() > deadline) {
+        throw new Error('no statement came to wait for the held connection');
+      }
+      await delay(CONNECTION_WAIT_POLL_MS);
+    }
+  };
+  const release = (): void => released.resolve();
+  const end = async (): Promise<void> => {
+    release();
+    await Promise.allSettled([holding]);
+    await pool.end();
+  };
+  return { db: heldDb, started: started.promise, untilWaiting, release, end };
 }
 
 describe('claim', () => {
@@ -187,22 +229,13 @@ describe('claim', () => {
 
   test('counts the lease from when the claim has its connection, not from when it was asked', async () => {
     await queue.enqueue(database.job('translate', 's'));
-    const single = poolOfOne();
-    const started = Promise.withResolvers<void>();
-    const released = Promise.withResolvers<void>();
-    const holding = single.db.transaction(async () => {
-      started.resolve();
-      await released.promise;
-    });
-    // A holder that cannot start ends the wait with its own error, not with the test's timeout.
-    holding.catch((error: unknown) => started.reject(error));
+    const held = heldPoolOfOne();
     try {
-      await started.promise;
-      const claiming = createQueue(single.db, () => clock).claim('w1', EVERY_JOB, LEASE_MS);
-      // The claim waits in the pool's queue for its one connection, which the holder keeps.
-      expect(single.pool.waitingCount).toBe(1);
+      await held.started;
+      const claiming = createQueue(held.db, () => clock).claim('w1', EVERY_JOB, LEASE_MS);
+      await held.untilWaiting();
       clock += LEASE_MS + 1;
-      released.resolve();
+      held.release();
       const taken = await claiming;
       expect(taken?.job.leaseUntil).toEqual(new Date(clock + LEASE_MS));
       expect(await attemptRows(db)).toMatchObject([
@@ -210,9 +243,7 @@ describe('claim', () => {
       ]);
       expect(await queue.claim('w2', EVERY_JOB, LEASE_MS)).toBeNull();
     } finally {
-      released.resolve();
-      await Promise.allSettled([holding]);
-      await single.pool.end();
+      await held.end();
     }
   });
 });
@@ -253,6 +284,24 @@ describe('heartbeat', () => {
     expect((await jobRow(db, running.job.id)).leaseUntil).toEqual(
       new Date(laterBeatMs + SHORT_LEASE_MS),
     );
+  });
+
+  test('counts the lease from when the beat has its connection, not from when it was asked', async () => {
+    await queue.enqueue(database.job('translate', 's'));
+    const running = await claimOne('w1');
+    const held = heldPoolOfOne();
+    try {
+      await held.started;
+      const beating = createQueue(held.db, () => clock).heartbeat(running, LEASE_MS);
+      await held.untilWaiting();
+      clock += LEASE_MS + 1;
+      held.release();
+      expect(await beating).toBe(true);
+      expect((await jobRow(db, running.job.id)).leaseUntil).toEqual(new Date(clock + LEASE_MS));
+      expect(await queue.claim('w2', EVERY_JOB, LEASE_MS)).toBeNull();
+    } finally {
+      await held.end();
+    }
   });
 });
 

@@ -87,24 +87,26 @@ export function claim(
 }
 
 /** Moves the lease on, never back; false when the attempt no longer owns the job. */
-export async function heartbeat(
-  store: QueueStore,
-  claimed: Claimed,
-  leaseMs: number,
-): Promise<boolean> {
-  const leaseUntil = new Date(store.now() + leaseMs);
-  // Two beats of one attempt can overlap, and the one with the later lease can be written first:
-  // the other, which waited for the row, keeps the later lease rather than writing its own.
-  const beaten = await store.db
-    .update(jobs)
-    .set({ leaseUntil: sql`greatest(${jobs.leaseUntil}, ${leaseUntil})` })
-    .where(
-      and(
-        eq(jobs.id, claimed.job.id),
-        eq(jobs.attemptId, claimed.attemptId),
-        eq(jobs.status, 'running'),
-      ),
-    )
-    .returning({ id: jobs.id });
-  return beaten.length === 1;
+export function heartbeat(store: QueueStore, claimed: Claimed, leaseMs: number): Promise<boolean> {
+  // A transaction for the clock's sake, as in the claim: read once the beat has its connection,
+  // so that a beat that waited for one longer than the lease does not write a lease already run
+  // out, while the job could be taken from the worker still at work on it.
+  return store.db.transaction(async (transaction) => {
+    const leaseUntil = new Date(store.now() + leaseMs);
+    // Two beats of one attempt can overlap, and the one with the later lease can be written
+    // first: the other, which waited for the row, keeps the later lease rather than writing
+    // its own.
+    const beaten = await transaction
+      .update(jobs)
+      .set({ leaseUntil: sql`greatest(${jobs.leaseUntil}, ${leaseUntil})` })
+      .where(
+        and(
+          eq(jobs.id, claimed.job.id),
+          eq(jobs.attemptId, claimed.attemptId),
+          eq(jobs.status, 'running'),
+        ),
+      )
+      .returning({ id: jobs.id });
+    return beaten.length === 1;
+  });
 }
