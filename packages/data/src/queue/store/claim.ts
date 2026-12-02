@@ -59,10 +59,12 @@ export function claim(
   filter: JobFilter,
   leaseMs: number,
 ): Promise<Claimed | null> {
-  const now = new Date(store.now());
-  const leaseUntil = new Date(now.getTime() + leaseMs);
   const attemptId = randomUUID();
   return store.db.transaction(async (transaction) => {
+    // Read once the transaction has its connection: a claim that waited for one longer than the
+    // lease would write a lease already run out, and another worker could take the job at once.
+    const now = new Date(store.now());
+    const leaseUntil = new Date(now.getTime() + leaseMs);
     const next = nextJob(transaction, now, filter);
     const [job] = await transaction
       .update(jobs)
