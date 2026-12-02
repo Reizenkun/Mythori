@@ -1,0 +1,80 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { afterEach, describe, expect, test } from 'vitest';
+import { portLine } from '../src/port-line.ts';
+import { spawnEntry, startEntry, stopEntries, waitForStderr } from './start-entry.ts';
+
+const TOKEN = 'd'.repeat(64);
+const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost' })}\n`;
+const LISTENING = 'backend: listening on';
+
+// How long the entry must outlive the end of its standard input to count as staying up.
+const STAY_UP_MS = 1000;
+
+// Node starting the entry from its sources takes a few seconds on a busy machine.
+const START_TIMEOUT_MS = 30_000;
+
+function askHealth(port: number, headers: Record<string, string>): Promise<Response> {
+  return fetch(`http://127.0.0.1:${port}/api/health`, { headers });
+}
+
+describe('the backend entry', { timeout: START_TIMEOUT_MS }, () => {
+  afterEach(stopEntries);
+
+  test('writes the port line to standard output and nothing else', async () => {
+    const { run, port } = await startEntry(LAUNCH_LINE);
+    const answer = await askHealth(port, { [LAUNCH_TOKEN_HEADER]: TOKEN });
+    expect(answer.status).toBe(200);
+    expect(run.stdout).toBe(portLine(port));
+  });
+
+  test('answers on the reported port with the token and refuses without it', async () => {
+    const { port } = await startEntry(LAUNCH_LINE);
+    const withToken = await askHealth(port, { [LAUNCH_TOKEN_HEADER]: TOKEN });
+    const withoutToken = await askHealth(port, {});
+    expect(withToken.status).toBe(200);
+    expect(withoutToken.status).toBe(401);
+  });
+
+  test('exits with code 1 and says why when standard input ends before the line', async () => {
+    const run = spawnEntry();
+    run.child.stdin.end();
+    expect(await run.exited).toBe(1);
+    expect(run.stderr).toContain(
+      'backend: cannot start: standard input ended before the launch line\n',
+    );
+  });
+
+  test('exits with code 1 on a malformed line without printing any of it', async () => {
+    const secret = 'k3y-7q9z';
+    const run = spawnEntry();
+    run.child.stdin.write(`${secret}\n`);
+    expect(await run.exited).toBe(1);
+    expect(run.stderr).toContain('backend: cannot start: the launch line is not JSON\n');
+    expect(run.stderr).not.toContain(secret);
+    expect(run.stdout).toBe('');
+  });
+
+  test('keeps running when standard input ends after the line was read', async () => {
+    const { run, port } = await startEntry(LAUNCH_LINE);
+    run.child.stdin.end();
+    await delay(STAY_UP_MS);
+    expect(run.child.exitCode).toBeNull();
+    expect(run.child.signalCode).toBeNull();
+    const answer = await askHealth(port, { [LAUNCH_TOKEN_HEADER]: TOKEN });
+    expect(answer.status).toBe(200);
+  });
+
+  test('says on standard error where it listens', async () => {
+    const { run, port } = await startEntry(LAUNCH_LINE);
+    await waitForStderr(run, `${LISTENING} `);
+    expect(run.stderr).toContain(`${LISTENING} 127.0.0.1:${port}\n`);
+  });
+
+  test('does not print the token on standard error', async () => {
+    const { run, port } = await startEntry(LAUNCH_LINE);
+    await waitForStderr(run, LISTENING);
+    await askHealth(port, { [LAUNCH_TOKEN_HEADER]: TOKEN });
+    expect(run.stderr).not.toContain(TOKEN);
+  });
+});
