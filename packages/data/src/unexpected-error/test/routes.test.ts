@@ -396,6 +396,10 @@ describe('unexpectedErrorAnswer: streams', () => {
           yield 'a';
           throw new DrizzleQueryError(QUERY, [MARKER]);
         })
+        .get('/sync-rejects-late', function* () {
+          yield 'a';
+          yield Promise.reject(new Error(MARKER));
+        })
         // A generator that yields nothing and answers with its return value.
         .get('/denied', async function* () {
           yield* [];
@@ -523,6 +527,7 @@ describe('unexpectedErrorAnswer: streams', () => {
   test.each([
     ['an async generator', '/async-late'],
     ['a sync generator', '/sync-late'],
+    ['a sync generator whose chunk rejects', '/sync-rejects-late'],
   ])(
     '%s failing after its first chunk ends the stream and is journaled once',
     async (_name, path) => {

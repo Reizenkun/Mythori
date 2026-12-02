@@ -324,11 +324,12 @@ describe('journalText: hostile inputs finish at once', () => {
     expect(record.length).toBeLessThan(10 * CLIP_LENGTH);
   });
 
-  test('a long message changed in its last character after the stack was read', () => {
+  test('a long message rewritten after the stack was read', () => {
     const length = 400_000;
+    const quarter = 'a'.repeat(length / 4);
     const error = new Error('a'.repeat(length));
     expect(error.stack).toContain('a'.repeat(length));
-    error.message = `${'a'.repeat(length - 1)}b`;
+    error.message = `${quarter}b${quarter}`;
     const startedAt = performance.now();
     const record = recordOf(error);
     const elapsedMs = performance.now() - startedAt;

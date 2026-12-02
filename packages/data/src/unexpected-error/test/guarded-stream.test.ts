@@ -120,6 +120,17 @@ describe('guardedStream', () => {
     expect(onFail).not.toHaveBeenCalled();
   });
 
+  test('sends a chunk that rejects after the first chunk to onFail once and ends', async () => {
+    function* rejecting() {
+      yield 'a';
+      yield Promise.reject(new Error(MARKER));
+    }
+    const onFail = vi.fn();
+    expect(await collect(guardedStream(rejecting(), onFail))).toEqual(['a']);
+    expect(onFail).toHaveBeenCalledTimes(1);
+    expect(onFail).toHaveBeenCalledWith(expect.objectContaining({ message: MARKER }));
+  });
+
   test('sends an error of the inner cleanup to onFail when its reader stops early', async () => {
     async function* failingCleanup() {
       try {

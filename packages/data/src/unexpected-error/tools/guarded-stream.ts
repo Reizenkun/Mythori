@@ -35,10 +35,15 @@ async function* guardedChunks(
   try {
     for (;;) {
       let step: IteratorResult<unknown, unknown>;
+      let chunk: unknown;
       try {
         step = await inner.next();
+        // `yield` in an async generator awaits its value: a chunk that rejects is the inner's
+        // failure as a thrown error is, and must not leave the stream unguarded.
+        if (step.done !== true) {
+          chunk = await step.value;
+        }
       } catch (error) {
-        isInnerOver = true;
         if (!hasSentChunk) {
           throw error;
         }
@@ -54,10 +59,11 @@ async function* guardedChunks(
         return step.value;
       }
       hasSentChunk = true;
-      yield step.value;
+      yield chunk;
     }
   } finally {
-    // Closed from outside, by a reader that stopped or a client that went away.
+    // Closed from outside, by a reader that stopped or a client that went away, or ended by a
+    // chunk that rejected. Closing a generator that threw does nothing.
     if (!isInnerOver) {
       await closeInner(inner, onFail);
     }
