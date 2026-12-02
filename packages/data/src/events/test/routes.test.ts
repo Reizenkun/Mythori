@@ -1,12 +1,11 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { readFrames, settle } from '../../test-stream/index.ts';
 import { eventsRoutes } from '../routes.ts';
 import { EventHub } from '../tools/hub.ts';
 import type { EventInput } from '../types/events.ts';
 import { countListeners } from './listener-count.ts';
 import { MemoryEventStore } from './memory-store.ts';
-import { readFrames } from './read-frames.ts';
-import { settle } from './settle.ts';
 
 const WORKSPACE_ID = 'workspace-a';
 const job = { id: 7, kind: 'translate', scope: 'scene' };
