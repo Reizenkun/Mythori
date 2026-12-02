@@ -1,11 +1,11 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { settle } from '../../../test-stream/index.ts';
 import { EventHub } from '../../tools/hub.ts';
 import { MAX_PENDING, PAGE_SIZE, PING_MS, streamEvents } from '../../tools/stream.ts';
 import type { EventInput, EventScope, StreamFrame } from '../../types/events.ts';
 import { countListeners } from '../listener-count.ts';
 import { DAY_MS, MemoryEventStore } from '../memory-store.ts';
-import { settle } from '../settle.ts';
 
 const WORKSPACE_ID = 'workspace-a';
 const SCOPE: EventScope = { workspaceId: WORKSPACE_ID, channels: [WORK_CHANNEL] };

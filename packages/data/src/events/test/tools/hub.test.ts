@@ -1,9 +1,9 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { describe, expect, expectTypeOf, test } from 'vitest';
+import { settle } from '../../../test-stream/index.ts';
 import { EventHub } from '../../tools/hub.ts';
 import type { EventInput, HubEvent } from '../../types/events.ts';
 import { MemoryEventStore } from '../memory-store.ts';
-import { settle } from '../settle.ts';
 
 const WORKSPACE = { workspaceId: 'workspace-a', channel: WORK_CHANNEL };
 
