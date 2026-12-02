@@ -5,7 +5,7 @@ import { jobs } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../store/ownership.ts';
 import { createQueue } from '../store/queue.ts';
-import type { Claimed, JobFilter, JobWrite, Queue } from '../types/queue.ts';
+import type { AttemptUsage, Claimed, JobFilter, JobWrite, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 import {
   attemptOf,
@@ -60,6 +60,17 @@ async function staleAndFresh(): Promise<{ stale: Claimed; fresh: Claimed }> {
   return { stale, fresh };
 }
 
+/** What an attempt reports when its model has no known price: what it read and wrote, no cost. */
+const NO_COST_USAGE: AttemptUsage = { inputTokens: 100, outputTokens: 20, calls: 2 };
+
+/** An attempt that lost its job, and whose late answer reported usage with no cost. */
+async function lostWithUsageButNoCost(): Promise<Claimed> {
+  const { stale } = await staleAndFresh();
+  expect(await queue.complete(stale, noWrite, NO_COST_USAGE)).toBe('lost');
+  expect(await attemptOf(db, stale.attemptId)).toMatchObject({ ...NO_COST_USAGE, costUsd: null });
+  return stale;
+}
+
 test('a late answer from a lost attempt writes nothing', async () => {
   const { stale, fresh } = await staleAndFresh();
   let writes = 0;
@@ -95,6 +106,22 @@ test('an attempt that lost its job keeps what it spent, once', async () => {
     status: 'discarded',
   });
   expect((await jobRow(db, fresh.job.id)).costUsd).toBe(0.75);
+});
+
+test('a later fail with no usage keeps what a lost attempt spent without a known price', async () => {
+  const stale = await lostWithUsageButNoCost();
+  const before = await jobRow(db, stale.job.id);
+  expect(await queue.fail(stale, 'aborted', { retry: true })).toBe(false);
+  expect(await attemptOf(db, stale.attemptId)).toMatchObject({ ...NO_COST_USAGE, costUsd: null });
+  expect((await jobRow(db, stale.job.id)).costUsd).toBe(before.costUsd);
+});
+
+test('a later hand-back with no usage keeps what a lost attempt spent without a known price', async () => {
+  const stale = await lostWithUsageButNoCost();
+  const before = await jobRow(db, stale.job.id);
+  expect(await queue.handBack(stale)).toBe(false);
+  expect(await attemptOf(db, stale.attemptId)).toMatchObject({ ...NO_COST_USAGE, costUsd: null });
+  expect((await jobRow(db, stale.job.id)).costUsd).toBe(before.costUsd);
 });
 
 test('an attempt whose job row is gone is lost', async () => {

@@ -86,6 +86,9 @@ export async function recordLost(
   claimed: Claimed,
   end: AttemptEnd,
 ): Promise<void> {
+  // A late word that brings no usage leaves what an earlier one recorded: an attempt whose model
+  // has no known price keeps no cost, so the guard below lets a later word through.
+  const spent = end.usage === undefined ? {} : usageColumns(end.usage);
   // Only a record no operation of its own has ended, and only while it holds no cost: a late
   // answer that comes twice would otherwise add its cost to the job twice.
   const recorded = await transaction
@@ -94,7 +97,7 @@ export async function recordLost(
       status: 'discarded',
       errorClass: sql`coalesce(${end.errorClass ?? null}, ${jobAttempts.errorClass})`,
       endedAt: end.at,
-      ...usageColumns(end.usage),
+      ...spent,
     })
     .where(
       and(
