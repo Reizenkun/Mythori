@@ -143,20 +143,34 @@ async function waitForChildren(file: string, parent: ChildProcess): Promise<void
 }
 
 /**
- * The children of a round's root still in the table: started by it, at or after the round's
- * start. Each says when it was created, against the round's start and the root's seen exit.
+ * The children of a round's root in a table: started by it during its life, from the round's
+ * start to the moment its exit was seen, the rule the kill itself uses. A process created later
+ * with the root's id as parent was started by another process that got the dead root's id.
+ */
+function survivorsIn(rows: readonly ProcessRow[], round: KillRound): ProcessRow[] {
+  const survivors: ProcessRow[] = [];
+  for (const row of rows) {
+    const isOfRootsLife = row.createdMs >= round.startedAtMs && row.createdMs <= round.goneAtMs;
+    if (row.parent === round.rootId && isOfRootsLife) {
+      survivors.push(row);
+    }
+  }
+  return survivors;
+}
+
+/**
+ * The children of a round's root still in the table. Each says when it was created, against the
+ * round's start and the root's seen exit.
  */
 async function survivorsOnWindows(round: KillRound): Promise<string[]> {
   const rows = await readProcessTable(KILL_DEADLINE_MS);
   const survivors: string[] = [];
-  for (const row of rows) {
-    if (row.parent === round.rootId && row.createdMs >= round.startedAtMs) {
-      const afterStartMs = row.createdMs - round.startedAtMs;
-      const afterExitMs = row.createdMs - round.goneAtMs;
-      survivors.push(
-        `${row.id}, created ${afterStartMs} ms after the round's start and ${afterExitMs} ms after the root's exit was seen`,
-      );
-    }
+  for (const row of survivorsIn(rows, round)) {
+    const afterStartMs = row.createdMs - round.startedAtMs;
+    const afterExitMs = row.createdMs - round.goneAtMs;
+    survivors.push(
+      `${row.id}, created ${afterStartMs} ms after the round's start and ${afterExitMs} ms after the root's exit was seen`,
+    );
   }
   return survivors;
 }
@@ -276,6 +290,26 @@ function grandchild(createdAfterRootMs: number): ProcessRow {
 }
 
 const AFTER_GONE_MS = ROOT_GONE_MS - ROOT_CREATED_MS;
+
+describe('survivorsIn, the count of what a kill left', () => {
+  test('counts only children the root started during its own life', () => {
+    const round: KillRound = {
+      rootId: ROOT,
+      startedAtMs: ROOT_CREATED_MS,
+      goneAtMs: ROOT_GONE_MS,
+      file: '',
+      mark: '',
+    };
+    const rows: ProcessRow[] = [
+      { id: 200, parent: ROOT, createdMs: ROOT_CREATED_MS + 10 },
+      // Another process given the root's id after the root's exit, and a child it started.
+      { id: 300, parent: ROOT, createdMs: ROOT_GONE_MS + 1 },
+      { id: 400, parent: ROOT, createdMs: ROOT_CREATED_MS - 1 },
+      { id: 500, parent: CHILD, createdMs: ROOT_CREATED_MS + 10 },
+    ];
+    expect(survivorsIn(rows, round).map((row) => row.id)).toEqual([200]);
+  });
+});
 
 describe('descendantsIn', () => {
   test.each<[string, ProcessRow[], number[]]>([
