@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
 import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import { jobAttempts, jobs } from '../../database/index.ts';
 import type { Claimed, JobFilter, Querier, QueueStore } from '../types/queue.ts';
@@ -20,13 +21,13 @@ export function matching(filter: JobFilter): SQL | undefined {
 }
 
 /**
- * A job waiting, or running with a lease that has run out: its worker died. The status is
- * named in a list first so that the condition implies the predicate of the claim's partial
- * index, and the index can serve it.
+ * A job waiting, or running with a lease that has run out: its worker died. The status is first
+ * limited to the active ones, the list the claim index's predicate is built from, so that the
+ * condition implies the predicate and the index can serve it.
  */
 function claimable(now: Date): SQL | undefined {
   return and(
-    inArray(jobs.status, ['queued', 'running']),
+    inArray(jobs.status, activeJobStatus.options),
     or(eq(jobs.status, 'queued'), lt(jobs.leaseUntil, now)),
   );
 }
