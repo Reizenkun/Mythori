@@ -1,10 +1,20 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
 import { createQueue } from '../store/queue.ts';
-import type { AttemptUsage, FailOptions, JobFilter, JobWrite, Queue } from '../types/queue.ts';
+import { StaleBasisError } from '../tools/stale-basis.ts';
+import type {
+  AttemptUsage,
+  Claimed,
+  FailOptions,
+  JobBasis,
+  JobFilter,
+  JobWrite,
+  Queue,
+} from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 import {
   attemptOf,
@@ -20,11 +30,28 @@ const START_MS = 1_000_000;
 // How long an attempt works on its job before it completes it.
 const WORK_MS = 500;
 const EVERY_JOB: JobFilter = {};
+const EVERY_USAGE_FIELD: Required<AttemptUsage> = {
+  serviceId: randomUUIDv7(),
+  modelId: 'model-a',
+  inputTokens: 1200,
+  cachedInputTokens: 300,
+  outputTokens: 450,
+  costUsd: 0.125,
+  calls: 3,
+  unreadable: 1,
+  repaired: 2,
+};
+// The versions a job is made from, before and after a change to one of them.
+const FIRST_BASIS: JobBasis = { card: '1' };
+const CHANGED_BASIS: JobBasis = { card: '2' };
+const STALE_REASON = 'card 1 is now 2';
 
 let database: QueueDatabase;
 let db: Database;
 let clock: number;
 let queue: Queue;
+// The versions as they stand now: a completing write compares its job's basis with them.
+let currentBasis: JobBasis;
 
 beforeAll(async () => {
   database = await openQueueDatabase();
@@ -37,6 +64,7 @@ beforeEach(async () => {
   await emptyQueue(db);
   clock = START_MS;
   queue = createQueue(db, () => clock);
+  currentBasis = FIRST_BASIS;
 });
 
 const noWrite: JobWrite = async () => {};
@@ -56,6 +84,19 @@ const failingWrite: JobWrite = async (transaction) => {
   await insertOtherJob(transaction);
   throw new Error('disk full');
 };
+
+/**
+ * The completing write of the claimed job: it writes, and then finds the job's basis out of date
+ * when it is not the current versions.
+ */
+function basisCheckedWrite(claimed: Claimed): JobWrite {
+  return async (transaction) => {
+    await insertOtherJob(transaction);
+    if (!isDeepStrictEqual(claimed.job.basis, currentBasis)) {
+      throw new StaleBasisError(STALE_REASON);
+    }
+  };
+}
 
 test('a write that throws rolls the job back', async () => {
   await queue.enqueue(database.job('translate', 's'));
@@ -84,24 +125,13 @@ test('every field of the usage lands on the attempt, and its cost on the job', a
   const id = await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
   clock += WORK_MS;
-  const usage: Required<AttemptUsage> = {
-    serviceId: randomUUIDv7(),
-    modelId: 'model-a',
-    inputTokens: 1200,
-    cachedInputTokens: 300,
-    outputTokens: 450,
-    costUsd: 0.125,
-    calls: 3,
-    unreadable: 1,
-    repaired: 2,
-  };
-  expect(await queue.complete(claimed, noWrite, usage)).toBe('done');
+  expect(await queue.complete(claimed, noWrite, EVERY_USAGE_FIELD)).toBe('done');
   expect(await attemptOf(db, claimed.attemptId)).toMatchObject({
     status: 'ok',
     endedAt: new Date(clock),
-    ...usage,
+    ...EVERY_USAGE_FIELD,
   });
-  expect((await jobRow(db, id)).costUsd).toBe(usage.costUsd);
+  expect((await jobRow(db, id)).costUsd).toBe(EVERY_USAGE_FIELD.costUsd);
 });
 
 test('an attempt whose lease ran out, with no other claimer, still completes', async () => {
@@ -231,4 +261,117 @@ test('each failed attempt keeps what it spent, and the job sums it', async () =>
     });
   }
   expect(await jobRow(db, id)).toMatchObject({ status: 'failed', attempts: 3, costUsd: 0.875 });
+});
+
+test('a job whose basis changed while it waited closes as superseded, its write undone', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
+  currentBasis = CHANGED_BASIS;
+  const claimed = await claimOne(queue);
+  clock += WORK_MS;
+  expect(await queue.complete(claimed, basisCheckedWrite(claimed))).toBe('stale');
+  expect(await db.$count(jobs)).toBe(1);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'superseded',
+    closedReason: STALE_REASON,
+    errorClass: null,
+    leaseUntil: null,
+    finishedAt: new Date(clock),
+  });
+  expect((await queue.counts(EVERY_JOB)).superseded).toBe(1);
+});
+
+test('a job whose basis did not change is done, with its write', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
+  const claimed = await claimOne(queue);
+  expect(await queue.complete(claimed, basisCheckedWrite(claimed))).toBe('done');
+  expect(await db.$count(jobs)).toBe(2);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'done', closedReason: null });
+});
+
+test('an attempt whose job went stale keeps what it spent', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
+  currentBasis = CHANGED_BASIS;
+  const claimed = await claimOne(queue);
+  clock += WORK_MS;
+  const write = basisCheckedWrite(claimed);
+  expect(await queue.complete(claimed, write, EVERY_USAGE_FIELD)).toBe('stale');
+  expect(await attemptOf(db, claimed.attemptId)).toMatchObject({
+    status: 'ok',
+    endedAt: new Date(clock),
+    ...EVERY_USAGE_FIELD,
+  });
+  expect((await jobRow(db, id)).costUsd).toBe(EVERY_USAGE_FIELD.costUsd);
+});
+
+test('a later word of an attempt whose job went stale changes nothing', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
+  currentBasis = CHANGED_BASIS;
+  const claimed = await claimOne(queue);
+  const write = basisCheckedWrite(claimed);
+  expect(await queue.complete(claimed, write, { costUsd: 0.5 })).toBe('stale');
+  const lateFailure = { retry: true, usage: { costUsd: 0.5 } };
+  expect(await queue.fail(claimed, 'aborted', lateFailure)).toBe(false);
+  expect((await attemptOf(db, claimed.attemptId)).status).toBe('ok');
+  expect((await jobRow(db, id)).costUsd).toBe(0.5);
+});
+
+test('a job asked to run again whose basis went stale is queued again from the new basis', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
+  const first = await claimOne(queue);
+  currentBasis = CHANGED_BASIS;
+  await queue.requeue(database.job('translate', 's', { basis: CHANGED_BASIS }));
+  expect(await queue.complete(first, basisCheckedWrite(first))).toBe('stale');
+  expect(await db.$count(jobs)).toBe(1);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'queued',
+    basis: CHANGED_BASIS,
+    closedReason: null,
+    attempts: 0,
+  });
+  const second = await claimOne(queue);
+  expect(await queue.complete(second, basisCheckedWrite(second))).toBe('done');
+});
+
+test('a job closed as stale no longer stands for its key', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
+  currentBasis = CHANGED_BASIS;
+  const claimed = await claimOne(queue);
+  expect(await queue.complete(claimed, basisCheckedWrite(claimed))).toBe('stale');
+  const next = await queue.enqueue(database.job('translate', 's', { basis: CHANGED_BASIS }));
+  expect(next).not.toBe(id);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'superseded', closedReason: STALE_REASON });
+});
+
+test('a write that finds its basis stale after PostgreSQL refused one of its statements', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const write: JobWrite = async (transaction) => {
+    await insertOtherJob(transaction);
+    // The unique index refuses a second job of the same key, and the write reads that refusal as
+    // its basis gone out of date.
+    await insertOtherJob(transaction).catch(() => {
+      throw new StaleBasisError(STALE_REASON);
+    });
+  };
+  expect(await queue.complete(claimed, write)).toBe('stale');
+  expect(await db.$count(jobs)).toBe(1);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'superseded', closedReason: STALE_REASON });
+});
+
+test('a stale basis with a blank reason is refused', () => {
+  expect(() => new StaleBasisError('  ')).toThrow(TypeError);
+});
+
+test('a stale basis found by a checkpoint or a give-up write is an ordinary error', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const stale = new StaleBasisError(STALE_REASON);
+  const staleWrite: JobWrite = async () => {
+    throw stale;
+  };
+  await expect(queue.checkpoint(claimed, { read: 300 }, staleWrite)).rejects.toBe(stale);
+  const failure = { retry: false, onGiveUp: staleWrite };
+  await expect(queue.fail(claimed, 'internal', failure)).rejects.toBe(stale);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'running', checkpoint: null });
+  expect((await attemptOf(db, claimed.attemptId)).status).toBe('running');
 });

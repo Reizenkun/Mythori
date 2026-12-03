@@ -119,9 +119,15 @@ export interface Queue {
   /**
    * Ends the job as done, with the caller's write in the same transaction, while the attempt owns
    * it; a job asked to run again while it ran is queued again. 'lost' when the attempt no longer
-   * owns the job: the write is not made, and only what the attempt spent is kept.
+   * owns the job: the write is not made, and only what the attempt spent is kept. 'stale' when
+   * the write threw StaleBasisError: nothing the write wrote stays, the job is closed as
+   * superseded with the error's reason, and what the attempt spent is kept.
    */
-  complete(claimed: Claimed, write: JobWrite, usage?: AttemptUsage): Promise<'done' | 'lost'>;
+  complete(
+    claimed: Claimed,
+    write: JobWrite,
+    usage?: AttemptUsage,
+  ): Promise<'done' | 'lost' | 'stale'>;
   /**
    * Ends the attempt with the error, while it owns the job: the job waits for another attempt
    * when the options allow a retry, and is closed as failed otherwise, with their give-up write

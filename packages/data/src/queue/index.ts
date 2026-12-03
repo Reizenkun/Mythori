@@ -1,4 +1,5 @@
 export { createQueue } from './store/queue.ts';
+export { StaleBasisError } from './tools/stale-basis.ts';
 export type {
   AttemptUsage,
   Claimed,
