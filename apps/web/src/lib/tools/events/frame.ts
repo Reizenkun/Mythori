@@ -9,9 +9,10 @@ const RESET_EVENT = 'events.reset';
 
 /**
  * Reads one frame of the event stream. A ping is not read further; a reset and an event are read
- * by the shared schemas, an event's payload by its type's own. A type the page does not know is
- * unknown with its id, so a stored one still moves the position. Anything that fails to read is
- * unreadable.
+ * by the shared schemas, an event's payload by its type's own. An envelope that reads, with a type
+ * the page does not know or a payload its type's schema refuses, is unread with its id, so a
+ * stored one still moves the position. Anything else that fails to read is unreadable: it gives no
+ * id to trust.
  */
 export function toFrame(message: EventSourceMessage): StreamFrame {
   if (message.event === PING_EVENT) {
@@ -33,14 +34,14 @@ function eventFrame(value: unknown): StreamFrame {
   if (!envelope.success) {
     return { kind: 'unreadable' };
   }
-  const { type } = envelope.data;
+  const { type, id } = envelope.data;
   if (!isEventType(type)) {
-    return { kind: 'unknown', id: envelope.data.id };
+    return { kind: 'unread', id };
   }
   const schema: z.ZodType = eventKinds[type].payload;
   const payload = schema.safeParse(envelope.data.payload);
   if (!payload.success) {
-    return { kind: 'unreadable' };
+    return { kind: 'unread', id };
   }
   // The payload was read by the schema of this very type, which TypeScript cannot follow.
   const event = { ...envelope.data, type, payload: payload.data } as ServerEvent;

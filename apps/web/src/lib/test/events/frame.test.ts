@@ -78,25 +78,31 @@ describe('toFrame', () => {
     },
   );
 
-  test('a known type with a payload that does not fit is unreadable', () => {
-    const envelope = envelopeOf('job.split', 11, { id: 7, halves: [8] });
+  test('a stored event whose payload its schema refuses is unread, with its id', () => {
+    const envelope = envelopeOf('job.failed', 5, { ...JOB, isFinal: false });
 
-    expect(toFrame(eventMessage(envelope, 'job.split'))).toEqual({ kind: 'unreadable' });
+    expect(toFrame(eventMessage(envelope, 'job.failed'))).toEqual({ kind: 'unread', id: 5 });
+  });
+
+  test('a fleeting event whose payload its schema refuses is unread, with no id', () => {
+    const envelope = envelopeOf('job.started', null, { id: 7, kind: 'translate' });
+
+    expect(toFrame(eventMessage(envelope, 'job.started'))).toEqual({ kind: 'unread', id: null });
   });
 
   test.each([
     { name: 'a stored event', id: 12 },
     { name: 'a fleeting event', id: null },
-  ])('$name of a type it does not know is unknown, with its id', ({ id }) => {
+  ])('$name of a type it does not know is unread, with its id', ({ id }) => {
     const envelope = envelopeOf('job.renamed', id, { id: 7 });
 
-    expect(toFrame(eventMessage(envelope, 'job.renamed'))).toEqual({ kind: 'unknown', id });
+    expect(toFrame(eventMessage(envelope, 'job.renamed'))).toEqual({ kind: 'unread', id });
   });
 
-  test('the type constructor is unknown, not a key of every object', () => {
+  test('the type constructor is unread, not a key of every object', () => {
     const envelope = envelopeOf('constructor', 13, {});
 
-    expect(toFrame(eventMessage(envelope, 'constructor'))).toEqual({ kind: 'unknown', id: 13 });
+    expect(toFrame(eventMessage(envelope, 'constructor'))).toEqual({ kind: 'unread', id: 13 });
   });
 
   test('event data that is not JSON is unreadable', () => {

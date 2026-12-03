@@ -12,12 +12,16 @@ export type ServerEvent = {
   };
 }[EventType];
 
-/** One frame of the stream as the page reads it; an unknown type keeps only its id. */
+/**
+ * One frame of the stream as the page reads it. Unread: the envelope reads, but its type is not
+ * known here or its type's schema refuses the payload; it keeps only its id. Unreadable: nothing
+ * in it can be trusted, not even an id.
+ */
 export type StreamFrame =
   | { kind: 'ping' }
   | { kind: 'reset'; reason: EventsResetReason }
   | { kind: 'event'; event: ServerEvent }
-  | { kind: 'unknown'; id: number | null }
+  | { kind: 'unread'; id: number | null }
   | { kind: 'unreadable' };
 
 /** Why one connection of the stream ended. */
@@ -42,8 +46,11 @@ export interface StreamRequest {
   onFrame: (frame: Exclude<StreamFrame, { kind: 'unreadable' }>) => StreamBreak | null;
 }
 
-/** Why the page should read its snapshot again: a new connection, or the reason of a reset. */
-export type ResyncReason = 'connected' | EventsResetReason;
+/**
+ * Why the page should read its snapshot again: a new connection, the reason of a reset, or an
+ * event it could not read.
+ */
+export type ResyncReason = 'connected' | 'event_unread' | EventsResetReason;
 
 /**
  * The stream as the page shows it: `attempt` counts the breaks since a connection last stayed live
@@ -58,6 +65,11 @@ export type StreamState =
 /** What the page does with the stream: its events, its resyncs and its state. */
 export interface EventsHandlers {
   onEvent: (event: ServerEvent) => void;
+  /**
+   * Called for every reason, and may be called again while the page's earlier read is still on
+   * its way: a connection followed by a reset, or a run of unread events. The page keeps only the
+   * answer of its newest read.
+   */
   onResync: (reason: ResyncReason) => void;
   onState: (state: StreamState) => void;
 }

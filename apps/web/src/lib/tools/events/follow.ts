@@ -103,16 +103,17 @@ function frameTaker(following: Following, onLive: () => void) {
   };
 }
 
-// A stored event moves the position before the page sees it; a type the page does not know moves
-// it too, and is not delivered.
+// A stored event moves the position before the page sees it. An event the page cannot read moves
+// it too, so the stream goes on past it, and is not delivered: the page reads its snapshot again.
 function take(following: Following, frame: ReadFrame): void {
   if (frame.kind === 'reset') {
     following.position = null;
     following.handlers.onResync(frame.reason);
     return;
   }
-  if (frame.kind === 'unknown') {
+  if (frame.kind === 'unread') {
     moveTo(following, frame.id);
+    following.handlers.onResync('event_unread');
   }
   if (frame.kind === 'event') {
     moveTo(following, frame.event.id);

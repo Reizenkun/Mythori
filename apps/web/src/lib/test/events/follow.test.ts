@@ -8,7 +8,11 @@ const CREATED_AT = 1796185571949;
 const PING = `event: ping\ndata: ${CREATED_AT}\n\n`;
 const STORED = `id: 4\nevent: job.split\ndata: {"id":4,"channel":"work","type":"job.split","payload":{"id":7,"halves":[8,9]},"createdAt":${CREATED_AT}}\n\n`;
 const FLEETING = `event: job.started\ndata: {"id":null,"channel":"work","type":"job.started","payload":{"id":7,"kind":"translate","scope":"scene"},"createdAt":${CREATED_AT}}\n\n`;
+const STORED_6 = `id: 6\nevent: job.split\ndata: {"id":6,"channel":"work","type":"job.split","payload":{"id":8,"halves":[10,11]},"createdAt":${CREATED_AT}}\n\n`;
 const UNKNOWN_STORED = `id: 9\nevent: job.renamed\ndata: {"id":9,"channel":"work","type":"job.renamed","payload":{"id":7},"createdAt":${CREATED_AT}}\n\n`;
+const UNKNOWN_FLEETING = `event: job.renamed\ndata: {"id":null,"channel":"work","type":"job.renamed","payload":{"id":7},"createdAt":${CREATED_AT}}\n\n`;
+// A stored job.failed without its code: the type is known, its schema refuses the payload.
+const FAILED_WITHOUT_CODE = `id: 5\nevent: job.failed\ndata: {"id":5,"channel":"work","type":"job.failed","payload":{"id":7,"kind":"translate","scope":"scene","isFinal":false},"createdAt":${CREATED_AT}}\n\n`;
 const RESET = 'event: events.reset\ndata: {"reason":"expired"}\n\n';
 
 type FetchAnswer = Parameters<typeof stubFetch>[0];
@@ -208,17 +212,6 @@ describe('the position', () => {
     expect(lastEventIds(calls)).toEqual([null, '4']);
   });
 
-  test('a stored event of a type the page does not know moves it, and is not delivered', async () => {
-    const calls = connections(sent(STORED, UNKNOWN_STORED), stalled);
-    const { log } = startFollowing();
-    await settle();
-
-    await retry();
-
-    expect(log.filter((entry) => entry.startsWith('event'))).toEqual(['event job.split 4']);
-    expect(lastEventIds(calls)).toEqual([null, '9']);
-  });
-
   test('a reset drops it, and the next connection has none until snapshotAt', async () => {
     const calls = connections(sent(STORED, RESET), sent(), stalled);
     const { follower, log } = startFollowing();
@@ -247,6 +240,85 @@ describe('the position', () => {
     await retry();
 
     expect(lastEventIds(calls)).toEqual([null, '4']);
+  });
+});
+
+describe('an event the page cannot read', () => {
+  test('a stored one of a type the page does not know moves the position, asks for a resync, and is not delivered', async () => {
+    const calls = connections(sent(STORED, UNKNOWN_STORED), stalled);
+    const { log } = startFollowing();
+    await settle();
+
+    await retry();
+
+    expect(log.slice(0, 6)).toEqual([
+      'connecting',
+      'live',
+      'resync connected',
+      'event job.split 4',
+      'resync event_unread',
+      'waiting ended 1',
+    ]);
+    expect(lastEventIds(calls)).toEqual([null, '9']);
+  });
+
+  test('a fleeting one of a type the page does not know asks for a resync', async () => {
+    const calls = connections(sent(STORED, UNKNOWN_FLEETING), stalled);
+    const { log } = startFollowing();
+    await settle();
+
+    await retry();
+
+    expect(log.slice(3, 5)).toEqual(['event job.split 4', 'resync event_unread']);
+    expect(lastEventIds(calls)).toEqual([null, '4']);
+  });
+
+  test('a payload its schema refuses is passed, and the connection goes on', async () => {
+    const live = written();
+    const calls = connections(live.answer, stalled);
+    const { log } = startFollowing();
+    await settle();
+
+    live.body().send(`${PING}${STORED}${FAILED_WITHOUT_CODE}${STORED_6}`);
+    await settle();
+
+    expect(calls).toHaveLength(1);
+    expect(log).toEqual([
+      'connecting',
+      'live',
+      'resync connected',
+      'event job.split 4',
+      'resync event_unread',
+      'event job.split 6',
+    ]);
+
+    live.body().end();
+    await settle();
+    await retry();
+    expect(lastEventIds(calls)).toEqual([null, '6']);
+  });
+
+  test('a throw of onResync for it is a handler break, past the event', async () => {
+    const calls = connections(sent(UNKNOWN_STORED), stalled);
+    const { log } = startFollowing({
+      onResync: (reason) => {
+        if (reason === 'event_unread') {
+          throw new Error('the snapshot failed');
+        }
+      },
+    });
+    await settle();
+
+    await retry();
+
+    expect(log).toEqual([
+      'connecting',
+      'live',
+      'resync connected',
+      'resync event_unread',
+      'waiting handler 1',
+    ]);
+    expect(lastEventIds(calls)).toEqual([null, '9']);
   });
 });
 
