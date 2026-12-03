@@ -14,6 +14,9 @@ type StoredInfo = Omit<ModelInfo, 'id'>;
  * The model chosen for the field, ready to call; null while the field has none. One statement
  * reads the choice, its service and the list's entry for the model, so all three are of one
  * moment. Throws KeyUnreadableError when the service's key cannot be read.
+ *
+ * A caller keeps the model for its run of calls: a tier or an effort the service refused is
+ * remembered on the model, and a new model asks it again.
  */
 export async function resolveModel(
   db: Database,
