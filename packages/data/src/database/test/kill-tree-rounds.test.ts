@@ -22,6 +22,10 @@ import {
 // Six digits, put into a child's command line, so its survival is told by who started it.
 const MARK_FROM = 100_000;
 const MARK_TO = 1_000_000;
+// How long a root a test kills itself may take until Node has seen its exit, looked at every
+// 10 ms: as long as the cleanup gives a root, for a loaded machine.
+const ROOT_END_LIMIT_MS = 10_000;
+const ROOT_END_POLL_MS = 10;
 
 /** How many of the next readings of the process table fail, and whether each taskkill never ends. */
 const standIn = vi.hoisted(() => ({ readsToFail: 0, isTaskkillNeverEnding: false }));
@@ -94,18 +98,23 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
     const file = join(folder, 'children');
     const mark = String(randomInt(MARK_FROM, MARK_TO));
     const started = startChildren(file, mark);
-    await waitForChildren(file, started.child);
-    const rootId = rootOf(started.child, started.startedAtMs).processId;
-    await endRounds([started]);
-    expect(hasEnded(started.child), 'the root has ended').toBe(true);
-    const survivors = await survivorsOf({
-      rootId,
-      startedAtMs: started.startedAtMs,
-      goneAtMs: started.goneAtMs ?? Date.now(),
-      file,
-      mark,
-    });
-    expect(survivors).toEqual([]);
+    await withCleanup(
+      async () => {
+        await waitForChildren(file, started.child);
+        const rootId = rootOf(started.child, started.startedAtMs).processId;
+        await endRounds([started]);
+        expect(hasEnded(started.child), 'the root has ended').toBe(true);
+        const survivors = await survivorsOf({
+          rootId,
+          startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
+          file,
+          mark,
+        });
+        expect(survivors).toEqual([]);
+      },
+      () => endRounds([started]),
+    );
   });
 
   test('the cleanup sweeps the rounds whose roots ended when another root does not end', async () => {
@@ -125,6 +134,12 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
       async () => {
         await waitForChildren(file, started.child);
         const rootId = rootOf(started.child, started.startedAtMs).processId;
+        // The real root is seen ended before the call, so its 200 ms concern only the stuck one.
+        started.child.kill('SIGKILL');
+        await vi.waitFor(
+          () => expect(hasEnded(started.child), 'the real root has ended').toBe(true),
+          { timeout: ROOT_END_LIMIT_MS, interval: ROOT_END_POLL_MS },
+        );
         await expect(endRounds([stuck, started], undefined, 200)).rejects.toThrow(
           'did not end within 200 ms',
         );
