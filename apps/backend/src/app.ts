@@ -1,12 +1,16 @@
 import { node } from '@elysiajs/node';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
 import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
-import { type JournalWrite, unexpectedErrorAnswer } from '@mythori/data/unexpected-error/index.ts';
+import {
+  type JournalWrite,
+  unexpectedErrorAnswer,
+  unexpectedErrorResponse,
+} from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
 import { writeJournal } from './journal.ts';
 import { judgeRequest } from './local-guard.ts';
-import type { LocalAddress, RequestFacts } from './types/launch.ts';
+import type { EscapedErrorAnswer, LocalAddress, RequestFacts } from './types/launch.ts';
 
 // How long the window may reuse a preflight's answer; 7200 is the most Chromium keeps.
 const PREFLIGHT_MAX_AGE_SECONDS = 7200;
@@ -38,6 +42,21 @@ export function buildApp(local: LocalAddress, journal: JournalWrite = writeJourn
     })
     .get('/api/health', () => ({ status: 'ok' }))
     .use(machineLinkRoutes());
+}
+
+/** The answer to an error that escaped the app, with the window's CORS headers. */
+export function escapedErrorAnswer(
+  local: LocalAddress,
+  journal: JournalWrite = writeJournal,
+): EscapedErrorAnswer {
+  return (request, error) => {
+    const answer = unexpectedErrorResponse(journal, request, error);
+    const cors = corsHeaders(request.headers.get('origin'), local);
+    for (const [name, value] of Object.entries(cors)) {
+      answer.headers.set(name, value);
+    }
+    return answer;
+  };
 }
 
 function factsOf(request: Request): RequestFacts {

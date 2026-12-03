@@ -1,0 +1,99 @@
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { status } from 'elysia';
+import { describe, expect, test } from 'vitest';
+import { unexpectedErrorResponse } from '../routes.ts';
+import { answerOf, expectUnexpectedAnswer, fail, journal, MARKER } from './route-tools.ts';
+
+const HEADER = /^backend: unexpected error at \S+ on GET \/boom\n/;
+
+const UNREADABLE_LINE = "  (the error's text could not be read)\n";
+
+function requestTo(path: string, init: RequestInit = {}): Request {
+  return new Request(`http://localhost${path}`, init);
+}
+
+describe('unexpectedErrorResponse', () => {
+  test('an Error is answered with the code only, and journaled once with its method, path and text', async () => {
+    const { records, write } = journal();
+    const request = requestTo('/api/services', { method: 'POST' });
+    expectUnexpectedAnswer(
+      await answerOf(unexpectedErrorResponse(write, request, new Error(MARKER))),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatch(/^backend: unexpected error at \S+ on POST \/api\/services\n/);
+    expect(records[0]).toContain(MARKER);
+  });
+
+  test('the query string stays out of the record', async () => {
+    const { records, write } = journal();
+    const request = requestTo('/boom?token=SECRET');
+    expectUnexpectedAnswer(
+      await answerOf(unexpectedErrorResponse(write, request, new Error('boom'))),
+    );
+    expect(records[0]).toContain(' on GET /boom\n');
+    expect(records[0]).not.toContain('SECRET');
+  });
+
+  // The route form that hands the listener a raw null: an iterator a plain function returns,
+  // which throws null before its first chunk. Elysia turns a null thrown anywhere else into a
+  // TypeError of its own.
+  test('a thrown null is journaled as its kind', async () => {
+    const { records, write } = journal();
+    expectUnexpectedAnswer(
+      await answerOf(unexpectedErrorResponse(write, requestTo('/boom'), null)),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatch(HEADER);
+    expect(records[0]).toContain('\n  a thrown null\n');
+  });
+
+  test('a thrown status of Elysia is still answered with 500', async () => {
+    const { records, write } = journal();
+    const error = status(418, 'teapot');
+    expectUnexpectedAnswer(
+      await answerOf(unexpectedErrorResponse(write, requestTo('/boom'), error)),
+    );
+    expect(records).toHaveLength(1);
+  });
+
+  test('a failed query is answered without its SQL, and journaled without its parameters', async () => {
+    const query = 'select key from services where id = $1';
+    const { records, write } = journal();
+    const error = new DrizzleQueryError(query, [MARKER]);
+    const answer = await answerOf(unexpectedErrorResponse(write, requestTo('/boom'), error));
+    expectUnexpectedAnswer(answer);
+    expect(answer.text).not.toContain(query);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain(query);
+    expect(records[0]).not.toContain(MARKER);
+  });
+
+  test('a request whose address cannot be read is still answered, and journaled without a path', async () => {
+    const { records, write } = journal();
+    const request = requestTo('/boom');
+    Object.defineProperty(request, 'url', { value: 'not an address' });
+    expectUnexpectedAnswer(
+      await answerOf(unexpectedErrorResponse(write, request, new Error(MARKER))),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatch(/^backend: unexpected error at \S+ on GET \(address not read\)\n/);
+  });
+
+  test('a journal that cannot be written still lets the answer go', async () => {
+    const write = () => fail('the journal is gone');
+    const answer = unexpectedErrorResponse(write, requestTo('/boom'), new Error(MARKER));
+    expectUnexpectedAnswer(await answerOf(answer));
+  });
+
+  test('an error whose message cannot be read gets the answer and the fixed record', async () => {
+    const { records, write } = journal();
+    const error = new Error();
+    Object.defineProperty(error, 'message', { get: () => fail('unreadable') });
+    expectUnexpectedAnswer(
+      await answerOf(unexpectedErrorResponse(write, requestTo('/boom'), error)),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatch(HEADER);
+    expect(records[0]?.endsWith(UNREADABLE_LINE)).toBe(true);
+  });
+});

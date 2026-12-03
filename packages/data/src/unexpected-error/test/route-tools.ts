@@ -27,11 +27,14 @@ export function fail(text: string): never {
   throw new Error(text);
 }
 
+export async function answerOf(response: Response): Promise<Answer> {
+  const text = await response.text();
+  const contentType = response.headers.get('content-type');
+  return { status: response.status, contentType, headers: response.headers, text };
+}
+
 export async function send(app: AnyElysia, path: string, init: RequestInit = {}): Promise<Answer> {
-  const answer = await app.handle(new Request(`http://localhost${path}`, init));
-  const text = await answer.text();
-  const contentType = answer.headers.get('content-type');
-  return { status: answer.status, contentType, headers: answer.headers, text };
+  return answerOf(await app.handle(new Request(`http://localhost${path}`, init)));
 }
 
 export function expectUnexpectedAnswer(answer: Answer): void {
