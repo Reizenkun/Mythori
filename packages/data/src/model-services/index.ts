@@ -1,5 +1,6 @@
 export { modelServicesRoutes } from './routes.ts';
 export { removeService } from './store/services.ts';
+export { providerConfigOf } from './tools/provider-config.ts';
 export type {
   ChangeOutcome,
   CheckOutcome,
