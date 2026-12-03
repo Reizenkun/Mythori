@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::failure::{FailureCode, LaunchFailure};
 use crate::job::KillOnCloseJob;
 use crate::journal::Journal;
+use crate::master_key::MasterKey;
 use crate::output::{PortReport, follow_output};
 use crate::program::BackendProgram;
 use crate::token::launch_token;
@@ -44,6 +45,7 @@ pub struct LaunchPlan<'a> {
     pub job: &'a KillOnCloseJob,
     pub journal: &'a Journal,
     pub window_origin: &'a str,
+    pub master_key: &'a MasterKey,
     pub port_deadline: Duration,
 }
 
@@ -99,8 +101,8 @@ fn spawn(program: &BackendProgram, stderr: Stdio) -> io::Result<Child> {
         .spawn()
 }
 
-// The token goes out only once the job holds the backend, so a backend that knows it always dies
-// with the shell.
+// The token and the master key go out only once the job holds the backend, so a backend that
+// knows them always dies with the shell.
 fn start(plan: &LaunchPlan<'_>, child: &mut Child, token: &str) -> Result<(u16, ChildStdin), Halt> {
     if let Err(error) = plan.job.hold(child.as_handle()) {
         // The job refuses a backend that has already exited; then its exit code tells why, and
@@ -118,7 +120,7 @@ fn start(plan: &LaunchPlan<'_>, child: &mut Child, token: &str) -> Result<(u16, 
     };
     // A line that cannot be written means the backend is gone; its exit code tells more than the
     // write's error.
-    if write_launch_line(&mut stdin, token, plan.window_origin).is_err() {
+    if write_launch_line(&mut stdin, token, plan).is_err() {
         return Err(Halt::Exited);
     }
     let journal = plan.journal.writer().map_err(|error| {
@@ -150,8 +152,12 @@ fn start(plan: &LaunchPlan<'_>, child: &mut Child, token: &str) -> Result<(u16, 
     Ok((port, stdin))
 }
 
-fn write_launch_line(stdin: &mut ChildStdin, token: &str, window_origin: &str) -> io::Result<()> {
-    let line = serde_json::json!({ "token": token, "windowOrigin": window_origin });
+fn write_launch_line(stdin: &mut ChildStdin, token: &str, plan: &LaunchPlan<'_>) -> io::Result<()> {
+    let line = serde_json::json!({
+        "token": token,
+        "windowOrigin": plan.window_origin,
+        "masterKey": plan.master_key.to_text(),
+    });
     stdin.write_all(format!("{line}\n").as_bytes())?;
     stdin.flush()
 }
@@ -194,6 +200,7 @@ mod tests {
 
     use super::*;
     use crate::journal::JOURNAL_FILE;
+    use crate::master_key::load_or_create;
     use crate::program::development_program;
     use crate::test_folder::TestFolder;
     use crate::test_http::health_status;
@@ -217,6 +224,7 @@ mod tests {
         program: &BackendProgram,
         job: &KillOnCloseJob,
         journal: &Journal,
+        master_key: &MasterKey,
         port_deadline: Duration,
     ) -> Result<RunningBackend, LaunchFailure> {
         launch(&LaunchPlan {
@@ -224,6 +232,7 @@ mod tests {
             job,
             journal,
             window_origin: WINDOW_ORIGIN,
+            master_key,
             port_deadline,
         })
     }
@@ -256,14 +265,25 @@ mod tests {
         Journal::open(folder.path()).expect("the journal could not be opened")
     }
 
+    fn load_master_key(folder: &TestFolder) -> MasterKey {
+        load_or_create(folder.path()).expect("no master key")
+    }
+
     #[test]
     fn the_real_entry_answers_only_with_its_token() {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
 
-        let mut backend = launch_with(&development_program(), &job, &journal, PORT_DEADLINE)
-            .expect("the backend did not start");
+        let mut backend = launch_with(
+            &development_program(),
+            &job,
+            &journal,
+            &master_key,
+            PORT_DEADLINE,
+        )
+        .expect("the backend did not start");
 
         let port = backend.address.port;
         let token = backend.address.token.clone();
@@ -272,6 +292,9 @@ mod tests {
         let without_token = health_status(port, None).expect("no answer without the token");
         assert_eq!(without_token, UNAUTHORIZED);
         let text = journal_text(&folder);
+        // Checked before any assertion that prints the journal.
+        let holds_master_key = text.contains(&master_key.to_text());
+        assert!(!holds_master_key, "the journal holds the master key");
         assert!(
             text.contains(&format!("[shell] {LISTENS_NOTE}{port}\n")),
             "{text}"
@@ -296,11 +319,56 @@ mod tests {
         );
     }
 
+    // The stand-in tells only the names of the line's fields and whether the key has its shape,
+    // so neither the key nor the token reaches the journal through it.
+    #[test]
+    fn the_launch_line_holds_the_token_the_origin_and_the_master_key() {
+        let folder = TestFolder::new();
+        let job = new_job();
+        let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
+        let program = stand_in(
+            "const lines = require('readline').createInterface({ input: process.stdin });\
+             lines.once('line', (line) => {\
+                 const fields = JSON.parse(line);\
+                 const names = Object.keys(fields).sort().join(',');\
+                 const isHex = /^[0-9a-f]{64}$/.test(fields.masterKey);\
+                 process.stderr.write(`fields: ${names}\\n`);\
+                 process.stderr.write(`master key of 64 lower-case hex: ${isHex}\\n`);\
+                 process.stdout.write('MYTHORI_PORT=49152\\n');\
+                 setInterval(() => {}, 1000);\
+             });",
+        );
+
+        let mut backend = launch_with(&program, &job, &journal, &master_key, PORT_DEADLINE)
+            .expect("the stand-in did not start");
+
+        let text = journal_text(&folder);
+        // Checked before any assertion that prints the journal.
+        let holds_master_key = text.contains(&master_key.to_text());
+        assert!(!holds_master_key, "the journal holds the master key");
+        assert!(
+            text.contains("fields: masterKey,token,windowOrigin\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("master key of 64 lower-case hex: true\n"),
+            "{text}"
+        );
+
+        drop(job);
+        assert!(
+            ends_within(&mut backend.child, END_LIMIT),
+            "the stand-in outlived its job"
+        );
+    }
+
     #[test]
     fn stray_output_and_stderr_reach_the_journal() {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
         let program = stand_in(
             "process.stdout.write('a stray line\\n');\
              process.stderr.write('a line on stderr\\n');\
@@ -308,7 +376,7 @@ mod tests {
              setInterval(() => {}, 1000);",
         );
 
-        let mut backend = launch_with(&program, &job, &journal, PORT_DEADLINE)
+        let mut backend = launch_with(&program, &job, &journal, &master_key, PORT_DEADLINE)
             .expect("the stand-in did not start");
 
         assert_eq!(backend.address.port, STAND_IN_PORT);
@@ -328,8 +396,10 @@ mod tests {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
 
-        let failure = launch_with(&stand_in("process.exit(3)"), &job, &journal, PORT_DEADLINE)
+        let program = stand_in("process.exit(3)");
+        let failure = launch_with(&program, &job, &journal, &master_key, PORT_DEADLINE)
             .expect_err("a stand-in that exits started");
 
         assert_eq!(failure.code, FailureCode::Exited);
@@ -341,10 +411,11 @@ mod tests {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
         let started = Instant::now();
 
         let program = stand_in("setInterval(() => {}, 1000)");
-        let failure = launch_with(&program, &job, &journal, SILENCE_DEADLINE)
+        let failure = launch_with(&program, &job, &journal, &master_key, SILENCE_DEADLINE)
             .expect_err("a silent stand-in started");
 
         assert_eq!(failure.code, FailureCode::Silent);
@@ -361,10 +432,11 @@ mod tests {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
 
         let program =
             stand_in("process.stdout.write('MYTHORI_PORT=port\\n'); setInterval(() => {}, 1000);");
-        let failure = launch_with(&program, &job, &journal, PORT_DEADLINE)
+        let failure = launch_with(&program, &job, &journal, &master_key, PORT_DEADLINE)
             .expect_err("a stand-in with a bad port line started");
 
         assert_eq!(failure.code, FailureCode::PortLine);
@@ -378,6 +450,7 @@ mod tests {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
         let program = stand_in("process.exit(3)");
         let stderr = journal.stdio().expect("no stdio from the journal");
         let mut child = spawn(&program, stderr).expect("the stand-in did not start");
@@ -390,6 +463,7 @@ mod tests {
             job: &job,
             journal: &journal,
             window_origin: WINDOW_ORIGIN,
+            master_key: &master_key,
             port_deadline: PORT_DEADLINE,
         };
 
@@ -405,12 +479,13 @@ mod tests {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
+        let master_key = load_master_key(&folder);
         let missing = BackendProgram {
             program: folder.path().join("missing.exe"),
             arguments: Vec::new(),
         };
 
-        let failure = launch_with(&missing, &job, &journal, PORT_DEADLINE)
+        let failure = launch_with(&missing, &job, &journal, &master_key, PORT_DEADLINE)
             .expect_err("a missing program started");
 
         assert_eq!(failure.code, FailureCode::Start);

@@ -14,6 +14,7 @@ use mythori_launch::journal::{Journal, LOGS_FOLDER};
 use mythori_launch::launch::{
     BackendAddress, LaunchPlan, PORT_DEADLINE, RunningBackend, exit_detail, launch,
 };
+use mythori_launch::master_key::load_or_create;
 use mythori_launch::program::BackendProgram;
 use tauri::{AppHandle, Manager, Url};
 
@@ -145,7 +146,10 @@ fn run_backend(app: AppHandle) {
             return;
         }
     };
-    let launched = backend_program(&app).and_then(|program| {
+    // The key is read from its file at every launch and kept nowhere after it.
+    let master_key = service_folder(&app).and_then(|folder| load_or_create(&folder));
+    let launched = master_key.and_then(|master_key| {
+        let program = backend_program(&app)?;
         let dev_url = app.config().build.dev_url.as_ref();
         let origin = window_origin(tauri::is_dev(), dev_url);
         launch(&LaunchPlan {
@@ -153,6 +157,7 @@ fn run_backend(app: AppHandle) {
             job: &job,
             journal,
             window_origin: &origin,
+            master_key: &master_key,
             port_deadline: PORT_DEADLINE,
         })
     });
