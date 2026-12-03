@@ -153,11 +153,13 @@ npm test
 
 Run `npm ci` from the root spelled as the disk spells it: `C:\…`, not `c:\…`. `CLAUDE.md` explains why.
 
-To see the window, from `apps/shell`:
+To see the window with the live interface, from the repository root:
 
 ```
-npx tauri dev
+npm run dev:window
 ```
+
+The launcher starts the interface's development server first and gives the window the address that server holds.
 
 The full list of checks, and where to run each of them, is in [CLAUDE.md](CLAUDE.md). Read it before the first Linux check (`npm run check:linux`): that check installs tools into the WSL distribution.
 

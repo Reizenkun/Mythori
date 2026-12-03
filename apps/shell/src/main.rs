@@ -17,7 +17,7 @@ use mythori_launch::launch::{
 use mythori_launch::program::BackendProgram;
 use tauri::{AppHandle, Manager, Url};
 
-const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npx tauri dev --config tauri.dev-bridge.conf.json`";
+const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npm run dev:window -- --config tauri.dev-bridge.conf.json`";
 const GLOBAL_API_WITHOUT_BRIDGE: &str = "this build gives the page the Tauri API object without the development bridge: remove withGlobalTauri from its configuration";
 // The origin of the interface the program carries; the backend answers no other browser page.
 const EMBEDDED_ORIGIN: &str = "http://tauri.localhost";
