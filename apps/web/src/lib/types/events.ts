@@ -41,3 +41,27 @@ export interface StreamRequest {
   /** Takes each frame that could be read; a break it returns ends the connection with it. */
   onFrame: (frame: Exclude<StreamFrame, { kind: 'unreadable' }>) => StreamBreak | null;
 }
+
+/** Why the page should read its snapshot again: a new connection, or the reason of a reset. */
+export type ResyncReason = 'connected' | EventsResetReason;
+
+/** The stream as the page shows it: `attempt` counts the breaks since it was last live. */
+export type StreamState =
+  | { status: 'connecting' }
+  | { status: 'live' }
+  | { status: 'waiting'; reason: StreamBreak; attempt: number }
+  | { status: 'stopped' };
+
+/** What the page does with the stream: its events, its resyncs and its state. */
+export interface EventsHandlers {
+  onEvent: (event: ServerEvent) => void;
+  onResync: (reason: ResyncReason) => void;
+  onState: (state: StreamState) => void;
+}
+
+/** A stream being followed. */
+export interface EventsFollower {
+  stop: () => void;
+  /** The last event id of the snapshot the page read: the position, while none is known. */
+  snapshotAt: (lastEventId: number) => void;
+}
