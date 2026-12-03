@@ -324,6 +324,19 @@ describe("the call's own form", () => {
     },
   );
 
+  test('a GET with a body is invalid_call body, and nothing is asked', async () => {
+    const shell = vi.fn(() => ({ port: PORT, token: TOKEN }));
+    installShell(shell);
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request({ ...HEALTH, body: { a: 1 } })).toEqual({
+      status: 'failed',
+      failure: { kind: 'invalid_call', part: 'body' },
+    });
+    expect(shell).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
   test.each(ACCEPTED_PATHS)('the path %j is fetched', async (path) => {
     inDesktop();
     const calls = stubFetch(() => json(200, { status: 'ok' }));

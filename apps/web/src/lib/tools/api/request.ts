@@ -39,7 +39,9 @@ export async function request<T>(call: ApiCall<T>): Promise<ApiAnswer<T>> {
     return failed({ kind: 'invalid_call', part: 'path' });
   }
   const body = jsonOf(call.body);
-  if (body === null) {
+  // fetch refuses a body on a GET, and the refusal would read as an unreachable backend.
+  const isBodyOnGet = call.method === 'GET' && body !== undefined;
+  if (body === null || isBodyOnGet) {
     return failed({ kind: 'invalid_call', part: 'body' });
   }
   const connection = await readConnection(call.signal);

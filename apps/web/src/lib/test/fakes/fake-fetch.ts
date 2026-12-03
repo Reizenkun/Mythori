@@ -13,6 +13,8 @@ interface FetchCall {
 
 type Answer = (call: FetchCall) => Response | Promise<Response>;
 
+const BODILESS_METHODS = ['GET', 'HEAD'];
+
 function callOf(input: string | URL | Request, init: RequestInit): FetchCall {
   const hasBody = init.body !== undefined && init.body !== null;
   return {
@@ -56,6 +58,11 @@ export function stubFetch(answer: Answer): FetchCall[] {
   vi.stubGlobal('fetch', (input: string | URL | Request, init: RequestInit = {}) => {
     const call = callOf(input, init);
     calls.push(call);
+    // Like the real fetch, a GET or a HEAD with a body rejects before anything is sent.
+    const method = (call.method ?? 'GET').toUpperCase();
+    if (call.body !== null && BODILESS_METHODS.includes(method)) {
+      return Promise.reject(new TypeError('Request with GET/HEAD method cannot have body.'));
+    }
     return answerUnlessAborted(call, answer);
   });
   return calls;

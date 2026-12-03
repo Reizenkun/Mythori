@@ -6,6 +6,7 @@ export interface ApiCall<T> {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Starts with one '/': a route of the backend. The query, if any, is the caller's to write. */
   path: string;
+  /** Sent as JSON. A GET takes no body. */
   body?: unknown;
   /** Reads the body of a 2xx answer: a synchronous schema. */
   answer: z.ZodType<T>;
