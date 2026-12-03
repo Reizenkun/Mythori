@@ -9,12 +9,18 @@ const APPLICATION_NAME = 'mythori';
 const OWN_SESSION_OPTIONS = '-c client_encoding=UTF8';
 
 /**
+ * How long a caller waits for a free connection of the pool, and a new connection for its
+ * opening.
+ */
+export const CONNECTION_WAIT_MS = 10_000;
+
+/**
  * The connection to the local database. pg takes a key over its PG* variable of the environment
  * only when the key is neither missing nor empty nor false (ssl: when it is not missing), so each
  * key here holds such a value: measured, PGSSLMODE=require breaks the connection unless ssl is
  * given, PGSSLNEGOTIATION=direct unless sslnegotiation is, and PGOPTIONS reaches the session
- * unless options is. pg still reads PGCONNECT_TIMEOUT, PGBINARY and PGREPLICATION, for keys this
- * connection leaves out.
+ * unless options is. pg still reads PGBINARY and PGREPLICATION, for keys this connection leaves
+ * out.
  *
  * The driver itself always asks for UTF-8 in its startup message, so no key is needed for the
  * encoding and PGCLIENT_ENCODING changes nothing. The options' only work is to stand where pg
@@ -36,7 +42,10 @@ export function localPoolConfig(port: number, password: string): PoolConfig {
 
 /** A pool of connections to a PostgreSQL server, proven to answer before it is returned. */
 export async function connect(config: PoolConfig, onLog: LogSink): Promise<Pool> {
-  const pool = new pg.Pool(config);
+  const pool = new pg.Pool({
+    ...config,
+    connectionTimeoutMillis: config.connectionTimeoutMillis ?? CONNECTION_WAIT_MS,
+  });
   const lost = (error: Error): void => {
     onLog(`the database connection was lost: ${error.message}\n`);
   };

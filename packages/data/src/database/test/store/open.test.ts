@@ -2,8 +2,9 @@ import type { ChildProcess } from 'node:child_process';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { inspect } from 'node:util';
 import { sql } from 'drizzle-orm';
+import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { connect } from '../../store/connect.ts';
+import { CONNECTION_WAIT_MS, connect } from '../../store/connect.ts';
 import { MIGRATIONS_RECORD } from '../../store/migrate.ts';
 import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
 import { hasCluster } from '../../tools/cluster.ts';
@@ -12,6 +13,7 @@ import { killTree } from '../../tools/kill-tree.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
 import { readPostmasterFile } from '../../tools/server.ts';
 import type {
+  Database,
   DatabasePlaces,
   OpenDatabase,
   PostgresPrograms,
@@ -106,6 +108,11 @@ async function textOf(database: OpenDatabase, text: string): Promise<unknown> {
   return result.rows[0]?.text;
 }
 
+/** How long a caller of the database's pool waits for a connection, as the pool holds it. */
+function connectionWaitOf(database: OpenDatabase): number | undefined {
+  return (database.db as Database & { $client: Pool }).$client.options.connectionTimeoutMillis;
+}
+
 async function keptIds(database: OpenDatabase): Promise<number[]> {
   const result = await database.db.execute(sql`select id from kept order by id`);
   return result.rows.map((row) => Number(row.id));
@@ -152,6 +159,7 @@ describe('openLocalDatabase, as one story in one data folder', {
     firstServer = lastServer();
     expect(await hasCluster(places)).toBe(true);
     expect(await textOf(first, NON_LATIN_FOLDER_NAME)).toBe(NON_LATIN_FOLDER_NAME);
+    expect(connectionWaitOf(first)).toBe(CONNECTION_WAIT_MS);
     const bookkeeping = await first.db.execute(
       sql`select to_regclass(${MIGRATIONS_RECORD}) as found`,
     );
@@ -270,6 +278,7 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     );
     expect(result.rows[0]?.one).toBe(1);
     expect(result.rows[0]?.found).not.toBeNull();
+    expect(connectionWaitOf(database)).toBe(CONNECTION_WAIT_MS);
     await database.close();
     expect(spawned.calls).toHaveLength(spawnsBefore);
   });
