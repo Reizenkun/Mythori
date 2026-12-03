@@ -1,6 +1,6 @@
 import type { RateHeaders } from '../types/service-gate.ts';
 
-// How fast one service may be asked, shared by every call the app makes to it
+// How fast one model of a service may be asked, shared by every call the app makes to it
 // (translation, checks, analysis, scene names; every run and project).
 // Requests to one service leave a little apart, so ten jobs handed out at once
 // do not reach it in the same instant. A service that answers 429 holds all of
@@ -129,12 +129,15 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** One gate per service and key: the limit is the account's, whichever model it runs. */
+/** One gate per service and model: a refusal of one model slows no other. */
 const gates = new Map<string, ServiceGate>();
 const modelGates = new WeakMap<object, ServiceGate>();
 
-/** Ties a model to the gate of its service's `key` (provider-factory.ts); a model never tied, as in tests, goes ungated. */
-export function gateModel(model: object, key: string) {
+/** Ties a model to the gate of `modelId` on the service `serviceId` (provider-factory.ts); a model never tied, as in tests, goes ungated. */
+export function gateModel(model: object, serviceId: string, modelId: string) {
+  // A list, not the two ids joined by a separator that an id may hold:
+  // «a» with «b|c» and «a|b» with «c» are two gates.
+  const key = JSON.stringify([serviceId, modelId]);
   let gate = gates.get(key);
   if (!gate) {
     gate = new ServiceGate();
@@ -145,6 +148,11 @@ export function gateModel(model: object, key: string) {
 
 export function gateOf(model: unknown): ServiceGate | null {
   return model && typeof model === 'object' ? (modelGates.get(model) ?? null) : null;
+}
+
+/** The keys of the gates made so far: for tests. */
+export function gateKeys(): string[] {
+  return [...gates.keys()];
 }
 
 /** Forgets every gate: for tests. */

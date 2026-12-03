@@ -20,7 +20,7 @@ test('the service tier from the step profile is sent in the request body', async
 
   const provider = { kind: 'openrouter' as const, name: 'OpenRouter (мой)', apiKey: 'k' };
   const result = await structuredCall({
-    model: createLanguageModel(provider, 'google/gemini-4-argon', fakeFetch),
+    model: createLanguageModel('k', provider, 'google/gemini-4-argon', fakeFetch),
     system: 'Translate.',
     user: '1. こんにちは',
     schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
@@ -62,7 +62,7 @@ function tierEndpoint(
   };
   const call = () =>
     structuredCall({
-      model: createLanguageModel(provider, 'some/model', fetch),
+      model: createLanguageModel('k', provider, 'some/model', fetch),
       system: 'Translate.',
       user: '1. こんにちは',
       schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
@@ -108,7 +108,7 @@ function sharedModel(refusal: { status: number; message: string }, apiKey: strin
     apiKey,
     baseUrl: 'https://example.invalid/v1',
   };
-  const model = createLanguageModel(provider, 'some/model', fetch);
+  const model = createLanguageModel(apiKey, provider, 'some/model', fetch);
   const passed = passes(model);
   const call = () =>
     structuredCall({
@@ -211,7 +211,7 @@ function thinkingEndpoint(
     return kind === 'anthropic' ? claudeAnswer(TRANSLATED) : geminiAnswer(TRANSLATED);
   }) as typeof globalThis.fetch;
   const provider = { kind, name: kind, apiKey: `${modelId}-${reasoning}-${refusal ?? ''}` };
-  const model = createLanguageModel(provider, modelId, fetch);
+  const model = createLanguageModel(provider.apiKey, provider, modelId, fetch);
   const call = () =>
     structuredCall({
       model,
@@ -308,7 +308,12 @@ async function askedNatively(kind: 'anthropic' | 'openai', modelId: string) {
     return kind === 'anthropic' ? claudeAnswer('{"n":1}') : responsesAnswer('{"n":1}');
   }) as typeof globalThis.fetch;
   const result = await structuredCall({
-    model: createLanguageModel({ kind, name: kind, apiKey: `native-${kind}` }, modelId, fetch),
+    model: createLanguageModel(
+      `native-${kind}`,
+      { kind, name: kind, apiKey: `native-${kind}` },
+      modelId,
+      fetch,
+    ),
     system: 'Translate.',
     user: '1. こんにちは',
     schema: z.object({ n: z.number(), note: z.string().optional() }),

@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { gateModel, gateOf, namedPerMinute, resetGates } from '../../tools/service-gate.ts';
+import { createLanguageModel } from '../../tools/provider-factory.ts';
+import {
+  gateKeys,
+  gateModel,
+  gateOf,
+  namedPerMinute,
+  resetGates,
+} from '../../tools/service-gate.ts';
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
 
 beforeEach(() => {
@@ -12,22 +19,58 @@ afterEach(() => {
 });
 
 describe('the gate of a service', () => {
-  test('models tied by one key share a gate, another key has its own, a model never tied has none', () => {
-    const first = {};
-    const second = {};
-    const other = {};
-    gateModel(first, 'openai|https://api.openai.com/v1|key');
-    gateModel(second, 'openai|https://api.openai.com/v1|key');
-    gateModel(other, 'openai|https://api.openai.com/v1|another key');
-    expect(gateOf(first)).not.toBeNull();
-    expect(gateOf(second)).toBe(gateOf(first));
-    expect(gateOf(other)).not.toBe(gateOf(first));
+  /** The gate a new model of `modelId` on the service `serviceId` is tied to. */
+  const gateFor = (serviceId: string, modelId: string) => {
+    const model = {};
+    gateModel(model, serviceId, modelId);
+    const gate = gateOf(model);
+    if (gate === null) throw new Error('the model has no gate');
+    return gate;
+  };
+
+  test('two models of one id on one service share a gate', () => {
+    expect(gateFor('service', 'model')).toBe(gateFor('service', 'model'));
+  });
+
+  test('two models of one service have a gate each', () => {
+    expect(gateFor('service', 'first model')).not.toBe(gateFor('service', 'second model'));
+  });
+
+  test('one model id on two services has a gate on each', () => {
+    expect(gateFor('first service', 'model')).not.toBe(gateFor('second service', 'model'));
+  });
+
+  test('a new key of a service leaves its model at the same gate', () => {
+    const provider = { kind: 'openai' as const, name: 'OpenAI' };
+    const before = createLanguageModel('service', { ...provider, apiKey: 'old key' }, 'model');
+    const after = createLanguageModel('service', { ...provider, apiKey: 'new key' }, 'model');
+    expect(gateOf(after)).not.toBeNull();
+    expect(gateOf(after)).toBe(gateOf(before));
+  });
+
+  test('the key of a gate holds no key of its service', () => {
+    const apiKey = 'sk-the-key-of-the-service';
+    createLanguageModel(
+      'service',
+      { kind: 'openai-compatible', name: 'Service', baseUrl: 'https://example.invalid/v1', apiKey },
+      'model',
+    );
+    const keys = gateKeys();
+    expect(keys).toHaveLength(1);
+    expect(keys.filter((key) => key.includes(apiKey))).toEqual([]);
+  });
+
+  test('a separator inside an id does not join two pairs of ids at one gate', () => {
+    expect(gateFor('a', 'b|c')).not.toBe(gateFor('a|b', 'c'));
+  });
+
+  test('a model never tied has no gate', () => {
     expect(gateOf({})).toBeNull();
   });
 
   test('at a named rate a request waits until the oldest of that many is a minute old', async () => {
     const model = {};
-    gateModel(model, 'openai|https://api.openai.com/v1|key');
+    gateModel(model, 'service', 'model');
     const gate = gateOf(model);
     if (gate === null) throw new Error('the model has no gate');
     // Nine tenths of three, rounded down: two a minute.
@@ -49,7 +92,7 @@ describe('the gate of a service', () => {
   // of an earlier answer slept it out, while requests after it went on the narrower one.
   test('an answer that narrows the gap wakes a request waiting out the wider one', async () => {
     const model = {};
-    gateModel(model, 'openai|https://api.openai.com/v1|key');
+    gateModel(model, 'service', 'model');
     const gate = gateOf(model);
     if (gate === null) throw new Error('the model has no gate');
     const start = Date.now();
