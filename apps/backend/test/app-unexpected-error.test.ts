@@ -2,7 +2,7 @@ import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { sse, t } from 'elysia';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { buildApp } from '../src/app.ts';
+import { buildApp, escapedErrorAnswer } from '../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../src/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
 
@@ -61,7 +61,7 @@ describe('an unexpected error on a real port', { timeout: TEST_LIMIT_MS }, () =>
       .post('/api/probe', () => ({ status: 'ok' }), {
         body: t.Object({ key: t.String(), name: t.String() }),
       });
-    server = await listenLoopback(app);
+    server = await listenLoopback(app, escapedErrorAnswer(local, write));
     local.port = server.port;
     base = `http://${LOOPBACK_HOST}:${server.port}`;
   });

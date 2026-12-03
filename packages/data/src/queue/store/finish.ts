@@ -1,5 +1,7 @@
 import { eq } from 'drizzle-orm';
+import type { Transaction } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
+import { StaleBasisError } from '../tools/stale-basis.ts';
 import type {
   AttemptEnd,
   AttemptUsage,
@@ -12,16 +14,34 @@ import type {
 import { costAdded, endAttempt, lockJob, owns, recordLost, runAgain } from './ownership.ts';
 
 /**
+ * Makes the caller's write in a savepoint: null when it is made, the reason when it threw
+ * StaleBasisError, and then nothing it wrote stays. Any other error is thrown as it came.
+ */
+async function writeUnlessStale(transaction: Transaction, write: JobWrite): Promise<string | null> {
+  try {
+    await transaction.transaction((savepoint) => write(savepoint));
+    return null;
+  } catch (error) {
+    if (error instanceof StaleBasisError) {
+      return error.message;
+    }
+    throw error;
+  }
+}
+
+/**
  * Ends the job as done, with the caller's write in the same transaction, while the attempt owns
  * it; a job asked to run again while it ran is queued again. 'lost' when the attempt no longer
- * owns the job: the write is not made, and only what the attempt spent is kept.
+ * owns the job: the write is not made, and only what the attempt spent is kept. 'stale' when the
+ * write threw StaleBasisError: nothing the write wrote stays, the job is closed as superseded
+ * with the error's reason, and what the attempt spent is kept.
  */
 export function complete(
   store: QueueStore,
   claimed: Claimed,
   write: JobWrite,
   usage?: AttemptUsage,
-): Promise<'done' | 'lost'> {
+): Promise<'done' | 'lost' | 'stale'> {
   return store.db.transaction(async (transaction) => {
     const row = await lockJob(transaction, claimed.job.id);
     // Read once the row is locked: the times written are those of the change, however long the
@@ -31,20 +51,23 @@ export function complete(
       await recordLost(transaction, claimed, { at: now, usage });
       return 'lost';
     }
-    await write(transaction);
+    const staleReason = await writeUnlessStale(transaction, write);
+    const isStale = staleReason !== null;
     await transaction
       .update(jobs)
       .set({
-        status: 'done',
+        status: isStale ? 'superseded' : 'done',
+        closedReason: staleReason,
         errorClass: null,
         leaseUntil: null,
         finishedAt: now,
         costUsd: costAdded(usage),
       })
       .where(eq(jobs.id, row.id));
+    // The attempt reported in order while it owned the job, whatever its write found.
     await endAttempt(transaction, claimed, 'ok', { at: now, usage });
     await runAgain(transaction, row);
-    return 'done';
+    return isStale ? 'stale' : 'done';
   });
 }
 
@@ -107,6 +130,18 @@ export function handBack(
 }
 
 /**
+ * The reason a job given up is written with, null when there is none. A reason holding a null
+ * character is refused with a TypeError, before the write: the database would refuse it only as
+ * an error of the query.
+ */
+function givenUpReason(reason: string | undefined): string | null {
+  if (reason?.includes('\u0000')) {
+    throw new TypeError('the reason of a job given up holds a null character the database refuses');
+  }
+  return reason ?? null;
+}
+
+/**
  * Ends the attempt with the error, while it owns the job: the job waits for another attempt when
  * the options allow a retry, and is closed as failed otherwise, with their give-up write in the
  * same transaction. A job asked to run again while it ran starts over instead, and the give-up
@@ -127,21 +162,23 @@ export function fail(
       await recordLost(transaction, claimed, end);
       return false;
     }
-    // The count of attempts goes on from here, and a failed job has no finish time.
+    // A job asked to run again goes on from its start: it is not given up.
+    const isGivenUp = !options.retry && !row.runAgain;
+    // The count of attempts goes on from here, and a failed job has no finish time. A job that is
+    // not given up does not stand: it keeps no reason, and the reason is not read.
     await transaction
       .update(jobs)
       .set({
         status: options.retry ? 'queued' : 'failed',
         errorClass,
+        closedReason: isGivenUp ? givenUpReason(options.reason) : null,
         attemptId: null,
         leaseUntil: null,
         costUsd: costAdded(options.usage),
       })
       .where(eq(jobs.id, row.id));
     await endAttempt(transaction, claimed, 'error', end);
-    const isQueuedAgain = await runAgain(transaction, row);
-    // A job asked to run again goes on from its start: it is not given up.
-    const isGivenUp = !options.retry && !isQueuedAgain;
+    await runAgain(transaction, row);
     if (isGivenUp) {
       await options.onGiveUp?.(transaction);
     }
