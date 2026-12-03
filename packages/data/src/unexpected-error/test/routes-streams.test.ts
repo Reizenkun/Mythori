@@ -72,12 +72,30 @@ describe('unexpectedErrorAnswer: streams', () => {
         })
         .get('/sse-async', () => sse(asyncLetters()))
         .get('/sse-sync', () => sse(syncLetters()))
+        // Plain functions that hand over a generator failing when its first chunk is read.
+        .get('/sse-async-early', () => sse(asyncFailingAtOnce()))
+        .get('/sse-sync-early', () => sse(syncFailingAtOnce()))
+        .get('/async-object-early', () => asyncFailingAtOnce())
+        .get('/sync-object-early', () => syncFailingAtOnce())
+        .get('/sync-object-rejects', () => syncRejectingAtOnce())
     );
   }
 
   async function* asyncLetters() {
     yield 'a';
     yield 'b';
+  }
+
+  async function* asyncFailingAtOnce() {
+    yield fail(MARKER);
+  }
+
+  function* syncFailingAtOnce() {
+    yield fail(MARKER);
+  }
+
+  function* syncRejectingAtOnce() {
+    yield Promise.reject(new Error(MARKER));
   }
 
   function* syncLetters() {
@@ -166,6 +184,36 @@ describe('unexpectedErrorAnswer: streams', () => {
     expect(guarded).toEqual(bare);
     expect(records).toEqual([]);
   });
+
+  const FAILING_AT_ONCE = [
+    ['server-sent events of an async generator', '/sse-async-early'],
+    ['server-sent events of a sync generator', '/sse-sync-early'],
+    ['an async generator', '/async-object-early'],
+    ['a sync generator', '/sync-object-early'],
+  ];
+
+  test.each(FAILING_AT_ONCE)(
+    'without it, a route returning %s that fails before its first chunk makes the handling reject',
+    async (_name, path) => {
+      const app = new Elysia().use(streamRoutes());
+      await expect(app.handle(new Request(`http://localhost${path}`))).rejects.toThrow(MARKER);
+    },
+  );
+
+  test.each([
+    ...FAILING_AT_ONCE,
+    ['a sync generator whose first chunk rejects', '/sync-object-rejects'],
+  ])(
+    'a route returning %s that fails before its first chunk is answered with 500',
+    async (_name, path) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { records, write } = journal();
+      expectUnexpectedAnswer(await send(guardedApp(write), path));
+      expect(records).toHaveLength(1);
+      expect(records[0]).toContain(MARKER);
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
 
   test('an Error returned before any chunk is answered like a thrown one', async () => {
     const { records, write } = journal();

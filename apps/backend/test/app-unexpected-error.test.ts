@@ -1,6 +1,6 @@
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
-import { t } from 'elysia';
+import { sse, t } from 'elysia';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../src/listen.ts';
@@ -32,6 +32,10 @@ function fail(text: string): never {
   throw new Error(text);
 }
 
+async function* failingFrames() {
+  yield fail(MARKER);
+}
+
 describe('an unexpected error on a real port', { timeout: TEST_LIMIT_MS }, () => {
   const records: string[] = [];
   const write: JournalWrite = (text) => {
@@ -53,6 +57,7 @@ describe('an unexpected error on a real port', { timeout: TEST_LIMIT_MS }, () =>
       .get('/api/stream-throws', function* () {
         yield fail(MARKER);
       })
+      .get('/api/events-throw', () => sse(failingFrames()))
       .post('/api/probe', () => ({ status: 'ok' }), {
         body: t.Object({ key: t.String(), name: t.String() }),
       });
@@ -108,6 +113,18 @@ describe('an unexpected error on a real port', { timeout: TEST_LIMIT_MS }, () =>
 
   test('of a sync generator before its first chunk is answered, and the server goes on', async () => {
     const answer = await ask('/api/stream-throws', { headers: WINDOW_HEADERS });
+    const text = await answer.text();
+    expect(answer.status).toBe(500);
+    expect(text).not.toContain(MARKER);
+    expect(JSON.parse(text)).toEqual(UNEXPECTED_BODY);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain(MARKER);
+    const health = await ask('/api/health', { headers: WINDOW_HEADERS });
+    expect(health.status).toBe(200);
+  });
+
+  test('of an event stream a route returns, before its first chunk, is answered, and the server goes on', async () => {
+    const answer = await ask('/api/events-throw', { headers: WINDOW_HEADERS });
     const text = await answer.text();
     expect(answer.status).toBe(500);
     expect(text).not.toContain(MARKER);

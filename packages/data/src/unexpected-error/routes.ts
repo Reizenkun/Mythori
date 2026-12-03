@@ -31,8 +31,9 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       return body;
     })
     .onAfterHandle({ as: 'global' }, async ({ responseValue, request, path }) => {
-      // Async because Elysia waits for a stream's first chunk inside its error handling only for a
-      // route it takes for async: a sync generator failing before that chunk then reaches onError.
+      // Async, and reads a stream's first chunk itself: Elysia reads it outside its error handling
+      // for a plain function that returns a generator and for a sync generator function, so a
+      // failure before that chunk would escape onError.
       // Elysia sends a returned Error as JSON with its message: thrown, it goes to the hook above.
       if (responseValue instanceof Error) {
         throw responseValue;
