@@ -12,6 +12,12 @@ export const CHECK_TIMEOUT_MS = 20_000;
  * are at most 1,500 bytes of UTF-8.
  */
 export const MODEL_ID_MAX_CHARACTERS = 500;
+/**
+ * How many arrays and objects a model's value may nest. The walk below and the JSON writer that
+ * stores the list in jsonb are both recursive, and overflowed the stack at about 4,600 levels; no
+ * real list nests near this bound.
+ */
+export const MODEL_NESTING_MAX_DEPTH = 32;
 // Enough of a failed answer's body to tell an account with no money from another failure.
 const FAILED_BODY_CHARACTERS = 2000;
 const BILLING_DETAIL_PREFIX = 'billing:';
@@ -81,24 +87,34 @@ function isUnstorableText(text: string): boolean {
   return text.includes(NULL_CHARACTER) || !text.isWellFormed();
 }
 
-function holdsUnstorableText(value: unknown): boolean {
+/**
+ * Whether the value holds a text PostgreSQL cannot keep, or nests deeper than the bound. The
+ * depth is that of the array or object the value is: a model's own fields lie at depth 1.
+ */
+function holdsUnstorableValue(value: unknown, depth: number): boolean {
   if (typeof value === 'string') {
     return isUnstorableText(value);
   }
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  if (depth > MODEL_NESTING_MAX_DEPTH) {
+    return true;
+  }
+  const inner = depth + 1;
   if (Array.isArray(value)) {
-    return value.some(holdsUnstorableText);
+    return value.some((item) => holdsUnstorableValue(item, inner));
   }
-  if (typeof value === 'object' && value !== null) {
-    // jsonb keeps a property's name as it keeps its value.
-    const properties = Object.entries(value);
-    return properties.some(([name, field]) => isUnstorableText(name) || holdsUnstorableText(field));
-  }
-  return false;
+  // jsonb keeps a property's name as it keeps its value.
+  const properties = Object.entries(value);
+  return properties.some(
+    ([name, field]) => isUnstorableText(name) || holdsUnstorableValue(field, inner),
+  );
 }
 
 function isStorable(model: ModelInfo): boolean {
   const isIdTooLong = model.id.length > MODEL_ID_MAX_CHARACTERS;
-  return !isIdTooLong && !holdsUnstorableText(model);
+  return !isIdTooLong && !holdsUnstorableValue(model, 0);
 }
 
 function listOutcome(models: ModelInfo[]): CheckOutcome {
