@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ReasoningEffort } from '@mythori/shared/schemas/api.ts';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
@@ -336,3 +337,64 @@ test('Claude is asked for the schema as before: nothing of OpenAI’s strict mod
   expect(body?.output_config).toMatchObject({ format: { type: 'json_schema' } });
   expect(JSON.stringify(body)).not.toContain('strict');
 });
+
+/** For each kind of service, a model the SDK sends a temperature to when the call sets one. */
+const TEMPERATURE_MODELS = {
+  openai: 'gpt-4.1',
+  anthropic: 'claude-haiku-4-5',
+  google: 'gemini-2.5-flash',
+  openrouter: 'some/model',
+  'openai-compatible': 'some/model',
+} as const;
+type TemperatureKind = keyof typeof TEMPERATURE_MODELS;
+
+/** The body of the one request a call to a model of `kind` sends, as text; `'unset'`: the call sets no temperature. */
+async function bodySent(kind: TemperatureKind, temperature: number | null | 'unset') {
+  const bodies: string[] = [];
+  const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = String(init?.body);
+    bodies.push(body);
+    if (kind === 'anthropic') return claudeAnswer('{"n":1}');
+    if (kind === 'google') return geminiAnswer('{"n":1}');
+    if (kind === 'openai') return responsesAnswer('{"n":1}');
+    return chatAnswer(JSON.parse(body) as Record<string, unknown>, '{"n":1}');
+  }) as typeof globalThis.fetch;
+  const baseUrl = kind === 'openai-compatible' ? 'https://example.invalid/v1' : null;
+  // A service of its own for each call: no call waits at the gate of the one before.
+  const model = createLanguageModel(
+    randomUUID(),
+    { kind, name: kind, apiKey: 'k', baseUrl },
+    TEMPERATURE_MODELS[kind],
+    fetch,
+  );
+  const result = await structuredCall({
+    model,
+    system: 'Translate.',
+    user: '1. こんにちは',
+    schema: z.object({ n: z.number() }),
+    structured: 'prompt',
+    ...(temperature === 'unset' ? {} : { temperature }),
+  });
+  expect(result.kind).toBe('ok');
+  expect(bodies).toHaveLength(1);
+  return bodies[0] ?? '';
+}
+
+test('a call that sets no temperature sends the default, and one that sets it sends its own, zero too', async () => {
+  const sent = async (temperature: number | 'unset') =>
+    (JSON.parse(await bodySent('openai-compatible', temperature)) as { temperature?: unknown })
+      .temperature;
+  expect(await sent('unset')).toBe(0.3);
+  expect(await sent(0.7)).toBe(0.7);
+  expect(await sent(0)).toBe(0);
+});
+
+// A model chosen with no temperature (one that refuses any) is sent none, not the default.
+test.each(Object.keys(TEMPERATURE_MODELS) as TemperatureKind[])(
+  'a call to %s with the temperature null sends none',
+  async (kind) => {
+    // The same model is sent the default when the call sets nothing: the null is what leaves it out.
+    expect(await bodySent(kind, 'unset')).toContain('"temperature"');
+    expect(await bodySent(kind, null)).not.toContain('"temperature"');
+  },
+);

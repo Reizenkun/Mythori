@@ -194,7 +194,7 @@ async function wholeAnswer<S extends z.ZodType>(
     instructions: cachedSystem(system),
     prompt: opts.user,
     ...(isShapeInPrompt ? {} : { output: Output.object({ schema: opts.schema }) }),
-    temperature: opts.temperature ?? DEFAULT_TEMPERATURE,
+    ...(opts.temperature === null ? {} : { temperature: opts.temperature ?? DEFAULT_TEMPERATURE }),
     maxOutputTokens: request.maxOutputTokens,
     maxRetries: 0,
     ...(providerOptions ? { providerOptions } : {}),
