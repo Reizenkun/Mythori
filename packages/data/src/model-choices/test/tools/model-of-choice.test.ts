@@ -154,14 +154,37 @@ describe('the reasoning effort', () => {
     expect(effortOf('medium', anEntry())).toEqual({ openai: { reasoningEffort: 'medium' } });
   });
 
-  test('an effort the list does not take gives way to the nearest it takes', () => {
+  test('an effort the list does not take gives way to the nearest it takes below, though one above is nearer', () => {
     const info = anEntry({ reasoningEfforts: ['minimal', 'high'] });
-    expect(effortOf('medium', info)).toEqual({ openai: { reasoningEffort: 'high' } });
+    expect(effortOf('medium', info)).toEqual({ openai: { reasoningEffort: 'minimal' } });
   });
 
   test('of two efforts as near, the lower is asked', () => {
     const info = anEntry({ reasoningEfforts: ['low', 'high'] });
     expect(effortOf('medium', info)).toEqual({ openai: { reasoningEffort: 'low' } });
+  });
+
+  test('with no effort below the one asked, the least above is asked', () => {
+    const info = anEntry({ reasoningEfforts: ['medium', 'high'] });
+    expect(effortOf('low', info)).toEqual({ openai: { reasoningEffort: 'medium' } });
+  });
+
+  // None is not an effort of thinking: it never stands in for one.
+  test.each([
+    ['medium', ['none', 'high'], 'high'],
+    ['high', ['none', 'minimal'], 'minimal'],
+  ] as const)('%s with a list of %j asks %s, never none', (asked, reasoningEfforts, sent) => {
+    const info = anEntry({ reasoningEfforts: [...reasoningEfforts] });
+    expect(effortOf(asked, info)).toEqual({ openai: { reasoningEffort: sent } });
+  });
+
+  test('none, which the list does not take, asks the least effort it takes', () => {
+    const info = anEntry({ reasoningEfforts: ['low', 'high'] });
+    expect(effortOf('none', info)).toEqual({ openai: { reasoningEffort: 'low' } });
+  });
+
+  test('a thinking effort with a list that takes only none asks nothing', () => {
+    expect(effortOf('medium', anEntry({ reasoningEfforts: ['none'] }))).toBeUndefined();
   });
 
   test.each([

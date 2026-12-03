@@ -11,8 +11,8 @@ import {
 import { providerConfigOf } from '../../model-services/index.ts';
 import type { Chosen, ResolvedModel } from '../types/model-choices.ts';
 
-/** The efforts least first: the nearest one is counted along this order. */
-const EFFORTS = reasoningEffort.options;
+/** The efforts of thinking, least first: none is not one of them. */
+const THINKING_EFFORTS = reasoningEffort.options.filter((effort) => effort !== 'none');
 
 /**
  * The processing tier a call may ask for: none when the service's list says the model does not
@@ -30,29 +30,29 @@ function offeredTier(
 }
 
 /**
- * The reasoning effort a call may ask for, as the service's list says the model takes them: the
- * one asked, else the nearest it takes (the lower of two as near), and none when it takes none of
- * these, since asking an effort the model does not take fails the request. As asked when the list
- * does not say.
+ * The reasoning effort a call may ask for, as the service's list says the model takes them, since
+ * asking an effort the model does not take fails the request; the rule Claude's thinking is sent
+ * by (provider-factory.ts). As asked when no effort is chosen, when the list does not say, or when
+ * it takes the one asked. None, which it does not take, gives way to the least effort it takes. An
+ * effort of thinking gives way to the nearest one below that it takes, else the least above; none
+ * never stands in for one. Nothing when the list takes none of these.
  */
 function offeredReasoning(
   info: ModelInfo | null,
   reasoning: ReasoningEffort | undefined,
 ): ReasoningEffort | undefined {
   const listed = info?.reasoningEfforts ?? null;
-  if (reasoning === undefined || listed === null) {
+  if (reasoning === undefined || listed === null || listed.includes(reasoning)) {
     return reasoning;
   }
-  const distance = (effort: ReasoningEffort) =>
-    Math.abs(EFFORTS.indexOf(effort) - EFFORTS.indexOf(reasoning));
-  let nearest: ReasoningEffort | undefined;
-  // Least first: of two as near, the first one found, the lower, stays.
-  for (const effort of EFFORTS.filter((taken) => listed.includes(taken))) {
-    if (nearest === undefined || distance(effort) < distance(nearest)) {
-      nearest = effort;
-    }
+  const taken = THINKING_EFFORTS.filter((effort) => listed.includes(effort));
+  if (reasoning === 'none') {
+    return taken[0];
   }
-  return nearest;
+  const askedAt = THINKING_EFFORTS.indexOf(reasoning);
+  const below = taken.filter((effort) => THINKING_EFFORTS.indexOf(effort) < askedAt);
+  // The asked one is not taken: with none below, every effort taken lies above it.
+  return below.at(-1) ?? taken[0];
 }
 
 /**
