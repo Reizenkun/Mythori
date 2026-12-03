@@ -31,9 +31,10 @@ const ROUNDS = 5;
 // Each round's kill and its reading of what survived may each take the kill's deadline, then the
 // cleanup its own limit, and one deadline more for the rest: 400 s.
 const FIVE_ROUNDS_TIMEOUT_MS = ROUNDS * 2 * KILL_DEADLINE_MS + CLEANUP_LIMIT_MS + KILL_DEADLINE_MS;
-// Six digits, put into a child's command line, so its survival is told by who started it.
-const MARK_FROM = 100_000;
-const MARK_TO = 1_000_000;
+// Fourteen digits, put into a child's command line, so its survival is told by who started it:
+// no other process is likely to carry the same number in its own.
+const MARK_FROM = 10 ** 13;
+const MARK_TO = 10 ** 14;
 // Above any process id either system hands out.
 const NO_SUCH_PROCESS = 2_147_483_644;
 // A process that only waits, about 20 s, then ends by itself.

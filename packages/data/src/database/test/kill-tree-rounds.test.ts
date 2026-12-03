@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ProcessRow, TreeRoot } from '../types/database.ts';
 import {
@@ -19,9 +20,13 @@ import {
   temporaryDataFolder,
 } from './temporary-data-folder.ts';
 
-// Six digits, put into a child's command line, so its survival is told by who started it.
-const MARK_FROM = 100_000;
-const MARK_TO = 1_000_000;
+// Fourteen digits, put into a child's command line, so its survival is told by who started it:
+// no other process is likely to carry the same number in its own.
+const MARK_FROM = 10 ** 13;
+const MARK_TO = 10 ** 14;
+// Twenty of the fixture's starts, one every 10 ms: a fixture that did not stop at its cap starts
+// more meanwhile.
+const PAST_CAP_MS = 200;
 // How long a root a test kills itself may take until Node has seen its exit, looked at every
 // 10 ms: as long as the cleanup gives a root, for a loaded machine.
 const ROOT_END_LIMIT_MS = 10_000;
@@ -72,13 +77,34 @@ function rootOf(child: ChildProcess, spawnedAtMs: number): TreeRoot {
 
 afterEach(removeTemporaryDataFolders);
 
-test('the fixture stops at the most children it is given and ends by itself', {
+test('the fixture stops at the most children it is given', {
   timeout: DATABASE_TEST_TIMEOUT_MS,
 }, async () => {
   const folder = await temporaryDataFolder();
   const file = join(folder, 'children');
   const mark = String(randomInt(MARK_FROM, MARK_TO));
-  const started = startChildren(file, mark, { mostChildren: 5, lifeMs: 1_500 });
+  const started = startChildren(file, mark, { mostChildren: 5, lifeMs: 60_000 });
+  await withCleanup(
+    async () => {
+      await vi.waitFor(async () => expect(await recordedIds(file)).toHaveLength(5), {
+        timeout: 30_000,
+        interval: 20,
+      });
+      await delay(PAST_CAP_MS);
+      expect(await recordedIds(file)).toHaveLength(5);
+      expect(hasEnded(started.child), 'the root still runs').toBe(false);
+    },
+    () => endRounds([started]),
+  );
+});
+
+test('the fixture ends by itself when its life is over', {
+  timeout: DATABASE_TEST_TIMEOUT_MS,
+}, async () => {
+  const folder = await temporaryDataFolder();
+  const file = join(folder, 'children');
+  const mark = String(randomInt(MARK_FROM, MARK_TO));
+  const started = startChildren(file, mark, { mostChildren: 1, lifeMs: 300 });
   await withCleanup(
     async () => {
       await vi.waitFor(() => expect(hasEnded(started.child)).toBe(true), {
@@ -86,7 +112,6 @@ test('the fixture stops at the most children it is given and ends by itself', {
         interval: 20,
       });
       expect(started.child.exitCode).toBe(0);
-      expect(await recordedIds(file)).toHaveLength(5);
     },
     () => endRounds([started]),
   );
