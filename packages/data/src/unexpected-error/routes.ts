@@ -1,0 +1,66 @@
+import { Elysia } from 'elysia';
+import { guardedStream, isGenerator } from './tools/guarded-stream.ts';
+import { journalText, unreadableErrorText } from './tools/journal-text.ts';
+import { isUnexpected } from './tools/unexpected.ts';
+import type {
+  JournalWrite,
+  UnexpectedErrorBody,
+  UnexpectedFailure,
+} from './types/unexpected-error.ts';
+
+/**
+ * Answers an error no route foresaw with a code only, and writes the error's text to the
+ * backend's journal. Elysia's own answer sends the error's message to the window, and a failed
+ * query's message carries its SQL and its parameters, a service key's cipher among them. A hook
+ * covers only the routes added after it: the app uses this one before any route. It adds no
+ * route: routes.ts is the place a part's shape has for a hook on requests. A part answers its own
+ * failures with status(), not with an onError of its own: this hook runs first and answers every
+ * error it does not know with 500.
+ */
+export function unexpectedErrorAnswer(write: JournalWrite) {
+  return new Elysia({ name: 'unexpected-error' })
+    .onError({ as: 'global' }, ({ error, request, path, set }) => {
+      if (!isUnexpected(error)) {
+        return;
+      }
+      journal(write, { at: new Date(), method: request.method, path, error });
+      set.status = 500;
+      // A route or a hook may have set another type before it failed; the body is JSON.
+      set.headers['content-type'] = 'application/json';
+      const body: UnexpectedErrorBody = { error: { code: 'server.unexpected' } };
+      return body;
+    })
+    .onAfterHandle({ as: 'global' }, async ({ responseValue, request, path }) => {
+      // Async, and reads a stream's first chunk itself: Elysia reads it outside its error handling
+      // for a plain function that returns a generator and for a sync generator function, so a
+      // failure before that chunk would escape onError.
+      // Elysia sends a returned Error as JSON with its message: thrown, it goes to the hook above.
+      if (responseValue instanceof Error) {
+        throw responseValue;
+      }
+      // Elysia hands a stream's failure after its first chunk to console.warn with its whole text.
+      if (isGenerator(responseValue)) {
+        return guardedStream(responseValue, (error) => {
+          journal(write, { at: new Date(), method: request.method, path, error });
+        });
+      }
+    });
+}
+
+// A hook that throws ends a listening server's process: nothing in writing the record may stop
+// the answer.
+function journal(write: JournalWrite, failure: UnexpectedFailure): void {
+  try {
+    write(recordOf(failure));
+  } catch {
+    // The answer still goes when the journal cannot take the record.
+  }
+}
+
+function recordOf(failure: UnexpectedFailure): string {
+  try {
+    return journalText(failure);
+  } catch {
+    return unreadableErrorText(failure);
+  }
+}
