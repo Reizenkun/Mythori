@@ -8,8 +8,44 @@ export type JobStatus = Job['status'];
 /** What a job was made from, by name: a later check compares it with what is there now. */
 export type JobBasis = Record<string, string>;
 
+/** Where a long job stands, written by its attempt so that a later one goes on from there. */
+export type JobCheckpoint = Record<string, string | number>;
+
 /** The time in milliseconds: Date.now, or a clock a test moves. */
 export type Clock = () => number;
+
+/** What an attempt spent, as it reports it at its end. A field left out is recorded as unknown. */
+export interface AttemptUsage {
+  serviceId?: string;
+  modelId?: string;
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+  calls?: number;
+  unreadable?: number;
+  repaired?: number;
+}
+
+/** The caller's write, made in the operation's own transaction. It must not write the job's own row. */
+export type JobWrite = (transaction: Transaction) => Promise<void>;
+
+/**
+ * What a failed attempt asks of its job: whether it may be tried again, the caller's write for
+ * when it is given up, and what the attempt spent.
+ */
+export interface FailOptions {
+  retry: boolean;
+  onGiveUp?: JobWrite;
+  usage?: AttemptUsage;
+}
+
+/** How an attempt ends: when, with which error, and what it spent. */
+export interface AttemptEnd {
+  at: Date;
+  errorClass?: string;
+  usage?: AttemptUsage;
+}
 
 /**
  * A job to add. Its key is the workspace, the project, the kind and the scope; a job with no
@@ -68,6 +104,32 @@ export interface Queue {
   claim(worker: string, filter: JobFilter, leaseMs: number): Promise<Claimed | null>;
   /** Moves the lease on; false when the attempt no longer owns the job. */
   heartbeat(claimed: Claimed, leaseMs: number): Promise<boolean>;
+  /**
+   * Records where the job stands, with the caller's write in the same transaction, while the
+   * attempt owns it; the lease is left as it is. False when the attempt no longer owns the job:
+   * the write is not made.
+   */
+  checkpoint(claimed: Claimed, where: JobCheckpoint, write: JobWrite): Promise<boolean>;
+  /**
+   * Puts the job back to wait for the next claim, with its basis and where it stands, while the
+   * attempt owns it; a job asked to run again while it ran starts over instead. False when the
+   * attempt no longer owns the job: only what the attempt spent is kept.
+   */
+  handBack(claimed: Claimed, usage?: AttemptUsage): Promise<boolean>;
+  /**
+   * Ends the job as done, with the caller's write in the same transaction, while the attempt owns
+   * it; a job asked to run again while it ran is queued again. 'lost' when the attempt no longer
+   * owns the job: the write is not made, and only what the attempt spent is kept.
+   */
+  complete(claimed: Claimed, write: JobWrite, usage?: AttemptUsage): Promise<'done' | 'lost'>;
+  /**
+   * Ends the attempt with the error, while it owns the job: the job waits for another attempt
+   * when the options allow a retry, and is closed as failed otherwise, with their give-up write
+   * in the same transaction. A job asked to run again while it ran starts over instead, and the
+   * give-up write is not made. False when the attempt no longer owns the job: only what the
+   * attempt spent, and its error, are kept.
+   */
+  fail(claimed: Claimed, errorClass: string, options: FailOptions): Promise<boolean>;
   /**
    * Cancels a queued or running job: a running attempt loses it at once, and a request to run it
    * again is dropped.

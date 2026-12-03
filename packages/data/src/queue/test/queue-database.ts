@@ -5,7 +5,7 @@ import type { Database } from '../../database/index.ts';
 import { jobAttempts, jobs, workspaces } from '../../database/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
 import { openTestDatabase } from '../../test-database/index.ts';
-import type { Job, NewJob } from '../types/queue.ts';
+import type { Claimed, Job, NewJob, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 
 /** A lease no test outlives unless it moves the clock past it. */
@@ -14,6 +14,14 @@ export const LEASE_MS = 60_000;
 // How often the wait for a lock looks, and how long it looks before it gives up.
 const LOCK_WAIT_POLL_MS = 5;
 const LOCK_WAIT_LIMIT_MS = 5000;
+
+/** PostgreSQL's code for a lock that could not be had within the time allowed. */
+export const LOCK_NOT_AVAILABLE = '55P03';
+
+// The longest a held row stays held: past the queue's own limit on a wait for a row, so that the
+// limit ends the wait first, and short of a held test's timeout, so that a wait the queue does
+// not end fails with its own reason instead of holding the row from the tests after it.
+const ROW_HOLD_LIMIT_MS = 10_000;
 
 /** A node of a plan as PostgreSQL's explain writes it in JSON, with the nodes under it. */
 interface ExplainedNode {
@@ -61,6 +69,52 @@ export async function jobRow(db: Database, id: number): Promise<Job> {
 /** Every attempt, the first started first. */
 export async function attemptRows(db: Database): Promise<(typeof jobAttempts.$inferSelect)[]> {
   return await db.select().from(jobAttempts).orderBy(asc(jobAttempts.startedAt));
+}
+
+/** The record of one attempt; throws when there is none. */
+export async function attemptOf(
+  db: Database,
+  attemptId: string,
+): Promise<typeof jobAttempts.$inferSelect> {
+  const [row] = await db.select().from(jobAttempts).where(eq(jobAttempts.attemptId, attemptId));
+  if (row === undefined) {
+    throw new Error(`there is no attempt ${attemptId}`);
+  }
+  return row;
+}
+
+/**
+ * The job's row locked for update by a transaction of another connection, until released and for
+ * ROW_HOLD_LIMIT_MS at most. Release it in a finally.
+ */
+export function heldRow(
+  db: Database,
+  jobId: number,
+): { locked: Promise<void>; release: () => void; done: Promise<void> } {
+  const locked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
+  const done = db.transaction(async (transaction) => {
+    await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for('update');
+    locked.resolve();
+    await released.promise;
+  });
+  // A failed lock ends the wait for it with its own error, not with the test's timeout.
+  done.catch((error: unknown) => locked.reject(error));
+  const release = (): void => {
+    clearTimeout(holdLimit);
+    released.resolve();
+  };
+  return { locked: locked.promise, release, done };
+}
+
+/** A claim of any job with the usual lease that the test counts on: no job taken is an error. */
+export async function claimOne(queue: Queue, worker = 'w'): Promise<Claimed> {
+  const claimed = await queue.claim(worker, {}, LEASE_MS);
+  if (claimed === null) {
+    throw new Error(`${worker} took no job`);
+  }
+  return claimed;
 }
 
 function nodesOf(explained: ExplainedNode): { node: string; index: string | null }[] {
