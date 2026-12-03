@@ -24,12 +24,12 @@ const runs = new Set<EntryRun>();
 /** Starts the backend's entry the way the shell does: Node running the TypeScript source. */
 export function spawnEntry(options: EntryOptions = {}): EntryRun {
   const { preload } = options;
-  const args =
+  const nodeArguments =
     preload === undefined ? [ENTRY_PATH] : ['--import', pathToFileURL(preload).href, ENTRY_PATH];
   const stdio: StdioOptions = preload === undefined ? 'pipe' : ['pipe', 'pipe', 'pipe', 'ipc'];
   // The three streams are pipes either way. Node's types know it only for a stdio of three pipes,
   // and the channel the preload hears messages on is a fourth entry.
-  const child = spawn(process.execPath, args, {
+  const child = spawn(process.execPath, nodeArguments, {
     stdio,
     windowsHide: true,
   }) as ChildProcessWithoutNullStreams;

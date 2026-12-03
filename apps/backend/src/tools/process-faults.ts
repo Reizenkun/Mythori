@@ -1,5 +1,5 @@
 import { type ProcessFault, processFaultRecord } from '@mythori/data/unexpected-error/index.ts';
-import type { FaultWatch } from './types/process-faults.ts';
+import type { FaultWatch } from '../types/process-faults.ts';
 
 /** The exit code of a fault no request's handling caught, once its record is journaled. */
 export const FAULT_EXIT_CODE = 70;
@@ -19,20 +19,20 @@ export const FAULT_WRITE_LIMIT_MS = 2_000;
  */
 export function watchProcessFaults(watch: FaultWatch): void {
   const { source, journal, exit } = watch;
-  let ending = false;
-  let exited = false;
+  let isEnding = false;
+  let hasExited = false;
   const exitOnce = (code: number): void => {
-    if (exited) {
+    if (hasExited) {
       return;
     }
-    exited = true;
+    hasExited = true;
     exit(code);
   };
   const onFault = (kind: ProcessFault['kind'], error: unknown): void => {
-    if (ending) {
+    if (isEnding) {
       return;
     }
-    ending = true;
+    isEnding = true;
     // Armed before the write: a write that never calls back must not hold the process.
     setTimeout(() => exitOnce(JOURNAL_LOST_EXIT_CODE), FAULT_WRITE_LIMIT_MS);
     const record = processFaultRecord({ at: new Date(), kind, error });
@@ -49,7 +49,7 @@ export function watchProcessFaults(watch: FaultWatch): void {
   // Without a listener a failing stream's error is itself an uncaught exception, and its record
   // would go to the same failing stream.
   journal.on('error', () => {
-    ending = true;
+    isEnding = true;
     exitOnce(JOURNAL_LOST_EXIT_CODE);
   });
 }

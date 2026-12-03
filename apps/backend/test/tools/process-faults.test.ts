@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { watchProcessFaults } from '../src/process-faults.ts';
-import type { JournalStream } from '../src/types/process-faults.ts';
+import { watchProcessFaults } from '../../src/tools/process-faults.ts';
+import type { JournalStream } from '../../src/types/process-faults.ts';
 
 const NOW = new Date('2026-12-03T10:00:00.000Z');
 const EXCEPTION_HEADER = 'backend: ended by an uncaught exception at 2026-12-03T10:00:00.000Z\n';

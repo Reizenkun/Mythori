@@ -1,13 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
-import { exitWithin, startEntry, stopEntries } from './start-entry.ts';
+import { exitWithin, startEntry, stopEntries } from '../start-entry.ts';
 
 const TOKEN = 'd'.repeat(64);
 const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost' })}\n`;
 const PRELOAD = fileURLToPath(new URL('./fault-preload.ts', import.meta.url));
 
-// The texts test/fault-preload.ts throws. It is not imported here: loading it makes the process
-// that loads it listen for messages.
+// The texts test/main/fault-preload.ts throws. It is not imported here: loading it makes the
+// process that loads it listen for messages.
 const MARKER = 'fault-marker-5e2c9a';
 const SECRET = 'fault-secret-81d4f0';
 

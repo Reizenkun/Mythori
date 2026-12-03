@@ -2,7 +2,7 @@ import { buildApp, escapedErrorAnswer } from './app.ts';
 import { readLaunchLine } from './launch-line.ts';
 import { LOOPBACK_HOST, listenLoopback } from './listen.ts';
 import { portLine } from './port-line.ts';
-import { watchProcessFaults } from './process-faults.ts';
+import { watchProcessFaults } from './tools/process-faults.ts';
 import type { LocalAddress } from './types/launch.ts';
 
 // Installed before anything else runs. Node's own report of a fault nothing caught prints every

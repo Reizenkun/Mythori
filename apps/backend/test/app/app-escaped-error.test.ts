@@ -2,9 +2,9 @@ import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { status } from 'elysia';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { buildApp, escapedErrorAnswer } from '../src/app.ts';
-import { LOOPBACK_HOST, listenLoopback } from '../src/listen.ts';
-import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
+import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
+import { LOOPBACK_HOST, listenLoopback } from '../../src/listen.ts';
+import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
 
 const TOKEN = 'c'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
@@ -123,7 +123,7 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     ['a later error hook throws on an unknown path', '/api/nowhere', 1, true],
   ])(
     '%s: answered with the code only and the window header, journaled, and the server goes on',
-    async (_name, path, recordCount, holdsMarker) => {
+    async (_name, path, recordCount, hasMarker) => {
       const answer = await ask(path, { headers: WINDOW_HEADERS });
       const text = await answer.text();
       expect(answer.status).toBe(500);
@@ -134,7 +134,7 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       for (const record of records) {
         expect(record).toContain(`GET ${path}\n`);
       }
-      expect(records.join('').includes(MARKER)).toBe(holdsMarker);
+      expect(records.join('').includes(MARKER)).toBe(hasMarker);
       const health = await ask('/api/health', { headers: WINDOW_HEADERS });
       expect(health.status).toBe(200);
     },
