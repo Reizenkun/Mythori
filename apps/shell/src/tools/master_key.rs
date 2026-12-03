@@ -3,9 +3,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use crate::dpapi;
 use crate::failure::{FailureCode, LaunchFailure};
 use crate::token::lower_hex;
+use crate::tools::dpapi;
 
 pub const MASTER_KEY_FILE: &str = "master-key";
 // 256 bits, the length of the key the backend encrypts service keys with.

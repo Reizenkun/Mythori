@@ -14,8 +14,8 @@ use mythori_launch::journal::{Journal, LOGS_FOLDER};
 use mythori_launch::launch::{
     BackendAddress, LaunchPlan, PORT_DEADLINE, RunningBackend, exit_detail, launch,
 };
-use mythori_launch::master_key::load_or_create;
 use mythori_launch::program::BackendProgram;
+use mythori_launch::tools::master_key::load_or_create;
 use tauri::{AppHandle, Manager, Url};
 
 const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npx tauri dev --config tauri.dev-bridge.conf.json`";

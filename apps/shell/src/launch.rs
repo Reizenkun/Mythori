@@ -11,10 +11,10 @@ use serde::Serialize;
 use crate::failure::{FailureCode, LaunchFailure};
 use crate::job::KillOnCloseJob;
 use crate::journal::Journal;
-use crate::master_key::MasterKey;
 use crate::output::{PortReport, follow_output};
 use crate::program::BackendProgram;
 use crate::token::launch_token;
+use crate::tools::master_key::MasterKey;
 
 pub const LISTENS_NOTE: &str = "the backend listens on port ";
 pub const PORT_DEADLINE: Duration = Duration::from_secs(30);
@@ -200,11 +200,11 @@ mod tests {
 
     use super::*;
     use crate::journal::JOURNAL_FILE;
-    use crate::master_key::load_or_create;
     use crate::program::development_program;
     use crate::test_folder::TestFolder;
     use crate::test_http::health_status;
     use crate::test_wait::holds_within;
+    use crate::tools::master_key::load_or_create;
 
     const WINDOW_ORIGIN: &str = "http://tauri.localhost";
     const SILENCE_DEADLINE: Duration = Duration::from_millis(300);

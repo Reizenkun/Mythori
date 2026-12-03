@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use mythori_launch::job::KillOnCloseJob;
 use mythori_launch::journal::{JOURNAL_FILE, LOGS_FOLDER, SERVICE_FOLDER_VARIABLE};
 use mythori_launch::launch::LISTENS_NOTE;
-use mythori_launch::master_key::{MASTER_KEY_FILE, load_or_create};
+use mythori_launch::tools::master_key::{MASTER_KEY_FILE, load_or_create};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{
