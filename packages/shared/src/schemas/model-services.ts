@@ -27,6 +27,9 @@ export const serviceCheckFailure = z.enum([
 /** Why a service of a kind that needs an address is refused without one: on its start and on a change. */
 export const NEEDS_ADDRESS_MESSAGE = 'This kind of service needs an address.';
 
+/** Why a change of a service's address without its key is refused: a stored key never follows the address alone. */
+export const KEY_FOR_NEW_ADDRESS_MESSAGE = 'A new address needs the key again.';
+
 /** Every kind but an OpenAI-compatible one has a default address of its own. */
 export function needsAddress(kind: ServiceKind): boolean {
   return kind === 'openai-compatible';

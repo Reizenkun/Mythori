@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { KEY_FOR_NEW_ADDRESS_MESSAGE } from '@mythori/shared/schemas/model-services.ts';
 import type { ModelService } from '@mythori/shared/types/model-services.ts';
 import { eq } from 'drizzle-orm';
 import { type AnyElysia, Elysia } from 'elysia';
@@ -244,11 +245,60 @@ describe('a change of a service', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect(row).toMatchObject({ keyCipher: null, keyHint: null });
   });
 
-  test('a new address makes the service unchecked', async () => {
+  // A stored key goes only to the address it was given for: one who may change a service but
+  // never sees its key cannot send it to an address of their own.
+  test.each([
+    ['another address', 'openai-compatible', OUTSIDE_ADDRESS],
+    ['the default address of its kind', 'openai', null],
+  ])(
+    'a service with a key is refused %s without the key, and nothing is written',
+    async (_, kind, baseUrl) => {
+      const service = await created({ kind });
+      await checked(service.id);
+      const before = await findService(db, workspaceId, service.id);
+      expect(before?.status).toBe('ok');
+      const answer = await send('PATCH', `${SERVICES}/${service.id}`, { baseUrl });
+      expect(answer.status).toBe(422);
+      expect(bodyOf(answer)).toEqual({
+        error: {
+          code: 'request.invalid',
+          on: 'body',
+          issues: [{ path: 'apiKey', message: KEY_FOR_NEW_ADDRESS_MESSAGE }],
+        },
+      });
+      expect(await findService(db, workspaceId, service.id)).toEqual(before);
+    },
+  );
+
+  test('a new address with a key is taken, and makes the service unchecked', async () => {
     const service = await created();
     await checked(service.id);
+    const answer = await changed(service.id, { baseUrl: OUTSIDE_ADDRESS, apiKey: SECOND_KEY });
+    expect(answer).toMatchObject({
+      baseUrl: OUTSIDE_ADDRESS,
+      keyHint: 'mnop',
+      status: 'unchecked',
+    });
+  });
+
+  test('the stored address again needs no key', async () => {
+    const service = await created();
+    const answer = await changed(service.id, { baseUrl: service.baseUrl });
+    expect(answer).toMatchObject({ baseUrl: service.baseUrl, keyHint: 'wxyz' });
+  });
+
+  test('a service with no key takes a new address alone', async () => {
+    const service = await created({ apiKey: null });
     const answer = await changed(service.id, { baseUrl: OUTSIDE_ADDRESS });
-    expect(answer).toMatchObject({ baseUrl: OUTSIDE_ADDRESS, status: 'unchecked' });
+    expect(answer).toMatchObject({ baseUrl: OUTSIDE_ADDRESS, keyHint: null });
+  });
+
+  test('a new address with the key emptied is taken, and leaves no key', async () => {
+    const service = await created();
+    const answer = await changed(service.id, { baseUrl: OUTSIDE_ADDRESS, apiKey: null });
+    expect(answer).toMatchObject({ baseUrl: OUTSIDE_ADDRESS, keyHint: null });
+    const row = await findService(db, workspaceId, service.id);
+    expect(row).toMatchObject({ keyCipher: null, keyHint: null });
   });
 
   test('an empty change is refused', async () => {
@@ -274,7 +324,8 @@ describe('a change of a service', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
 
   test('a service of its own default address may lose the one it was given', async () => {
     const service = await created({ kind: 'openai', baseUrl: OUTSIDE_ADDRESS });
-    expect(await changed(service.id, { baseUrl: null })).toMatchObject({ baseUrl: null });
+    const answer = await changed(service.id, { baseUrl: null, apiKey: SERVICE_KEY });
+    expect(answer).toMatchObject({ baseUrl: null });
   });
 
   test('an unknown id is not found, and a malformed one is refused', async () => {
