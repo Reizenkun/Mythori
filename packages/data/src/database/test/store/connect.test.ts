@@ -452,6 +452,7 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
     const configs: PoolConfig[] = [
       local,
       { ...local, connectionTimeoutMillis: undefined },
+      { ...local, connectionTimeoutMillis: 0 },
       { connectionString: `${testServer.connectionString()}?connect_timeout=1` },
     ];
     for (const config of configs) {

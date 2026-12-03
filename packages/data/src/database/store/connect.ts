@@ -105,7 +105,8 @@ export function localPoolConfig(port: number, password: string): PoolConfig {
 export async function connect(config: PoolConfig, onLog: LogSink): Promise<Pool> {
   const pool = new WaitNamingPool({
     ...config,
-    connectionTimeoutMillis: config.connectionTimeoutMillis ?? CONNECTION_WAIT_MS,
+    // pg reads 0 and a value that is not a number as no limit at all.
+    connectionTimeoutMillis: config.connectionTimeoutMillis || CONNECTION_WAIT_MS,
   });
   const lost = (error: Error): void => {
     onLog(`the database connection was lost: ${error.message}\n`);
