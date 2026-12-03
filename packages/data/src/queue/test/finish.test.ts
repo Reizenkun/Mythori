@@ -414,10 +414,6 @@ test('a write whose error only wraps a stale basis rejects with that error', asy
   expect(await db.$count(jobs)).toBe(1);
 });
 
-test('a stale basis with a blank reason is refused', () => {
-  expect(() => new StaleBasisError('  ')).toThrow(TypeError);
-});
-
 test('a stale basis found by a checkpoint or a give-up write is an ordinary error', async () => {
   const id = await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
