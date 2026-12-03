@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { descendantsIn, KILL_DEADLINE_MS, readProcessTable } from '../tools/kill-tree.ts';
+import { KILL_DEADLINE_MS, readProcessTable } from '../tools/kill-tree.ts';
 import { reasonText, runProgram, windowsSystemProgram } from '../tools/run-program.ts';
 import type { ProcessRow } from '../types/database.ts';
 
@@ -215,30 +215,35 @@ export function startChildren(
   return started;
 }
 
-/** Kills every root that has not ended, and waits until all have; rejects naming one that did not in time. */
-async function endRoots(rounds: readonly StartedRoot[]): Promise<void> {
+/** Kills every root that has not ended, and waits until all have; rejects naming every root that did not in time. */
+async function endRoots(rounds: readonly StartedRoot[], rootEndLimitMs: number): Promise<void> {
   for (const started of rounds) {
     if (!hasEnded(started.child)) {
       started.child.kill('SIGKILL');
     }
   }
-  const limitAtMs = Date.now() + ROOT_END_LIMIT_MS;
+  const limitAtMs = Date.now() + rootEndLimitMs;
   for (;;) {
-    const running = rounds.find((started) => !hasEnded(started.child));
-    if (running === undefined) {
+    const running = rounds.filter((started) => !hasEnded(started.child));
+    if (running.length === 0) {
       return;
     }
     if (Date.now() > limitAtMs) {
+      const ids = running.map((started) => String(started.child.pid)).join(', ');
       throw new Error(
-        `fixture root ${running.child.pid} did not end within ${ROOT_END_LIMIT_MS} ms of its kill`,
+        `the fixture roots ${ids} did not end within ${rootEndLimitMs} ms of their kill`,
       );
     }
     await delay(IDS_POLL_MS);
   }
 }
 
-/** What the ended roots started, in one table, each told as the kill tells it: by its parent and its creation during the root's life. */
-function descendantsOfRounds(
+/**
+ * What the ended roots started, in one table, told by the rule the tests judge survivors by: a
+ * child of a root's id, created during the root's life. The root's own row, still in the table,
+ * does not hide its children.
+ */
+export function childrenOfRounds(
   rows: readonly ProcessRow[],
   rounds: readonly StartedRoot[],
 ): number[] {
@@ -248,47 +253,72 @@ function descendantsOfRounds(
     if (rootId === undefined) {
       continue;
     }
-    const goneAtMs = started.goneAtMs ?? Date.now();
-    for (const id of descendantsIn(rows, rootId, started.startedAtMs, goneAtMs)) {
-      found.add(id);
+    const round = {
+      rootId,
+      startedAtMs: started.startedAtMs,
+      goneAtMs: started.goneAtMs ?? Date.now(),
+      file: started.file,
+      mark: started.mark,
+    };
+    for (const row of survivorsIn(rows, round)) {
+      found.add(row.id);
     }
   }
   return [...found];
 }
 
-function notProvenGone(sweepLimitMs: number, lastError: unknown): Error {
-  const message = `the children of the fixture roots are not proven gone after ${sweepLimitMs} ms`;
-  return lastError === null ? new Error(message) : new Error(message, { cause: lastError });
+/**
+ * Why a sweep gave up: what its last good reading found alive, or that none succeeded, with the
+ * cause the sweep chose.
+ */
+function notProvenGone(
+  sweepLimitMs: number,
+  lastFound: readonly number[] | null,
+  cause: unknown,
+): Error {
+  const found =
+    lastFound === null
+      ? 'no reading succeeded'
+      : `the last reading found alive: ${lastFound.join(', ')}`;
+  const message = `the children of the fixture roots are not proven gone after ${sweepLimitMs} ms; ${found}`;
+  return cause === null ? new Error(message) : new Error(message, { cause });
 }
 
 /**
  * Kills what the ended roots started until a reading of the table, taken after the last taskkill,
- * finds none. Each reading and each taskkill gets the time left; when none is left, rejects with
- * the last error as the cause.
+ * finds none. Each reading and each taskkill gets the time left. As the product's kill keeps
+ * them: a good reading ends the last reading's failure, only a taskkill that succeeds ends the
+ * last taskkill's, and a failed reading leaves what the last good one found. When no time is
+ * left, rejects with what the last good reading found, and why the last taskkill failed, or else
+ * why the last reading did, as the cause.
  */
 async function sweepChildren(rounds: readonly StartedRoot[], sweepLimitMs: number): Promise<void> {
   const deadline = Date.now() + sweepLimitMs;
-  let lastError: unknown = null;
+  let lastFound: number[] | null = null;
+  let readError: unknown = null;
+  let killError: unknown = null;
   for (;;) {
     const readingTimeMs = deadline - Date.now();
     if (readingTimeMs <= 0) {
-      throw notProvenGone(sweepLimitMs, lastError);
+      throw notProvenGone(sweepLimitMs, lastFound, killError ?? readError);
     }
     let rows: ProcessRow[];
     try {
       rows = await readProcessTable(readingTimeMs);
     } catch (error) {
-      lastError = error;
+      readError = error;
       await delay(SWEEP_RETRY_MS);
       continue;
     }
-    const left = descendantsOfRounds(rows, rounds);
+    readError = null;
+    const left = childrenOfRounds(rows, rounds);
     if (left.length === 0) {
       return;
     }
+    lastFound = left;
     const taskkillTimeMs = deadline - Date.now();
     if (taskkillTimeMs <= 0) {
-      throw notProvenGone(sweepLimitMs, lastError);
+      throw notProvenGone(sweepLimitMs, lastFound, killError ?? readError);
     }
     const args = ['/F'];
     for (const id of left) {
@@ -296,9 +326,10 @@ async function sweepChildren(rounds: readonly StartedRoot[], sweepLimitMs: numbe
     }
     try {
       await runProgram(windowsSystemProgram('taskkill.exe'), args, taskkillTimeMs);
+      killError = null;
     } catch (error) {
       // Some may have ended meanwhile, or the limit cut it off; the next reading decides.
-      lastError = error;
+      killError = error;
     }
   }
 }
@@ -341,55 +372,77 @@ async function markedElsewhere(rounds: readonly StartedRoot[]): Promise<number[]
   return found;
 }
 
-/** Kills off Windows what the ended roots started until a scan of /proc finds none, within `sweepLimitMs`. */
+/** Sends SIGKILL to each process; one already gone is no failure. Returns why the last kill that failed did, or null. */
+function killEach(ids: readonly number[]): unknown {
+  let failure: unknown = null;
+  for (const id of ids) {
+    try {
+      process.kill(id, 'SIGKILL');
+    } catch (error) {
+      const isGone = (error as NodeJS.ErrnoException).code === 'ESRCH';
+      if (!isGone) {
+        failure = error;
+      }
+    }
+  }
+  return failure;
+}
+
+/**
+ * Kills off Windows what the ended roots started until a scan of /proc finds none, within
+ * `sweepLimitMs`, and keeps its failures as the sweep on Windows does: a pass of kills ends the
+ * last kill's failure only when none of them failed.
+ */
 async function sweepElsewhere(rounds: readonly StartedRoot[], sweepLimitMs: number): Promise<void> {
   const deadline = Date.now() + sweepLimitMs;
-  let lastError: unknown = null;
+  let lastFound: number[] | null = null;
+  let readError: unknown = null;
+  let killError: unknown = null;
   for (;;) {
     if (deadline - Date.now() <= 0) {
-      throw notProvenGone(sweepLimitMs, lastError);
+      throw notProvenGone(sweepLimitMs, lastFound, killError ?? readError);
     }
     let left: number[];
     try {
       left = await markedElsewhere(rounds);
     } catch (error) {
-      lastError = error;
+      readError = error;
       await delay(SWEEP_RETRY_MS);
       continue;
     }
+    readError = null;
     if (left.length === 0) {
       return;
     }
-    for (const id of left) {
-      try {
-        process.kill(id, 'SIGKILL');
-      } catch (error) {
-        const isGone = (error as NodeJS.ErrnoException).code === 'ESRCH';
-        if (!isGone) {
-          lastError = error;
-        }
-      }
-    }
+    lastFound = left;
+    killError = killEach(left);
     await delay(IDS_POLL_MS);
   }
 }
 
 /**
  * Leaves no process of the rounds, also when the kill under test failed: ends every root first,
- * then kills what the roots started, and rejects when it cannot prove them gone within
- * `sweepLimitMs`. On Windows a child is created suspended and resumed by its parent: a root killed
- * between the two leaves that child suspended, and it never ends by itself (seen: a PING -n 20
- * still there minutes later). Elsewhere the children are told by the round's mark in their
- * command line.
+ * then kills what the ended roots started, also when another root did not end within
+ * `rootEndLimitMs`, and rejects with every reason when a root did not end or the children are not
+ * proven gone within `sweepLimitMs`. On Windows a child is created suspended and resumed by its
+ * parent: a root killed between the two leaves that child suspended, and it never ends by itself
+ * (seen: a PING -n 20 still there minutes later). Elsewhere the children are told by the round's
+ * mark in their command line.
  */
 export async function endRounds(
   rounds: readonly StartedRoot[],
   sweepLimitMs: number = SWEEP_LIMIT_MS,
+  rootEndLimitMs: number = ROOT_END_LIMIT_MS,
 ): Promise<void> {
-  await endRoots(rounds);
-  if (process.platform === 'win32') {
-    await sweepChildren(rounds, sweepLimitMs);
-    return;
-  }
-  await sweepElsewhere(rounds, sweepLimitMs);
+  await withCleanup(
+    () => endRoots(rounds, rootEndLimitMs),
+    async () => {
+      const ended = rounds.filter((started) => hasEnded(started.child));
+      if (process.platform === 'win32') {
+        await sweepChildren(ended, sweepLimitMs);
+        return;
+      }
+      await sweepElsewhere(ended, sweepLimitMs);
+    },
+  );
 }

@@ -2,8 +2,9 @@ import type { ChildProcess } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { TreeRoot } from '../types/database.ts';
+import type { ProcessRow, TreeRoot } from '../types/database.ts';
 import {
+  childrenOfRounds,
   endRounds,
   hasEnded,
   recordedIds,
@@ -22,21 +23,26 @@ import {
 const MARK_FROM = 100_000;
 const MARK_TO = 1_000_000;
 
-/** How many of the next readings of the process table fail. */
-const tableRead = vi.hoisted(() => ({ readsToFail: 0 }));
+/** How many of the next readings of the process table fail, and whether each taskkill never ends. */
+const standIn = vi.hoisted(() => ({ readsToFail: 0, isTaskkillNeverEnding: false }));
 
 // Lets a test make the next readings of the process table fail, as a PowerShell on a loaded
-// machine would.
+// machine would, and a taskkill never end, so that the limit it was given cuts it off.
 vi.mock('../tools/run-program.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../tools/run-program.ts')>();
+  const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
   return {
     ...actual,
     runProgram: async (...args: Parameters<typeof actual.runProgram>): Promise<string> => {
-      const [program] = args;
+      const [program, , timeoutMs] = args;
       const isTableRead = program.endsWith('powershell.exe');
-      if (isTableRead && tableRead.readsToFail > 0) {
-        tableRead.readsToFail -= 1;
+      if (isTableRead && standIn.readsToFail > 0) {
+        standIn.readsToFail -= 1;
         throw new Error('powershell.exe did not answer, on purpose');
+      }
+      const isTaskkill = program.endsWith('taskkill.exe');
+      if (isTaskkill && standIn.isTaskkillNeverEnding) {
+        return actual.runProgram(process.execPath, ['-e', NEVER_ENDING_SCRIPT], timeoutMs);
       }
       return actual.runProgram(...args);
     },
@@ -102,6 +108,82 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
     expect(survivors).toEqual([]);
   });
 
+  test('the cleanup sweeps the rounds whose roots ended when another root does not end', async () => {
+    const folder = await temporaryDataFolder();
+    const file = join(folder, 'children');
+    const mark = String(randomInt(MARK_FROM, MARK_TO));
+    const started = startChildren(file, mark);
+    // A root that a kill does not end.
+    const stuck: ReturnType<typeof startChildren> = {
+      child: { kill: () => true, exitCode: null, signalCode: null } as ChildProcess,
+      startedAtMs: Date.now(),
+      goneAtMs: null,
+      file: join(folder, 'stuck'),
+      mark: String(randomInt(MARK_FROM, MARK_TO)),
+    };
+    await withCleanup(
+      async () => {
+        await waitForChildren(file, started.child);
+        const rootId = rootOf(started.child, started.startedAtMs).processId;
+        await expect(endRounds([stuck, started], undefined, 200)).rejects.toThrow(
+          'did not end within 200 ms',
+        );
+        const survivors = await survivorsOf({
+          rootId,
+          startedAtMs: started.startedAtMs,
+          goneAtMs: started.goneAtMs ?? Date.now(),
+          file,
+          mark,
+        });
+        expect(survivors).toEqual([]);
+      },
+      () => endRounds([started]),
+    );
+  });
+
+  test("the cleanup's reading counts a root's children when the root's own row is still in the table", () => {
+    const rootId = 4_000;
+    const startedAtMs = 1_700_000_000_000;
+    const round: ReturnType<typeof startChildren> = {
+      child: { pid: rootId } as ChildProcess,
+      startedAtMs,
+      goneAtMs: startedAtMs + 1_000,
+      file: '',
+      mark: '',
+    };
+    const rows: ProcessRow[] = [
+      { id: rootId, parent: 1, createdMs: startedAtMs + 5 },
+      { id: 4_001, parent: rootId, createdMs: startedAtMs + 10 },
+      { id: 4_002, parent: rootId, createdMs: startedAtMs + 20 },
+    ];
+    expect(childrenOfRounds(rows, [round])).toEqual([4_001, 4_002]);
+  });
+
+  test.runIf(process.platform === 'win32')(
+    'the cleanup names what its last reading found alive when it cannot kill it',
+    async () => {
+      const folder = await temporaryDataFolder();
+      const file = join(folder, 'children');
+      const started = startChildren(file, String(randomInt(MARK_FROM, MARK_TO)));
+      await withCleanup(
+        async () => {
+          await waitForChildren(file, started.child);
+          standIn.isTaskkillNeverEnding = true;
+          const cleanup = endRounds([started], 10_000);
+          await expect(cleanup).rejects.toThrow(/the last reading found alive: \d+/);
+          await expect(cleanup).rejects.toHaveProperty(
+            'cause.message',
+            expect.stringMatching(/did not end within \d+ ms and was cut off/),
+          );
+        },
+        async () => {
+          standIn.isTaskkillNeverEnding = false;
+          await endRounds([started]);
+        },
+      );
+    },
+  );
+
   test.runIf(process.platform !== 'win32')(
     'the cleanup says so when its time is up before the children are proven gone',
     async () => {
@@ -111,7 +193,9 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
       await withCleanup(
         async () => {
           await waitForChildren(file, started.child);
-          await expect(endRounds([started], 0)).rejects.toThrow('not proven gone after 0 ms');
+          await expect(endRounds([started], 0)).rejects.toThrow(
+            'not proven gone after 0 ms; no reading succeeded',
+          );
           expect(hasEnded(started.child), 'the root has ended').toBe(true);
         },
         () => endRounds([started]),
@@ -130,9 +214,9 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
         async () => {
           await waitForChildren(file, started.child);
           const rootId = rootOf(started.child, started.startedAtMs).processId;
-          tableRead.readsToFail = 1;
+          standIn.readsToFail = 1;
           await endRounds([started]);
-          expect(tableRead.readsToFail, 'the failing reading ran').toBe(0);
+          expect(standIn.readsToFail, 'the failing reading ran').toBe(0);
           const survivors = await survivorsOf({
             rootId,
             startedAtMs: started.startedAtMs,
@@ -143,7 +227,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
           expect(survivors).toEqual([]);
         },
         async () => {
-          tableRead.readsToFail = 0;
+          standIn.readsToFail = 0;
           await endRounds([started]);
         },
       );
@@ -159,7 +243,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
       await withCleanup(
         async () => {
           await waitForChildren(file, started.child);
-          tableRead.readsToFail = Number.POSITIVE_INFINITY;
+          standIn.readsToFail = Number.POSITIVE_INFINITY;
           const cleanup = endRounds([started], 1_000);
           await expect(cleanup).rejects.toThrow('not proven gone after 1000 ms');
           await expect(cleanup).rejects.toHaveProperty(
@@ -169,7 +253,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
           expect(hasEnded(started.child), 'the root has ended').toBe(true);
         },
         async () => {
-          tableRead.readsToFail = 0;
+          standIn.readsToFail = 0;
           await endRounds([started]);
         },
       );
