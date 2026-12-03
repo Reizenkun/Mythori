@@ -2,7 +2,11 @@ import type { RunState } from '@mythori/shared/types/runs.ts';
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { runs, workspaces } from '../../database/index.ts';
-import type { NewRun, Run, RunChange, RunStore } from '../types/runs.ts';
+import type { EndedRun, NewRun, Run, RunChange, RunStore } from '../types/runs.ts';
+import { reportOf } from './report.ts';
+
+/** The states a run ends from: a paused run waits for the user. */
+const ENDING_STATES: readonly RunState[] = ['running', 'stopping'];
 
 /**
  * How long a start or a change of a run waits for a row before it gives up with PostgreSQL's error
@@ -76,6 +80,32 @@ export function changeRun(
     }
     const live = await liveRunOf(transaction, workspaceId);
     return live === null ? null : { run: live, isChanged: false };
+  });
+}
+
+/**
+ * Ends a running or stopping run with its report, counted in the same transaction. Null when the
+ * run is paused, ended or gone: nothing is written.
+ */
+export function endRun(store: RunStore, runId: number): Promise<EndedRun | null> {
+  return store.db.transaction(async (transaction) => {
+    await limitLockWait(transaction);
+    // The row stays locked to the end: a pause or a stop that comes meanwhile waits, and then
+    // finds the run ended.
+    const [run] = await transaction.select().from(runs).where(eq(runs.id, runId)).for('update');
+    if (run === undefined || !ENDING_STATES.includes(run.state)) {
+      return null;
+    }
+    const report = await reportOf(transaction, run);
+    const [ended] = await transaction
+      .update(runs)
+      .set({ state: 'ended', endedAt: new Date(store.now()), report })
+      .where(eq(runs.id, run.id))
+      .returning();
+    if (ended === undefined) {
+      throw new Error('the run locked for its end was not updated');
+    }
+    return { run: ended, report };
   });
 }
 

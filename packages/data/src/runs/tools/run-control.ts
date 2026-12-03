@@ -1,5 +1,5 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
-import { changeRun, liveRunOf, liveRuns, startRun } from '../store/runs.ts';
+import { changeRun, endRun, liveRunOf, liveRuns, startRun } from '../store/runs.ts';
 import type { Run, RunChange, RunControl, RunControlSetup, RunStore } from '../types/runs.ts';
 
 const PAUSE = { from: ['running'], to: 'paused' } as const;
@@ -40,6 +40,21 @@ export function createRunControl(setup: RunControlSetup): RunControl {
     pause: (workspaceId) => changed(workspaceId, PAUSE),
     resume: (workspaceId) => changed(workspaceId, RESUME),
     stop: (workspaceId) => changed(workspaceId, STOP),
+    end: async (runId) => {
+      const ended = await endRun(store, runId);
+      if (ended === null) {
+        return null;
+      }
+      const { run, report } = ended;
+      await announced({ run, isChanged: true });
+      await hub.publish({
+        workspaceId: run.workspaceId,
+        channel: WORK_CHANNEL,
+        type: 'run.report',
+        payload: { runId: run.id, report },
+      });
+      return ended;
+    },
     live: () => liveRuns(store.db),
     liveOf: (workspaceId) => liveRunOf(store.db, workspaceId),
   };

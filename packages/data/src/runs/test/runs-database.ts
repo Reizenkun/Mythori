@@ -1,6 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import type { Database } from '../../database/index.ts';
+import type { Database, Transaction } from '../../database/index.ts';
 import { jobs, runs, workspaces } from '../../database/index.ts';
 import type { EventStore, NewEvent } from '../../events/index.ts';
 import { EventHub } from '../../events/index.ts';
@@ -66,23 +66,44 @@ export function failingHub(error: Error): EventHub {
   return new EventHub(store);
 }
 
+/** A row another connection holds locked: release it in a finally. */
+interface HeldRow {
+  locked: Promise<void>;
+  release: () => void;
+  done: Promise<void>;
+}
+
 /**
  * The workspace's row locked as a start locks it, by a transaction of another connection, until
- * released and for ROW_HOLD_LIMIT_MS at most. Release it in a finally.
+ * released and for ROW_HOLD_LIMIT_MS at most.
  */
-export function heldWorkspace(
-  db: Database,
-  workspaceId: string,
-): { locked: Promise<void>; release: () => void; done: Promise<void> } {
+export function heldWorkspace(db: Database, workspaceId: string): HeldRow {
+  return heldBy(db, (transaction) =>
+    transaction
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .for('no key update'),
+  );
+}
+
+/**
+ * The run's row locked as an end locks it, by a transaction of another connection, until released
+ * and for ROW_HOLD_LIMIT_MS at most.
+ */
+export function heldRun(db: Database, runId: number): HeldRow {
+  return heldBy(db, (transaction) =>
+    transaction.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).for('update'),
+  );
+}
+
+/** The row the lock takes, held by a transaction of its own until released. */
+function heldBy(db: Database, lock: (transaction: Transaction) => Promise<unknown>): HeldRow {
   const locked = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
   const done = db.transaction(async (transaction) => {
-    await transaction
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .for('no key update');
+    await lock(transaction);
     locked.resolve();
     await released.promise;
   });

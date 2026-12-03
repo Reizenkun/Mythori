@@ -1,3 +1,4 @@
+import type { RunReport } from '@mythori/shared/types/runs.ts';
 import type { Database, runs } from '../../database/index.ts';
 import type { EventHub } from '../../events/index.ts';
 import type { Clock } from '../../queue/index.ts';
@@ -15,6 +16,12 @@ export interface NewRun {
 export interface RunChange {
   run: Run;
   isChanged: boolean;
+}
+
+/** A run as its end wrote it, with the report written with it. */
+export interface EndedRun {
+  run: Run;
+  report: RunReport;
 }
 
 /** What every store function of the runs works with. */
@@ -47,6 +54,11 @@ export interface RunControl {
   resume(workspaceId: string): Promise<Run | null>;
   /** Asks a running or paused run to stop. */
   stop(workspaceId: string): Promise<Run | null>;
+  /**
+   * Ends a running or stopping run with its report, and announces the end, then the report. Null
+   * when the run is paused, ended or gone.
+   */
+  end(runId: number): Promise<EndedRun | null>;
   /** Every run not ended, the oldest first. */
   live(): Promise<Run[]>;
   /** The workspace's run that has not ended; null when it has none. */
