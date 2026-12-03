@@ -1,6 +1,7 @@
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { describe, expect, test } from 'vitest';
-import { journalText, unreadableErrorText } from '../tools/journal-text.ts';
+import { journalText, processFaultRecord, unreadableErrorText } from '../tools/journal-text.ts';
+import type { ProcessFault } from '../types/unexpected-error.ts';
 
 const AT = new Date('2026-12-02T10:00:00.000Z');
 const HEADER = 'backend: unexpected error at 2026-12-02T10:00:00.000Z on GET /boom';
@@ -361,5 +362,64 @@ describe('journalText: the stack of named errors', () => {
     const error = new Error('boom');
     error.name = 'N'.repeat(300);
     expect(recordOf(error).endsWith(`\n${NO_STACK}\n`)).toBe(true);
+  });
+});
+
+describe('processFaultRecord', () => {
+  const EXCEPTION_HEADER = 'backend: ended by an uncaught exception at 2026-12-02T10:00:00.000Z';
+  const UNREADABLE = "  (the error's text could not be read)";
+
+  function faultRecordOf(error: unknown, kind: ProcessFault['kind'] = 'uncaught exception') {
+    return processFaultRecord({ at: AT, kind, error });
+  }
+
+  test.each<[ProcessFault['kind'], string]>([
+    ['uncaught exception', EXCEPTION_HEADER],
+    ['unhandled rejection', 'backend: ended by an unhandled rejection at 2026-12-02T10:00:00.000Z'],
+  ])('an %s gives its own header', (kind, header) => {
+    expect(faultRecordOf(new Error('boom'), kind).split('\n')[0]).toBe(header);
+  });
+
+  test('an Error gives its name, its message and its frames, and the record ends in one line break', () => {
+    const error = new Error('boom');
+    expect(faultRecordOf(error)).toBe(`${EXCEPTION_HEADER}\n  Error: boom\n${framesOf(error)}\n`);
+  });
+
+  test('a chain of causes gives a line for each cause', () => {
+    expect(causeLinesOf(faultRecordOf(chainOf(2)))).toEqual([
+      '  caused by: Error: level 1',
+      '  caused by: Error: level 2',
+    ]);
+  });
+
+  test('a failed query gives its SQL and leaves its parameters out', () => {
+    const error = new DrizzleQueryError('select key from services where id = $1', [PARAMETER]);
+    const record = faultRecordOf(error);
+    expect(record).toBe(
+      `${EXCEPTION_HEADER}\n  failed database query: select key from services where id = $1 (parameters left out)\n${framesOf(error)}\n`,
+    );
+    expect(record).not.toContain(PARAMETER);
+  });
+
+  test.each([
+    ['null', null, 'a thrown null'],
+    ['undefined', undefined, 'a thrown undefined'],
+    ['a number', 42, 'a thrown number'],
+    ['an object', { key: PARAMETER }, 'a thrown object'],
+    ['a string', 'boom', 'a thrown string: boom'],
+  ])('%s gives what it is and no stack', (_name, error, what) => {
+    const record = faultRecordOf(error);
+    expect(record).toBe(`${EXCEPTION_HEADER}\n  ${what}\n${NO_STACK}\n`);
+    expect(record).not.toContain(PARAMETER);
+  });
+
+  test('an error whose message cannot be read gives the fixed line and does not throw', () => {
+    const error = new Error();
+    Object.defineProperty(error, 'message', {
+      get: () => {
+        throw new Error('unreadable');
+      },
+    });
+    expect(faultRecordOf(error)).toBe(`${EXCEPTION_HEADER}\n${UNREADABLE}\n`);
   });
 });
