@@ -10,7 +10,8 @@
     "build": "svelte-kit sync && vite build"
   },
   "dependencies": {
-    "@mythori/shared": "0.0.0"
+    "@mythori/shared": "0.0.0",
+    "@tauri-apps/api": "2.12.5"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "4.0.1",
