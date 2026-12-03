@@ -24,12 +24,16 @@ type Taken = Parameters<Pool['connect']>[0];
  * The error a caller's wait for a connection ended with. pg's words for a wait that ran out
  * become what the pool held at that moment; every other error stays as it came.
  */
-function waitRanOut(pool: Pool, error: Error): Error {
+function waitRanOut(pool: WaitNamingPool, error: Error): Error {
   if (error.message !== WAIT_RAN_OUT) {
     return error;
   }
-  const open = `${pool.totalCount} of ${pool.options.max} open`;
-  const held = `${open}, ${pool.idleCount} idle, ${pool.waitingCount} more waiting`;
+  const taken = pool.takenCount;
+  const idle = pool.idleCount;
+  // pg's totalCount also counts the connections it is still opening.
+  const opening = pool.totalCount - idle - taken;
+  const counts = `${taken} of ${pool.options.max} taken, ${idle} idle, ${opening} being opened`;
+  const held = `${counts}, ${pool.waitingCount} more waiting`;
   const closing = pool.ending ? ', the pool is closing' : '';
   const wait = pool.options.connectionTimeoutMillis;
   return new Error(`no connection to the database came free in ${wait} ms: ${held}${closing}`, {
@@ -39,6 +43,23 @@ function waitRanOut(pool: Pool, error: Error): Error {
 
 /** A pool whose caller, when its wait for a connection runs out, learns what the pool held. */
 class WaitNamingPool extends pg.Pool {
+  #taken = 0;
+
+  constructor(config: PoolConfig) {
+    super(config);
+    this.on('acquire', () => {
+      this.#taken += 1;
+    });
+    this.on('release', () => {
+      this.#taken -= 1;
+    });
+  }
+
+  /** The connections handed to callers and not given back. */
+  get takenCount(): number {
+    return this.#taken;
+  }
+
   override connect(): Promise<PoolClient>;
   override connect(callback: Taken): void;
   override connect(callback?: Taken): Promise<PoolClient> | undefined {

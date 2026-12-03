@@ -1,4 +1,4 @@
-import { type AddressInfo, createServer, type Socket } from 'node:net';
+import { type AddressInfo, createConnection, createServer, type Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import { sql } from 'drizzle-orm';
@@ -25,6 +25,24 @@ const LONGER_WAIT_MS = 600;
 const PAST_LONGER_WAIT_MS = 700;
 /** A Node timer makes the pool's wait, and it can fire this much early by Date.now(). */
 const EARLY_TIMER_MS = 5;
+const OPENING_RAN_OUT = 'Connection terminated due to connection timeout';
+const POOL_POLL_MS = 10;
+/** How long a test waits for the connections it cut to leave the pool. */
+const CUT_LEAVES_MS = 5_000;
+
+/**
+ * A gate before the file's server. While open it passes each connection both ways to the server;
+ * once silenced it keeps every new connection and never answers it.
+ */
+interface Gate {
+  port: number;
+  /** Every connection accepted from now on is kept and never answered. */
+  silence(): void;
+  /** Destroys both ends of every connection already passing through. */
+  cut(): void;
+  /** Destroys every connection and closes the gate. */
+  close(): Promise<void>;
+}
 
 let testServer: TestServer;
 const pools: Pool[] = [];
@@ -58,17 +76,77 @@ function ranOutAfter(waitMs: number): string {
   return `no connection to the database came free in ${waitMs} ms`;
 }
 
-/** A pool of `max` connections to the file's server whose callers wait at most `waitMs`. */
-function connectLimited(max: number, waitMs: number): Promise<Pool> {
-  const config = { ...localPoolConfig(testServer.server.port, testServer.password), max };
+/**
+ * A pool of `max` connections to the file's server, or to a gate before it at `port`, whose
+ * callers wait at most `waitMs`.
+ */
+function connectLimited(max: number, waitMs: number, port = testServer.server.port): Promise<Pool> {
+  const config = { ...localPoolConfig(port, testServer.password), max };
   return connect({ ...config, connectionTimeoutMillis: waitMs }, () => {});
 }
 
 /** The same, ended after the test. */
-async function limitedPool(max: number, waitMs: number): Promise<Pool> {
-  const pool = await connectLimited(max, waitMs);
+async function limitedPool(max: number, waitMs: number, port?: number): Promise<Pool> {
+  const pool = await connectLimited(max, waitMs, port);
   pools.push(pool);
   return pool;
+}
+
+async function openGate(): Promise<Gate> {
+  const sockets: Socket[] = [];
+  const passing: Socket[] = [];
+  let isSilent = false;
+  const keep = (socket: Socket): Socket => {
+    // A cut or a close reaches the other end as a reset.
+    socket.on('error', () => {});
+    sockets.push(socket);
+    return socket;
+  };
+  const server = createServer((socket) => {
+    keep(socket);
+    if (isSilent) {
+      return;
+    }
+    const upstream = keep(createConnection(testServer.server.port, '127.0.0.1'));
+    socket.pipe(upstream);
+    upstream.pipe(socket);
+    passing.push(socket, upstream);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    port: (server.address() as AddressInfo).port,
+    silence: () => {
+      isSilent = true;
+    },
+    cut: () => {
+      for (const socket of passing) {
+        socket.destroy();
+      }
+    },
+    close: async () => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      });
+    },
+  };
+}
+
+/** Waits until the pool holds no connection, and fails the test past its own deadline. */
+async function untilEmpty(pool: Pool): Promise<void> {
+  const deadline = Date.now() + CUT_LEAVES_MS;
+  while (pool.totalCount > 0) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `waited ${CUT_LEAVES_MS} ms for the cut connections to leave the pool, and it still holds ${pool.totalCount}`,
+      );
+    }
+    await delay(POOL_POLL_MS);
+  }
 }
 
 /** Takes a connection through the pool's callback form. */
@@ -222,10 +300,13 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
     const pool = await limitedPool(2, SHORT_WAIT_MS);
     const held: PoolClient[] = [];
     try {
+      (await pool.connect()).release(true);
       await takeAll(pool, held);
       const startedAt = Date.now();
       const waiting = pool.connect();
-      await expect(waiting).rejects.toThrow(`${ranOutAfter(SHORT_WAIT_MS)}: 2 of 2 open, 0 idle`);
+      await expect(waiting).rejects.toThrow(
+        `${ranOutAfter(SHORT_WAIT_MS)}: 2 of 2 taken, 0 idle, 0 being opened`,
+      );
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
       await expect(waiting).rejects.toHaveProperty('cause.message', WAIT_RAN_OUT);
     } finally {
@@ -308,6 +389,45 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
     }
   });
 
+  test('that ran out in an outage counts the connections being opened, not taken', async () => {
+    const gate = await openGate();
+    try {
+      const pool = await limitedPool(2, SHORT_WAIT_MS, gate.port);
+      gate.silence();
+      gate.cut();
+      await untilEmpty(pool);
+      const reason = new RegExp(
+        `^${ranOutAfter(SHORT_WAIT_MS)}: 0 of 2 taken, 0 idle, [12] being opened, 0 more waiting$`,
+      );
+      await Promise.all([
+        expect(pool.connect()).rejects.toHaveProperty('message', OPENING_RAN_OUT),
+        expect(pool.connect()).rejects.toHaveProperty('message', OPENING_RAN_OUT),
+        expect(pool.connect()).rejects.toThrow(reason),
+      ]);
+    } finally {
+      await gate.close();
+    }
+  });
+
+  test('that ran out tells a connection being opened from one taken', async () => {
+    const gate = await openGate();
+    const held: PoolClient[] = [];
+    try {
+      const pool = await limitedPool(2, SHORT_WAIT_MS, gate.port);
+      held.push(await pool.connect());
+      gate.silence();
+      await Promise.all([
+        expect(pool.connect()).rejects.toHaveProperty('message', OPENING_RAN_OUT),
+        expect(pool.connect()).rejects.toThrow(
+          /: 1 of 2 taken, 0 idle, 1 being opened, 0 more waiting$/,
+        ),
+      ]);
+    } finally {
+      giveBack(held);
+      await gate.close();
+    }
+  });
+
   test('that ran out while the pool closes says so, and pg refuses a later caller', async () => {
     // The test ends this pool itself: a second end after the test would reject.
     const pool = await connectLimited(1, SHORT_WAIT_MS);
@@ -316,7 +436,7 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
     const ending = pool.end();
     try {
       await expect(waiting).rejects.toThrow(
-        `${ranOutAfter(SHORT_WAIT_MS)}: 1 of 1 open, 0 idle, 0 more waiting, the pool is closing`,
+        `${ranOutAfter(SHORT_WAIT_MS)}: 1 of 1 taken, 0 idle, 0 being opened, 0 more waiting, the pool is closing`,
       );
       await expect(pool.connect()).rejects.toThrow(
         /^Cannot use a pool after calling end on the pool$/,
