@@ -73,6 +73,9 @@ export function split(
   scopes: HalfScopes,
   usage?: AttemptUsage,
 ): Promise<[number, number] | null> {
+  // Copied before any wait: a caller that changes its array meanwhile would otherwise have one
+  // pair checked and another queued.
+  const halves: HalfScopes = [scopes[0], scopes[1]];
   return store.db.transaction(async (transaction) => {
     const row = await lockJob(transaction, claimed.job.id);
     // Read once the row is locked, as in complete.
@@ -81,7 +84,7 @@ export function split(
       await recordLost(transaction, claimed, { at: now, usage });
       return null;
     }
-    checkHalves(row, scopes);
+    checkHalves(row, halves);
     // The halves take the job's place, a request to run it again included.
     await transaction
       .update(jobs)
@@ -98,8 +101,8 @@ export function split(
       .where(eq(jobs.id, row.id));
     // The attempt reported in order while it owned the job.
     await endAttempt(transaction, claimed, 'ok', { at: now, usage });
-    const first = await requeueHalf(transaction, row, scopes[0], now);
-    const second = await requeueHalf(transaction, row, scopes[1], now);
+    const first = await requeueHalf(transaction, row, halves[0], now);
+    const second = await requeueHalf(transaction, row, halves[1], now);
     return [first, second];
   });
 }

@@ -277,6 +277,20 @@ test('halves that differ only in lone surrogates are refused before anything is 
   expect(await db.$count(jobs)).toBe(1);
 });
 
+test('a split queues the halves given at its call, whatever becomes of the array after', async () => {
+  const whole = await claimedWhole();
+  const scopes: [string, string] = ['s-1', 's-2'];
+  const split = queue.split(whole, scopes);
+  // The caller changes its array while the split waits: to the job's own scope.
+  scopes[1] = 's';
+  const ids = await split;
+  if (ids === null) {
+    throw new Error(`the split found job ${whole.job.id} lost`);
+  }
+  expect((await jobRow(db, ids[0])).scope).toBe('s-1');
+  expect((await jobRow(db, ids[1])).scope).toBe('s-2');
+});
+
 test('a split that fails at its second half leaves nothing', {
   timeout: HELD_TEST_TIMEOUT_MS,
 }, async () => {
