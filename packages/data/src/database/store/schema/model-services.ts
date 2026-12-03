@@ -4,6 +4,7 @@ import {
   serviceStatus,
   structuredMode,
 } from '@mythori/shared/schemas/model-services.ts';
+import type { ModelChoiceParams } from '@mythori/shared/types/model-choices.ts';
 import {
   boolean,
   check,
@@ -73,7 +74,7 @@ export const modelChoices = pgTable(
     field: word('field', modelField.options).notNull(),
     serviceId: uuid('service_id'),
     modelId: text('model_id'),
-    params: jsonb('params').notNull().default({}),
+    params: jsonb('params').$type<ModelChoiceParams>().notNull().default({}),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.field] }),
