@@ -35,6 +35,15 @@ export interface ServiceChange {
   structuredMode?: StructuredMode | null;
 }
 
+/**
+ * What became of a change: the service as changed; gone; or a new address asked of a service
+ * that holds a key, with no key in the same change, so nothing was written.
+ */
+export type ChangeOutcome =
+  | { kind: 'changed'; service: ServiceRow }
+  | { kind: 'not_found' }
+  | { kind: 'key_needed' };
+
 /** What became of a removal: a service a model field has chosen stays, with the fields named. */
 export type RemoveOutcome =
   | { kind: 'removed' }
