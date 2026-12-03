@@ -377,6 +377,90 @@ describe('the time limit and the caller', () => {
     expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
   });
 
+  test('a signal aborted before the call ends it without asking the shell', async () => {
+    const shell = vi.fn(() => new Promise(() => {}));
+    fakeShell(shell);
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+    const caller = new AbortController();
+    caller.abort();
+
+    const call = startRequest({ ...HEALTH, signal: caller.signal });
+    await settle();
+
+    expect(call.answer()).toEqual({ status: 'failed', failure: { kind: 'aborted' } });
+    expect(shell).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  test('a signal aborted before a call whose shell fails ends it as aborted', async () => {
+    fakeShell(() => Promise.reject({ code: 'exited', detail: 'the backend exited with code 3' }));
+    stubFetch(() => json(200, { status: 'ok' }));
+    const caller = new AbortController();
+    caller.abort();
+
+    expect(await request({ ...HEALTH, signal: caller.signal })).toEqual({
+      status: 'failed',
+      failure: { kind: 'aborted' },
+    });
+  });
+
+  test('an abort while the shell is asked ends the call at once, and its answer fetches nothing', async () => {
+    const late = Promise.withResolvers<unknown>();
+    fakeShell(() => late.promise);
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+    const caller = new AbortController();
+    const call = startRequest({ ...HEALTH, signal: caller.signal });
+    await settle();
+
+    caller.abort();
+    await settle();
+    expect(call.answer()).toEqual({ status: 'failed', failure: { kind: 'aborted' } });
+
+    late.resolve({ port: PORT, token: TOKEN });
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
+  test("the limit does not run during the shell's wait", async () => {
+    const SHELL_WAIT_MS = 35_000;
+    fakeShell(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve({ port: PORT, token: TOKEN });
+          }, SHELL_WAIT_MS);
+        }),
+    );
+    const calls = stubFetch(stalled);
+    const call = startRequest(HEALTH);
+    await settle();
+
+    vi.advanceTimersByTime(SHELL_WAIT_MS);
+    await settle();
+    expect(calls).toHaveLength(1);
+
+    vi.advanceTimersByTime(ANSWER_DEADLINE_MS - 1);
+    await settle();
+    expect(call.answer()).toBeNull();
+
+    vi.advanceTimersByTime(1);
+    await settle();
+    expect(call.answer()).toEqual({ status: 'failed', failure: { kind: 'timeout' } });
+  });
+
+  test("an abort during the shell's wait leaves no listener on the caller's signal", async () => {
+    fakeShell(() => new Promise(() => {}));
+    stubFetch(() => json(200, { status: 'ok' }));
+    const caller = new AbortController();
+    startRequest({ ...HEALTH, signal: caller.signal });
+    await settle();
+
+    caller.abort();
+    await settle();
+
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+  });
+
   test.each<{ name: string; answer: FetchAnswer }>([
     { name: 'an answer', answer: () => json(200, { status: 'ok' }) },
     { name: 'a refusal', answer: () => json(500, { error: { code: 'server.unexpected' } }) },

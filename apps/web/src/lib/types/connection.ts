@@ -7,7 +7,8 @@ export interface Connection {
   credentials: RequestCredentials;
 }
 
-/** The connection, or the shell's failure that left the page without one. */
+/** The connection, the shell's failure that left the page without one, or the caller's stop. */
 export type ConnectionAnswer =
   | { status: 'ready'; connection: Connection }
-  | { status: 'failed'; failure: ShellFailure };
+  | { status: 'failed'; failure: ShellFailure }
+  | { status: 'stopped' };

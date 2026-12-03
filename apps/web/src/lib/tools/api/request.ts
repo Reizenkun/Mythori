@@ -4,7 +4,10 @@ import type { Connection } from '../../types/connection.ts';
 import { readConnection } from '../connection/index.ts';
 import { toRefusal } from './refusal.ts';
 
-/** The longest a call may wait for its answer, the whole body included. */
+/**
+ * The longest wait for the backend once the connection is known, the whole body included. The
+ * wait for the connection is the shell's, with its own limit.
+ */
 export const ANSWER_DEADLINE_MS = 30_000;
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -39,10 +42,15 @@ export async function request<T>(call: ApiCall<T>): Promise<ApiAnswer<T>> {
   if (body === null) {
     return failed({ kind: 'invalid_call', part: 'body' });
   }
-  const connection = await readConnection();
+  const connection = await readConnection(call.signal);
+  if (connection.status === 'stopped') {
+    return failed({ kind: 'aborted' });
+  }
   if (connection.status === 'failed') {
     return failed({ kind: 'no_backend', failure: connection.failure });
   }
+  // The signal may abort in the one turn between the shell's answer and this line: no test can
+  // aim at that gap, but no fetch may leave after an abort.
   if (call.signal?.aborted) {
     return failed({ kind: 'aborted' });
   }
