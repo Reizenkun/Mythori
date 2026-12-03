@@ -301,6 +301,31 @@ mod tests {
         assert_eq!(window_origin(true, None), EMBEDDED_ORIGIN);
     }
 
+    // A program built by cargo, `cargo test` included, opens what the configuration names. A
+    // development address there would show whatever server holds that port, a foreign one too.
+    #[test]
+    fn the_window_of_a_cargo_build_opens_the_carried_interface() {
+        let app = mock_builder()
+            .build(tauri::generate_context!(assets = noop_assets()))
+            .expect("the mock application did not build");
+        let windows = &app.config().app.windows;
+        assert!(!windows.is_empty(), "the configuration names no window");
+        for config in windows {
+            let window = WebviewWindowBuilder::from_config(app.handle(), config)
+                .expect("the window's configuration was refused")
+                .build()
+                .expect("the window was not built");
+            let url = window
+                .url()
+                .expect("the window's address could not be read");
+            assert_eq!(
+                url.origin().ascii_serialization(),
+                EMBEDDED_ORIGIN,
+                "the window opens {url}"
+            );
+        }
+    }
+
     // Asks the command through the mock runtime, the way the window's call reaches it.
     fn answer_of(outcome: Result<BackendAddress, LaunchFailure>) -> Result<Value, Value> {
         let backend = Arc::new(BackendSlot::new());
