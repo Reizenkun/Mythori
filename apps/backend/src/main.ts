@@ -5,9 +5,10 @@ import { portLine } from './port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
 import type { LocalAddress } from './types/launch.ts';
 
-// Installed before anything else runs. Node's own report of a fault nothing caught prints every
-// field of the error, a failed query's parameters among them, and exits with 1, the code of a
-// backend that cannot start.
+// Installed before the entry's own code runs; the imports above are already evaluated, and a fault
+// in them is Node's to report. Node's own report of a fault nothing caught prints every field of
+// the error, a failed query's parameters among them, and exits with 1, the code of a backend that
+// cannot start.
 watchProcessFaults({
   source: process,
   journal: process.stderr,

@@ -1,6 +1,6 @@
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
-import { status } from 'elysia';
+import { sse, status } from 'elysia';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/listen.ts';
@@ -26,6 +26,16 @@ function fail(text: string): never {
   throw new Error(text);
 }
 
+function throwNull(): never {
+  throw null;
+}
+
+// Elysia reads the code of a thrown null or undefined before any hook sees it, and fails there
+// with a TypeError of its own: the thrown value never reaches a hook, and the record holds
+// Elysia's error. The rows that expect these texts fail on the day Elysia hands the value on.
+const NULL_READ = "TypeError: Cannot read properties of null (reading 'code')";
+const UNDEFINED_READ = "TypeError: Cannot read properties of undefined (reading 'code')";
+
 // Characters past Latin-1, which an answer's header cannot carry.
 const NON_LATIN1_NAME = 'file-Ā一.txt';
 // A character inside Latin-1 but outside ASCII, which a header carries.
@@ -35,6 +45,14 @@ const LATIN1_VALUE = 'café';
 // so the hook of unexpected errors leaves it to Elysia, which reads its first chunk unguarded.
 function failingIterator() {
   return [1, 2].values().map(() => fail(MARKER));
+}
+
+function* nullGenerator() {
+  yield throwNull();
+}
+
+async function* asyncNullGenerator() {
+  yield throwNull();
 }
 
 describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_MS }, () => {
@@ -86,6 +104,15 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
         },
       })
       .get('/api/iterator-throws', () => failingIterator())
+      .get('/api/sync-stream-null', function* () {
+        yield throwNull();
+      })
+      .get('/api/async-stream-null', async function* () {
+        yield throwNull();
+      })
+      .get('/api/plain-generator-null', () => nullGenerator())
+      .get('/api/events-null', () => sse(asyncNullGenerator()))
+      .get('/api/iterator-null', () => [1, 2].values().map(() => throwNull()))
       .get(
         '/api/teapot-error-throws',
         () => {
@@ -141,25 +168,52 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
   // record; mapResponse then fails again on that answer, which the listener answers and journals.
   // A thrown null fails inside Elysia before any error hook, so only the listener writes.
   test.each([
-    ['a route throws null', '/api/throws-null', 1, false],
-    ['a route throws undefined', '/api/throws-undefined', 1, false],
-    ['an async route throws null', '/api/async-throws-null', 1, false],
-    ['a hook before the handler throws null', '/api/before-throws-null', 1, false],
-    ["a route's mapResponse throws", '/api/map-throws', 2, true],
-    ['a global mapResponse throws', '/api/global-map-throws', 2, true],
-    ['an async mapResponse throws', '/api/async-map-throws', 2, true],
-    ['a mapResponse throws null', '/api/map-throws-null', 1, false],
+    ['a route throws null', '/api/throws-null', 1, NULL_READ],
+    ['a route throws undefined', '/api/throws-undefined', 1, UNDEFINED_READ],
+    ['an async route throws null', '/api/async-throws-null', 1, NULL_READ],
+    ['a hook before the handler throws null', '/api/before-throws-null', 1, NULL_READ],
+    ["a route's mapResponse throws", '/api/map-throws', 2, MARKER],
+    ['a global mapResponse throws', '/api/global-map-throws', 2, MARKER],
+    ['an async mapResponse throws', '/api/async-map-throws', 2, MARKER],
+    ['a mapResponse throws null', '/api/map-throws-null', 1, NULL_READ],
     [
       'an iterator a plain function returns fails before its first chunk',
       '/api/iterator-throws',
       1,
-      true,
+      MARKER,
     ],
-    ['a later error hook throws on a thrown status', '/api/teapot-error-throws', 1, true],
-    ['a later error hook throws on an unknown path', '/api/nowhere', 1, true],
+    ['a later error hook throws on a thrown status', '/api/teapot-error-throws', 1, MARKER],
+    ['a later error hook throws on an unknown path', '/api/nowhere', 1, MARKER],
+    ['a sync generator throws null before its first chunk', '/api/sync-stream-null', 1, NULL_READ],
+    [
+      'an async generator throws null before its first chunk',
+      '/api/async-stream-null',
+      1,
+      NULL_READ,
+    ],
+    [
+      'a generator a plain function returns throws null before its first chunk',
+      '/api/plain-generator-null',
+      1,
+      NULL_READ,
+    ],
+    [
+      'an event stream of an async generator throws null before its first chunk',
+      '/api/events-null',
+      1,
+      NULL_READ,
+    ],
+    // The one form whose null reaches the listener as it was thrown: Elysia reads the iterator's
+    // first chunk outside its error handling.
+    [
+      'an iterator a plain function returns throws null before its first chunk',
+      '/api/iterator-null',
+      1,
+      '\n  a thrown null\n',
+    ],
   ])(
     '%s: answered with the code only and the window header, journaled, and the server goes on',
-    async (_name, path, recordCount, hasMarker) => {
+    async (_name, path, recordCount, recordText) => {
       const answer = await ask(path, { headers: WINDOW_HEADERS });
       const text = await answer.text();
       expect(answer.status).toBe(500);
@@ -170,7 +224,7 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       for (const record of records) {
         expect(record).toContain(`GET ${path}\n`);
       }
-      expect(records.join('').includes(MARKER)).toBe(hasMarker);
+      expect(records.join('')).toContain(recordText);
       const health = await ask('/api/health', { headers: WINDOW_HEADERS });
       expect(health.status).toBe(200);
     },

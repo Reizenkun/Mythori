@@ -2,7 +2,7 @@ import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { status } from 'elysia';
 import { describe, expect, test } from 'vitest';
 import { unexpectedErrorResponse } from '../routes.ts';
-import { expectUnexpectedAnswer, fail, journal, MARKER } from './route-tools.ts';
+import { answerOf, expectUnexpectedAnswer, fail, journal, MARKER } from './route-tools.ts';
 
 const HEADER = /^backend: unexpected error at \S+ on GET \/boom\n/;
 
@@ -10,15 +10,6 @@ const UNREADABLE_LINE = "  (the error's text could not be read)\n";
 
 function requestTo(path: string, init: RequestInit = {}): Request {
   return new Request(`http://localhost${path}`, init);
-}
-
-async function answerOf(response: Response) {
-  return {
-    status: response.status,
-    contentType: response.headers.get('content-type'),
-    headers: response.headers,
-    text: await response.text(),
-  };
 }
 
 describe('unexpectedErrorResponse', () => {
@@ -43,6 +34,9 @@ describe('unexpectedErrorResponse', () => {
     expect(records[0]).not.toContain('SECRET');
   });
 
+  // The route form that hands the listener a raw null: an iterator a plain function returns,
+  // which throws null before its first chunk. Elysia turns a null thrown anywhere else into a
+  // TypeError of its own.
   test('a thrown null is journaled as its kind', async () => {
     const { records, write } = journal();
     expectUnexpectedAnswer(
