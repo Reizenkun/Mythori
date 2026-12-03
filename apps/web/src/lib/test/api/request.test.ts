@@ -177,7 +177,10 @@ describe('request', () => {
       name: 'a 401 with a code is a refusal',
       answer: () => json(401, { error: { code: 'auth.token_invalid' } }),
       schema: HEALTH.answer,
-      result: { status: 'refused', refusal: { httpStatus: 401, code: 'auth.token_invalid' } },
+      result: {
+        status: 'refused',
+        refusal: { httpStatus: 401, code: 'auth.token_invalid', details: {} },
+      },
     },
     {
       name: 'a 422 with issues is a refusal',
@@ -197,6 +200,20 @@ describe('request', () => {
           code: 'request.invalid',
           on: 'body',
           issues: [{ path: 'name', message: 'Required' }],
+          details: {},
+        },
+      },
+    },
+    {
+      name: 'a 409 with more properties is a refusal that carries them',
+      answer: () => json(409, { error: { code: 'service.in_use', fields: ['junior', 'middle'] } }),
+      schema: HEALTH.answer,
+      result: {
+        status: 'refused',
+        refusal: {
+          httpStatus: 409,
+          code: 'service.in_use',
+          details: { fields: ['junior', 'middle'] },
         },
       },
     },
@@ -204,7 +221,10 @@ describe('request', () => {
       name: 'a 500 with a code is a refusal',
       answer: () => json(500, { error: { code: 'server.unexpected' } }),
       schema: HEALTH.answer,
-      result: { status: 'refused', refusal: { httpStatus: 500, code: 'server.unexpected' } },
+      result: {
+        status: 'refused',
+        refusal: { httpStatus: 500, code: 'server.unexpected', details: {} },
+      },
     },
     {
       name: 'another status with any other body is unreadable with the status',

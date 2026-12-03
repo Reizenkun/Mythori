@@ -24,6 +24,8 @@ export interface Refusal {
   code: string;
   on?: string;
   issues?: RefusalIssue[];
+  /** Every other property of the refusal, as the backend sent it: the caller reads it by the code. */
+  details: Record<string, unknown>;
 }
 
 /** Why a call got no answer the page can read. */
