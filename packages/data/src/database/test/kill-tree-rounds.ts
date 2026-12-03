@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { descendantsIn, KILL_DEADLINE_MS, readProcessTable } from '../tools/kill-tree.ts';
-import { runProgram, windowsSystemProgram } from '../tools/run-program.ts';
+import { reasonText, runProgram, windowsSystemProgram } from '../tools/run-program.ts';
 import type { ProcessRow } from '../types/database.ts';
 
 const START_CHILDREN = fileURLToPath(new URL('./fixtures/start-children.ts', import.meta.url));
@@ -23,6 +23,50 @@ const ROOT_END_LIMIT_MS = 10_000;
 const SWEEP_LIMIT_MS = 2 * KILL_DEADLINE_MS;
 // The pause after a reading of the table that failed, before the next one.
 const SWEEP_RETRY_MS = 100;
+// The longest the cleanup takes: its wait for the roots, then its sweep.
+export const CLEANUP_LIMIT_MS = ROOT_END_LIMIT_MS + SWEEP_LIMIT_MS;
+
+/** A failure's message and the message of each cause under it, as one line. */
+function reasonsOf(failure: unknown): string {
+  const reasons = [reasonText(failure)];
+  let cause = failure instanceof Error ? failure.cause : undefined;
+  while (cause !== undefined) {
+    reasons.push(reasonText(cause));
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return reasons.join(': ');
+}
+
+/**
+ * Runs `body`, then `cleanup` whatever came of it. A `finally` lets a cleanup that fails replace
+ * the body's error, and the reason the test failed is lost; here, when both fail, one error says
+ * both, with the body's error as its cause.
+ */
+export async function withCleanup(
+  body: () => Promise<void>,
+  cleanup: () => Promise<void>,
+): Promise<void> {
+  let hasBodyFailed = false;
+  let bodyFailure: unknown;
+  try {
+    await body();
+  } catch (error) {
+    hasBodyFailed = true;
+    bodyFailure = error;
+  }
+  try {
+    await cleanup();
+  } catch (error) {
+    if (!hasBodyFailed) {
+      throw error;
+    }
+    const message = `${reasonsOf(bodyFailure)}. The cleanup failed too: ${reasonsOf(error)}`;
+    throw new Error(message, { cause: bodyFailure });
+  }
+  if (hasBodyFailed) {
+    throw bodyFailure;
+  }
+}
 
 export async function recordedIds(file: string): Promise<number[]> {
   let text: string;
