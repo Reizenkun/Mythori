@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ProcessRow, TreeRoot } from '../types/database.ts';
+import type { StartedRoot } from '../types/kill-tree-rounds.ts';
 import {
   childrenOfRounds,
   endRounds,
@@ -33,7 +34,8 @@ const PAST_CAP_MS = 200;
 const ROOT_END_LIMIT_MS = 10_000;
 const ROOT_END_POLL_MS = 10;
 
-// The users of the stand-in /proc: this process's, and another's.
+// The users of the stand-in /proc: this process's, the one in effect while the stand-in is set,
+// and another's.
 const OWN_USER = 1_000;
 const OTHER_USER = 1_001;
 // Above any process id either system hands out: no entry of the stand-in /proc names a real
@@ -143,7 +145,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
-/** The stand-in /proc with `entries`, and `self` for this process. */
+/** The stand-in /proc with `entries`, and `self` as /proc lists it: a name the scan passes over. */
 function procTable(entries: Record<string, ProcEntry>, isListingFailing = false): ProcTable {
   const all = new Map<string, ProcEntry>(Object.entries(entries));
   all.set('self', { uid: OWN_USER, commandLine: { text: '' } });
@@ -151,7 +153,7 @@ function procTable(entries: Record<string, ProcEntry>, isListingFailing = false)
 }
 
 /** A round whose root has ended, for a scan to look for: nothing in the stand-in /proc is its. */
-function endedRound(): ReturnType<typeof startChildren> {
+function endedRound(): StartedRoot {
   return {
     child: { kill: () => true, exitCode: 0, signalCode: null } as ChildProcess,
     startedAtMs: Date.now(),
@@ -251,7 +253,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
     const mark = String(randomInt(MARK_FROM, MARK_TO));
     const started = startChildren(file, mark);
     // A root that a kill does not end.
-    const stuck: ReturnType<typeof startChildren> = {
+    const stuck: StartedRoot = {
       child: { kill: () => true, exitCode: null, signalCode: null } as ChildProcess,
       startedAtMs: Date.now(),
       goneAtMs: null,
@@ -287,7 +289,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
   test("the cleanup's reading counts a root's children when the root's own row is still in the table", () => {
     const rootId = 4_000;
     const startedAtMs = 1_700_000_000_000;
-    const round: ReturnType<typeof startChildren> = {
+    const round: StartedRoot = {
       child: { pid: rootId } as ChildProcess,
       startedAtMs,
       goneAtMs: startedAtMs + 1_000,
@@ -405,24 +407,52 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
 });
 
 describe('the scan of /proc off Windows, read from a stand-in', () => {
+  // Gives back `process.geteuid` as it was before the stand-in's user took its place.
+  let restoreUser: (() => void) | null = null;
+  /**
+   * Sets the stand-in /proc, with its own user as the one in effect: the scan asks
+   * `process.geteuid()`, which Node on Windows does not have and a real user would answer.
+   */
+  const useProc = (table: ProcTable) => {
+    const before = Object.getOwnPropertyDescriptor(process, 'geteuid');
+    Object.defineProperty(process, 'geteuid', {
+      value: () => OWN_USER,
+      configurable: true,
+      writable: true,
+    });
+    restoreUser = () => {
+      if (before === undefined) {
+        Reflect.deleteProperty(process, 'geteuid');
+        return;
+      }
+      Object.defineProperty(process, 'geteuid', before);
+    };
+    standIn.proc = table;
+  };
   const clearProc = async () => {
     standIn.proc = null;
+    restoreUser?.();
+    restoreUser = null;
   };
 
   test("the scan passes over another user's process it cannot read", async () => {
     await withCleanup(async () => {
-      standIn.proc = procTable({
-        [STAND_IN_PROCESS]: { uid: OTHER_USER, commandLine: { failsWith: 'EACCES' } },
-      });
+      useProc(
+        procTable({
+          [STAND_IN_PROCESS]: { uid: OTHER_USER, commandLine: { failsWith: 'EACCES' } },
+        }),
+      );
       await expect(sweepElsewhere([endedRound()], 500)).resolves.toBeUndefined();
     }, clearProc);
   });
 
   test('the scan keeps a failure to read a process of its own user', async () => {
     await withCleanup(async () => {
-      standIn.proc = procTable({
-        [STAND_IN_PROCESS]: { uid: OWN_USER, commandLine: { failsWith: 'EACCES' } },
-      });
+      useProc(
+        procTable({
+          [STAND_IN_PROCESS]: { uid: OWN_USER, commandLine: { failsWith: 'EACCES' } },
+        }),
+      );
       const sweep = sweepElsewhere([endedRound()], 300);
       await expect(sweep).rejects.toThrow('no reading succeeded');
       await expect(sweep).rejects.toHaveProperty('cause.code', 'EACCES');
@@ -433,7 +463,7 @@ describe('the scan of /proc off Windows, read from a stand-in', () => {
     timeout: 10_000,
   }, async () => {
     await withCleanup(async () => {
-      standIn.proc = procTable({ [STAND_IN_PROCESS]: { uid: OWN_USER, commandLine: 'never' } });
+      useProc(procTable({ [STAND_IN_PROCESS]: { uid: OWN_USER, commandLine: 'never' } }));
       await expect(sweepElsewhere([endedRound()], 500)).rejects.toHaveProperty(
         'cause.message',
         expect.stringMatching(/the scan of \/proc did not end within/),
@@ -445,12 +475,12 @@ describe('the scan of /proc off Windows, read from a stand-in', () => {
     await withCleanup(
       async () => {
         standIn.readsToFail = Number.POSITIVE_INFINITY;
-        standIn.proc = procTable({}, true);
+        useProc(procTable({}, true));
         await expect(endRounds([], 300)).resolves.toBeUndefined();
       },
       async () => {
         standIn.readsToFail = 0;
-        standIn.proc = null;
+        await clearProc();
       },
     );
   });

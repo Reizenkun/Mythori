@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { KILL_DEADLINE_MS, readProcessTable } from '../tools/kill-tree.ts';
 import { reasonText, runProgram, windowsSystemProgram } from '../tools/run-program.ts';
 import type { ProcessRow } from '../types/database.ts';
+import type { RoundLimits, StartedRoot } from '../types/kill-tree-rounds.ts';
 
 const START_CHILDREN = fileURLToPath(new URL('./fixtures/start-children.ts', import.meta.url));
 const CHILDREN_BEFORE_KILL = 20;
@@ -177,24 +178,6 @@ interface KillRound {
   goneAtMs: number;
   file: string;
   mark: string;
-}
-
-/**
- * A root of the fixture this test started: when it was started, when its exit was seen, and the
- * file and mark it was given.
- */
-interface StartedRoot {
-  child: ChildProcess;
-  startedAtMs: number;
-  goneAtMs: number | null;
-  file: string;
-  mark: string;
-}
-
-/** What bounds a root of the fixture: the most children it starts, and how long it lives unless it is killed. */
-interface RoundLimits {
-  mostChildren: number;
-  lifeMs: number;
 }
 
 export function startChildren(
@@ -377,10 +360,14 @@ async function ownCommandLine(name: string, ownUser: number): Promise<string[] |
  * The processes of the rounds still running off Windows, told by their command lines in all of
  * /proc. The ids file does not serve: a root killed between starting a child and recording its id
  * leaves a child the file does not name. Another user's processes are passed over unread: the
- * tests start none, and their command lines may not be readable.
+ * tests start none, and their command lines may not be readable. Its own user is the one in
+ * effect: the /proc entry of a process that is not dumpable is root's.
  */
 async function markedElsewhere(rounds: readonly StartedRoot[]): Promise<number[]> {
-  const ownUser = (await stat('/proc/self')).uid;
+  const ownUser = process.geteuid?.();
+  if (ownUser === undefined) {
+    throw new Error('the scan of /proc needs the user in effect, which this system does not give');
+  }
   const found: number[] = [];
   for (const name of await readdir('/proc')) {
     const isProcess = /^\d+$/.test(name);

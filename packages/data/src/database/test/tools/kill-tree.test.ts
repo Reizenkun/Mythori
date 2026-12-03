@@ -10,6 +10,7 @@ import {
   killTree,
 } from '../../tools/kill-tree.ts';
 import type { ProcessRow, TreeRoot } from '../../types/database.ts';
+import type { StartedRoot } from '../../types/kill-tree-rounds.ts';
 import {
   CLEANUP_LIMIT_MS,
   endRounds,
@@ -269,7 +270,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     timeout: FIVE_ROUNDS_TIMEOUT_MS,
   }, async () => {
     const folder = await temporaryDataFolder();
-    const rounds: ReturnType<typeof startChildren>[] = [];
+    const rounds: StartedRoot[] = [];
     const survivors: string[] = [];
     let children = 0;
     await withCleanup(
@@ -298,10 +299,10 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
           };
           survivors.push(...(await survivorsOf(killed)));
         }
+        expect(survivors, `${survivors.length} of ${children} children survived`).toEqual([]);
       },
       () => endRounds(rounds),
     );
-    expect(survivors, `${survivors.length} of ${children} children survived`).toEqual([]);
   });
 
   test.each([
