@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { MODEL_ID_MAX_CHARACTERS } from '@mythori/shared/schemas/model-choices.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { encryptServiceKey, randomMasterKey } from '../../../keys/index.ts';
 import type { ModelInfo, ProviderConfig } from '../../../model-layer/index.ts';
@@ -6,7 +7,6 @@ import { ModelListError } from '../../../model-layer/index.ts';
 import {
   CHECK_TIMEOUT_MS,
   checkService,
-  MODEL_ID_MAX_CHARACTERS,
   MODEL_NESTING_MAX_DEPTH,
 } from '../../tools/check-service.ts';
 import type { ServiceRow } from '../../types/model-services.ts';

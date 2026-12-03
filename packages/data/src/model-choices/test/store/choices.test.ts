@@ -202,9 +202,10 @@ describe('a choice beside another transaction', () => {
     const removal = holder((transaction) =>
       transaction.delete(modelServices).where(eq(modelServices.id, serviceId)),
     );
+    let choice: ReturnType<typeof setChoice> | undefined;
     try {
       await removal.locked;
-      const choice = setChoice(db, workspaceId, 'middle', chosen(serviceId));
+      choice = setChoice(db, workspaceId, 'middle', chosen(serviceId));
       // The removal ends only once the choice waits on the service's row.
       await untilLockWait();
       removal.release();
@@ -214,6 +215,9 @@ describe('a choice beside another transaction', () => {
     } finally {
       removal.release();
       await removal.done;
+      // A failure above may leave the choice running: it ends once the removal does, and the
+      // test's reason is the failure above, not the choice's own end.
+      await choice?.catch(() => undefined);
     }
   });
 
