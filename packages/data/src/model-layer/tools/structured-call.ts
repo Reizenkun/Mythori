@@ -68,7 +68,7 @@ export function cachedSystem(system: string): CallSystem {
   };
 }
 
-/** Refusals over the rate a call waits out at the service's gate before it gives the 429 to its caller. */
+/** Refusals over the rate a call waits out at the gate of its service and model before it gives the 429 to its caller. */
 const RATE_REFUSALS = 8;
 
 type RequestOption = NonNullable<ReturnType<typeof optionRefused>>;
@@ -103,9 +103,9 @@ function turnDown(model: unknown, option: RequestOption) {
  * is classified first (refusal, truncation), then the JSON is parsed by us so
  * invalid JSON and schema mismatches stay distinguishable. A call without an
  * answer in its time limit is given up as `timeout`. A request waits its turn
- * at the service's gate (service-gate.ts), and one the service refuses as too
- * many waits there and goes again: being too fast is not the job's fault, and
- * every job on that service slows down together.
+ * at the gate of its service and model (service-gate.ts), and one the service
+ * refuses as too many waits there and goes again: being too fast is not the
+ * job's fault, and every job on that model of the service slows down together.
  */
 export async function structuredCall<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
@@ -240,11 +240,11 @@ function readAnswer<S extends z.ZodType>(
 }
 
 /**
- * `gate`: the call went through its service's gate, which waits out a 429
- * for every call to that service and hears what each answer says of the
- * limit. The SDK's own retries would ask again behind the gate's back, so
- * they are off; a network failure goes back to the caller, which tries again
- * as it does for any transient error.
+ * `gate`: the call went through the gate of its service and model, which waits
+ * out a 429 for every call to that model of the service and hears what each
+ * answer says of the limit. The SDK's own retries would ask again behind the
+ * gate's back, so they are off; a network failure goes back to the caller,
+ * which tries again as it does for any transient error.
  */
 async function callOnce<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,

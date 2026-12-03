@@ -36,6 +36,8 @@ export const modelChoiceParams = z.object({
 });
 
 const NULL_CHARACTER = '\u0000';
+/** The characters that end a line: line feed, carriage return, next line, line and paragraph separators. */
+const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/;
 
 /**
  * A text PostgreSQL keeps as it is sent: it stores no null character, and puts U+FFFD in place of
@@ -45,9 +47,19 @@ function isStorableText(text: string): boolean {
   return !text.includes(NULL_CHARACTER) && text.isWellFormed();
 }
 
-const modelId = z.string().min(1).max(MODEL_ID_MAX_CHARACTERS).refine(isStorableText, {
-  error: 'A model id holds no null character and no lone half of a surrogate pair.',
-});
+/** An id that names a model on one line: not blank, and no line break that would split it on the screen. */
+function isOneLineName(text: string): boolean {
+  return text.trim() !== '' && !LINE_BREAK.test(text);
+}
+
+const modelId = z
+  .string()
+  .min(1)
+  .max(MODEL_ID_MAX_CHARACTERS)
+  .refine(isStorableText, {
+    error: 'A model id holds no null character and no lone half of a surrogate pair.',
+  })
+  .refine(isOneLineName, { error: 'A model id is not blank and holds no line break.' });
 
 // Not strict: an unknown field, a fallback model among them, is dropped, never stored or returned.
 export const modelChoiceInput = z
