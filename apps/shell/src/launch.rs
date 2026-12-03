@@ -195,7 +195,7 @@ fn launch_failure(code: FailureCode, detail: String) -> LaunchFailure {
 mod tests {
     use std::ffi::OsString;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::time::Instant;
 
     use super::*;
@@ -212,12 +212,49 @@ mod tests {
     const STAND_IN_PORT: u16 = 49152;
     const OK: u16 = 200;
     const UNAUTHORIZED: u16 = 401;
+    const CIPHER_FILE: &str = "service-key.cipher";
+    const NOT_IN_ENVIRONMENT: &str = "stand-in: master key in the environment: no\n";
+    const NOT_IN_COMMAND_LINE: &str = "stand-in: master key in the command line: no\n";
 
     fn stand_in(script: &str) -> BackendProgram {
         BackendProgram {
             program: PathBuf::from("node"),
             arguments: vec![OsString::from("-e"), OsString::from(script)],
         }
+    }
+
+    // The backend's own stand-in: it stores a service key encrypted with the master key of its
+    // launch line in the file it is given, reads it back on a later start, and tells whether the
+    // master key reached it by the environment or the command line.
+    fn service_key_program(cipher: &Path) -> BackendProgram {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("backend")
+            .join("test")
+            .join("master-key")
+            .join("service-key-program.ts");
+        BackendProgram {
+            program: PathBuf::from("node"),
+            arguments: vec![script.into_os_string(), cipher.as_os_str().to_owned()],
+        }
+    }
+
+    // One start of the program's life, with a job of its own: the stand-in ends with its job.
+    fn start_and_end(program: &BackendProgram, journal: &Journal, master_key: &MasterKey) {
+        let job = new_job();
+        let mut backend = launch_with(program, &job, journal, master_key, PORT_DEADLINE)
+            .expect("the stand-in did not start");
+        drop(job);
+        assert!(
+            ends_within(&mut backend.child, END_LIMIT),
+            "the stand-in outlived its job"
+        );
+    }
+
+    // Checked before any assertion that prints the journal.
+    fn assert_holds_no_key(text: &str, key_texts: &[String]) {
+        let holds_a_key = key_texts.iter().any(|key_text| text.contains(key_text));
+        assert!(!holds_a_key, "the journal holds a master key");
     }
 
     fn launch_with(
@@ -360,6 +397,44 @@ mod tests {
         assert!(
             ends_within(&mut backend.child, END_LIMIT),
             "the stand-in outlived its job"
+        );
+    }
+
+    #[test]
+    fn a_service_key_stored_on_one_start_is_read_on_the_next() {
+        let folder = TestFolder::new();
+        let other_folder = TestFolder::new();
+        let journal = open_journal(&folder);
+        let program = service_key_program(&folder.path().join(CIPHER_FILE));
+        let key_texts = [
+            load_master_key(&folder).to_text(),
+            load_master_key(&other_folder).to_text(),
+        ];
+
+        // Each start reads the key from its file again, as the program does at every launch.
+        start_and_end(&program, &journal, &load_master_key(&folder));
+
+        let first = journal_text(&folder);
+        assert_holds_no_key(&first, &key_texts);
+        assert!(first.contains("stand-in: service key stored\n"), "{first}");
+        assert_eq!(first.matches(NOT_IN_ENVIRONMENT).count(), 1, "{first}");
+        assert_eq!(first.matches(NOT_IN_COMMAND_LINE).count(), 1, "{first}");
+
+        start_and_end(&program, &journal, &load_master_key(&folder));
+
+        let second = journal_text(&folder);
+        assert_holds_no_key(&second, &key_texts);
+        assert!(second.contains("stand-in: service key read\n"), "{second}");
+        assert_eq!(second.matches(NOT_IN_ENVIRONMENT).count(), 2, "{second}");
+        assert_eq!(second.matches(NOT_IN_COMMAND_LINE).count(), 2, "{second}");
+
+        start_and_end(&program, &journal, &load_master_key(&other_folder));
+
+        let third = journal_text(&folder);
+        assert_holds_no_key(&third, &key_texts);
+        assert!(
+            third.contains("stand-in: service key not read: not_authentic\n"),
+            "{third}"
         );
     }
 
