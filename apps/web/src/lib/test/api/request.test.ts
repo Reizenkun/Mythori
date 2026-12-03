@@ -1,0 +1,294 @@
+import { getEventListeners } from 'node:events';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import { ANSWER_DEADLINE_MS, request } from '../../tools/api/request.ts';
+import type { ApiAnswer, ApiCall } from '../../types/api.ts';
+import { stallingAnswer, stubFetch } from '../fakes/fake-fetch.ts';
+import { fakeShell, removeFakeShell } from '../fakes/fake-shell.ts';
+
+const PORT = 4100;
+const TOKEN = '0123456789abcdef'.repeat(4);
+
+const HEALTH: ApiCall<{ status: string }> = {
+  method: 'GET',
+  path: '/api/health',
+  answer: z.object({ status: z.string() }),
+};
+
+type FetchAnswer = Parameters<typeof stubFetch>[0];
+
+// A macrotask runs after every promise reaction queued so far. setImmediate is not faked.
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+function inDesktop(): void {
+  fakeShell(() => ({ port: PORT, token: TOKEN }));
+}
+
+function inBrowser(): void {
+  inDesktop();
+  vi.stubGlobal('isTauri', false);
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function stalled(): Promise<Response> {
+  return new Promise(() => {});
+}
+
+// The call's answer once it has come, and null until then.
+function startRequest<T>(call: ApiCall<T>) {
+  let answer: ApiAnswer<T> | null = null;
+  const done = request(call).then((value) => {
+    answer = value;
+    return value;
+  });
+  return { done, answer: () => answer };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+afterEach(() => {
+  removeFakeShell();
+  vi.useRealTimers();
+});
+
+describe('request in both modes', () => {
+  test('inside the desktop program it calls the backend on this machine with the token', async () => {
+    inDesktop();
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request(HEALTH)).toEqual({ status: 'ok', value: { status: 'ok' } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('http://127.0.0.1:4100/api/health');
+    expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
+    expect(calls[0]?.credentials).toBe('omit');
+  });
+
+  test("in a browser it calls the page's own origin with its cookie and no token", async () => {
+    inBrowser();
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request(HEALTH)).toEqual({ status: 'ok', value: { status: 'ok' } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('/api/health');
+    expect(calls[0]?.headers.has(LAUNCH_TOKEN_HEADER)).toBe(false);
+    expect(calls[0]?.credentials).toBe('same-origin');
+  });
+});
+
+describe('request', () => {
+  test('sends the method and the body as JSON, and follows no redirect', async () => {
+    inDesktop();
+    const calls = stubFetch(() => json(200, { id: 7 }));
+
+    await request({
+      method: 'POST',
+      path: '/api/things',
+      body: { name: 'a thing' },
+      answer: z.object({ id: z.number() }),
+    });
+
+    expect(calls[0]?.method).toBe('POST');
+    expect(calls[0]?.body).toBe('{"name":"a thing"}');
+    expect(calls[0]?.headers.get('content-type')).toBe('application/json');
+    expect(calls[0]?.redirect).toBe('error');
+  });
+
+  test('a call without a body sends no body and no content type', async () => {
+    inDesktop();
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    await request(HEALTH);
+
+    expect(calls[0]?.method).toBe('GET');
+    expect(calls[0]?.body).toBeNull();
+    expect(calls[0]?.headers.has('content-type')).toBe(false);
+  });
+
+  test.each<{ name: string; answer: FetchAnswer; schema: z.ZodType; result: unknown }>([
+    {
+      name: '2xx JSON that fits gives the schema output',
+      answer: () => json(200, { status: 'ok', extra: 'dropped' }),
+      schema: HEALTH.answer,
+      result: { status: 'ok', value: { status: 'ok' } },
+    },
+    {
+      name: 'a 2xx empty body is read as undefined',
+      answer: () => new Response(null, { status: 204 }),
+      schema: z.undefined(),
+      result: { status: 'ok', value: undefined },
+    },
+    {
+      name: 'a 2xx empty body that the schema refuses is unreadable',
+      answer: () => new Response(null, { status: 200 }),
+      schema: HEALTH.answer,
+      result: { status: 'failed', failure: { kind: 'unreadable', httpStatus: 200 } },
+    },
+    {
+      name: 'a 2xx body that is not JSON is unreadable',
+      answer: () => new Response('<html>ok</html>', { status: 200 }),
+      schema: HEALTH.answer,
+      result: { status: 'failed', failure: { kind: 'unreadable', httpStatus: 200 } },
+    },
+    {
+      name: 'a 2xx body that does not fit is unreadable',
+      answer: () => json(201, { status: 7 }),
+      schema: HEALTH.answer,
+      result: { status: 'failed', failure: { kind: 'unreadable', httpStatus: 201 } },
+    },
+    {
+      name: 'a 401 with a code is a refusal',
+      answer: () => json(401, { error: { code: 'auth.token_invalid' } }),
+      schema: HEALTH.answer,
+      result: { status: 'refused', refusal: { httpStatus: 401, code: 'auth.token_invalid' } },
+    },
+    {
+      name: 'a 422 with issues is a refusal',
+      answer: () =>
+        json(422, {
+          error: {
+            code: 'request.invalid',
+            on: 'body',
+            issues: [{ path: 'name', message: 'Required' }],
+          },
+        }),
+      schema: HEALTH.answer,
+      result: {
+        status: 'refused',
+        refusal: {
+          httpStatus: 422,
+          code: 'request.invalid',
+          on: 'body',
+          issues: [{ path: 'name', message: 'Required' }],
+        },
+      },
+    },
+    {
+      name: 'a 500 with a code is a refusal',
+      answer: () => json(500, { error: { code: 'server.unexpected' } }),
+      schema: HEALTH.answer,
+      result: { status: 'refused', refusal: { httpStatus: 500, code: 'server.unexpected' } },
+    },
+    {
+      name: 'another status with any other body is unreadable with the status',
+      answer: () => new Response('<html>Bad Gateway</html>', { status: 502 }),
+      schema: HEALTH.answer,
+      result: { status: 'failed', failure: { kind: 'unreadable', httpStatus: 502 } },
+    },
+    {
+      // fetch told not to follow a redirect rejects when one comes.
+      name: 'a redirect is unreachable',
+      answer: (call) =>
+        call.redirect === 'error'
+          ? Promise.reject(new TypeError('fetch failed'))
+          : new Response(null, { status: 302, headers: { location: '/elsewhere' } }),
+      schema: HEALTH.answer,
+      result: { status: 'failed', failure: { kind: 'unreachable' } },
+    },
+  ])('$name', async ({ answer, schema, result }) => {
+    inDesktop();
+    stubFetch(answer);
+
+    expect(await request({ ...HEALTH, answer: schema })).toEqual(result);
+  });
+
+  test("without the backend it gives the shell's failure and calls nothing", async () => {
+    const failure = { code: 'exited', detail: 'the backend exited with code 3' };
+    fakeShell(() => Promise.reject(failure));
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request(HEALTH)).toEqual({
+      status: 'failed',
+      failure: { kind: 'no_backend', failure },
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test('a fetch that rejects without an abort is unreachable', async () => {
+    inDesktop();
+    stubFetch(() => Promise.reject(new TypeError('fetch failed')));
+
+    expect(await request(HEALTH)).toEqual({ status: 'failed', failure: { kind: 'unreachable' } });
+  });
+});
+
+describe('the time limit and the caller', () => {
+  test.each<{ name: string; answer: FetchAnswer }>([
+    { name: 'during the fetch', answer: stalled },
+    { name: 'during a 2xx body', answer: (call) => stallingAnswer(call, 200) },
+    { name: "during a refusal's body", answer: (call) => stallingAnswer(call, 500) },
+  ])('the limit $name ends the call as timeout', async ({ answer }) => {
+    inDesktop();
+    const calls = stubFetch(answer);
+    const call = startRequest(HEALTH);
+    await settle();
+
+    vi.advanceTimersByTime(ANSWER_DEADLINE_MS - 1);
+    await settle();
+    expect(call.answer()).toBeNull();
+
+    vi.advanceTimersByTime(1);
+    await settle();
+    expect(call.answer()).toEqual({ status: 'failed', failure: { kind: 'timeout' } });
+    expect(calls[0]?.signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('a signal aborted before the call ends it as aborted, with no fetch', async () => {
+    inDesktop();
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+    const caller = new AbortController();
+    caller.abort();
+
+    expect(await request({ ...HEALTH, signal: caller.signal })).toEqual({
+      status: 'failed',
+      failure: { kind: 'aborted' },
+    });
+    expect(calls).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('a signal aborted during the call ends it as aborted and aborts the fetch', async () => {
+    inDesktop();
+    const calls = stubFetch(stalled);
+    const caller = new AbortController();
+    const call = startRequest({ ...HEALTH, signal: caller.signal });
+    await settle();
+
+    caller.abort();
+    await settle();
+
+    expect(call.answer()).toEqual({ status: 'failed', failure: { kind: 'aborted' } });
+    expect(calls[0]?.signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+  });
+
+  test.each<{ name: string; answer: FetchAnswer }>([
+    { name: 'an answer', answer: () => json(200, { status: 'ok' }) },
+    { name: 'a refusal', answer: () => json(500, { error: { code: 'server.unexpected' } }) },
+    { name: 'an unreadable answer', answer: () => new Response('<html>', { status: 200 }) },
+    { name: 'a rejection', answer: () => Promise.reject(new TypeError('fetch failed')) },
+  ])('leaves no timer and no listener after $name', async ({ answer }) => {
+    inDesktop();
+    stubFetch(answer);
+    const caller = new AbortController();
+
+    await request({ ...HEALTH, signal: caller.signal });
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+  });
+});
