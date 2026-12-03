@@ -45,6 +45,8 @@ const EVERY_USAGE_FIELD: Required<AttemptUsage> = {
 const FIRST_BASIS: JobBasis = { card: '1' };
 const CHANGED_BASIS: JobBasis = { card: '2' };
 const STALE_REASON = 'card 1 is now 2';
+// Why a job given up stands: it cannot be divided further.
+const GIVE_UP_REASON = 'one line, nowhere to split';
 
 let database: QueueDatabase;
 let db: Database;
@@ -261,6 +263,45 @@ test('each failed attempt keeps what it spent, and the job sums it', async () =>
     });
   }
   expect(await jobRow(db, id)).toMatchObject({ status: 'failed', attempts: 3, costUsd: 0.875 });
+});
+
+test('a job with nowhere to split stands with its reason', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: false, reason: GIVE_UP_REASON };
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'failed',
+    errorClass: 'truncated',
+    closedReason: GIVE_UP_REASON,
+  });
+});
+
+test('a failed attempt that may retry leaves the job no reason', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: true, reason: GIVE_UP_REASON };
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
+});
+
+test('a requeue of a job given up with a reason clears the reason', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: false, reason: GIVE_UP_REASON };
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect((await jobRow(db, id)).closedReason).toBe(GIVE_UP_REASON);
+  expect(await queue.requeue(database.job('translate', 's'))).toBe(id);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
+});
+
+test('a job given up while asked to run again starts over with no reason', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  await queue.requeue(database.job('translate', 's'));
+  const failure = { retry: false, reason: GIVE_UP_REASON };
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
 });
 
 test('a job whose basis changed while it waited closes as superseded, its write undone', async () => {

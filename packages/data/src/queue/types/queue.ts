@@ -32,12 +32,14 @@ export type JobWrite = (transaction: Transaction) => Promise<void>;
 
 /**
  * What a failed attempt asks of its job: whether it may be tried again, the caller's write for
- * when it is given up, and what the attempt spent.
+ * when it is given up, what the attempt spent, and why the job stands.
  */
 export interface FailOptions {
   retry: boolean;
   onGiveUp?: JobWrite;
   usage?: AttemptUsage;
+  /** Why the job stands, written when it is given up. */
+  reason?: string;
 }
 
 /** How an attempt ends: when, with which error, and what it spent. */

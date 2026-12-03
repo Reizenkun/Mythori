@@ -150,12 +150,14 @@ export function fail(
       await recordLost(transaction, claimed, end);
       return false;
     }
-    // The count of attempts goes on from here, and a failed job has no finish time.
+    // The count of attempts goes on from here, and a failed job has no finish time. A job that
+    // waits for another attempt does not stand: it keeps no reason.
     await transaction
       .update(jobs)
       .set({
         status: options.retry ? 'queued' : 'failed',
         errorClass,
+        closedReason: options.retry ? null : (options.reason ?? null),
         attemptId: null,
         leaseUntil: null,
         costUsd: costAdded(options.usage),
