@@ -9,6 +9,12 @@ export const ANSWER_DEADLINE_MS = 30_000;
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
+// The URL parser reads a second '/' or '\' after the first as the start of another host, and
+// drops a tab, a line feed or a carriage return anywhere: a path with one could become either.
+const PATH_START = '/';
+const NOT_SECOND_IN_PATH = ['/', '\\'];
+const DROPPED_BY_URL = ['\t', '\n', '\r'];
+
 type StopCause = 'timeout' | 'aborted';
 
 // The call's own abort: the first cause to stop it is the one the call reports.
@@ -19,11 +25,20 @@ interface CallWatch {
 }
 
 /**
- * Calls one route of the backend and never throws. The time limit starts once the connection is
- * known and covers the fetch and the whole body; a rejection after an abort is reported by what
- * aborted, any other one as unreachable. A redirect is not followed: it is unreachable too.
+ * Calls one route of the backend and never throws. A call whose path, body or schema cannot work
+ * is invalid_call: the path and the body are checked before anything is asked. The time limit
+ * starts once the connection is known and covers the fetch and the whole body; a rejection after
+ * an abort is reported by what aborted, any other one as unreachable. A redirect is not followed:
+ * it is unreachable too.
  */
 export async function request<T>(call: ApiCall<T>): Promise<ApiAnswer<T>> {
+  if (!isPath(call.path)) {
+    return failed({ kind: 'invalid_call', part: 'path' });
+  }
+  const body = jsonOf(call.body);
+  if (body === null) {
+    return failed({ kind: 'invalid_call', part: 'body' });
+  }
   const connection = await readConnection();
   if (connection.status === 'failed') {
     return failed({ kind: 'no_backend', failure: connection.failure });
@@ -32,25 +47,52 @@ export async function request<T>(call: ApiCall<T>): Promise<ApiAnswer<T>> {
     return failed({ kind: 'aborted' });
   }
   const watch = watchCall(call.signal);
+  const init = initOf(call.method, body, connection.connection, watch.signal);
+  let response: Response;
+  let text: string;
   try {
-    const { baseUrl } = connection.connection;
-    const init = initOf(call, connection.connection, watch.signal);
-    const response = await fetch(baseUrl + call.path, init);
-    const text = await response.text();
-    return answerOf(call.answer, response, text);
+    response = await fetch(connection.connection.baseUrl + call.path, init);
+    text = await response.text();
   } catch {
     return failed({ kind: watch.cause() ?? 'unreachable' });
   } finally {
     watch.release();
   }
+  return answerOf(call.answer, response, text);
 }
 
-function initOf<T>(call: ApiCall<T>, connection: Connection, signal: AbortSignal): RequestInit {
-  const hasBody = call.body !== undefined;
+function isPath(path: string): boolean {
+  const startsWithSlash = path.startsWith(PATH_START);
+  const startsAnotherHost = NOT_SECOND_IN_PATH.includes(path.charAt(1));
+  const holdsDropped = DROPPED_BY_URL.some((character) => path.includes(character));
+  return startsWithSlash && !startsAnotherHost && !holdsDropped;
+}
+
+// The body as JSON: undefined for a call without one, null for a body JSON has no form of. JSON
+// throws on a BigInt or a cycle, and gives no text for a function or a symbol.
+function jsonOf(body: unknown): string | undefined | null {
+  if (body === undefined) {
+    return undefined;
+  }
+  try {
+    const text: unknown = JSON.stringify(body);
+    return typeof text === 'string' ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+function initOf(
+  method: ApiCall<unknown>['method'],
+  body: string | undefined,
+  connection: Connection,
+  signal: AbortSignal,
+): RequestInit {
+  const hasBody = body !== undefined;
   return {
-    method: call.method,
+    method,
     headers: hasBody ? { ...connection.headers, ...JSON_HEADERS } : connection.headers,
-    body: hasBody ? JSON.stringify(call.body) : undefined,
+    body,
     credentials: connection.credentials,
     redirect: 'error',
     signal,
@@ -84,19 +126,23 @@ function watchCall(callerSignal: AbortSignal | undefined): CallWatch {
 }
 
 function answerOf<T>(schema: z.ZodType<T>, response: Response, text: string): ApiAnswer<T> {
+  const unreadable = failed({ kind: 'unreadable', httpStatus: response.status });
   if (!response.ok) {
     const refusal = toRefusal(response.status, text);
-    if (refusal === null) {
-      return failed({ kind: 'unreadable', httpStatus: response.status });
-    }
-    return { status: 'refused', refusal };
+    return refusal === null ? unreadable : { status: 'refused', refusal };
   }
   const body = bodyOf(text);
-  const parsed = body === null ? null : schema.safeParse(body.value);
-  if (parsed === null || !parsed.success) {
-    return failed({ kind: 'unreadable', httpStatus: response.status });
+  if (body === null) {
+    return unreadable;
   }
-  return { status: 'ok', value: parsed.data };
+  try {
+    const parsed = schema.safeParse(body.value);
+    return parsed.success ? { status: 'ok', value: parsed.data } : unreadable;
+  } catch {
+    // safeParse throws only for a schema no call should give: an asynchronous one, or one whose
+    // transform throws.
+    return failed({ kind: 'invalid_call', part: 'answer' });
+  }
 }
 
 // An empty body is read as undefined; a body that is not JSON gives null.

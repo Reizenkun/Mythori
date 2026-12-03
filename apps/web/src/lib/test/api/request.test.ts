@@ -16,6 +16,25 @@ const HEALTH: ApiCall<{ status: string }> = {
   answer: z.object({ status: z.string() }),
 };
 
+// A path that new URL would read as another host, or as no path of this origin.
+const REFUSED_PATHS = [
+  'api/health',
+  ':80/x',
+  '.evil.example/x',
+  ' //evil.example/x',
+  '@evil.example/x',
+  '//evil.example/x',
+  '/\\evil.example/x',
+  '\\\\evil.example/x',
+  '/\t/evil.example/x',
+  '/\n/evil.example/x',
+  '/\r\\evil.example/x',
+  '\t//evil.example/x',
+  'http://evil.example/x',
+  '',
+];
+const ACCEPTED_PATHS = ['/api/health', '/api/x?y=1#z', '/', '/a//b', '/a\\b'];
+
 type FetchAnswer = Parameters<typeof stubFetch>[0];
 
 // A macrotask runs after every promise reaction queued so far. setImmediate is not faked.
@@ -43,6 +62,12 @@ function json(status: number, body: unknown): Response {
 
 function stalled(): Promise<Response> {
   return new Promise(() => {});
+}
+
+function circular(): Record<string, unknown> {
+  const value: Record<string, unknown> = {};
+  value.self = value;
+  return value;
 }
 
 // The call's answer once it has come, and null until then.
@@ -219,6 +244,82 @@ describe('request', () => {
   test('a fetch that rejects without an abort is unreachable', async () => {
     inDesktop();
     stubFetch(() => Promise.reject(new TypeError('fetch failed')));
+
+    expect(await request(HEALTH)).toEqual({ status: 'failed', failure: { kind: 'unreachable' } });
+  });
+});
+
+describe("the call's own form", () => {
+  test.each([
+    { name: 'a BigInt', body: { count: 1n } },
+    { name: 'a circular object', body: circular() },
+    { name: 'a function', body: () => 'no JSON' },
+  ])('a body with $name is invalid_call body, and nothing is asked', async ({ body }) => {
+    const shell = vi.fn(() => ({ port: PORT, token: TOKEN }));
+    fakeShell(shell);
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request({ ...HEALTH, method: 'POST', body })).toEqual({
+      status: 'failed',
+      failure: { kind: 'invalid_call', part: 'body' },
+    });
+    expect(calls).toHaveLength(0);
+    expect(shell).not.toHaveBeenCalled();
+  });
+
+  test.each(
+    REFUSED_PATHS.flatMap((path) => [
+      { path, shown: JSON.stringify(path), mode: 'inside the desktop program', install: inDesktop },
+      { path, shown: JSON.stringify(path), mode: 'in a browser', install: inBrowser },
+    ]),
+  )('the path $shown is invalid_call path $mode', async ({ path, install }) => {
+    install();
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request({ ...HEALTH, path })).toEqual({
+      status: 'failed',
+      failure: { kind: 'invalid_call', part: 'path' },
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test.each(ACCEPTED_PATHS)('the path %j is fetched', async (path) => {
+    inDesktop();
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request({ ...HEALTH, path })).toEqual({ status: 'ok', value: { status: 'ok' } });
+    expect(calls[0]?.url).toBe(`http://127.0.0.1:4100${path}`);
+  });
+
+  test.each<{ name: string; answer: z.ZodType }>([
+    { name: 'an asynchronous refinement', answer: HEALTH.answer.refine(async () => true) },
+    {
+      name: 'a transform that throws',
+      answer: HEALTH.answer.transform(() => {
+        throw new Error('a broken transform');
+      }),
+    },
+  ])('a schema with $name is invalid_call answer', async ({ answer }) => {
+    inDesktop();
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request({ ...HEALTH, answer })).toEqual({
+      status: 'failed',
+      failure: { kind: 'invalid_call', part: 'answer' },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a body that breaks without an abort is unreachable', async () => {
+    inDesktop();
+    stubFetch(() => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new TypeError('terminated'));
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
 
     expect(await request(HEALTH)).toEqual({ status: 'failed', failure: { kind: 'unreachable' } });
   });

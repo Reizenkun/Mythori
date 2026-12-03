@@ -1,11 +1,13 @@
 import type { z } from 'zod';
 import type { ShellFailure } from './shell.ts';
 
-/** One call of a backend route: `answer` reads the body of a 2xx answer. */
+/** One call of a backend route. */
 export interface ApiCall<T> {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Starts with one '/': a route of the backend. The query, if any, is the caller's to write. */
   path: string;
   body?: unknown;
+  /** Reads the body of a 2xx answer: a synchronous schema. */
   answer: z.ZodType<T>;
   signal?: AbortSignal;
 }
@@ -30,7 +32,8 @@ export type ApiFailure =
   | { kind: 'unreachable' }
   | { kind: 'timeout' }
   | { kind: 'aborted' }
-  | { kind: 'unreadable'; httpStatus: number };
+  | { kind: 'unreadable'; httpStatus: number }
+  | { kind: 'invalid_call'; part: 'path' | 'body' | 'answer' };
 
 /** A call's outcome: the answer read by its schema, the backend's refusal, or a failure. */
 export type ApiAnswer<T> =
