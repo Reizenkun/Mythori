@@ -10,14 +10,17 @@ import {
   killTree,
 } from '../../tools/kill-tree.ts';
 import type { ProcessRow, TreeRoot } from '../../types/database.ts';
+import type { StartedRoot } from '../../types/kill-tree-rounds.ts';
 import {
-  endRound,
+  CLEANUP_LIMIT_MS,
+  endRounds,
   hasEnded,
   recordedIds,
   startChildren,
   survivorsIn,
   survivorsOf,
   waitForChildren,
+  withCleanup,
 } from '../kill-tree-rounds.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
@@ -26,9 +29,13 @@ import {
 } from '../temporary-data-folder.ts';
 
 const ROUNDS = 5;
-// Six digits, put into a child's command line, so its survival is told by who started it.
-const MARK_FROM = 100_000;
-const MARK_TO = 1_000_000;
+// Each round's kill and its reading of what survived may each take the kill's deadline, then the
+// cleanup its own limit, and one deadline more for the rest: 400 s.
+const FIVE_ROUNDS_TIMEOUT_MS = ROUNDS * 2 * KILL_DEADLINE_MS + CLEANUP_LIMIT_MS + KILL_DEADLINE_MS;
+// Fourteen digits, put into a child's command line, so its survival is told by who started it:
+// no other process is likely to carry the same number in its own.
+const MARK_FROM = 10 ** 13;
+const MARK_TO = 10 ** 14;
 // Above any process id either system hands out.
 const NO_SUCH_PROCESS = 2_147_483_644;
 // A process that only waits, about 20 s, then ends by itself.
@@ -259,42 +266,43 @@ describe('descendantsIn', () => {
 });
 
 describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
-  test('ends every child of a process that starts children while it is killed', async () => {
+  test('ends every child of a process that starts children while it is killed', {
+    timeout: FIVE_ROUNDS_TIMEOUT_MS,
+  }, async () => {
     const folder = await temporaryDataFolder();
-    const rounds: ReturnType<typeof startChildren>[] = [];
+    const rounds: StartedRoot[] = [];
     const survivors: string[] = [];
     let children = 0;
-    try {
-      for (let round = 0; round < ROUNDS; round++) {
-        const file = join(folder, `children-${round}`);
-        const mark = String(randomInt(MARK_FROM, MARK_TO));
-        const started = startChildren(file, mark);
-        rounds.push(started);
-        await waitForChildren(file, started.child);
-        const root = rootOf(started.child, started.startedAtMs);
-        taskkill.runs.length = 0;
-        const killStartedAtMs = Date.now();
-        await killTree(root);
-        expect(hasEnded(started.child), 'the root has ended').toBe(true);
-        if (process.platform === 'win32') {
-          expectTaskkillsWithinTheKillsDeadline([...taskkill.runs], killStartedAtMs);
+    await withCleanup(
+      async () => {
+        for (let round = 0; round < ROUNDS; round++) {
+          const file = join(folder, `children-${round}`);
+          const mark = String(randomInt(MARK_FROM, MARK_TO));
+          const started = startChildren(file, mark);
+          rounds.push(started);
+          await waitForChildren(file, started.child);
+          const root = rootOf(started.child, started.startedAtMs);
+          taskkill.runs.length = 0;
+          const killStartedAtMs = Date.now();
+          await killTree(root);
+          expect(hasEnded(started.child), 'the root has ended').toBe(true);
+          if (process.platform === 'win32') {
+            expectTaskkillsWithinTheKillsDeadline([...taskkill.runs], killStartedAtMs);
+          }
+          children += (await recordedIds(file)).length;
+          const killed = {
+            rootId: root.processId,
+            startedAtMs: started.startedAtMs,
+            goneAtMs: started.goneAtMs ?? Date.now(),
+            file,
+            mark,
+          };
+          survivors.push(...(await survivorsOf(killed)));
         }
-        children += (await recordedIds(file)).length;
-        const killed = {
-          rootId: root.processId,
-          startedAtMs: started.startedAtMs,
-          goneAtMs: started.goneAtMs ?? Date.now(),
-          file,
-          mark,
-        };
-        survivors.push(...(await survivorsOf(killed)));
-      }
-    } finally {
-      for (const started of rounds) {
-        await endRound(started);
-      }
-    }
-    expect(survivors, `${survivors.length} of ${children} children survived`).toEqual([]);
+        expect(survivors, `${survivors.length} of ${children} children survived`).toEqual([]);
+      },
+      () => endRounds(rounds),
+    );
   });
 
   test.each([
@@ -307,22 +315,23 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
-      try {
-        await waitForChildren(file, started.child);
-        const root = rootOf(started.child, started.startedAtMs + skewMs);
-        await killTree(root);
-        expect(hasEnded(started.child), 'the root has ended').toBe(true);
-        const survivors = await survivorsOf({
-          rootId: root.processId,
-          startedAtMs: started.startedAtMs,
-          goneAtMs: started.goneAtMs ?? Date.now(),
-          file,
-          mark,
-        });
-        expect(survivors).toEqual([]);
-      } finally {
-        await endRound(started);
-      }
+      await withCleanup(
+        async () => {
+          await waitForChildren(file, started.child);
+          const root = rootOf(started.child, started.startedAtMs + skewMs);
+          await killTree(root);
+          expect(hasEnded(started.child), 'the root has ended').toBe(true);
+          const survivors = await survivorsOf({
+            rootId: root.processId,
+            startedAtMs: started.startedAtMs,
+            goneAtMs: started.goneAtMs ?? Date.now(),
+            file,
+            mark,
+          });
+          expect(survivors).toEqual([]);
+        },
+        () => endRounds([started]),
+      );
     },
   );
 
@@ -382,32 +391,33 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
         const mark = String(randomInt(MARK_FROM, MARK_TO));
         // The later owner of the id: a process that starts children of its own.
         const started = startChildren(file, mark);
-        try {
-          await waitForChildren(file, started.child);
-          const ownerId = rootOf(started.child, started.startedAtMs).processId;
-          if (hasOwnerEnded) {
-            started.child.kill('SIGKILL');
-            while (!hasEnded(started.child)) {
-              await delay(ROOT_END_POLL_MS);
+        await withCleanup(
+          async () => {
+            await waitForChildren(file, started.child);
+            const ownerId = rootOf(started.child, started.startedAtMs).processId;
+            if (hasOwnerEnded) {
+              started.child.kill('SIGKILL');
+              while (!hasEnded(started.child)) {
+                await delay(ROOT_END_POLL_MS);
+              }
             }
-          }
-          // A root that held this id before the owner and whose exit was seen: beside a running
-          // owner, only now; beside an ended owner, a second before the owner was started.
-          const rootExitSeenAtMs = hasOwnerEnded ? started.startedAtMs - 1_000 : null;
-          const root: TreeRoot = {
-            processId: ownerId,
-            spawnedAtMs: started.startedAtMs - MINUTE_MS,
-            isRunning: () => false,
-            exitSeenAtMs: () => rootExitSeenAtMs ?? Date.now(),
-          };
-          taskkill.runs.length = 0;
-          await expect(killTree(root)).resolves.toBeUndefined();
-          expect(taskkill.runs).toHaveLength(0);
-          const ids = await recordedIds(file);
-          expect(ids.some((id) => isProcessAlive(id))).toBe(true);
-        } finally {
-          await endRound(started);
-        }
+            // A root that held this id before the owner and whose exit was seen: beside a running
+            // owner, only now; beside an ended owner, a second before the owner was started.
+            const rootExitSeenAtMs = hasOwnerEnded ? started.startedAtMs - 1_000 : null;
+            const root: TreeRoot = {
+              processId: ownerId,
+              spawnedAtMs: started.startedAtMs - MINUTE_MS,
+              isRunning: () => false,
+              exitSeenAtMs: () => rootExitSeenAtMs ?? Date.now(),
+            };
+            taskkill.runs.length = 0;
+            await expect(killTree(root)).resolves.toBeUndefined();
+            expect(taskkill.runs).toHaveLength(0);
+            const ids = await recordedIds(file);
+            expect(ids.some((id) => isProcessAlive(id))).toBe(true);
+          },
+          () => endRounds([started]),
+        );
       },
     );
   });
@@ -487,25 +497,28 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
-      try {
-        await waitForChildren(file, started.child);
-        const root = rootOf(started.child, started.startedAtMs);
-        tableRead.slowerEveryMs = SLOW_READ_MS;
-        await expect(killTree(root)).resolves.toBeUndefined();
-        tableRead.slowerEveryMs = 0;
-        const survivors = await survivorsOf({
-          rootId: root.processId,
-          startedAtMs: started.startedAtMs,
-          goneAtMs: started.goneAtMs ?? Date.now(),
-          file,
-          mark,
-        });
-        expect(survivors).toEqual([]);
-      } finally {
-        // The cleanup's own readings go through the same stand-in.
-        tableRead.slowerEveryMs = 0;
-        await endRound(started);
-      }
+      await withCleanup(
+        async () => {
+          await waitForChildren(file, started.child);
+          const root = rootOf(started.child, started.startedAtMs);
+          tableRead.slowerEveryMs = SLOW_READ_MS;
+          await expect(killTree(root)).resolves.toBeUndefined();
+          tableRead.slowerEveryMs = 0;
+          const survivors = await survivorsOf({
+            rootId: root.processId,
+            startedAtMs: started.startedAtMs,
+            goneAtMs: started.goneAtMs ?? Date.now(),
+            file,
+            mark,
+          });
+          expect(survivors).toEqual([]);
+        },
+        async () => {
+          // The cleanup's own readings go through the same stand-in.
+          tableRead.slowerEveryMs = 0;
+          await endRounds([started]);
+        },
+      );
     },
   );
 
@@ -516,28 +529,31 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
-      try {
-        await waitForChildren(file, started.child);
-        taskkill.isNeverEnding = true;
-        const killing = killTree(rootOf(started.child, started.startedAtMs));
-        await expect(killing).rejects.toThrow('were alive at the last reading');
-        await expect(killing).rejects.toThrow('the last taskkill failed');
-        await expect(killing).rejects.toThrow('was cut off');
-        const message = await killing.then(
-          () => '',
-          (error: unknown) => (error instanceof Error ? error.message : String(error)),
-        );
-        const listed = message.split('process table: ')[1]?.split(';')[0] ?? '';
-        const ids = listed.split(', ').filter((id) => id !== '');
-        expect(ids, 'the ids the error lists').not.toEqual([]);
-        const recorded = await recordedIds(file);
-        expect(ids.some((id) => recorded.includes(Number(id)))).toBe(true);
-        expect(hasEnded(started.child), 'the root has ended').toBe(true);
-      } finally {
-        // The cleanup's taskkill has no limit and goes through the same stand-in.
-        taskkill.isNeverEnding = false;
-        await endRound(started);
-      }
+      await withCleanup(
+        async () => {
+          await waitForChildren(file, started.child);
+          taskkill.isNeverEnding = true;
+          const killing = killTree(rootOf(started.child, started.startedAtMs));
+          await expect(killing).rejects.toThrow('were alive at the last reading');
+          await expect(killing).rejects.toThrow('the last taskkill failed');
+          await expect(killing).rejects.toThrow('was cut off');
+          const message = await killing.then(
+            () => '',
+            (error: unknown) => (error instanceof Error ? error.message : String(error)),
+          );
+          const listed = message.split('process table: ')[1]?.split(';')[0] ?? '';
+          const ids = listed.split(', ').filter((id) => id !== '');
+          expect(ids, 'the ids the error lists').not.toEqual([]);
+          const recorded = await recordedIds(file);
+          expect(ids.some((id) => recorded.includes(Number(id)))).toBe(true);
+          expect(hasEnded(started.child), 'the root has ended').toBe(true);
+        },
+        async () => {
+          // The cleanup's taskkill goes through the same stand-in.
+          taskkill.isNeverEnding = false;
+          await endRounds([started]);
+        },
+      );
     },
   );
 
@@ -548,24 +564,27 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
-      try {
-        await waitForChildren(file, started.child);
-        const root = rootOf(started.child, started.startedAtMs);
-        taskkill.failsLeft = 1;
-        await expect(killTree(root)).resolves.toBeUndefined();
-        expect(taskkill.failsLeft, 'the failing taskkill ran').toBe(0);
-        const survivors = await survivorsOf({
-          rootId: root.processId,
-          startedAtMs: started.startedAtMs,
-          goneAtMs: started.goneAtMs ?? Date.now(),
-          file,
-          mark,
-        });
-        expect(survivors).toEqual([]);
-      } finally {
-        taskkill.failsLeft = 0;
-        await endRound(started);
-      }
+      await withCleanup(
+        async () => {
+          await waitForChildren(file, started.child);
+          const root = rootOf(started.child, started.startedAtMs);
+          taskkill.failsLeft = 1;
+          await expect(killTree(root)).resolves.toBeUndefined();
+          expect(taskkill.failsLeft, 'the failing taskkill ran').toBe(0);
+          const survivors = await survivorsOf({
+            rootId: root.processId,
+            startedAtMs: started.startedAtMs,
+            goneAtMs: started.goneAtMs ?? Date.now(),
+            file,
+            mark,
+          });
+          expect(survivors).toEqual([]);
+        },
+        async () => {
+          taskkill.failsLeft = 0;
+          await endRounds([started]);
+        },
+      );
     },
   );
 });
