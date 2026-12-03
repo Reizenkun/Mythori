@@ -1,4 +1,5 @@
 import {
+  KEY_FOR_NEW_ADDRESS_MESSAGE,
   NEEDS_ADDRESS_MESSAGE,
   needsAddress,
   serviceInput,
@@ -73,6 +74,14 @@ async function answerChange(access: ModelServicesAccess, id: string, update: Mod
   const isAddressRemoved = update.baseUrl === null && needsAddress(stored.kind);
   if (isAddressRemoved) {
     const issue = { path: 'baseUrl', message: NEEDS_ADDRESS_MESSAGE };
+    return status(422, invalidRequestBody('body', [issue]));
+  }
+  // A stored key goes only to the address it was given for: one who may change a service but
+  // never sees its key could otherwise send it to an address of their own with the next check.
+  const isAddressChanged = update.baseUrl !== undefined && update.baseUrl !== stored.baseUrl;
+  const isStoredKeyKept = stored.keyCipher !== null && update.apiKey === undefined;
+  if (isAddressChanged && isStoredKeyKept) {
+    const issue = { path: 'apiKey', message: KEY_FOR_NEW_ADDRESS_MESSAGE };
     return status(422, invalidRequestBody('body', [issue]));
   }
   const change = changeOf(access.masterKey, update);
