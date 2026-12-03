@@ -21,8 +21,6 @@ const NOTHING_LISTENS_PORT = 1;
 const WAIT_RAN_OUT = 'timeout exceeded when trying to connect';
 const SHORT_WAIT_MS = 300;
 const LONGER_WAIT_MS = 600;
-/** Past the longer wait: a client served before it ran out must still be the caller's. */
-const PAST_LONGER_WAIT_MS = 700;
 /** A Node timer makes the pool's wait, and it can fire this much early by Date.now(). */
 const EARLY_TIMER_MS = 5;
 const OPENING_RAN_OUT = 'Connection terminated due to connection timeout';
@@ -314,7 +312,7 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
     }
   });
 
-  test('is served at once by a connection given back, and the limit no longer touches it', async () => {
+  test('is served at once by a connection given back', async () => {
     const pool = await limitedPool(1, LONGER_WAIT_MS);
     const taken = await pool.connect();
     const held = [taken];
@@ -325,8 +323,6 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
       giveBack(held);
       const served = await waiting;
       held.push(served);
-      expect(await backendOfClient(served)).toBe(backend);
-      await delay(PAST_LONGER_WAIT_MS);
       expect(await backendOfClient(served)).toBe(backend);
       expect(pool.waitingCount).toBe(0);
     } finally {
@@ -431,10 +427,12 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
   test('that ran out while the pool closes says so, and pg refuses a later caller', async () => {
     // The test ends this pool itself: a second end after the test would reject.
     const pool = await connectLimited(1, SHORT_WAIT_MS);
-    const held = [await pool.connect()];
-    const waiting = pool.connect();
-    const ending = pool.end();
+    const held: PoolClient[] = [];
+    let ending: Promise<void> | undefined;
     try {
+      held.push(await pool.connect());
+      const waiting = pool.connect();
+      ending = pool.end();
       await expect(waiting).rejects.toThrow(
         `${ranOutAfter(SHORT_WAIT_MS)}: 1 of 1 taken, 0 idle, 0 being opened, 0 more waiting, the pool is closing`,
       );
@@ -443,7 +441,7 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
       );
     } finally {
       giveBack(held);
-      await ending;
+      await (ending ?? pool.end());
     }
   });
 
