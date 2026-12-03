@@ -399,6 +399,21 @@ test('a write that finds its basis stale after PostgreSQL refused one of its sta
   expect(await jobRow(db, id)).toMatchObject({ status: 'superseded', closedReason: STALE_REASON });
 });
 
+test('a write whose error only wraps a stale basis rejects with that error', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const cause = new StaleBasisError(STALE_REASON);
+  const wrapping = new Error('the check of the basis failed', { cause });
+  const write: JobWrite = async (transaction) => {
+    await insertOtherJob(transaction);
+    throw wrapping;
+  };
+  await expect(queue.complete(claimed, write)).rejects.toBe(wrapping);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'running', closedReason: null });
+  expect((await attemptOf(db, claimed.attemptId)).status).toBe('running');
+  expect(await db.$count(jobs)).toBe(1);
+});
+
 test('a stale basis with a blank reason is refused', () => {
   expect(() => new StaleBasisError('  ')).toThrow(TypeError);
 });

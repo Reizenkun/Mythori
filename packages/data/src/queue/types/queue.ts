@@ -62,6 +62,15 @@ export interface NewJob {
   basis?: JobBasis;
 }
 
+/** The scopes of the two halves a job is divided into. */
+export type HalfScopes = readonly [string, string];
+
+/** Where a job a split adds comes from: the job divided, and the run that job belongs to. */
+export interface JobOrigin {
+  parentId: number;
+  runId: number | null;
+}
+
 /** Which jobs a claim may take: every field given narrows them; an empty list of kinds does not. */
 export interface JobFilter {
   workspaceId?: string;
@@ -130,6 +139,17 @@ export interface Queue {
     write: JobWrite,
     usage?: AttemptUsage,
   ): Promise<'done' | 'lost' | 'stale'>;
+  /**
+   * Closes the job as superseded and queues its two halves, while the attempt owns it: the
+   * halves' ids, in the order of the scopes. A half whose key already has a standing job acts on
+   * that job as a requeue does. Null when the attempt no longer owns the job: only what the
+   * attempt spent is kept.
+   */
+  split(
+    claimed: Claimed,
+    scopes: HalfScopes,
+    usage?: AttemptUsage,
+  ): Promise<[number, number] | null>;
   /**
    * Ends the attempt with the error, while it owns the job: the job waits for another attempt
    * when the options allow a retry, and is closed as failed otherwise, with their give-up write
