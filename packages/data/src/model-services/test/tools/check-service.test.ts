@@ -203,6 +203,22 @@ describe('checkService', () => {
     expect(outcome).toMatchObject({ status: 'ok', models: [{ name: 'Model \u{1f600}' }] });
   });
 
+  // The list keeps a field it does not read as it came, an object too: its property names are
+  // stored in jsonb as its values are.
+  test.each([
+    ['a null character', { '\u0000': 'x' }],
+    ['a lone surrogate, deeper down', { label: { '\ud83d': 'x' } }],
+  ])('a property name with %s is a bad answer', async (_, name) => {
+    const outcome = await check(listing200([{ id: 'model-a', name }]));
+    expect(outcome).toEqual({ status: 'error', failure: 'bad_response' });
+  });
+
+  test('ordinary property names, an emoji among them, are ok', async () => {
+    const name = { label: { '\u{1f600}': 'smile', plain: 'text' } };
+    const outcome = await check(listing200([{ id: 'model-a', name }]));
+    expect(outcome).toMatchObject({ status: 'ok', models: [{ name }] });
+  });
+
   test("an error that is not the list's own is thrown on, and leaves no timer", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const bug = new Error('a fault of the program');

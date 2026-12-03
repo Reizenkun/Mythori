@@ -92,7 +92,9 @@ function holdsUnstorableText(value: unknown): boolean {
     return value.some(holdsUnstorableText);
   }
   if (typeof value === 'object' && value !== null) {
-    return Object.values(value).some(holdsUnstorableText);
+    // jsonb keeps a property's name as it keeps its value.
+    const properties = Object.entries(value);
+    return properties.some(([name, field]) => isUnstorableText(name) || holdsUnstorableText(field));
   }
   return false;
 }
