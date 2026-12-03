@@ -72,14 +72,17 @@ async function firstRead<Chunk>(
   leave: AbortSignal,
   cancelBody: CancelBody,
 ): Promise<ReadableStreamReadResult<Chunk>> {
+  // The body's cancel is started, never awaited, once the client has left: a source whose cancel
+  // never settles would hold the request for good. A cancel that fails still goes to onFail.
   if (leave.aborted) {
-    await cancelBody(leave.reason);
+    void cancelBody(leave.reason);
     return { done: true, value: undefined };
   }
   // Set by the listener when the client leaves while the read is pending.
-  const departure: { cancel?: Promise<void> } = {};
+  const departure = { hasLeft: false };
   const onLeave = (): void => {
-    departure.cancel = cancelBody(leave.reason);
+    departure.hasLeft = true;
+    void cancelBody(leave.reason);
   };
   leave.addEventListener('abort', onLeave, { once: true });
   let outcome: { read: ReadableStreamReadResult<Chunk> } | { error: unknown };
@@ -90,8 +93,7 @@ async function firstRead<Chunk>(
   } finally {
     leave.removeEventListener('abort', onLeave);
   }
-  if (departure.cancel !== undefined) {
-    await departure.cancel;
+  if (departure.hasLeft) {
     return { done: true, value: undefined };
   }
   if ('error' in outcome) {

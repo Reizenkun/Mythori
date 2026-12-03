@@ -188,6 +188,40 @@ function stalledBody(cancel: (reason: unknown) => void): ReadableStream<unknown>
   );
 }
 
+type Moment = 'before the call' | 'during the first read';
+
+/** The guard of a body whose client leaves at the moment given. */
+async function leftAt(
+  moment: Moment,
+  body: ReadableStream<unknown>,
+  onFail: (error: unknown) => void,
+): Promise<ReadableStream<unknown>> {
+  const client = new AbortController();
+  if (moment === 'before the call') {
+    client.abort(LEFT);
+    return guardedBody(body, onFail, client.signal);
+  }
+  const guarded = guardedBody(body, onFail, client.signal);
+  await nextTurn();
+  client.abort(LEFT);
+  return guarded;
+}
+
+// A guard that waits on a body for good would hold the test until vitest's own limit, with no word.
+const GUARD_LIMIT_MS = 1_000;
+
+function guardWithin<Value>(guarded: Promise<Value>): Promise<Value> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`the guard did not resolve within ${GUARD_LIMIT_MS} ms`));
+    }, GUARD_LIMIT_MS);
+    guarded.then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    }, reject);
+  });
+}
+
 describe('guardedBody: a client that leaves before the first chunk', () => {
   test('one that has left already gets an empty stream; the body is cancelled, never read', async () => {
     const onFail = vi.fn();
@@ -232,19 +266,30 @@ describe('guardedBody: a client that leaves before the first chunk', () => {
     expect(onFail).not.toHaveBeenCalled();
   });
 
-  test('one that leaves while the body cannot be cancelled sends that error to onFail once', async () => {
-    const onFail = vi.fn();
-    const client = new AbortController();
-    const cancelError = new Error('the source would not stop');
-    const body = stalledBody(() => {
-      throw cancelError;
-    });
-    const guarded = guardedBody(body, onFail, client.signal);
-    await nextTurn();
-    client.abort(LEFT);
-    expect(await readAll(await guarded)).toEqual([]);
-    expect(onFail.mock.calls).toEqual([[cancelError]]);
-  });
+  test.each<[Moment]>([['before the call'], ['during the first read']])(
+    'one that leaves %s while the body cannot be cancelled sends that error to onFail once',
+    async (moment) => {
+      const onFail = vi.fn();
+      const cancelError = new Error('the source would not stop');
+      const body = stalledBody(() => {
+        throw cancelError;
+      });
+      expect(await readAll(await leftAt(moment, body, onFail))).toEqual([]);
+      // The cancel is started, not awaited: its failure may come after the guard has resolved.
+      await nextTurn();
+      expect(onFail.mock.calls).toEqual([[cancelError]]);
+    },
+  );
+
+  test.each<[Moment]>([['before the call'], ['during the first read']])(
+    'one that leaves %s gets an empty stream although the body never finishes its cancel',
+    async (moment) => {
+      const onFail = vi.fn();
+      const body = stalledBody(() => new Promise<void>(() => undefined));
+      expect(await readAll(await guardWithin(leftAt(moment, body, onFail)))).toEqual([]);
+      expect(onFail).not.toHaveBeenCalled();
+    },
+  );
 
   test('one that leaves after the first chunk was handed over is no longer heard by the guard', async () => {
     const onFail = vi.fn();
