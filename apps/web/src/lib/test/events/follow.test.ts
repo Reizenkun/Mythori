@@ -137,6 +137,23 @@ function waits(log: string[]): string[] {
   return log.filter((entry) => entry.startsWith('waiting'));
 }
 
+function unreadableMessage(): Error {
+  const error = new Error('the page failed');
+  Object.defineProperty(error, 'message', {
+    get: () => {
+      throw new Error('the message is gone');
+    },
+  });
+  return error;
+}
+
+// Any look at a revoked proxy throws, instanceof included.
+function revokedProxy(): object {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  return proxy;
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
@@ -145,6 +162,7 @@ afterEach(() => {
   for (const follower of followers.splice(0)) {
     follower.stop();
   }
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -439,15 +457,49 @@ describe("the page's handlers", () => {
     expect(lastEventIds(calls)).toEqual([null, null]);
   });
 
-  test('a throw of onState is dropped, and the stream goes on', async () => {
+  test.each<{ name: string; thrown: () => unknown; detail: string }>([
+    { name: 'an Error', thrown: () => new Error('the page failed'), detail: 'the page failed' },
+    { name: 'a string', thrown: () => 'the page failed', detail: 'the page failed' },
+    { name: 'null', thrown: () => null, detail: 'null' },
+    { name: 'a symbol', thrown: () => Symbol('stale'), detail: 'Symbol(stale)' },
+    { name: 'an object with no prototype', thrown: () => Object.create(null), detail: '' },
+    { name: 'an Error whose message cannot be read', thrown: unreadableMessage, detail: '' },
+    { name: 'a revoked proxy', thrown: revokedProxy, detail: '' },
+  ])(
+    'a throw of $name from onEvent is a handler break that is retried',
+    async ({ thrown, detail }) => {
+      const calls = connections(sent(STORED), stalled);
+      const { states } = startFollowing({
+        onEvent: () => {
+          throw thrown();
+        },
+      });
+      await settle();
+
+      expect(states.at(-1)).toEqual({
+        status: 'waiting',
+        reason: { kind: 'handler', detail },
+        attempt: 1,
+      });
+      await expectWaits(calls, [500]);
+    },
+  );
+
+  test('a throw of onState is written to the console, and the stream goes on', async () => {
+    const thrown = new Error('the view failed');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     connections(sent(STORED, FLEETING), stalled);
     const { log } = startFollowing({
-      onState: () => {
-        throw new Error('the view failed');
+      onState: (state) => {
+        if (state.status === 'live') {
+          throw thrown;
+        }
       },
     });
     await settle();
 
+    expect(consoleError).toHaveBeenCalledOnce();
+    expect(consoleError.mock.calls[0]).toContain(thrown);
     expect(log).toEqual([
       'connecting',
       'live',

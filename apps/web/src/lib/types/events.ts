@@ -42,7 +42,10 @@ export interface StreamRequest {
   /** The id of the last stored event read, sent as Last-Event-ID; null sends none. */
   position: number | null;
   signal: AbortSignal;
-  /** Takes each frame that could be read; a break it returns ends the connection with it. */
+  /**
+   * Takes each frame that could be read; a break it returns ends the connection with it. It must
+   * not throw: readStream never throws only while it does not. The follower's does not.
+   */
   onFrame: (frame: Exclude<StreamFrame, { kind: 'unreadable' }>) => StreamBreak | null;
 }
 
@@ -53,8 +56,10 @@ export interface StreamRequest {
 export type ResyncReason = 'connected' | 'event_unread' | EventsResetReason;
 
 /**
- * The stream as the page shows it: `attempt` counts the breaks since a connection last stayed live
- * for the follower's STEADY_MS.
+ * The stream as the page shows it. `connecting` is only the time before the first attempt's
+ * outcome. `waiting` holds from a break until the first frame of a later connection, through the
+ * wait and the attempt after it; its `attempt` counts the breaks since a connection last stayed
+ * live for the follower's STEADY_MS.
  */
 export type StreamState =
   | { status: 'connecting' }

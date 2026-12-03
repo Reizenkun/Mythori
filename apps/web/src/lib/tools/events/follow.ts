@@ -133,15 +133,33 @@ function handled(deliver: () => void): StreamBreak | null {
     deliver();
     return null;
   } catch (error) {
-    return { kind: 'handler', detail: error instanceof Error ? error.message : String(error) };
+    return { kind: 'handler', detail: detailOf(error) };
   }
 }
 
+// What the page's throw says, read without ever throwing: the follower must outlive a thrown value
+// that cannot be read, such as a revoked proxy or an object with no prototype.
+function detailOf(error: unknown): string {
+  try {
+    if (error instanceof Error) {
+      const { message } = error;
+      if (typeof message === 'string') {
+        return message;
+      }
+    }
+    return typeof error === 'string' ? error : String(error);
+  } catch {
+    return '';
+  }
+}
+
+// The state is only the page's view of the stream: the stream goes on without it, and the throw is
+// written where a developer sees it.
 function tellState(handlers: EventsHandlers, state: StreamState): void {
   try {
     handlers.onState(state);
-  } catch {
-    // The state is only the page's view of the stream: the stream goes on without it.
+  } catch (error) {
+    console.error('The page could not take the state of the event stream:', error);
   }
 }
 
