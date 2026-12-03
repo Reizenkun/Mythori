@@ -87,3 +87,42 @@ export function stallingAnswer(call: FetchCall, status: number): Response {
   });
   return new Response(body, { status, headers: { 'content-type': 'application/json' } });
 }
+
+/**
+ * An event stream whose body the test writes as it goes. Like the real fetch's body, it breaks
+ * with the signal's reason when the call's signal aborts after the answer.
+ */
+export function fakeStream(call: FetchCall) {
+  const source: { controller: ReadableStreamDefaultController<Uint8Array> | null } = {
+    controller: null,
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      source.controller = controller;
+    },
+  });
+  const { controller } = source;
+  if (controller === null) {
+    throw new Error('A readable stream starts its source as it is made.');
+  }
+  call.signal.addEventListener(
+    'abort',
+    () => {
+      controller.error(call.signal.reason);
+    },
+    { once: true },
+  );
+  const encoder = new TextEncoder();
+  return {
+    response: new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+    send: (text: string): void => {
+      controller.enqueue(encoder.encode(text));
+    },
+    end: (): void => {
+      controller.close();
+    },
+    fail: (error: Error): void => {
+      controller.error(error);
+    },
+  };
+}

@@ -1,4 +1,5 @@
 import type { EventPayload, EventsResetReason, EventType } from '@mythori/shared/types/events.ts';
+import type { ShellFailure } from './shell.ts';
 
 /** An event of the stream, its payload read by its type's schema: `id` is null for a fleeting one. */
 export type ServerEvent = {
@@ -18,3 +19,25 @@ export type StreamFrame =
   | { kind: 'event'; event: ServerEvent }
   | { kind: 'unknown'; id: number | null }
   | { kind: 'unreadable' };
+
+/** Why one connection of the stream ended. */
+export type StreamBreak =
+  | { kind: 'no_backend'; failure: ShellFailure }
+  | { kind: 'unreachable' }
+  | { kind: 'connect_timeout' }
+  | { kind: 'refused'; httpStatus: number; code: string | null }
+  | { kind: 'not_a_stream' }
+  | { kind: 'ended' }
+  | { kind: 'silent' }
+  | { kind: 'broken' }
+  | { kind: 'unreadable' }
+  | { kind: 'handler'; detail: string };
+
+/** One connection of the stream: where it starts, the caller's stop, and what takes its frames. */
+export interface StreamRequest {
+  /** The id of the last stored event read, sent as Last-Event-ID; null sends none. */
+  position: number | null;
+  signal: AbortSignal;
+  /** Takes each frame that could be read; a break it returns ends the connection with it. */
+  onFrame: (frame: Exclude<StreamFrame, { kind: 'unreadable' }>) => StreamBreak | null;
+}
