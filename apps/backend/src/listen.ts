@@ -1,3 +1,4 @@
+import { validateHeaderName, validateHeaderValue } from 'node:http';
 import type { AddressInfo, Server } from 'node:net';
 import type { AnyElysia } from 'elysia';
 import type { EscapedErrorAnswer, FetchMiddleware, ListeningServer } from './types/launch.ts';
@@ -44,13 +45,36 @@ export function listenLoopback(
   });
 }
 
-/** Calls the handler; a throw or a rejection from it becomes answerEscaped(request, error). */
+/**
+ * Calls the handler; a throw or a rejection from it, or an answer whose head Node cannot send,
+ * becomes answerEscaped(request, error).
+ */
 export function catchEscapes(answerEscaped: EscapedErrorAnswer): FetchMiddleware {
   return async (request, next) => {
     try {
-      return await next();
+      const response = await next();
+      // The server writes the head after this returns, and answers its own failure there with a
+      // bare 500 that nobody is told about.
+      assertSendable(response);
+      return response;
     } catch (error) {
       return answerEscaped(request, error);
     }
   };
+}
+
+/**
+ * Throws when Node would refuse to send the answer's head: its status, a header's name or a
+ * header's value.
+ */
+function assertSendable(response: Response): void {
+  const { status } = response;
+  if (!Number.isInteger(status) || status < 100 || status > 999) {
+    throw new RangeError(`the answer's status cannot be sent: ${status}`);
+  }
+  // Reading the headers throws by itself for a value Headers refuses.
+  for (const [name, value] of response.headers) {
+    validateHeaderName(name);
+    validateHeaderValue(name, value);
+  }
 }

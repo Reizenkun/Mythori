@@ -26,6 +26,11 @@ function fail(text: string): never {
   throw new Error(text);
 }
 
+// Characters past Latin-1, which an answer's header cannot carry.
+const NON_LATIN1_NAME = 'file-Ā一.txt';
+// A character inside Latin-1 but outside ASCII, which a header carries.
+const LATIN1_VALUE = 'café';
+
 // Elysia reads any object with a `next` function as a stream. An iterator helper is no generator,
 // so the hook of unexpected errors leaves it to Elysia, which reads its first chunk unguarded.
 function failingIterator() {
@@ -87,7 +92,38 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
           throw status(418, 'teapot');
         },
         { error: () => fail(MARKER) },
-      );
+      )
+      .get('/api/head-non-latin1', ({ set }) => {
+        set.headers['content-disposition'] = `attachment; filename="${NON_LATIN1_NAME}"`;
+        return 'ok';
+      })
+      .get('/api/head-line-break', ({ set }) => {
+        set.headers['x-note'] = 'a\nb';
+        return 'ok';
+      })
+      .get('/api/head-control', ({ set }) => {
+        set.headers['x-note'] = 'a\x01b';
+        return 'ok';
+      })
+      .get('/api/head-name-space', ({ set }) => {
+        set.headers['x note'] = 'ab';
+        return 'ok';
+      })
+      .get('/api/status-99', ({ set }) => {
+        set.status = 99;
+        return 'ok';
+      })
+      .get('/api/status-1000', ({ set }) => {
+        set.status = 1000;
+        return 'ok';
+      })
+      .get('/api/response-control', () => new Response('ok', { headers: { 'x-note': 'a\x01b' } }))
+      .get('/api/cookies', ({ cookie, set }) => {
+        cookie.first?.set({ value: '1' });
+        cookie.second?.set({ value: '2' });
+        set.headers['x-name'] = LATIN1_VALUE;
+        return 'ok';
+      });
     server = await listenLoopback(app, escapedErrorAnswer(local, write));
     local.port = server.port;
     base = `http://${LOOPBACK_HOST}:${server.port}`;
@@ -139,6 +175,45 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       expect(health.status).toBe(200);
     },
   );
+
+  // The server writes an answer's head after the app has answered: a status or a header Node
+  // refuses fails there, past every hook of the app.
+  test.each([
+    ['a header value past Latin-1', '/api/head-non-latin1'],
+    ['a header value with a line break', '/api/head-line-break'],
+    ['a header value with a control character', '/api/head-control'],
+    ['a header name with a space', '/api/head-name-space'],
+    ['the status 99', '/api/status-99'],
+    ['the status 1000', '/api/status-1000'],
+    ['a returned Response whose header holds a control character', '/api/response-control'],
+  ])(
+    'an answer whose head holds %s is answered as an unexpected error, and the server goes on',
+    async (_name, path) => {
+      const answer = await ask(path, { headers: WINDOW_HEADERS });
+      const text = await answer.text();
+      expect(answer.status).toBe(500);
+      expect(text).toBe(JSON.stringify(UNEXPECTED_BODY));
+      expect(answer.headers.get('access-control-allow-origin')).toBe(WINDOW_ORIGIN);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toContain(`GET ${path}\n`);
+      const health = await ask('/api/health', { headers: WINDOW_HEADERS });
+      expect(health.status).toBe(200);
+    },
+  );
+
+  test('an answer with two cookies and a Latin-1 header is sent as it is', async () => {
+    const answer = await ask('/api/cookies', { headers: WINDOW_HEADERS });
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe('ok');
+    const cookies = answer.headers.getSetCookie();
+    expect(cookies).toHaveLength(2);
+    expect(cookies[0]).toMatch(/^first=1/);
+    expect(cookies[1]).toMatch(/^second=2/);
+    // Node sends a header's text as UTF-8, and fetch reads each byte of it as one character.
+    const sent = Buffer.from(answer.headers.get('x-name') ?? '', 'latin1').toString('utf8');
+    expect(sent).toBe(LATIN1_VALUE);
+    expect(records).toEqual([]);
+  });
 
   test('of a request without the window origin is answered without the window header', async () => {
     const answer = await ask('/api/throws-null', { headers: { [LAUNCH_TOKEN_HEADER]: TOKEN } });
