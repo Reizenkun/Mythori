@@ -1,5 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { KEY_FOR_NEW_ADDRESS_MESSAGE } from '@mythori/shared/schemas/model-services.ts';
+import {
+  KEY_FOR_NEW_ADDRESS_MESSAGE,
+  KEY_WITH_ADDRESS_MESSAGE,
+} from '@mythori/shared/schemas/model-services.ts';
 import type { ModelService } from '@mythori/shared/types/model-services.ts';
 import { eq } from 'drizzle-orm';
 import { type AnyElysia, Elysia } from 'elysia';
@@ -177,7 +180,8 @@ describe('a service with a key, end to end', { timeout: TEST_DATABASE_TIMEOUT_MS
   });
 
   test('a key the service refuses fails the check, and the last good list stays', async () => {
-    await send('PATCH', `${SERVICES}/${service.id}`, { apiKey: WRONG_KEY });
+    const change = { apiKey: WRONG_KEY, baseUrl: service.baseUrl };
+    expect((await send('PATCH', `${SERVICES}/${service.id}`, change)).status).toBe(200);
     expect(await checked(service.id)).toMatchObject({
       status: 'error',
       statusDetail: 'key_rejected',
@@ -230,11 +234,40 @@ describe('a change of a service', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     });
   });
 
-  test('a new key changes the hint and makes the service unchecked', async () => {
+  test('a new key with the stored address changes the hint and makes the service unchecked', async () => {
     const service = await created();
     await checked(service.id);
-    const answer = await changed(service.id, { apiKey: SECOND_KEY });
+    const answer = await changed(service.id, { apiKey: SECOND_KEY, baseUrl: service.baseUrl });
     expect(answer).toMatchObject({ keyHint: 'mnop', status: 'unchecked', checkedAt: null });
+  });
+
+  // A key goes only to the address its giver named: the server cannot know which address a key
+  // sent alone was meant for, as the stored one may have moved since the giver read it.
+  test('a key alone is refused, and nothing is written', async () => {
+    const service = await created();
+    await checked(service.id);
+    const before = await findService(db, workspaceId, service.id);
+    const answer = await send('PATCH', `${SERVICES}/${service.id}`, { apiKey: SECOND_KEY });
+    expect(answer.status).toBe(422);
+    expect(bodyOf(answer)).toEqual({
+      error: {
+        code: 'request.invalid',
+        on: 'body',
+        issues: [{ path: 'baseUrl', message: KEY_WITH_ADDRESS_MESSAGE }],
+      },
+    });
+    expect(await findService(db, workspaceId, service.id)).toEqual(before);
+  });
+
+  test('a key given for an address the service has moved from takes that address back', async () => {
+    const service = await created();
+    const firstAddress = service.baseUrl;
+    await changed(service.id, { baseUrl: OUTSIDE_ADDRESS, apiKey: WRONG_KEY });
+    const answer = await changed(service.id, { apiKey: SECOND_KEY, baseUrl: firstAddress });
+    expect(answer).toMatchObject({ baseUrl: firstAddress, keyHint: 'mnop' });
+    const row = await findService(db, workspaceId, service.id);
+    expect(row?.baseUrl).toBe(firstAddress);
+    expect(decryptServiceKey(masterKey, row?.keyCipher ?? '')).toBe(SECOND_KEY);
   });
 
   test('a key set to null leaves the service with no key', async () => {
