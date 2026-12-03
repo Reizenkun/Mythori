@@ -32,12 +32,14 @@ export type JobWrite = (transaction: Transaction) => Promise<void>;
 
 /**
  * What a failed attempt asks of its job: whether it may be tried again, the caller's write for
- * when it is given up, and what the attempt spent.
+ * when it is given up, what the attempt spent, and why the job stands.
  */
 export interface FailOptions {
   retry: boolean;
   onGiveUp?: JobWrite;
   usage?: AttemptUsage;
+  /** Why the job stands, written when it is given up. */
+  reason?: string;
 }
 
 /** How an attempt ends: when, with which error, and what it spent. */
@@ -58,6 +60,15 @@ export interface NewJob {
   scope: string;
   priority?: number;
   basis?: JobBasis;
+}
+
+/** The scopes of the two halves a job is divided into. */
+export type HalfScopes = readonly [string, string];
+
+/** Where a job a split adds comes from: the job divided, and the run that job belongs to. */
+export interface JobOrigin {
+  parentId: number;
+  runId: number | null;
 }
 
 /** Which jobs a claim may take: every field given narrows them; an empty list of kinds does not. */
@@ -119,9 +130,26 @@ export interface Queue {
   /**
    * Ends the job as done, with the caller's write in the same transaction, while the attempt owns
    * it; a job asked to run again while it ran is queued again. 'lost' when the attempt no longer
-   * owns the job: the write is not made, and only what the attempt spent is kept.
+   * owns the job: the write is not made, and only what the attempt spent is kept. 'stale' when
+   * the write threw StaleBasisError: nothing the write wrote stays, the job is closed as
+   * superseded with the error's reason, and what the attempt spent is kept.
    */
-  complete(claimed: Claimed, write: JobWrite, usage?: AttemptUsage): Promise<'done' | 'lost'>;
+  complete(
+    claimed: Claimed,
+    write: JobWrite,
+    usage?: AttemptUsage,
+  ): Promise<'done' | 'lost' | 'stale'>;
+  /**
+   * Closes the job as superseded and queues its two halves, while the attempt owns it: the
+   * halves' ids, in the order of the scopes. A half whose key already has a standing job acts on
+   * that job as a requeue does. Null when the attempt no longer owns the job: only what the
+   * attempt spent is kept.
+   */
+  split(
+    claimed: Claimed,
+    scopes: HalfScopes,
+    usage?: AttemptUsage,
+  ): Promise<[number, number] | null>;
   /**
    * Ends the attempt with the error, while it owns the job: the job waits for another attempt
    * when the options allow a retry, and is closed as failed otherwise, with their give-up write

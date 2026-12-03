@@ -1,7 +1,7 @@
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
-import type { JobStatus, NewJob, Querier, QueueStore } from '../types/queue.ts';
+import type { JobOrigin, JobStatus, NewJob, Querier, QueueStore } from '../types/queue.ts';
 
 // A superseded job was split into others: it no longer stands for its key.
 const SUPERSEDED: JobStatus = 'superseded';
@@ -38,13 +38,14 @@ function refusedYetNoneStands(job: NewJob): Error {
 }
 
 /**
- * Inserts the job as queued: its id, or undefined when the unique index of the standing jobs
- * refused the row.
+ * Inserts the job as queued, from the origin given: its id, or undefined when the unique index of
+ * the standing jobs refused the row.
  */
 async function insertQueued(
   querier: Querier,
   job: NewJob,
   createdAt: Date,
+  origin?: JobOrigin,
 ): Promise<number | undefined> {
   const [inserted] = await querier
     .insert(jobs)
@@ -56,6 +57,8 @@ async function insertQueued(
       priority: job.priority,
       status: 'queued',
       basis: job.basis ?? null,
+      parentId: origin?.parentId ?? null,
+      runId: origin?.runId ?? null,
       createdAt,
     })
     .onConflictDoNothing()
@@ -127,23 +130,34 @@ async function requeueStanding(transaction: Transaction, job: NewJob): Promise<n
   return standing.id;
 }
 
+/**
+ * The body of requeue inside a transaction the caller owns: the same three looks. A job it
+ * inserts comes from the origin given; a job that already stands keeps its own.
+ */
+export async function requeueIn(
+  transaction: Transaction,
+  job: NewJob,
+  createdAt: Date,
+  origin?: JobOrigin,
+): Promise<number> {
+  const standing = await requeueStanding(transaction, job);
+  if (standing !== undefined) {
+    return standing;
+  }
+  const inserted = await insertQueued(transaction, job, createdAt, origin);
+  if (inserted !== undefined) {
+    return inserted;
+  }
+  // The refused insert means another job of the key came in after the first look: the requeue
+  // acts on that one, as if it had come after it.
+  const latecomer = await requeueStanding(transaction, job);
+  if (latecomer === undefined) {
+    throw refusedYetNoneStands(job);
+  }
+  return latecomer;
+}
+
 export function requeue(store: QueueStore, job: NewJob): Promise<number> {
   const createdAt = new Date(store.now());
-  return store.db.transaction(async (transaction) => {
-    const standing = await requeueStanding(transaction, job);
-    if (standing !== undefined) {
-      return standing;
-    }
-    const inserted = await insertQueued(transaction, job, createdAt);
-    if (inserted !== undefined) {
-      return inserted;
-    }
-    // The refused insert means another job of the key came in after the first look: the requeue
-    // acts on that one, as if it had come after it.
-    const latecomer = await requeueStanding(transaction, job);
-    if (latecomer === undefined) {
-      throw refusedYetNoneStands(job);
-    }
-    return latecomer;
-  });
+  return store.db.transaction((transaction) => requeueIn(transaction, job, createdAt));
 }

@@ -1,5 +1,5 @@
 import { DrizzleQueryError } from 'drizzle-orm/errors';
-import type { UnexpectedFailure } from '../types/unexpected-error.ts';
+import type { ProcessFault, UnexpectedFailure } from '../types/unexpected-error.ts';
 
 // A message may hold a whole document or a query of thousands of lines: past this length a
 // piece of the record is cut, so one failure cannot flood the journal.
@@ -23,17 +23,32 @@ const NO_STACK_LINE = '  (no stack shown)';
 const UNREADABLE_LINE = "  (the error's text could not be read)";
 
 export function journalText(failure: UnexpectedFailure): string {
-  const lines = [headerOf(failure), `  ${whatOf(failure.error)}`];
-  for (const cause of causesOf(failure.error)) {
-    lines.push(`  caused by: ${whatOf(cause)}`);
-  }
-  lines.push(framesOf(failure.error) ?? NO_STACK_LINE);
-  return recordOf(lines);
+  return recordOf([headerOf(failure), ...bodyOf(failure.error)]);
 }
 
 /** The record written when an error's own text cannot be read. */
 export function unreadableErrorText(failure: UnexpectedFailure): string {
   return recordOf([headerOf(failure), UNREADABLE_LINE]);
+}
+
+/** The journal record of a fault that ends the process. Never throws. */
+export function processFaultRecord(fault: ProcessFault): string {
+  const header = `backend: ended by an ${fault.kind} at ${fault.at.toISOString()}`;
+  try {
+    return recordOf([header, ...bodyOf(fault.error)]);
+  } catch {
+    return recordOf([header, UNREADABLE_LINE]);
+  }
+}
+
+/** What failed, its causes and its frames: the same lines for a request and for the process. */
+function bodyOf(error: unknown): string[] {
+  const lines = [`  ${whatOf(error)}`];
+  for (const cause of causesOf(error)) {
+    lines.push(`  caused by: ${whatOf(cause)}`);
+  }
+  lines.push(framesOf(error) ?? NO_STACK_LINE);
+  return lines;
 }
 
 function recordOf(lines: string[]): string {

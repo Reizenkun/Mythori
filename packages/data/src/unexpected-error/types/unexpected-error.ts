@@ -14,3 +14,10 @@ export interface UnexpectedFailure {
   path: string;
   error: unknown;
 }
+
+/** A fault no request's handling caught: the process ends after it. */
+export interface ProcessFault {
+  at: Date;
+  kind: 'uncaught exception' | 'unhandled rejection';
+  error: unknown;
+}

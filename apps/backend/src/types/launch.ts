@@ -39,3 +39,12 @@ export interface ListeningServer {
   address: string;
   close(): Promise<void>;
 }
+
+/** Answers a request whose handling threw past the app. */
+export type EscapedErrorAnswer = (request: Request, error: unknown) => Response;
+
+/** A step around the server's request handler, in the form the server takes in `middleware`. */
+export type FetchMiddleware = (
+  request: Request,
+  next: () => Response | Promise<Response>,
+) => Promise<Response>;
