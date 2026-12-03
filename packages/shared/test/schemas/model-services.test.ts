@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  KEY_WITH_ADDRESS_MESSAGE,
   needsAddress,
   serviceInput,
   serviceKind,
@@ -56,6 +57,20 @@ describe('serviceUpdate', () => {
 
   test('takes an update that removes the key', () => {
     expect(serviceUpdate.parse({ apiKey: null })).toEqual({ apiKey: null });
+  });
+
+  test('refuses a key without the address it is for', () => {
+    const result = serviceUpdate.safeParse({ apiKey: 'sk-test-key' });
+    expect(issuePathsOf(result)).toEqual(['baseUrl']);
+    expect(result.error?.issues[0]?.message).toBe(KEY_WITH_ADDRESS_MESSAGE);
+  });
+
+  test.each([
+    ['an address', 'https://models.example/v1'],
+    ['no address, the default one', null],
+  ])('takes a key with %s', (_, baseUrl) => {
+    const update = { apiKey: 'sk-test-key', baseUrl };
+    expect(serviceUpdate.parse(update)).toEqual(update);
   });
 
   test('refuses an update whose only field is unknown', () => {

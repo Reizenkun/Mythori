@@ -24,6 +24,15 @@ export const serviceCheckFailure = z.enum([
   'key_unreadable',
 ]);
 
+/** Why a service of a kind that needs an address is refused without one: on its start and on a change. */
+export const NEEDS_ADDRESS_MESSAGE = 'This kind of service needs an address.';
+
+/** Why a change of a service's address without its key is refused: a stored key never follows the address alone. */
+export const KEY_FOR_NEW_ADDRESS_MESSAGE = 'A new address needs the key again.';
+
+/** Why a key sent without an address is refused: a key goes only to the address its giver named. */
+export const KEY_WITH_ADDRESS_MESSAGE = 'A key is given together with the address it is for.';
+
 /** Every kind but an OpenAI-compatible one has a default address of its own. */
 export function needsAddress(kind: ServiceKind): boolean {
   return kind === 'openai-compatible';
@@ -49,7 +58,7 @@ export const serviceInput = z
   })
   .refine((input) => input.baseUrl !== null || !needsAddress(input.kind), {
     path: ['baseUrl'],
-    error: 'This kind of service needs an address.',
+    error: NEEDS_ADDRESS_MESSAGE,
   });
 
 export const serviceUpdate = z
@@ -59,10 +68,18 @@ export const serviceUpdate = z
     apiKey: serviceKey.nullable().optional(),
     structuredMode: structuredMode.nullable().optional(),
   })
-  .refine(hasSomeField, { error: 'An update changes at least one field.' });
+  .refine(hasSomeField, { error: 'An update changes at least one field.' })
+  .refine(hasAddressForKey, { path: ['baseUrl'], error: KEY_WITH_ADDRESS_MESSAGE });
 
 export const serviceParams = z.object({ id: z.uuid() });
 
 function hasSomeField(update: Record<string, unknown>): boolean {
   return Object.values(update).some((value) => value !== undefined);
+}
+
+// A key goes only to the address its giver named: the stored one may have moved since the giver
+// read it. Removing the key sends it nowhere, so it needs no address.
+function hasAddressForKey(update: { apiKey?: string | null; baseUrl?: string | null }): boolean {
+  const isKeyGiven = typeof update.apiKey === 'string';
+  return !isKeyGiven || update.baseUrl !== undefined;
 }
