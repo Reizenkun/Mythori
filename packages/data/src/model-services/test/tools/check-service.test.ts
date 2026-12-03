@@ -7,6 +7,7 @@ import {
   CHECK_TIMEOUT_MS,
   checkService,
   MODEL_ID_MAX_CHARACTERS,
+  MODEL_NESTING_MAX_DEPTH,
 } from '../../tools/check-service.ts';
 import type { ServiceRow } from '../../types/model-services.ts';
 
@@ -33,6 +34,8 @@ vi.mock('../../../model-layer/index.ts', async (importOriginal) => {
 const SERVICE_KEY = 'sk-test-key-1234';
 const ADDRESS = 'http://localhost:1234/v1';
 const masterKey = randomMasterKey();
+// Far past the depth at which a recursive walk overflowed the stack (about 4,600).
+const DEEP_NESTING_LEVELS = 10_000;
 
 // Google answers a wrong or expired key with 400, as it answers a bad argument: these are its
 // own bodies.
@@ -218,6 +221,40 @@ describe('checkService', () => {
     const outcome = await check(listing200([{ id: 'model-a', name }]));
     expect(outcome).toMatchObject({ status: 'ok', models: [{ name }] });
   });
+
+  // Written as text: JSON.stringify itself overflows the stack on the deepest of these.
+  const nestedArrays = (levels: number) => `${'['.repeat(levels)}${']'.repeat(levels)}`;
+  const nestedObjects = (levels: number) => `${'{"a":'.repeat(levels)}1${'}'.repeat(levels)}`;
+
+  function listWithName(nameJson: string): Route {
+    return (url) => {
+      if (url.pathname.endsWith('/models')) {
+        return new Response(`{"data":[{"id":"model-a","name":${nameJson}}]}`, { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    };
+  }
+
+  test.each([
+    ['arrays', nestedArrays(DEEP_NESTING_LEVELS)],
+    ['objects', nestedObjects(DEEP_NESTING_LEVELS)],
+  ])('a name of %s nested 10,000 deep is a bad answer', async (_, nameJson) => {
+    const outcome = await check(listWithName(nameJson));
+    expect(outcome).toEqual({ status: 'error', failure: 'bad_response' });
+  });
+
+  test.each([
+    ['arrays', nestedArrays],
+    ['objects', nestedObjects],
+  ])(
+    'a name of %s nested to the bound is ok, and one level more is a bad answer',
+    async (_, nested) => {
+      const atBound = await check(listWithName(nested(MODEL_NESTING_MAX_DEPTH)));
+      expect(atBound).toMatchObject({ status: 'ok' });
+      const overBound = await check(listWithName(nested(MODEL_NESTING_MAX_DEPTH + 1)));
+      expect(overBound).toEqual({ status: 'error', failure: 'bad_response' });
+    },
+  );
 
   test("an error that is not the list's own is thrown on, and leaves no timer", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
