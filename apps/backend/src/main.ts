@@ -1,4 +1,4 @@
-import { buildApp } from './app.ts';
+import { buildApp, escapedErrorAnswer } from './app.ts';
 import { readLaunchLine } from './launch-line.ts';
 import { LOOPBACK_HOST, listenLoopback } from './listen.ts';
 import { portLine } from './port-line.ts';
@@ -10,7 +10,7 @@ import type { LocalAddress } from './types/launch.ts';
 async function start(): Promise<void> {
   const launch = await readLaunchLine(process.stdin);
   const local: LocalAddress = { token: launch.token, windowOrigin: launch.windowOrigin, port: 0 };
-  const server = await listenLoopback(buildApp(local));
+  const server = await listenLoopback(buildApp(local), escapedErrorAnswer(local));
   local.port = server.port;
   process.stderr.write(`backend: listening on ${LOOPBACK_HOST}:${server.port}\n`);
   process.stdout.write(portLine(server.port));

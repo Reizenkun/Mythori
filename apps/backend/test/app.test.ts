@@ -7,7 +7,7 @@ import {
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { t } from 'elysia';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { buildApp } from '../src/app.ts';
+import { buildApp, escapedErrorAnswer } from '../src/app.ts';
 import { listenLoopback } from '../src/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
 
@@ -46,7 +46,7 @@ async function startApp(): Promise<{ local: LocalAddress; server: ListeningServe
   const app = buildApp(local).post('/api/probe', () => ({ status: 'ok' }), {
     body: t.Object({ key: t.String(), name: t.String() }),
   });
-  const server = await listenLoopback(app);
+  const server = await listenLoopback(app, escapedErrorAnswer(local));
   local.port = server.port;
   return { local, server };
 }
