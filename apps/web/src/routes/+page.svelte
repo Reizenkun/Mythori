@@ -1,8 +1,42 @@
 <script lang="ts">
-  import FilteredList from './components/filtered-list.svelte';
+  import { z } from 'zod';
+  import { request } from '../lib/tools/api/index.ts';
+  import { hasShell } from '../lib/tools/shell/index.ts';
+  import type { ApiAnswer } from '../lib/types/api.ts';
 
-  const packageNames = ['shared', 'data', 'machine', 'backend', 'web'];
+  // A probe of the clients until the first real screen: it shows codes, the same in every
+  // language, which a check of the window reads by their data-probe names.
+  const HEALTH_ANSWER = z.object({ status: z.string() });
+
+  type Health = z.infer<typeof HEALTH_ANSWER>;
+
+  const shell = hasShell() ? 'present' : 'absent';
+  const health = request({ method: 'GET', path: '/api/health', answer: HEALTH_ANSWER });
+
+  function backendCode(answer: ApiAnswer<Health>): string {
+    if (answer.status === 'ok') {
+      return answer.value.status;
+    }
+    if (answer.status === 'refused') {
+      return `refused ${answer.refusal.code}`;
+    }
+    const { failure } = answer;
+    if (failure.kind === 'no_backend') {
+      return `${failure.kind} ${failure.failure.code}`;
+    }
+    return failure.kind;
+  }
 </script>
 
-<!-- A sample of real Svelte syntax for the linter and the type check. It goes when the first real page is built. -->
-<FilteredList names={packageNames} />
+<main>
+  <dl>
+    <dt>shell</dt>
+    <dd data-probe="shell">{shell}</dd>
+    <dt>backend</dt>
+    {#await health}
+      <dd data-probe="backend">waiting</dd>
+    {:then answer}
+      <dd data-probe="backend">{backendCode(answer)}</dd>
+    {/await}
+  </dl>
+</main>
