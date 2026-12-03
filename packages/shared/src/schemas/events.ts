@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { modelField } from './model-choices.ts';
-import { runState } from './runs.ts';
+import { runReport, runState } from './runs.ts';
 
 /** The one channel of the jobs, runs and roles of a workspace. */
 export const WORK_CHANNEL = 'work';
@@ -31,10 +31,7 @@ export const eventKinds = {
     payload: z.object({ id: rowId, halves: z.tuple([rowId, rowId]) }),
   },
   'run.state': { isStored: true, payload: z.object({ runId: rowId, state: runState }) },
-  'run.report': {
-    isStored: true,
-    payload: z.object({ runId: rowId, report: z.record(z.string(), z.unknown()) }),
-  },
+  'run.report': { isStored: true, payload: z.object({ runId: rowId, report: runReport }) },
   'role.hold': { isStored: true, payload: z.object({ field: modelField, reason: z.string() }) },
   'role.released': { isStored: true, payload: z.object({ field: modelField }) },
 } as const;

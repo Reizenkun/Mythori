@@ -1,3 +1,38 @@
 import { z } from 'zod';
 
 export const runState = z.enum(['running', 'paused', 'stopping', 'ended']);
+
+/** The most groups of reasons a run's report keeps. */
+export const RUN_REPORT_REASONS_LIMIT = 50;
+
+const count = z.number().int().nonnegative();
+
+/** How many of a run's jobs failed for good, or went stale, with one error class and one reason. */
+export const runReportReason = z.object({
+  of: z.enum(['failed', 'stale']),
+  errorClass: z.string().nullable(),
+  reason: z.string().nullable(),
+  count,
+});
+
+/**
+ * What a run did, counted once at its end. Its jobs add up:
+ * `jobs = done + failed + stale + split + cancelled + waiting + running`. The reasons break down
+ * the failed and stale jobs and are not part of the sum.
+ */
+export const runReport = z.object({
+  /** The run's jobs: those it took and the halves its splits made. */
+  jobs: count,
+  done: count,
+  failed: count,
+  stale: count,
+  split: count,
+  cancelled: count,
+  /** The run's jobs back in the queue. */
+  waiting: count,
+  /** The run's jobs still held by an attempt at its end. */
+  running: count,
+  /** The jobs queued or running in the workspace at the end, whatever their run. */
+  left: count,
+  reasons: z.array(runReportReason).max(RUN_REPORT_REASONS_LIMIT),
+});

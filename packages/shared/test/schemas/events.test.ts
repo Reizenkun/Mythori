@@ -10,6 +10,19 @@ interface PayloadCase {
 
 const job = { id: 7, kind: 'translate', scope: 'scene' };
 
+const report = {
+  jobs: 3,
+  done: 2,
+  failed: 1,
+  stale: 0,
+  split: 0,
+  cancelled: 0,
+  waiting: 0,
+  running: 0,
+  left: 0,
+  reasons: [{ of: 'failed', errorClass: 'transient', reason: null, count: 1 }],
+};
+
 // Each rejected payload lacks one field or gives one a value of the wrong type.
 const payloadCases: PayloadCase[] = [
   { type: 'job.started', accepted: job, rejected: { kind: 'translate', scope: 'scene' } },
@@ -28,8 +41,8 @@ const payloadCases: PayloadCase[] = [
   },
   {
     type: 'run.report',
-    accepted: { runId: 1, report: { lines: 40 } },
-    rejected: { runId: 1, report: 'done' },
+    accepted: { runId: 1, report },
+    rejected: { runId: 1, report: { lines: 40 } },
   },
   {
     type: 'role.hold',
