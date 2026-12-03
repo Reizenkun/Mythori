@@ -130,6 +130,18 @@ export function handBack(
 }
 
 /**
+ * The reason a job given up is written with, null when there is none. A reason holding a null
+ * character is refused with a TypeError, before the write: the database would refuse it only as
+ * an error of the query.
+ */
+function givenUpReason(reason: string | undefined): string | null {
+  if (reason?.includes('\u0000')) {
+    throw new TypeError('the reason of a job given up holds a null character the database refuses');
+  }
+  return reason ?? null;
+}
+
+/**
  * Ends the attempt with the error, while it owns the job: the job waits for another attempt when
  * the options allow a retry, and is closed as failed otherwise, with their give-up write in the
  * same transaction. A job asked to run again while it ran starts over instead, and the give-up
@@ -142,12 +154,6 @@ export function fail(
   errorClass: string,
   options: FailOptions,
 ): Promise<boolean> {
-  // Refused before anything is written: the database would refuse it only after the transaction
-  // began, as an error of the query.
-  if (options.reason?.includes('\u0000')) {
-    const refused = 'the reason of a job given up holds a null character the database refuses';
-    return Promise.reject(new TypeError(refused));
-  }
   return store.db.transaction(async (transaction) => {
     const row = await lockJob(transaction, claimed.job.id);
     // Read once the row is locked, as in complete.
@@ -163,7 +169,7 @@ export function fail(
       .set({
         status: options.retry ? 'queued' : 'failed',
         errorClass,
-        closedReason: options.retry ? null : (options.reason ?? null),
+        closedReason: options.retry ? null : givenUpReason(options.reason),
         attemptId: null,
         leaseUntil: null,
         costUsd: costAdded(options.usage),

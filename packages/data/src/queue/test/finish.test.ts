@@ -313,6 +313,25 @@ test('a reason holding a null character is refused before anything is written', 
   expect((await attemptOf(db, claimed.attemptId)).status).toBe('running');
 });
 
+test('a late word of a lost attempt keeps what it spent, whatever its reason holds', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  await queue.cancel(id);
+  const usage: AttemptUsage = { modelId: 'm', costUsd: 0.25 };
+  const failure = { retry: false, reason: 'a\u0000b', usage };
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe(false);
+  expect(await attemptOf(db, claimed.attemptId)).toMatchObject({ status: 'discarded', ...usage });
+  expect((await jobRow(db, id)).costUsd).toBe(0.25);
+});
+
+test('a failed attempt that may retry is not refused for a reason that is not written', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: true, reason: 'a\u0000b' };
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
+});
+
 test('a job whose basis changed while it waited closes as superseded, its write undone', async () => {
   const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
   currentBasis = CHANGED_BASIS;
