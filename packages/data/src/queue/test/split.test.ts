@@ -277,6 +277,29 @@ test('halves that differ only in lone surrogates are refused before anything is 
   expect(await db.$count(jobs)).toBe(1);
 });
 
+test('a split that fails at its second half leaves nothing', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const whole = await claimedWhole();
+  const standingId = await queue.enqueue(database.job('translate', HALVES[1]));
+  // The first half is written; the second waits for the row of its key's standing job, which
+  // another transaction holds, until the queue's limit on the wait ends it.
+  const held = heldRow(db, standingId);
+  try {
+    await held.locked;
+    await expect(queue.split(whole, HALVES)).rejects.toHaveProperty(
+      'cause.code',
+      LOCK_NOT_AVAILABLE,
+    );
+  } finally {
+    held.release();
+    await held.done;
+  }
+  expect((await jobRow(db, whole.job.id)).status).toBe('running');
+  expect((await attemptOf(db, whole.attemptId)).status).toBe('running');
+  expect(await db.$count(jobs, eq(jobs.scope, HALVES[0]))).toBe(0);
+});
+
 test('a split that waits for a row another transaction holds gives up after five seconds', {
   timeout: HELD_TEST_TIMEOUT_MS,
 }, async () => {
