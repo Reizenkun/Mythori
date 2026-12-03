@@ -304,6 +304,15 @@ test('a job given up while asked to run again starts over with no reason', async
   expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
 });
 
+test('a reason holding a null character is refused before anything is written', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: false, reason: 'a\u0000b' };
+  await expect(queue.fail(claimed, 'truncated', failure)).rejects.toThrow(TypeError);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'running', closedReason: null });
+  expect((await attemptOf(db, claimed.attemptId)).status).toBe('running');
+});
+
 test('a job whose basis changed while it waited closes as superseded, its write undone', async () => {
   const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
   currentBasis = CHANGED_BASIS;

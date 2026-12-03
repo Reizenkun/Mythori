@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
+import { SPLIT_REASON } from '../tools/split-reason.ts';
 import type {
   AttemptUsage,
   Claimed,
@@ -12,20 +13,29 @@ import type {
 import { requeueIn } from './enqueue.ts';
 import { costAdded, endAttempt, lockJob, owns, recordLost } from './ownership.ts';
 
-/** The reason a job divided into two halves is closed with. */
-export const SPLIT_REASON = 'split';
+/**
+ * Whether the database keeps the scope as it is written: it refuses a null character, and the
+ * driver writes every lone surrogate as the same replacement character, so two scopes that differ
+ * only there would reach it as one.
+ */
+function isKeptAsWritten(scope: string): boolean {
+  return !scope.includes('\u0000') && scope.isWellFormed();
+}
 
 /**
- * Throws unless each half has a scope of its own, apart from the job's: once the job is closed, a
- * half of its own scope would be a second job of the whole, and two equal halves would be one.
+ * Throws unless each half has a scope of its own, apart from the job's, that the database keeps
+ * as written: once the job is closed, a half of its own scope would be a second job of the whole,
+ * and two equal halves would be one.
  */
 function checkHalves(row: Job, scopes: HalfScopes): void {
   const [first, second] = scopes;
+  const isKept = isKeptAsWritten(first) && isKeptAsWritten(second);
   const isDivided = first !== second && first !== row.scope && second !== row.scope;
-  if (!isDivided) {
+  if (!(isKept && isDivided)) {
     const halves = `${JSON.stringify(first)} and ${JSON.stringify(second)}`;
     throw new Error(
-      `job ${row.id} of scope ${JSON.stringify(row.scope)} cannot split into ${halves}`,
+      `job ${row.id} of scope ${JSON.stringify(row.scope)} cannot split into ${halves}: each ` +
+        'half needs a scope of its own that the database keeps as written',
     );
   }
 }

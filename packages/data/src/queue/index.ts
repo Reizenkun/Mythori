@@ -1,5 +1,5 @@
 export { createQueue } from './store/queue.ts';
-export { SPLIT_REASON } from './store/split.ts';
+export { SPLIT_REASON } from './tools/split-reason.ts';
 export { StaleBasisError } from './tools/stale-basis.ts';
 export type {
   AttemptUsage,

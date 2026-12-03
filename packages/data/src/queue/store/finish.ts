@@ -142,6 +142,12 @@ export function fail(
   errorClass: string,
   options: FailOptions,
 ): Promise<boolean> {
+  // Refused before anything is written: the database would refuse it only after the transaction
+  // began, as an error of the query.
+  if (options.reason?.includes('\u0000')) {
+    const refused = 'the reason of a job given up holds a null character the database refuses';
+    return Promise.reject(new TypeError(refused));
+  }
   return store.db.transaction(async (transaction) => {
     const row = await lockJob(transaction, claimed.job.id);
     // Read once the row is locked, as in complete.

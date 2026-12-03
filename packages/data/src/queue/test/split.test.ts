@@ -6,7 +6,7 @@ import { jobs, runs, users } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../store/ownership.ts';
 import { createQueue } from '../store/queue.ts';
-import { SPLIT_REASON } from '../store/split.ts';
+import { SPLIT_REASON } from '../tools/split-reason.ts';
 import { StaleBasisError } from '../tools/stale-basis.ts';
 import type {
   AttemptUsage,
@@ -258,11 +258,20 @@ test('a half split again names that half as its halves’ parent', async () => {
   }
 });
 
-test('a split that fails at its second half leaves nothing', async () => {
+test('a half whose scope holds a null character is refused before anything is written', async () => {
   const whole = await claimedWhole();
-  const split = queue.split(whole, ['s-1', 's-\u0000']);
-  // PostgreSQL's code for a character its encoding has no place for: here the null character.
-  await expect(split).rejects.toHaveProperty('cause.code', '22021');
+  // The database cannot keep a null character in a text.
+  await expect(queue.split(whole, ['s-1', 's-\u0000'])).rejects.toThrow('cannot split into');
+  expect((await jobRow(db, whole.job.id)).status).toBe('running');
+  expect((await attemptOf(db, whole.attemptId)).status).toBe('running');
+  expect(await db.$count(jobs)).toBe(1);
+});
+
+test('halves that differ only in lone surrogates are refused before anything is written', async () => {
+  const whole = await claimedWhole();
+  // The driver writes each lone surrogate as the same replacement character: the two halves would
+  // reach the database as one key.
+  await expect(queue.split(whole, ['x\uD800', 'x\uDC00'])).rejects.toThrow('cannot split into');
   expect((await jobRow(db, whole.job.id)).status).toBe('running');
   expect((await attemptOf(db, whole.attemptId)).status).toBe('running');
   expect(await db.$count(jobs)).toBe(1);
