@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { inspect } from 'node:util';
-import { Elysia } from 'elysia';
+import { Elysia, sse } from 'elysia';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { unexpectedErrorAnswer } from '../routes.ts';
 import type { JournalWrite } from '../types/unexpected-error.ts';
@@ -44,6 +44,15 @@ function healthyBody(): ReadableStream<Uint8Array> {
   });
 }
 
+function eventsBody(): ReadableStream<string> {
+  return new ReadableStream({
+    start: (controller) => {
+      controller.enqueue('first event');
+      controller.close();
+    },
+  });
+}
+
 function bodyRoutes(write: JournalWrite) {
   return new Elysia()
     .use(unexpectedErrorAnswer(write))
@@ -57,6 +66,7 @@ function bodyRoutes(write: JournalWrite) {
     )
     .get('/json', () => Response.json({ saved: true }, { status: 201 }))
     .get('/no-content', () => new Response(null, { status: 204 }))
+    .get('/events', () => sse(eventsBody()))
     .get('/read-already', async () => {
       const response = new Response('read');
       await response.text();
@@ -136,6 +146,14 @@ describe('unexpectedErrorAnswer: bodies', () => {
     expect(answer.status).toBe(201);
     expect(answer.headers.get('content-type')).toContain('application/json');
     expect(await answer.json()).toEqual({ saved: true });
+    expect(records).toEqual([]);
+  });
+
+  test('a returned event stream is still sent as server-sent events', async () => {
+    const { records, write } = journal();
+    const answer = await handle(write, '/events');
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('content-type')).toContain('text/event-stream');
     expect(records).toEqual([]);
   });
 

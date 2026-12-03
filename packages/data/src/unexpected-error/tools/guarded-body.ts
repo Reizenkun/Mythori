@@ -1,4 +1,5 @@
 import type { ReadableStreamReadResult } from 'node:stream/web';
+import { sse } from 'elysia';
 
 /**
  * What a guarded body breaks off with: the body's own error goes to the journal, never down the
@@ -16,7 +17,9 @@ type CancelBody = (reason: unknown) => Promise<void>;
  * never sees the text; Elysia's own stream handler would give the body's error, whole, to
  * console.warn. A client that leaves before the first chunk, which `leave` tells, cancels the
  * body and gets an empty stream: no failure. After the first chunk the server cancels the stream
- * it was handed. The body is read once for each chunk the reader asks for, never ahead of it.
+ * it was handed. The body is read once for each chunk the reader asks for, never ahead of it. A
+ * body with Elysia's mark of server-sent events, sse(), hands over a stream with the same mark,
+ * the empty one too.
  */
 export async function guardedBody<Chunk>(
   body: ReadableStream<Chunk>,
@@ -34,13 +37,29 @@ export async function guardedBody<Chunk>(
   };
   const first = await firstRead(reader, leave, cancelBody);
   if (first.done) {
-    return new ReadableStream<Chunk>({
+    const empty = new ReadableStream<Chunk>({
       start: (controller) => {
         controller.close();
       },
     });
+    return markedLike(body, empty);
   }
-  return restOf(reader, first.value, onFail, cancelBody);
+  return markedLike(body, restOf(reader, first.value, onFail, cancelBody));
+}
+
+/**
+ * The stream handed over, with Elysia's mark of server-sent events when the body had it: Elysia
+ * reads the mark on the stream it is handed, and sends a stream without it as plain text.
+ */
+function markedLike<Chunk>(
+  body: ReadableStream<Chunk>,
+  stream: ReadableStream<Chunk>,
+): ReadableStream<Chunk> {
+  if (!('sse' in body) || body.sse !== true) {
+    return stream;
+  }
+  // sse() marks a ReadableStream and returns that same stream; its type speaks of the events.
+  return sse(stream) as ReadableStream<Chunk>;
 }
 
 /**
