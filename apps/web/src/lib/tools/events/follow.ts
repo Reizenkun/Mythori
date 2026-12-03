@@ -29,8 +29,8 @@ interface Following {
  * again, and a reset drops the position and asks the same with its reason. Every break is retried
  * after a wait that doubles up to the longest, and starts over once a connection has stayed live
  * for STEADY_MS: a connection that breaks right after its first frame does not. A throw of onEvent
- * or onResync ends the connection as a handler break; a throw of onState is dropped. No handler is
- * called after stop().
+ * or onResync ends the connection as a handler break; a throw of onState is written to the console
+ * and the stream goes on. No handler is called after stop().
  */
 export function followEvents(handlers: EventsHandlers): EventsFollower {
   const controller = new AbortController();
