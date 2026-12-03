@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia';
+import { guardedBody } from './tools/guarded-body.ts';
 import { guardedStream, isGenerator } from './tools/guarded-stream.ts';
 import { journalText, unreadableErrorText } from './tools/journal-text.ts';
 import { isUnexpected } from './tools/unexpected.ts';
@@ -38,11 +39,22 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       if (responseValue instanceof Error) {
         throw responseValue;
       }
+      const onFail = (error: unknown): void => {
+        journal(write, { at: new Date(), method: request.method, path, error });
+      };
       // Elysia hands a stream's failure after its first chunk to console.warn with its whole text.
       if (isGenerator(responseValue)) {
-        return guardedStream(responseValue, (error) => {
-          journal(write, { at: new Date(), method: request.method, path, error });
-        });
+        return guardedStream(responseValue, onFail);
+      }
+      // A body's failure before its first chunk would reset the connection with no record, and a
+      // later one would reach console.warn, or the connection, with the body's whole error.
+      if (responseValue instanceof ReadableStream) {
+        return guardedBody(responseValue, onFail);
+      }
+      if (responseValue instanceof Response && responseValue.body !== null) {
+        const { status, statusText, headers } = responseValue;
+        const body = await guardedBody(responseValue.body, onFail);
+        return new Response(body, { status, statusText, headers });
       }
     });
 }

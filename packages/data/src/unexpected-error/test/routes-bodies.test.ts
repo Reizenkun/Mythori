@@ -1,0 +1,154 @@
+import { inspect } from 'node:util';
+import { Elysia } from 'elysia';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { unexpectedErrorAnswer } from '../routes.ts';
+import type { JournalWrite } from '../types/unexpected-error.ts';
+import { expectUnexpectedAnswer, journal, MARKER, send } from './route-tools.ts';
+
+const encoder = new TextEncoder();
+
+function failingBeforeFirstChunk(): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start: (controller) => {
+      controller.error(new Error(MARKER));
+    },
+  });
+}
+
+function failingAfterFirstChunk(): ReadableStream<Uint8Array> {
+  let reads = 0;
+  return new ReadableStream({
+    pull: (controller) => {
+      reads += 1;
+      if (reads === 1) {
+        controller.enqueue(encoder.encode('first;'));
+        return;
+      }
+      controller.error(new Error(MARKER));
+    },
+  });
+}
+
+function healthyBody(): ReadableStream<Uint8Array> {
+  const chunks = ['one;', 'two;'];
+  return new ReadableStream({
+    pull: (controller) => {
+      const chunk = chunks.shift();
+      if (chunk === undefined) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(encoder.encode(chunk));
+    },
+  });
+}
+
+function bodyRoutes(write: JournalWrite) {
+  return new Elysia()
+    .use(unexpectedErrorAnswer(write))
+    .get('/response-before', () => new Response(failingBeforeFirstChunk()))
+    .get('/stream-before', () => failingBeforeFirstChunk())
+    .get('/response-after', () => new Response(failingAfterFirstChunk()))
+    .get('/stream-after', () => failingAfterFirstChunk())
+    .get(
+      '/response-whole',
+      () => new Response(healthyBody(), { status: 202, headers: { 'x-own': 'kept' } }),
+    )
+    .get('/json', () => Response.json({ saved: true }, { status: 201 }))
+    .get('/no-content', () => new Response(null, { status: 204 }))
+    .get('/read-already', async () => {
+      const response = new Response('read');
+      await response.text();
+      return response;
+    });
+}
+
+function handle(write: JournalWrite, path: string): Promise<Response> {
+  return bodyRoutes(write).handle(new Request(`http://localhost${path}`));
+}
+
+/** All a reader gets of a body: its text, or all the error its read ended with shows. */
+async function whatReaderGets(answer: Response): Promise<string> {
+  try {
+    return await answer.text();
+  } catch (error) {
+    return inspect(error);
+  }
+}
+
+describe('unexpectedErrorAnswer: bodies', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each([
+    ['a Response', '/response-before'],
+    ['a returned ReadableStream', '/stream-before'],
+  ])(
+    '%s whose body fails before its first chunk is answered as unexpected, with one record',
+    async (_name, path) => {
+      const { records, write } = journal();
+      expectUnexpectedAnswer(await send(bodyRoutes(write), path));
+      expect(records).toHaveLength(1);
+      expect(records[0]).toContain(MARKER);
+    },
+  );
+
+  test.each([
+    ['a Response', '/response-after'],
+    ['a returned ReadableStream', '/stream-after'],
+  ])(
+    '%s whose body fails after its first chunk is journaled once, and its read ends without the error',
+    async (_name, path) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { records, write } = journal();
+      const answer = await handle(write, path);
+      expect(answer.status).toBe(200);
+      expect(await whatReaderGets(answer)).not.toContain(MARKER);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toContain(MARKER);
+    },
+  );
+
+  test.each(['/response-before', '/stream-before', '/response-after', '/stream-after'])(
+    'console.warn never gets the error of a failing body: %s',
+    async (path) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { write } = journal();
+      await whatReaderGets(await handle(write, path));
+      expect(inspect(warn.mock.calls)).not.toContain(MARKER);
+    },
+  );
+
+  test('a healthy Response keeps its status, its own header and its body', async () => {
+    const { records, write } = journal();
+    const answer = await handle(write, '/response-whole');
+    expect(answer.status).toBe(202);
+    expect(answer.headers.get('x-own')).toBe('kept');
+    expect(await answer.text()).toBe('one;two;');
+    expect(records).toEqual([]);
+  });
+
+  test('a JSON Response keeps its status, its type and its body', async () => {
+    const { records, write } = journal();
+    const answer = await handle(write, '/json');
+    expect(answer.status).toBe(201);
+    expect(answer.headers.get('content-type')).toContain('application/json');
+    expect(await answer.json()).toEqual({ saved: true });
+    expect(records).toEqual([]);
+  });
+
+  test('a Response without a body is left as it is', async () => {
+    const { records, write } = journal();
+    const answer = await handle(write, '/no-content');
+    expect(answer.status).toBe(204);
+    expect(await answer.text()).toBe('');
+    expect(records).toEqual([]);
+  });
+
+  test('a Response whose body was read already is answered as unexpected', async () => {
+    const { records, write } = journal();
+    expectUnexpectedAnswer(await send(bodyRoutes(write), '/read-already'));
+    expect(records).toHaveLength(1);
+  });
+});

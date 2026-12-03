@@ -55,6 +55,26 @@ async function* asyncNullGenerator() {
   yield throwNull();
 }
 
+const encoder = new TextEncoder();
+const WHOLE_BODY = 'one;two;';
+
+/** A body that gives the chunks, then fails with the marker when told to, or ends. */
+function bodyOf(chunks: string[], fails: boolean): ReadableStream<Uint8Array> {
+  const left = [...chunks];
+  return new ReadableStream({
+    pull: (controller) => {
+      const chunk = left.shift();
+      if (chunk !== undefined) {
+        controller.enqueue(encoder.encode(chunk));
+      } else if (fails) {
+        controller.error(new Error(MARKER));
+      } else {
+        controller.close();
+      }
+    },
+  });
+}
+
 describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_MS }, () => {
   const records: string[] = [];
   const write: JournalWrite = (text) => {
@@ -150,7 +170,11 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
         cookie.second?.set({ value: '2' });
         set.headers['x-name'] = LATIN1_VALUE;
         return 'ok';
-      });
+      })
+      .get('/api/response-fails-first', () => new Response(bodyOf([], true)))
+      .get('/api/stream-fails-first', () => bodyOf([], true))
+      .get('/api/response-fails-later', () => new Response(bodyOf(['first;'], true)))
+      .get('/api/response-whole', () => new Response(bodyOf(['one;', 'two;'], false)));
     server = await listenLoopback(app, escapedErrorAnswer(local, write));
     local.port = server.port;
     base = `http://${LOOPBACK_HOST}:${server.port}`;
@@ -211,6 +235,13 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       1,
       '\n  a thrown null\n',
     ],
+    ['a Response whose body fails before its first chunk', '/api/response-fails-first', 1, MARKER],
+    [
+      'a returned ReadableStream that fails before its first chunk',
+      '/api/stream-fails-first',
+      1,
+      MARKER,
+    ],
   ])(
     '%s: answered with the code only and the window header, journaled, and the server goes on',
     async (_name, path, recordCount, recordText) => {
@@ -266,6 +297,25 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     // Node sends a header's text as UTF-8, and fetch reads each byte of it as one character.
     const sent = Buffer.from(answer.headers.get('x-name') ?? '', 'latin1').toString('utf8');
     expect(sent).toBe(LATIN1_VALUE);
+    expect(records).toEqual([]);
+  });
+
+  test('a Response whose body fails after its first chunk breaks off, journaled once', async () => {
+    // Measured: the server breaks the connection before the head reaches the client, so the
+    // fetch itself rejects; where the head does arrive, the read of the body rejects.
+    const read = ask('/api/response-fails-later', { headers: WINDOW_HEADERS }).then((answer) =>
+      answer.text(),
+    );
+    await expect(read).rejects.toThrow();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain('GET /api/response-fails-later\n');
+    expect(records[0]).toContain(MARKER);
+  });
+
+  test('a healthy Response arrives whole, with no record', async () => {
+    const answer = await ask('/api/response-whole', { headers: WINDOW_HEADERS });
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe(WHOLE_BODY);
     expect(records).toEqual([]);
   });
 
