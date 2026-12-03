@@ -5,6 +5,8 @@ export interface ServiceStubSetup {
   /** The key the stub asks for; null when it asks for none. */
   apiKey: string | null;
   models: StubModel[];
+  /** The list answers any key, as a service whose list is public does; only its key request asks. */
+  isListPublic?: boolean;
 }
 
 /** One request the stub got, in the order it came. */

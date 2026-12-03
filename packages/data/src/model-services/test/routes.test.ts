@@ -449,6 +449,56 @@ describe('the services of the workspace', { timeout: TEST_DATABASE_TIMEOUT_MS },
   });
 });
 
+describe('an OpenRouter service at an address whose list is public', {
+  timeout: TEST_DATABASE_TIMEOUT_MS,
+}, () => {
+  let publicStub: ServiceStub | undefined;
+
+  beforeAll(async () => {
+    publicStub = await startServiceStub({
+      apiKey: SERVICE_KEY,
+      models: STUB_MODELS,
+      isListPublic: true,
+    });
+  });
+
+  afterAll(async () => {
+    await publicStub?.close();
+  });
+
+  function thePublicStub(): ServiceStub {
+    if (publicStub === undefined) {
+      throw new Error('the stub with a public list did not start');
+    }
+    return publicStub;
+  }
+
+  async function checkedPaths(apiKey: string): Promise<{ service: ModelService; paths: string[] }> {
+    const stub = thePublicStub();
+    const service = await created({ kind: 'openrouter', baseUrl: stub.baseUrl, apiKey });
+    const requestsBefore = stub.requests.length;
+    const answer = await checked(service.id);
+    const paths = stub.requests.slice(requestsBefore).map((request) => request.path);
+    return { service: answer, paths };
+  }
+
+  test('a wrong key is rejected before the list is asked, and no model is stored', async () => {
+    const { service, paths } = await checkedPaths(WRONG_KEY);
+    expect(service).toMatchObject({ status: 'error', statusDetail: 'key_rejected' });
+    expect(paths).toEqual(['/v1/key']);
+    const models = eq(modelServiceModels.serviceId, service.id);
+    expect(await db.$count(modelServiceModels, models)).toBe(0);
+  });
+
+  test('the right key is asked about first, and then the list is stored', async () => {
+    const { service, paths } = await checkedPaths(SERVICE_KEY);
+    expect(service).toMatchObject({ status: 'ok' });
+    expect(paths[0]).toBe('/v1/key');
+    expect(paths).toContain('/v1/models?detailed=true');
+    expect(await storedModelIds(service.id)).toEqual(['model-a', 'model-b']);
+  });
+});
+
 describe('every answer of this file', () => {
   // The last test: it reads the answers all the tests above got.
   test('held no service key', () => {

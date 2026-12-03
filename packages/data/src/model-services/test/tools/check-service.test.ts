@@ -395,3 +395,75 @@ describe('checkService', () => {
     expect(own.signal.aborted).toBe(false);
   });
 });
+
+// OpenRouter answers its list to any key, a wrong one or none: only its key request tells.
+describe('an OpenRouter service, whose list is public', () => {
+  const OPENROUTER_REFUSAL = '{"error":{"message":"User not found.","code":401}}';
+
+  function openRouter(keyRoute: Route, listRoute: Route = listing200([{ id: 'model-a' }])): Route {
+    return (url, init) => {
+      if (url.pathname.endsWith('/key')) {
+        return keyRoute(url, init);
+      }
+      return listRoute(url, init);
+    };
+  }
+
+  function isList(request: SeenRequest): boolean {
+    return request.url.pathname.endsWith('/models');
+  }
+
+  function checkOpenRouter(route: Route, seen: SeenRequest[] = []) {
+    const service = aService({ kind: 'openrouter', baseUrl: null });
+    return checkService(service, masterKey, fakeFetch(route, seen));
+  }
+
+  test('asks about its key, then for the list', async () => {
+    const seen: SeenRequest[] = [];
+    const route = openRouter(() => Response.json({ data: { label: 'key' } }));
+    const outcome = await checkOpenRouter(route, seen);
+    expect(outcome).toMatchObject({ status: 'ok', models: [{ id: 'model-a' }] });
+    expect(seen[0]?.url.href).toBe('https://openrouter.ai/api/v1/key');
+    const headers = seen[0]?.init?.headers as Record<string, string> | undefined;
+    expect(headers?.authorization).toBe(`Bearer ${SERVICE_KEY}`);
+    expect(seen.slice(1).some(isList)).toBe(true);
+  });
+
+  test('a key it refuses is rejected, and the list is never asked', async () => {
+    const seen: SeenRequest[] = [];
+    const route = openRouter(answering(401, OPENROUTER_REFUSAL));
+    const outcome = await checkOpenRouter(route, seen);
+    expect(outcome).toEqual({ status: 'error', failure: 'key_rejected' });
+    expect(seen.filter(isList)).toEqual([]);
+  });
+
+  test('a key answer that says the account has no money is billing', async () => {
+    const route = openRouter(answering(402, '{"error":{"message":"Payment required"}}'));
+    expect(await checkOpenRouter(route)).toEqual({ status: 'error', failure: 'billing' });
+  });
+
+  test('a key answer 500 is a bad answer', async () => {
+    const route = openRouter(answering(500, 'internal error'));
+    expect(await checkOpenRouter(route)).toEqual({ status: 'error', failure: 'bad_response' });
+  });
+
+  test('no key answer by the deadline is unreachable', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pending = checkOpenRouter(openRouter(silent));
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+    expect(await pending).toEqual({ status: 'error', failure: 'unreachable' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('a key it takes, with a failed list, is a bad answer', async () => {
+    const keyTaken = () => Response.json({ data: {} });
+    const route = openRouter(keyTaken, answering(500, 'internal error'));
+    expect(await checkOpenRouter(route)).toEqual({ status: 'error', failure: 'bad_response' });
+  });
+
+  test('an OpenAI-compatible service is asked no key request', async () => {
+    const seen: SeenRequest[] = [];
+    await checkService(aService(), masterKey, fakeFetch(listing200([{ id: 'model-a' }]), seen));
+    expect(seen.some((request) => request.url.pathname.endsWith('/key'))).toBe(false);
+  });
+});

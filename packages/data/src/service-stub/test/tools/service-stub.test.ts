@@ -91,6 +91,43 @@ describe('the service stub', () => {
     expect(answer.body).toEqual({ object: 'list', data: MODELS });
   });
 
+  test('answers a key request with the right key', async () => {
+    const stub = await startStub({ apiKey: SERVICE_KEY, models: MODELS });
+    const answer = await get(`${stub.baseUrl}/key`, `Bearer ${SERVICE_KEY}`);
+    expect(answer.status).toBe(200);
+    expect(answer.body).toEqual({ data: { label: 'stub' } });
+  });
+
+  test.each([
+    { name: 'a wrong key', authorization: 'Bearer sk-test-another-key' },
+    { name: 'no key', authorization: undefined },
+  ])('answers a key request with $name with 401', async ({ authorization }) => {
+    const stub = await startStub({ apiKey: SERVICE_KEY, models: MODELS });
+    const answer = await get(`${stub.baseUrl}/key`, authorization);
+    expect(answer.status).toBe(401);
+    expect(answer.body).toEqual({ error: { message: 'invalid api key' } });
+  });
+
+  test('without a key of its own answers a key request', async () => {
+    const stub = await startStub({ apiKey: null, models: MODELS });
+    expect((await get(`${stub.baseUrl}/key`)).status).toBe(200);
+  });
+
+  test('with a public list answers the list to a wrong key, and still refuses it the key', async () => {
+    const stub = await startStub({ apiKey: SERVICE_KEY, models: MODELS, isListPublic: true });
+    const wrongKey = 'Bearer sk-test-another-key';
+    const list = await get(`${stub.baseUrl}/models`, wrongKey);
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual({ object: 'list', data: MODELS });
+    expect((await get(`${stub.baseUrl}/key`, wrongKey)).status).toBe(401);
+  });
+
+  test('without a public list refuses the list a wrong key', async () => {
+    const stub = await startStub({ apiKey: SERVICE_KEY, models: MODELS, isListPublic: false });
+    const answer = await get(`${stub.baseUrl}/models`, 'Bearer sk-test-another-key');
+    expect(answer.status).toBe(401);
+  });
+
   test('answers an unknown path with 404 in JSON', async () => {
     const stub = await startStub({ apiKey: null, models: MODELS });
     const answer = await get(`${stub.baseUrl}/chat/completions`);
