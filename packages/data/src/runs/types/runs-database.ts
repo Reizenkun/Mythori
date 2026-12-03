@@ -1,0 +1,12 @@
+import type { Database } from '../../database/index.ts';
+
+/** The database a test file of the runs works on. */
+export interface RunsDatabase {
+  db: Database;
+  /** The test database's one user. */
+  userId: string;
+  /** The test database's own workspace. */
+  workspaceId: string;
+  /** A second workspace, for the runs of another one. */
+  otherWorkspaceId: string;
+}
