@@ -47,6 +47,26 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
     });
 }
 
+/** For an error that left the app's own handling: writes its record and gives the answer of an
+ * unexpected error. Every error gets it, Elysia's own classes too. Never throws. */
+export function unexpectedErrorResponse(
+  write: JournalWrite,
+  request: Request,
+  error: unknown,
+): Response {
+  journal(write, { at: new Date(), method: request.method, path: pathOf(request), error });
+  const body: UnexpectedErrorBody = { error: { code: 'server.unexpected' } };
+  return Response.json(body, { status: 500 });
+}
+
+function pathOf(request: Request): string {
+  try {
+    return new URL(request.url).pathname;
+  } catch {
+    return '(address not read)';
+  }
+}
+
 // A hook that throws ends a listening server's process: nothing in writing the record may stop
 // the answer.
 function journal(write: JournalWrite, failure: UnexpectedFailure): void {
