@@ -6,11 +6,11 @@ import type { Pool } from 'pg';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../database/index.ts';
-import { jobAttempts, jobs } from '../../database/index.ts';
+import { jobAttempts, jobs, runs, workspaces } from '../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
-import { nextJob } from '../store/claim.ts';
+import { claim, nextJob } from '../store/claim.ts';
 import { createQueue } from '../store/queue.ts';
-import type { Claimed, JobFilter, Queue } from '../types/queue.ts';
+import type { Claimed, JobFilter, Queue, Taker } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 import {
   attemptRows,
@@ -34,6 +34,8 @@ const WAITING_JOBS = 20;
 // timeout, so that a statement that never comes fails with its own reason.
 const CONNECTION_WAIT_POLL_MS = 5;
 const CONNECTION_WAIT_LIMIT_MS = 2000;
+/** PostgreSQL's code for a row that names a row that is not there. */
+const FOREIGN_KEY_VIOLATION = '23503';
 
 let database: QueueDatabase;
 let db: Database;
@@ -64,6 +66,25 @@ async function claimOne(
     throw new Error(`${worker} took no job`);
   }
   return claimed;
+}
+
+/** A new running run of the workspace, started by its owner: the run's id. */
+async function newRun(workspaceId: string): Promise<number> {
+  const [workspace] = await db
+    .select({ ownerId: workspaces.ownerId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId));
+  if (workspace === undefined) {
+    throw new Error(`there is no workspace ${workspaceId}`);
+  }
+  const [run] = await db
+    .insert(runs)
+    .values({ workspaceId, state: 'running', startedBy: workspace.ownerId })
+    .returning({ id: runs.id });
+  if (run === undefined) {
+    throw new Error('the run was not written');
+  }
+  return run.id;
 }
 
 /** A pool of one connection on the test's own database, and the transaction that holds it. */
@@ -245,6 +266,55 @@ describe('claim', () => {
     } finally {
       await held.end();
     }
+  });
+});
+
+describe('claim for a run', () => {
+  test('gives the job to the run, in its row and in the job returned', async () => {
+    const runId = await newRun(database.workspaceId);
+    const id = await queue.enqueue(database.job('translate', 's'));
+    const taken = await queue.claim('w', EVERY_JOB, LEASE_MS, runId);
+    expect(taken?.job).toMatchObject({ id, runId });
+    expect((await jobRow(db, id)).runId).toBe(runId);
+  });
+
+  test('a claim with no run leaves the job the run it had', async () => {
+    const runId = await newRun(database.workspaceId);
+    const id = await queue.enqueue(database.job('translate', 's'));
+    await queue.claim('w1', EVERY_JOB, SHORT_LEASE_MS, runId);
+    clock += SHORT_LEASE_MS + 1;
+    const taken = await claimOne('w2');
+    expect(taken.job).toMatchObject({ id, runId, attempts: 2 });
+    expect((await jobRow(db, id)).runId).toBe(runId);
+  });
+
+  test('a run of another workspace is refused, and the job still waits with no attempt', async () => {
+    const runId = await newRun(database.otherWorkspaceId);
+    const id = await queue.enqueue(database.job('translate', 's'));
+    await expect(queue.claim('w', EVERY_JOB, LEASE_MS, runId)).rejects.toHaveProperty(
+      'cause.code',
+      FOREIGN_KEY_VIOLATION,
+    );
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'queued',
+      runId: null,
+      attemptId: null,
+      attempts: 0,
+    });
+    expect(await attemptRows(db)).toEqual([]);
+  });
+
+  test('takes the job for the worker and the run given at the call, though the taker changes meanwhile', async () => {
+    const runId = await newRun(database.workspaceId);
+    const laterRunId = await newRun(database.workspaceId);
+    const id = await queue.enqueue(database.job('translate', 's'));
+    const taker: Taker = { worker: 'w1', runId };
+    const claiming = claim({ db, now: () => clock }, taker, EVERY_JOB, LEASE_MS);
+    taker.worker = 'w2';
+    taker.runId = laterRunId;
+    const taken = await claiming;
+    expect(taken?.job).toMatchObject({ id, runId });
+    expect(await attemptRows(db)).toMatchObject([{ attemptId: taken?.attemptId, worker: 'w1' }]);
   });
 });
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
 import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import { jobAttempts, jobs } from '../../database/index.ts';
-import type { Claimed, JobFilter, Querier, QueueStore } from '../types/queue.ts';
+import type { Claimed, JobFilter, Querier, QueueStore, Taker } from '../types/queue.ts';
 
 /** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
 export function matching(filter: JobFilter): SQL | undefined {
@@ -51,14 +51,17 @@ export function nextJob(querier: Querier, now: Date, filter: JobFilter) {
 
 /**
  * Takes the next job the filter names, by priority and then by age, for a new attempt of the
- * worker. Null when there is none.
+ * taker's worker; with a run given, for that run. Null when there is none.
  */
 export function claim(
   store: QueueStore,
-  worker: string,
+  taker: Taker,
   filter: JobFilter,
   leaseMs: number,
 ): Promise<Claimed | null> {
+  // Copied before any wait: a caller that changes its taker meanwhile would otherwise have the job
+  // taken for one run and its attempt recorded for another worker.
+  const { worker, runId } = taker;
   const attemptId = randomUUID();
   return store.db.transaction(async (transaction) => {
     // Read once the transaction has its connection: a claim that waited for one longer than the
@@ -66,9 +69,16 @@ export function claim(
     const now = new Date(store.now());
     const leaseUntil = new Date(now.getTime() + leaseMs);
     const next = nextJob(transaction, now, filter);
+    // A run left out is not written (drizzle drops an undefined value): the job keeps its run.
     const [job] = await transaction
       .update(jobs)
-      .set({ status: 'running', attemptId, leaseUntil, attempts: sql`${jobs.attempts} + 1` })
+      .set({
+        status: 'running',
+        attemptId,
+        leaseUntil,
+        attempts: sql`${jobs.attempts} + 1`,
+        runId,
+      })
       .where(eq(jobs.id, sql`(${next})`))
       .returning();
     if (job === undefined) {

@@ -1,5 +1,5 @@
-import { jobStatus } from '@mythori/shared/schemas/jobs.ts';
-import { count } from 'drizzle-orm';
+import { activeJobStatus, jobStatus } from '@mythori/shared/schemas/jobs.ts';
+import { and, count, inArray } from 'drizzle-orm';
 import { jobs } from '../../database/index.ts';
 import type { JobFilter, JobStatus, QueueStore } from '../types/queue.ts';
 import { matching } from './claim.ts';
@@ -21,4 +21,16 @@ export async function counts(
     byStatus[row.status] = row.jobs;
   }
   return byStatus;
+}
+
+/** Whether any job the filter names waits or runs. */
+export async function anyActive(store: QueueStore, filter: JobFilter): Promise<boolean> {
+  // The statuses are the list the claim index's predicate is built from, so the index can serve
+  // the look; one row found is the answer.
+  const [active] = await store.db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(inArray(jobs.status, activeJobStatus.options), matching(filter)))
+    .limit(1);
+  return active !== undefined;
 }
