@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import {
@@ -24,6 +24,9 @@ import type { NewService, ServiceRow } from '../../types/model-services.ts';
 const UUID_VERSION_INDEX = 14;
 const FIRST_KEY: EncryptedServiceKey = { cipher: 'v1:first-cipher', hint: 'irst' };
 const SECOND_KEY: EncryptedServiceKey = { cipher: 'v1:second-cipher', hint: 'cond' };
+// How often the lock row looks for the change waiting on the locked row, and for how long.
+const LOCK_POLL_MS = 10;
+const LOCK_WAITER_LIMIT_MS = 5000;
 
 let database: TestDatabase | undefined;
 let db: Database;
@@ -62,6 +65,23 @@ async function insertModels(serviceId: string, modelIds: string[]): Promise<void
     fetchedAt: new Date(),
   }));
   await db.insert(modelServiceModels).values(rows);
+}
+
+/** Waits until a request of this database waits on a lock: the change behind a locked row. */
+async function waitForLockWaiter(): Promise<void> {
+  const deadline = Date.now() + LOCK_WAITER_LIMIT_MS;
+  while (Date.now() < deadline) {
+    const result = await db.execute(
+      sql`select count(*) as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`,
+    );
+    const waiting = Number(result.rows[0]?.waiting ?? 0);
+    if (waiting > 0) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+  }
+  throw new Error(`no request waited on a lock within ${LOCK_WAITER_LIMIT_MS} ms`);
 }
 
 beforeAll(async () => {
@@ -134,62 +154,124 @@ describe('listServices', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
 });
 
 describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
+  const NEW_ADDRESS = 'https://models.example/v1';
+
   test('a rename keeps the status and the key', async () => {
     const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
-    const changed = await changeService(db, workspaceId, checked.id, { name: 'renamed' });
-    expect(changed).toEqual({ ...checked, name: 'renamed' });
+    const outcome = await changeService(db, workspaceId, checked.id, { name: 'renamed' });
+    expect(outcome).toEqual({ kind: 'changed', service: { ...checked, name: 'renamed' } });
   });
 
   test('a new structured mode keeps the status', async () => {
     const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
-    const changed = await changeService(db, workspaceId, checked.id, { structuredMode: 'prompt' });
-    expect(changed).toEqual({ ...checked, structuredMode: 'prompt' });
+    const outcome = await changeService(db, workspaceId, checked.id, { structuredMode: 'prompt' });
+    expect(outcome).toEqual({ kind: 'changed', service: { ...checked, structuredMode: 'prompt' } });
   });
 
-  test('a new address makes the service unchecked, and keeps its key', async () => {
+  test('a new address with a key makes the service unchecked', async () => {
     const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
-    const baseUrl = 'https://models.example/v1';
-    const changed = await changeService(db, workspaceId, checked.id, { baseUrl });
-    expect(changed).toEqual({
+    const change = { baseUrl: NEW_ADDRESS, key: SECOND_KEY };
+    const outcome = await changeService(db, workspaceId, checked.id, change);
+    const service = {
       ...checked,
-      baseUrl,
+      baseUrl: NEW_ADDRESS,
+      keyCipher: SECOND_KEY.cipher,
+      keyHint: SECOND_KEY.hint,
       status: 'unchecked',
       statusDetail: null,
       checkedAt: null,
-    });
+    };
+    expect(outcome).toEqual({ kind: 'changed', service });
   });
 
   test('a new key makes the service unchecked, and keeps its address', async () => {
     const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
-    const changed = await changeService(db, workspaceId, checked.id, { key: SECOND_KEY });
-    expect(changed).toEqual({
+    const outcome = await changeService(db, workspaceId, checked.id, { key: SECOND_KEY });
+    const service = {
       ...checked,
       keyCipher: SECOND_KEY.cipher,
       keyHint: SECOND_KEY.hint,
       status: 'unchecked',
       statusDetail: null,
       checkedAt: null,
-    });
+    };
+    expect(outcome).toEqual({ kind: 'changed', service });
   });
 
   test('a key set to null clears the cipher and the hint, and the status', async () => {
     const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
-    const changed = await changeService(db, workspaceId, checked.id, { key: null });
-    expect(changed).toEqual({
+    const outcome = await changeService(db, workspaceId, checked.id, { key: null });
+    const service = {
       ...checked,
       keyCipher: null,
       keyHint: null,
       status: 'unchecked',
       statusDetail: null,
       checkedAt: null,
-    });
+    };
+    expect(outcome).toEqual({ kind: 'changed', service });
   });
 
-  test("gives null for an unknown id and for another workspace's service, and changes nothing", async () => {
+  // A stored key goes only to the address it was given for.
+  test.each([
+    ['another address', NEW_ADDRESS],
+    ['no address', null],
+  ])(
+    'a service with a key is refused %s without a key, and nothing is written',
+    async (_, baseUrl) => {
+      const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
+      expect(await changeService(db, workspaceId, checked.id, { baseUrl })).toEqual({
+        kind: 'key_needed',
+      });
+      expect(await findService(db, workspaceId, checked.id)).toEqual(checked);
+    },
+  );
+
+  test.each([
+    ['the same address again', FIRST_KEY, 'http://localhost:1234/v1', undefined],
+    ['a new address with the key emptied', FIRST_KEY, NEW_ADDRESS, null],
+    ['a new address on a service with no key', null, NEW_ADDRESS, undefined],
+  ])('%s needs no key', async (_, key, baseUrl, changedKey) => {
+    const added = await addService(db, workspaceId, { ...aService('first'), key });
+    const change = changedKey === undefined ? { baseUrl } : { baseUrl, key: changedKey };
+    const outcome = await changeService(db, workspaceId, added.id, change);
+    expect(outcome).toMatchObject({ kind: 'changed', service: { baseUrl } });
+  });
+
+  test('a change of address waits for a key being set meanwhile, and is then refused', async () => {
+    const keyless = await addService(db, workspaceId, { ...aService('first'), key: null });
+    const isRowLocked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const keySetter = db.transaction(async (transaction) => {
+      const ofService = eq(modelServices.id, keyless.id);
+      await transaction.select().from(modelServices).where(ofService).for('update');
+      const key = { keyCipher: FIRST_KEY.cipher, keyHint: FIRST_KEY.hint };
+      await transaction.update(modelServices).set(key).where(ofService);
+      isRowLocked.resolve();
+      await release.promise;
+    });
+    await isRowLocked.promise;
+    let isChangeSettled = false;
+    const change = changeService(db, workspaceId, keyless.id, { baseUrl: NEW_ADDRESS }).finally(
+      () => {
+        isChangeSettled = true;
+      },
+    );
+    await waitForLockWaiter();
+    expect(isChangeSettled).toBe(false);
+    release.resolve();
+    await keySetter;
+    expect(await change).toEqual({ kind: 'key_needed' });
+    const row = await findService(db, workspaceId, keyless.id);
+    expect(row).toMatchObject({ baseUrl: keyless.baseUrl, keyCipher: FIRST_KEY.cipher });
+  });
+
+  test("an unknown id and another workspace's service are not found, and nothing changes", async () => {
     const added = await addService(db, workspaceId, aService('first'));
     const change = { name: 'renamed', key: SECOND_KEY };
-    expect(await changeService(db, workspaceId, randomUUIDv7(), change)).toBeNull();
-    expect(await changeService(db, otherWorkspaceId, added.id, change)).toBeNull();
+    const notFound = { kind: 'not_found' };
+    expect(await changeService(db, workspaceId, randomUUIDv7(), change)).toEqual(notFound);
+    expect(await changeService(db, otherWorkspaceId, added.id, change)).toEqual(notFound);
     expect(await findService(db, workspaceId, added.id)).toEqual(added);
   });
 });

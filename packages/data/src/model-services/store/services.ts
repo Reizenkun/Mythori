@@ -4,6 +4,7 @@ import type { Database } from '../../database/index.ts';
 import { modelChoices, modelServices } from '../../database/index.ts';
 import type { EncryptedServiceKey } from '../../keys/index.ts';
 import type {
+  ChangeOutcome,
   NewService,
   RemoveOutcome,
   ServiceChange,
@@ -84,22 +85,52 @@ export async function addService(
 }
 
 /**
+ * A stored key goes only to the address it was given for: one who may change a service but never
+ * sees its key could otherwise send it to an address of their own with the next check. So a new
+ * address, none included, takes a key in the same change: a new one, the same one, or none. The
+ * same address again is no change of it.
+ */
+function isKeyNeeded(current: ServiceRow, change: ServiceChange): boolean {
+  const isAddressChanged = change.baseUrl !== undefined && change.baseUrl !== current.baseUrl;
+  const isStoredKeyKept = current.keyCipher !== null && change.key === undefined;
+  return isAddressChanged && isStoredKeyKept;
+}
+
+/**
  * Sets the fields the change names. A change that names the address or the key makes the
  * service unchecked, whatever the new value; the list of models stays until the next good check.
- * Null when the workspace has no such service.
+ * A new address that needs a key and has none writes nothing.
  */
-export async function changeService(
+export function changeService(
   db: Database,
   workspaceId: string,
   id: string,
   change: ServiceChange,
-): Promise<ServiceRow | null> {
-  const [changed] = await db
-    .update(modelServices)
-    .set(columnsOf(change))
-    .where(serviceOfWorkspace(workspaceId, id))
-    .returning();
-  return changed ?? null;
+): Promise<ChangeOutcome> {
+  return db.transaction(async (transaction) => {
+    // The lock holds back another change of the service until this one ends, so the rule on its
+    // key is decided on the row as it is: a key set meanwhile is seen here.
+    const [current] = await transaction
+      .select()
+      .from(modelServices)
+      .where(serviceOfWorkspace(workspaceId, id))
+      .for('update');
+    if (current === undefined) {
+      return { kind: 'not_found' };
+    }
+    if (isKeyNeeded(current, change)) {
+      return { kind: 'key_needed' };
+    }
+    const [changed] = await transaction
+      .update(modelServices)
+      .set(columnsOf(change))
+      .where(serviceOfWorkspace(workspaceId, id))
+      .returning();
+    if (changed === undefined) {
+      throw new Error('the model service locked for the change was not updated');
+    }
+    return { kind: 'changed', service: changed };
+  });
 }
 
 /** Removes a service no model field has chosen; its models go with it. */

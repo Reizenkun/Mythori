@@ -9,11 +9,18 @@ import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { listStoredModels, saveCheck } from '../../store/check.ts';
 import { addService, changeService, findService, removeService } from '../../store/services.ts';
-import type { CheckOutcome, SaveCheckOutcome, ServiceRow } from '../../types/model-services.ts';
+import type {
+  ChangeOutcome,
+  CheckOutcome,
+  SaveCheckOutcome,
+  ServiceRow,
+} from '../../types/model-services.ts';
 
 // More than two chunks of an insert, the last one short.
 const LONG_LIST_MODELS = 2_500;
 const ID_DIGITS = 4;
+
+const SERVICE_KEY = { cipher: 'v1:first-cipher', hint: 'irst' };
 
 let database: TestDatabase | undefined;
 let db: Database;
@@ -42,9 +49,16 @@ async function aService(): Promise<ServiceRow> {
     name: 'local',
     kind: 'openai-compatible',
     baseUrl: 'http://localhost:1234/v1',
-    key: { cipher: 'v1:first-cipher', hint: 'irst' },
+    key: SERVICE_KEY,
     structuredMode: null,
   });
+}
+
+function changedService(outcome: ChangeOutcome): ServiceRow {
+  if (outcome.kind !== 'changed') {
+    throw new Error(`the service was not changed: ${outcome.kind}`);
+  }
+  return outcome.service;
 }
 
 function savedService(outcome: SaveCheckOutcome): ServiceRow {
@@ -123,7 +137,9 @@ describe('saveCheck', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     const service = await aService();
     await saveCheck(db, workspaceId, service, goodCheck([aModel('model-a')]));
     const baseUrl = 'https://models.example/v1';
-    const changed = await changeService(db, workspaceId, service.id, { baseUrl });
+    // The same key again: a new address takes one, and only the address differs.
+    const change = { baseUrl, key: SERVICE_KEY };
+    const changed = changedService(await changeService(db, workspaceId, service.id, change));
     const outcome = await saveCheck(db, workspaceId, service, goodCheck([aModel('model-b')]));
     expect(outcome).toEqual({ kind: 'changed' });
     expect(await findService(db, workspaceId, service.id)).toEqual(changed);
@@ -134,7 +150,7 @@ describe('saveCheck', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     const service = await aService();
     await saveCheck(db, workspaceId, service, goodCheck([aModel('model-a')]));
     const key = { cipher: 'v1:second-cipher', hint: 'cond' };
-    const changed = await changeService(db, workspaceId, service.id, { key });
+    const changed = changedService(await changeService(db, workspaceId, service.id, { key }));
     const failed: CheckOutcome = { status: 'error', failure: 'unreachable' };
     expect(await saveCheck(db, workspaceId, service, failed)).toEqual({ kind: 'changed' });
     expect(await findService(db, workspaceId, service.id)).toEqual(changed);

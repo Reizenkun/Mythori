@@ -1,5 +1,6 @@
 export { modelServicesRoutes } from './routes.ts';
 export type {
+  ChangeOutcome,
   CheckOutcome,
   ModelServicesAccess,
   NewService,
