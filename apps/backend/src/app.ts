@@ -1,5 +1,6 @@
 import { node } from '@elysiajs/node';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
+import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
 import { type JournalWrite, unexpectedErrorAnswer } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
@@ -35,7 +36,8 @@ export function buildApp(local: LocalAddress, journal: JournalWrite = writeJourn
       }
       Object.assign(set.headers, cors);
     })
-    .get('/api/health', () => ({ status: 'ok' }));
+    .get('/api/health', () => ({ status: 'ok' }))
+    .use(machineLinkRoutes());
 }
 
 function factsOf(request: Request): RequestFacts {

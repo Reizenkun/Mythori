@@ -1,4 +1,9 @@
 import { connect } from 'node:net';
+import {
+  MACHINE_CONTRACT,
+  MACHINE_EVENTS_PATH,
+  MACHINE_HELLO_PATH,
+} from '@mythori/shared/contract/machine-link.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { t } from 'elysia';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -8,6 +13,13 @@ import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
 
 const TOKEN = 'c'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
+const HELLO = JSON.stringify({
+  programVersion: '0.0.0',
+  system: 'windows-x64',
+  contract: MACHINE_CONTRACT,
+});
+// Sent in a refused hello: an answer that holds it repeats what was sent.
+const MARKER = 'marker-3f8a';
 
 // Shaped like a service's key, so an answer that sends it back shows.
 const SERVICE_KEY = 'sk-test-0123456789abcdefghijkl';
@@ -79,6 +91,46 @@ describe('the app on a real port', () => {
     expect(answer.status).toBe(204);
     expect(answer.headers.get('access-control-allow-origin')).toBe(WINDOW_ORIGIN);
     expect(answer.headers.get('access-control-allow-headers')).toBe(LAUNCH_TOKEN_HEADER);
+  });
+
+  test("answers the machine's hello to a request with the token", async () => {
+    const answer = await fetch(`${base}${MACHINE_HELLO_PATH}`, {
+      method: 'POST',
+      headers: { [LAUNCH_TOKEN_HEADER]: TOKEN, 'content-type': 'application/json' },
+      body: HELLO,
+    });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ compatible: true });
+  });
+
+  test("refuses the machine's hello without the token", async () => {
+    const answer = await fetch(`${base}${MACHINE_HELLO_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: HELLO,
+    });
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
+  });
+
+  // The app's answer to a rejected request covers the machine's routes too: Elysia's own would
+  // repeat what was sent.
+  test('refuses a malformed hello without repeating it', async () => {
+    const answer = await fetch(`${base}${MACHINE_HELLO_PATH}`, {
+      method: 'POST',
+      headers: { [LAUNCH_TOKEN_HEADER]: TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify({ programVersion: MARKER, system: MARKER, contract: 0 }),
+    });
+    const text = await answer.text();
+    expect(answer.status).toBe(422);
+    expect(JSON.parse(text)).toMatchObject({ error: { code: 'request.invalid', on: 'body' } });
+    expect(text).not.toContain(MARKER);
+  });
+
+  test("refuses the machine's event stream without the token", async () => {
+    const answer = await fetch(`${base}${MACHINE_EVENTS_PATH}`);
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
   });
 
   test('answers a body that fails its schema with 422 and the window header, without the body', async () => {

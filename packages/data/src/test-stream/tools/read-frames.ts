@@ -21,8 +21,9 @@ function timeLeft(ms: number): { elapsed: Promise<null>; cancel: () => void } {
 
 /**
  * Reads a server-sent event stream's body frame by frame. `until` reads on until the frames
- * read so far satisfy the condition, the body ends or the time limit passes, and gives every
- * whole frame read so far, without its closing blank line.
+ * read so far satisfy the condition or the body ends, and gives every whole frame read so far,
+ * without its closing blank line; `toEnd` reads to the end of the body. A read rejects with the
+ * text read so far when the time limit passes first.
  */
 export function readFrames(response: Response) {
   if (response.body === null) {
@@ -40,18 +41,27 @@ export function readFrames(response: Response) {
     return parts.slice(0, -1);
   }
 
+  function overLimit(limitMs: number): Error {
+    return new Error(`The read took over ${limitMs} ms. Read so far: ${JSON.stringify(text)}`);
+  }
+
   async function until(
     isDone: (frames: readonly string[]) => boolean,
     limitMs = READ_LIMIT_MS,
   ): Promise<string[]> {
     const deadline = Date.now() + limitMs;
-    while (!isEnded && !isDone(wholeFrames()) && Date.now() < deadline) {
+    while (!isEnded && !isDone(wholeFrames())) {
+      // A body that always has a chunk ready wins every race against the timer, so the clock is
+      // read before each read too.
+      if (Date.now() >= deadline) {
+        throw overLimit(limitMs);
+      }
       pendingRead ??= reader.read();
       const limit = timeLeft(deadline - Date.now());
       const result = await Promise.race([pendingRead, limit.elapsed]);
       limit.cancel();
       if (result === null) {
-        break;
+        throw overLimit(limitMs);
       }
       pendingRead = null;
       if (result.done) {
@@ -64,5 +74,9 @@ export function readFrames(response: Response) {
     return wholeFrames();
   }
 
-  return { until };
+  function toEnd(limitMs = READ_LIMIT_MS): Promise<string[]> {
+    return until(() => false, limitMs);
+  }
+
+  return { until, toEnd };
 }
