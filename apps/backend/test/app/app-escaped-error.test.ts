@@ -1,8 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { inspect } from 'node:util';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { sse, status } from 'elysia';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/listen.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
@@ -59,18 +60,20 @@ async function* asyncNullGenerator() {
 const encoder = new TextEncoder();
 const WHOLE_BODY = 'one;two;';
 
-/** A body that gives the chunks, then fails with the marker when told to, or ends. */
-function bodyOf(chunks: string[], fails: boolean): ReadableStream<Uint8Array> {
+type Ending = 'ends' | 'fails' | 'fails with null';
+
+/** A body that gives the chunks, then ends, fails with the marker, or fails with null. */
+function bodyOf(chunks: string[], ending: Ending): ReadableStream<Uint8Array> {
   const left = [...chunks];
   return new ReadableStream({
     pull: (controller) => {
       const chunk = left.shift();
       if (chunk !== undefined) {
         controller.enqueue(encoder.encode(chunk));
-      } else if (fails) {
-        controller.error(new Error(MARKER));
-      } else {
+      } else if (ending === 'ends') {
         controller.close();
+      } else {
+        controller.error(ending === 'fails' ? new Error(MARKER) : null);
       }
     },
   });
@@ -212,10 +215,13 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
         set.headers['x-name'] = LATIN1_VALUE;
         return 'ok';
       })
-      .get('/api/response-fails-first', () => new Response(bodyOf([], true)))
-      .get('/api/stream-fails-first', () => bodyOf([], true))
-      .get('/api/response-fails-later', () => new Response(bodyOf(['first;'], true)))
-      .get('/api/response-whole', () => new Response(bodyOf(['one;', 'two;'], false)))
+      .get('/api/response-fails-first', () => new Response(bodyOf([], 'fails')))
+      .get('/api/stream-fails-first', () => bodyOf([], 'fails'))
+      .get('/api/response-fails-later', () => new Response(bodyOf(['first;'], 'fails')))
+      .get('/api/stream-fails-later', () => bodyOf(['first;'], 'fails'))
+      .get('/api/response-null-later', () => new Response(bodyOf(['first;'], 'fails with null')))
+      .get('/api/response-null-first', () => new Response(bodyOf([], 'fails with null')))
+      .get('/api/response-whole', () => new Response(bodyOf(['one;', 'two;'], 'ends')))
       .get('/api/response-stalled', () => new Response(stalledBody('/api/response-stalled')))
       .get('/api/stream-stalled', () => stalledBody('/api/stream-stalled'))
       .get('/api/response-stalled-late', async () => {
@@ -229,7 +235,7 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       // Its text holds no async, no await and no call right after return or the arrow: Elysia
       // does not await it, and hands the hook the Promise itself.
       .get('/api/promise-response-fails-first', () => {
-        const pending = Promise.resolve(new Response(bodyOf([], true)));
+        const pending = Promise.resolve(new Response(bodyOf([], 'fails')));
         return pending;
       });
     server = await listenLoopback(app, escapedErrorAnswer(local, write));
@@ -304,6 +310,12 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       '/api/promise-response-fails-first',
       1,
       MARKER,
+    ],
+    [
+      'a Response whose body fails with null before its first chunk',
+      '/api/response-null-first',
+      1,
+      NULL_READ,
     ],
   ])(
     '%s: answered with the code only and the window header, journaled, and the server goes on',
@@ -403,6 +415,46 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       expect(health.status).toBe(200);
     },
   );
+
+  /** What the fetch, or the read of its body, rejected with; it fails the row when nothing did. */
+  async function brokenOff(path: string, headers: Record<string, string>): Promise<unknown> {
+    try {
+      await (await ask(path, { headers })).text();
+    } catch (error) {
+      return error;
+    }
+    throw new Error(`the answer of ${path} arrived whole`);
+  }
+
+  test('a returned ReadableStream that fails after its first chunk breaks off, and one record holds the error', async () => {
+    const failure = await brokenOff('/api/stream-fails-later', WINDOW_HEADERS);
+    // Rejected by the broken connection, not by the fetch's own limit.
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).name).not.toBe('TimeoutError');
+    expect(records.filter((record) => record.includes(MARKER))).toHaveLength(1);
+  });
+
+  test('a returned ReadableStream that fails after its first chunk ends there for a request without the window origin', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const answer = await ask('/api/stream-fails-later', {
+        headers: { [LAUNCH_TOKEN_HEADER]: TOKEN },
+      });
+      expect(await answer.text()).toBe('first;');
+      expect(records.filter((record) => record.includes(MARKER))).toHaveLength(1);
+      expect(inspect(warn.mock.calls)).not.toContain(MARKER);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('a Response whose body fails with null after its first chunk breaks off, and its record names the null', async () => {
+    const failure = await brokenOff('/api/response-null-later', WINDOW_HEADERS);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).name).not.toBe('TimeoutError');
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain('\n  a thrown null\n');
+  });
 
   test('a healthy Response arrives whole, with no record', async () => {
     const answer = await ask('/api/response-whole', { headers: WINDOW_HEADERS });
