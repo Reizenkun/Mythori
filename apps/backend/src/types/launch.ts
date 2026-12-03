@@ -1,7 +1,11 @@
+import type { MasterKey } from '@mythori/data/keys/index.ts';
+
 /** What the shell writes to the backend's standard input as one JSON line when it starts it. */
 export interface LaunchLine {
   token: string;
   windowOrigin: string;
+  /** The key service keys are encrypted with; it reaches the backend by this line only. */
+  masterKey: MasterKey;
 }
 
 /** What the guard of the local address checks a request against. */
