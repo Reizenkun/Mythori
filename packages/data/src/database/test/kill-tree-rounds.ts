@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { KILL_DEADLINE_MS, readProcessTable } from '../tools/kill-tree.ts';
@@ -341,35 +341,84 @@ function isOfRound(argv: readonly string[], started: StartedRoot): boolean {
   return isChild || isRootCopy;
 }
 
+/** Whether a failed read of a /proc entry means its process has ended. */
+function isProcessGone(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'ENOENT' || code === 'ESRCH';
+}
+
+/** The command line of process `name` when it is `ownUser`'s; null when it has ended or is another user's. */
+async function ownCommandLine(name: string, ownUser: number): Promise<string[] | null> {
+  let user: number;
+  try {
+    user = (await stat(`/proc/${name}`)).uid;
+  } catch (error) {
+    if (isProcessGone(error)) {
+      return null;
+    }
+    throw error;
+  }
+  if (user !== ownUser) {
+    return null;
+  }
+  let commandLine: string;
+  try {
+    commandLine = await readFile(`/proc/${name}/cmdline`, 'utf8');
+  } catch (error) {
+    if (isProcessGone(error)) {
+      return null;
+    }
+    throw error;
+  }
+  return commandLine.split('\0');
+}
+
 /**
  * The processes of the rounds still running off Windows, told by their command lines in all of
  * /proc. The ids file does not serve: a root killed between starting a child and recording its id
- * leaves a child the file does not name.
+ * leaves a child the file does not name. Another user's processes are passed over unread: the
+ * tests start none, and their command lines may not be readable.
  */
 async function markedElsewhere(rounds: readonly StartedRoot[]): Promise<number[]> {
+  const ownUser = (await stat('/proc/self')).uid;
   const found: number[] = [];
   for (const name of await readdir('/proc')) {
     const isProcess = /^\d+$/.test(name);
     if (!isProcess) {
       continue;
     }
-    let commandLine: string;
-    try {
-      commandLine = await readFile(`/proc/${name}/cmdline`, 'utf8');
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const isGone = code === 'ENOENT' || code === 'ESRCH';
-      if (isGone) {
-        continue;
-      }
-      throw error;
+    const argv = await ownCommandLine(name, ownUser);
+    if (argv === null) {
+      continue;
     }
-    const argv = commandLine.split('\0');
     if (rounds.some((started) => isOfRound(argv, started))) {
       found.push(Number(name));
     }
   }
   return found;
+}
+
+/**
+ * `work`'s own outcome when it comes within `limitMs`; otherwise a rejection that says `what` did
+ * not end in time. The work left behind may still fail later: its failure is caught here, not left
+ * unhandled.
+ */
+function within<T>(work: Promise<T>, limitMs: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${what} did not end within ${limitMs} ms`));
+    }, limitMs);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** Sends SIGKILL to each process; one already gone is no failure. Returns why the last kill that failed did, or null. */
@@ -391,20 +440,25 @@ function killEach(ids: readonly number[]): unknown {
 /**
  * Kills off Windows what the ended roots started until a scan of /proc finds none, within
  * `sweepLimitMs`, and keeps its failures as the sweep on Windows does: a pass of kills ends the
- * last kill's failure only when none of them failed.
+ * last kill's failure only when none of them failed. Each scan gets the time left, and one cut
+ * off at it is a failed reading like any other.
  */
-async function sweepElsewhere(rounds: readonly StartedRoot[], sweepLimitMs: number): Promise<void> {
+export async function sweepElsewhere(
+  rounds: readonly StartedRoot[],
+  sweepLimitMs: number,
+): Promise<void> {
   const deadline = Date.now() + sweepLimitMs;
   let lastFound: number[] | null = null;
   let readError: unknown = null;
   let killError: unknown = null;
   for (;;) {
-    if (deadline - Date.now() <= 0) {
+    const scanTimeMs = deadline - Date.now();
+    if (scanTimeMs <= 0) {
       throw notProvenGone(sweepLimitMs, lastFound, killError ?? readError);
     }
     let left: number[];
     try {
-      left = await markedElsewhere(rounds);
+      left = await within(markedElsewhere(rounds), scanTimeMs, 'the scan of /proc');
     } catch (error) {
       readError = error;
       await delay(SWEEP_RETRY_MS);
@@ -427,7 +481,7 @@ async function sweepElsewhere(rounds: readonly StartedRoot[], sweepLimitMs: numb
  * proven gone within `sweepLimitMs`. On Windows a child is created suspended and resumed by its
  * parent: a root killed between the two leaves that child suspended, and it never ends by itself
  * (seen: a PING -n 20 still there minutes later). Elsewhere the children are told by the round's
- * mark in their command line.
+ * mark in their command line. With no root ended it reads nothing.
  */
 export async function endRounds(
   rounds: readonly StartedRoot[],
@@ -438,6 +492,9 @@ export async function endRounds(
     () => endRoots(rounds, rootEndLimitMs),
     async () => {
       const ended = rounds.filter((started) => hasEnded(started.child));
+      if (ended.length === 0) {
+        return;
+      }
       if (process.platform === 'win32') {
         await sweepChildren(ended, sweepLimitMs);
         return;

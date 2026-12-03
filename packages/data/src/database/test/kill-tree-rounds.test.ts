@@ -11,6 +11,7 @@ import {
   recordedIds,
   startChildren,
   survivorsOf,
+  sweepElsewhere,
   waitForChildren,
   withCleanup,
 } from './kill-tree-rounds.ts';
@@ -32,8 +33,37 @@ const PAST_CAP_MS = 200;
 const ROOT_END_LIMIT_MS = 10_000;
 const ROOT_END_POLL_MS = 10;
 
-/** How many of the next readings of the process table fail, and whether each taskkill never ends. */
-const standIn = vi.hoisted(() => ({ readsToFail: 0, isTaskkillNeverEnding: false }));
+// The users of the stand-in /proc: this process's, and another's.
+const OWN_USER = 1_000;
+const OTHER_USER = 1_001;
+// Above any process id either system hands out: no entry of the stand-in /proc names a real
+// process, so a scan that took one for a round's would send its SIGKILL to none.
+const STAND_IN_PROCESS = '2147483644';
+
+/** What reading a stand-in process's command line gives: its text, a failure with a code, or never an answer. */
+type CommandLineAnswer = { text: string } | { failsWith: string } | 'never';
+
+/** A process of the stand-in /proc: its user, and what reading its command line gives. */
+interface ProcEntry {
+  uid: number;
+  commandLine: CommandLineAnswer;
+}
+
+/** The stand-in /proc: its processes by name, `self` among them, and whether listing it fails. */
+interface ProcTable {
+  entries: ReadonlyMap<string, ProcEntry>;
+  isListingFailing: boolean;
+}
+
+/**
+ * How many of the next readings of the process table fail, whether each taskkill never ends, and
+ * the stand-in /proc when one is set.
+ */
+const standIn = vi.hoisted(() => ({
+  readsToFail: 0,
+  isTaskkillNeverEnding: false,
+  proc: null as ProcTable | null,
+}));
 
 // Lets a test make the next readings of the process table fail, as a PowerShell on a loaded
 // machine would, and a taskkill never end, so that the limit it was given cuts it off.
@@ -57,6 +87,79 @@ vi.mock('../tools/run-program.ts', async (importOriginal) => {
     },
   };
 });
+
+// Lets a test answer for /proc from a table while one is set, as a system with other users'
+// processes would: its listing, a process's user and its command line. Every other call goes to
+// the real module.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const failure = (code: string, call: string) =>
+    Object.assign(new Error(`${code}: ${call}, on purpose`), { code });
+  return {
+    ...actual,
+    readdir: async (...args: Parameters<typeof actual.readdir>) => {
+      const table = standIn.proc;
+      if (table === null || args[0] !== '/proc') {
+        return actual.readdir(...args);
+      }
+      if (table.isListingFailing) {
+        throw failure('EACCES', "scandir '/proc'");
+      }
+      return [...table.entries.keys()];
+    },
+    stat: async (...args: Parameters<typeof actual.stat>) => {
+      const [path] = args;
+      const table = standIn.proc;
+      const name = typeof path === 'string' ? /^\/proc\/([^/]+)$/.exec(path)?.[1] : undefined;
+      if (table === null || name === undefined) {
+        return actual.stat(...args);
+      }
+      const entry = table.entries.get(name);
+      if (entry === undefined) {
+        throw failure('ENOENT', `stat '${String(path)}'`);
+      }
+      return { uid: entry.uid };
+    },
+    readFile: async (...args: Parameters<typeof actual.readFile>) => {
+      const [path] = args;
+      const table = standIn.proc;
+      const name =
+        typeof path === 'string' ? /^\/proc\/([^/]+)\/cmdline$/.exec(path)?.[1] : undefined;
+      if (table === null || name === undefined) {
+        return actual.readFile(...args);
+      }
+      const answer = table.entries.get(name)?.commandLine;
+      if (answer === undefined) {
+        throw failure('ENOENT', `open '${String(path)}'`);
+      }
+      if (answer === 'never') {
+        return new Promise<never>(() => {});
+      }
+      if ('failsWith' in answer) {
+        throw failure(answer.failsWith, `open '${String(path)}'`);
+      }
+      return answer.text;
+    },
+  };
+});
+
+/** The stand-in /proc with `entries`, and `self` for this process. */
+function procTable(entries: Record<string, ProcEntry>, isListingFailing = false): ProcTable {
+  const all = new Map<string, ProcEntry>(Object.entries(entries));
+  all.set('self', { uid: OWN_USER, commandLine: { text: '' } });
+  return { entries: all, isListingFailing };
+}
+
+/** A round whose root has ended, for a scan to look for: nothing in the stand-in /proc is its. */
+function endedRound(): ReturnType<typeof startChildren> {
+  return {
+    child: { kill: () => true, exitCode: 0, signalCode: null } as ChildProcess,
+    startedAtMs: Date.now(),
+    goneAtMs: Date.now(),
+    file: 'the ids of no round',
+    mark: String(randomInt(MARK_FROM, MARK_TO)),
+  };
+}
 
 /** The root a test hands to killTree: its own child, held through Node's handle. */
 function rootOf(child: ChildProcess, spawnedAtMs: number): TreeRoot {
@@ -299,6 +402,58 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
       );
     },
   );
+});
+
+describe('the scan of /proc off Windows, read from a stand-in', () => {
+  const clearProc = async () => {
+    standIn.proc = null;
+  };
+
+  test("the scan passes over another user's process it cannot read", async () => {
+    await withCleanup(async () => {
+      standIn.proc = procTable({
+        [STAND_IN_PROCESS]: { uid: OTHER_USER, commandLine: { failsWith: 'EACCES' } },
+      });
+      await expect(sweepElsewhere([endedRound()], 500)).resolves.toBeUndefined();
+    }, clearProc);
+  });
+
+  test('the scan keeps a failure to read a process of its own user', async () => {
+    await withCleanup(async () => {
+      standIn.proc = procTable({
+        [STAND_IN_PROCESS]: { uid: OWN_USER, commandLine: { failsWith: 'EACCES' } },
+      });
+      const sweep = sweepElsewhere([endedRound()], 300);
+      await expect(sweep).rejects.toThrow('no reading succeeded');
+      await expect(sweep).rejects.toHaveProperty('cause.code', 'EACCES');
+    }, clearProc);
+  });
+
+  test("the scan of a process that never answers ends with the sweep's time", {
+    timeout: 10_000,
+  }, async () => {
+    await withCleanup(async () => {
+      standIn.proc = procTable({ [STAND_IN_PROCESS]: { uid: OWN_USER, commandLine: 'never' } });
+      await expect(sweepElsewhere([endedRound()], 500)).rejects.toHaveProperty(
+        'cause.message',
+        expect.stringMatching(/the scan of \/proc did not end within/),
+      );
+    }, clearProc);
+  });
+
+  test('the cleanup reads nothing when no root has ended', async () => {
+    await withCleanup(
+      async () => {
+        standIn.readsToFail = Number.POSITIVE_INFINITY;
+        standIn.proc = procTable({}, true);
+        await expect(endRounds([], 300)).resolves.toBeUndefined();
+      },
+      async () => {
+        standIn.readsToFail = 0;
+        standIn.proc = null;
+      },
+    );
+  });
 });
 
 describe('withCleanup, a test with its cleanup', () => {
