@@ -44,13 +44,17 @@ function settle(): Promise<void> {
   });
 }
 
-function inDesktop(): void {
-  fakeShell(() => ({ port: PORT, token: TOKEN }));
+// Only the rows that need the desktop program install its shell: a row in a browser runs with
+// none at all.
+let hasFakeShell = false;
+
+function installShell(answer: (command: string) => unknown): void {
+  fakeShell(answer);
+  hasFakeShell = true;
 }
 
-function inBrowser(): void {
-  inDesktop();
-  vi.stubGlobal('isTauri', false);
+function inDesktop(): void {
+  installShell(() => ({ port: PORT, token: TOKEN }));
 }
 
 function json(status: number, body: unknown): Response {
@@ -85,12 +89,42 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  removeFakeShell();
+  if (hasFakeShell) {
+    removeFakeShell();
+    hasFakeShell = false;
+  }
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-describe('request in both modes', () => {
-  test('inside the desktop program it calls the backend on this machine with the token', async () => {
+// First in the file, so that nothing of a fake shell is left: no window, no isTauri, no IPC.
+describe('request in a browser', () => {
+  test("calls the page's own origin with its cookie and no token", async () => {
+    const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+    expect(await request(HEALTH)).toEqual({ status: 'ok', value: { status: 'ok' } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('/api/health');
+    expect(calls[0]?.headers.has(LAUNCH_TOKEN_HEADER)).toBe(false);
+    expect(calls[0]?.credentials).toBe('same-origin');
+  });
+
+  test.each(REFUSED_PATHS.map((path) => ({ path, shown: JSON.stringify(path) })))(
+    'the path $shown is invalid_call path',
+    async ({ path }) => {
+      const calls = stubFetch(() => json(200, { status: 'ok' }));
+
+      expect(await request({ ...HEALTH, path })).toEqual({
+        status: 'failed',
+        failure: { kind: 'invalid_call', part: 'path' },
+      });
+      expect(calls).toHaveLength(0);
+    },
+  );
+});
+
+describe('request inside the desktop program', () => {
+  test('calls the backend on this machine with the token', async () => {
     inDesktop();
     const calls = stubFetch(() => json(200, { status: 'ok' }));
 
@@ -99,17 +133,6 @@ describe('request in both modes', () => {
     expect(calls[0]?.url).toBe('http://127.0.0.1:4100/api/health');
     expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
     expect(calls[0]?.credentials).toBe('omit');
-  });
-
-  test("in a browser it calls the page's own origin with its cookie and no token", async () => {
-    inBrowser();
-    const calls = stubFetch(() => json(200, { status: 'ok' }));
-
-    expect(await request(HEALTH)).toEqual({ status: 'ok', value: { status: 'ok' } });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe('/api/health');
-    expect(calls[0]?.headers.has(LAUNCH_TOKEN_HEADER)).toBe(false);
-    expect(calls[0]?.credentials).toBe('same-origin');
   });
 });
 
@@ -251,7 +274,7 @@ describe('request', () => {
 
   test("without the backend it gives the shell's failure and calls nothing", async () => {
     const failure = { code: 'exited', detail: 'the backend exited with code 3' };
-    fakeShell(() => Promise.reject(failure));
+    installShell(() => Promise.reject(failure));
     const calls = stubFetch(() => json(200, { status: 'ok' }));
 
     expect(await request(HEALTH)).toEqual({
@@ -276,7 +299,7 @@ describe("the call's own form", () => {
     { name: 'a function', body: () => 'no JSON' },
   ])('a body with $name is invalid_call body, and nothing is asked', async ({ body }) => {
     const shell = vi.fn(() => ({ port: PORT, token: TOKEN }));
-    fakeShell(shell);
+    installShell(shell);
     const calls = stubFetch(() => json(200, { status: 'ok' }));
 
     expect(await request({ ...HEALTH, method: 'POST', body })).toEqual({
@@ -287,21 +310,19 @@ describe("the call's own form", () => {
     expect(shell).not.toHaveBeenCalled();
   });
 
-  test.each(
-    REFUSED_PATHS.flatMap((path) => [
-      { path, shown: JSON.stringify(path), mode: 'inside the desktop program', install: inDesktop },
-      { path, shown: JSON.stringify(path), mode: 'in a browser', install: inBrowser },
-    ]),
-  )('the path $shown is invalid_call path $mode', async ({ path, install }) => {
-    install();
-    const calls = stubFetch(() => json(200, { status: 'ok' }));
+  test.each(REFUSED_PATHS.map((path) => ({ path, shown: JSON.stringify(path) })))(
+    'the path $shown is invalid_call path inside the desktop program',
+    async ({ path }) => {
+      inDesktop();
+      const calls = stubFetch(() => json(200, { status: 'ok' }));
 
-    expect(await request({ ...HEALTH, path })).toEqual({
-      status: 'failed',
-      failure: { kind: 'invalid_call', part: 'path' },
-    });
-    expect(calls).toHaveLength(0);
-  });
+      expect(await request({ ...HEALTH, path })).toEqual({
+        status: 'failed',
+        failure: { kind: 'invalid_call', part: 'path' },
+      });
+      expect(calls).toHaveLength(0);
+    },
+  );
 
   test.each(ACCEPTED_PATHS)('the path %j is fetched', async (path) => {
     inDesktop();
@@ -399,7 +420,7 @@ describe('the time limit and the caller', () => {
 
   test('a signal aborted before the call ends it without asking the shell', async () => {
     const shell = vi.fn(() => new Promise(() => {}));
-    fakeShell(shell);
+    installShell(shell);
     const calls = stubFetch(() => json(200, { status: 'ok' }));
     const caller = new AbortController();
     caller.abort();
@@ -413,7 +434,9 @@ describe('the time limit and the caller', () => {
   });
 
   test('a signal aborted before a call whose shell fails ends it as aborted', async () => {
-    fakeShell(() => Promise.reject({ code: 'exited', detail: 'the backend exited with code 3' }));
+    installShell(() =>
+      Promise.reject({ code: 'exited', detail: 'the backend exited with code 3' }),
+    );
     stubFetch(() => json(200, { status: 'ok' }));
     const caller = new AbortController();
     caller.abort();
@@ -426,7 +449,7 @@ describe('the time limit and the caller', () => {
 
   test('an abort while the shell is asked ends the call at once, and its answer fetches nothing', async () => {
     const late = Promise.withResolvers<unknown>();
-    fakeShell(() => late.promise);
+    installShell(() => late.promise);
     const calls = stubFetch(() => json(200, { status: 'ok' }));
     const caller = new AbortController();
     const call = startRequest({ ...HEALTH, signal: caller.signal });
@@ -443,7 +466,7 @@ describe('the time limit and the caller', () => {
 
   test("the limit does not run during the shell's wait", async () => {
     const SHELL_WAIT_MS = 35_000;
-    fakeShell(
+    installShell(
       () =>
         new Promise((resolve) => {
           setTimeout(() => {
@@ -469,7 +492,7 @@ describe('the time limit and the caller', () => {
   });
 
   test("an abort during the shell's wait leaves no listener on the caller's signal", async () => {
-    fakeShell(() => new Promise(() => {}));
+    installShell(() => new Promise(() => {}));
     stubFetch(() => json(200, { status: 'ok' }));
     const caller = new AbortController();
     startRequest({ ...HEALTH, signal: caller.signal });

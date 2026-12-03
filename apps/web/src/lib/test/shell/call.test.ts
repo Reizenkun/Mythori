@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { callShell } from '../../tools/shell/call.ts';
+import { callShell, hasShell } from '../../tools/shell/call.ts';
 import type { ShellAnswer } from '../../types/shell.ts';
 import { fakeShell, removeFakeShell } from '../fakes/fake-shell.ts';
 
@@ -29,18 +29,30 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  removeFakeShell();
   vi.useRealTimers();
 });
 
-describe('callShell', () => {
-  test('without the desktop program it answers needs_program and leaves the IPC alone', async () => {
-    const answer = vi.fn(() => VALUE);
-    fakeShell(answer);
-    vi.stubGlobal('isTauri', false);
+// First in the file, so that nothing of a fake shell is left: no window, no isTauri, no IPC.
+describe('without the desktop program', () => {
+  test('hasShell is false', () => {
+    expect(hasShell()).toBe(false);
+  });
 
+  // A call that reached for the IPC here would find no window and fail as call_failed.
+  test('callShell answers needs_program without reaching for the IPC', async () => {
     expect(await callShell(COMMAND, LIMIT_MS)).toEqual({ status: 'needs_program' });
-    expect(answer).not.toHaveBeenCalled();
+  });
+});
+
+describe('callShell', () => {
+  afterEach(() => {
+    removeFakeShell();
+  });
+
+  test('hasShell is true under the fake shell', () => {
+    fakeShell(() => VALUE);
+
+    expect(hasShell()).toBe(true);
   });
 
   test("passes on the shell's answer to the command it was given", async () => {

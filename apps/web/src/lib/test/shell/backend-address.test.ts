@@ -20,18 +20,17 @@ const BAD_ANSWERS = [
 // The tokens the bad answers carry, in whatever form.
 const ANSWERED_TOKENS = [TOKEN, TOKEN.slice(1), TOKEN.toUpperCase()];
 
-afterEach(() => {
-  removeFakeShell();
+// First in the file, so that nothing of a fake shell is left: no window, no isTauri, no IPC. A
+// call that reached for the IPC here would find no window and fail as call_failed.
+describe('backendAddress without the desktop program', () => {
+  test('answers needs_program without reaching for the IPC', async () => {
+    expect(await backendAddress()).toEqual({ status: 'needs_program' });
+  });
 });
 
 describe('backendAddress', () => {
-  test('without the desktop program it answers needs_program and asks the shell nothing', async () => {
-    const answer = vi.fn(() => ({ port: PORT, token: TOKEN }));
-    fakeShell(answer);
-    vi.stubGlobal('isTauri', false);
-
-    expect(await backendAddress()).toEqual({ status: 'needs_program' });
-    expect(answer).not.toHaveBeenCalled();
+  afterEach(() => {
+    removeFakeShell();
   });
 
   test('asks the shell for backend_address', async () => {

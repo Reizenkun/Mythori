@@ -20,11 +20,24 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  removeFakeShell();
   vi.useRealTimers();
 });
 
+// First in the file, so that nothing of a fake shell is left: no window, no isTauri, no IPC.
+describe('readConnection in a browser', () => {
+  test("names the page's own origin, with no token", async () => {
+    expect(await readConnection()).toEqual({
+      status: 'ready',
+      connection: { baseUrl: '', headers: {}, credentials: 'same-origin' },
+    });
+  });
+});
+
 describe('readConnection', () => {
+  afterEach(() => {
+    removeFakeShell();
+  });
+
   test('inside the desktop program it names the backend on this machine and its token', async () => {
     fakeShell(() => ({ port: PORT, token: TOKEN }));
 
@@ -35,16 +48,6 @@ describe('readConnection', () => {
         headers: { [LAUNCH_TOKEN_HEADER]: TOKEN },
         credentials: 'omit',
       },
-    });
-  });
-
-  test("in a browser it names the page's own origin, with no token", async () => {
-    fakeShell(() => ({ port: PORT, token: TOKEN }));
-    vi.stubGlobal('isTauri', false);
-
-    expect(await readConnection()).toEqual({
-      status: 'ready',
-      connection: { baseUrl: '', headers: {}, credentials: 'same-origin' },
     });
   });
 
@@ -67,6 +70,10 @@ describe('readConnection', () => {
 });
 
 describe('readConnection with a signal', () => {
+  afterEach(() => {
+    removeFakeShell();
+  });
+
   test('an aborted signal answers stopped without asking the shell', async () => {
     const shell = vi.fn(() => ({ port: PORT, token: TOKEN }));
     fakeShell(shell);
