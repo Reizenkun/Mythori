@@ -2,7 +2,7 @@ import type { RateHeaders } from '../types/service-gate.ts';
 
 // How fast one model of a service may be asked, shared by every call the app makes to it
 // (translation, checks, analysis, scene names; every run and project).
-// Requests to one service leave a little apart, so ten jobs handed out at once
+// Requests to one model of a service leave a little apart, so ten jobs handed out at once
 // do not reach it in the same instant. A service that answers 429 holds all of
 // them for the pause it asks, not only the call it refused, and is asked more
 // slowly from then on: at the rate its answer names ("limited to 60 per
@@ -17,7 +17,7 @@ import type { RateHeaders } from '../types/service-gate.ts';
 // The app knows no service by name: it reads what each one says.
 
 const MINUTE = 60_000;
-/** The gap between two requests to one service while it has refused none: no burst at a run's start. */
+/** The gap between two requests to one model of a service while it has refused none: no burst at a run's start. */
 const LEAST_GAP_MS = 200;
 /** The gap after the first refusal that names no rate; it doubles with each, up to the widest. */
 const FIRST_GAP_MS = 500;

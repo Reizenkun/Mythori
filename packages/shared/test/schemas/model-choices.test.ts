@@ -115,6 +115,11 @@ describe('modelChoiceInput', () => {
       { ...choice, modelId: 'vendor/model-\uD83D' },
       'modelId',
     ],
+    ['a model id of spaces alone', { ...choice, modelId: '   ' }, 'modelId'],
+    ['a model id of white space alone', { ...choice, modelId: '\t \u00A0' }, 'modelId'],
+    ['a model id with a line feed', { ...choice, modelId: 'vendor/\nmodel' }, 'modelId'],
+    ['a model id with a carriage return', { ...choice, modelId: 'vendor/model\r' }, 'modelId'],
+    ['a model id with a line separator', { ...choice, modelId: 'vendor/\u2028model' }, 'modelId'],
   ])('refuses %s', (_, input, path) => {
     expect(refusedAt(modelChoiceInput.safeParse(input))).toEqual([path]);
   });

@@ -103,9 +103,9 @@ function turnDown(model: unknown, option: RequestOption) {
  * is classified first (refusal, truncation), then the JSON is parsed by us so
  * invalid JSON and schema mismatches stay distinguishable. A call without an
  * answer in its time limit is given up as `timeout`. A request waits its turn
- * at the service's gate (service-gate.ts), and one the service refuses as too
- * many waits there and goes again: being too fast is not the job's fault, and
- * every job on that service slows down together.
+ * at the gate of its service and model (service-gate.ts), and one the service
+ * refuses as too many waits there and goes again: being too fast is not the
+ * job's fault, and every job on that model of the service slows down together.
  */
 export async function structuredCall<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
