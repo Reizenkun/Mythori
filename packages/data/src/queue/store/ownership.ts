@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobAttempts, jobs } from '../../database/index.ts';
 import type { AttemptEnd, AttemptUsage, Claimed, Job } from '../types/queue.ts';
@@ -76,10 +76,36 @@ export async function endAttempt(
     .where(eq(jobAttempts.attemptId, claimed.attemptId));
 }
 
+/** The attempt's record while no operation of its own has ended it: the one a late word writes. */
+function lostRecord(claimed: Claimed): SQL | undefined {
+  return and(
+    eq(jobAttempts.attemptId, claimed.attemptId),
+    inArray(jobAttempts.status, ['running', 'discarded']),
+  );
+}
+
+/**
+ * Writes the error a later word names on a lost attempt's record that already holds its cost:
+ * what the attempt spent stays as recorded, and its cost reached the job once.
+ */
+async function keepLateError(
+  transaction: Transaction,
+  claimed: Claimed,
+  errorClass: string | undefined,
+): Promise<void> {
+  if (errorClass === undefined) {
+    return;
+  }
+  await transaction
+    .update(jobAttempts)
+    .set({ errorClass })
+    .where(and(lostRecord(claimed), isNotNull(jobAttempts.costUsd)));
+}
+
 /**
  * Keeps what an attempt that lost its job spent: its record ends as discarded, and its cost goes
- * to the job when the job is still there. An error the record already holds stays unless the end
- * names one.
+ * to the job when the job is still there. Once the record holds a cost, a later word writes only
+ * the error it names. An error the record already holds stays unless the end names one.
  */
 export async function recordLost(
   transaction: Transaction,
@@ -99,15 +125,10 @@ export async function recordLost(
       endedAt: end.at,
       ...spent,
     })
-    .where(
-      and(
-        eq(jobAttempts.attemptId, claimed.attemptId),
-        inArray(jobAttempts.status, ['running', 'discarded']),
-        isNull(jobAttempts.costUsd),
-      ),
-    )
+    .where(and(lostRecord(claimed), isNull(jobAttempts.costUsd)))
     .returning({ attemptId: jobAttempts.attemptId });
   if (recorded.length === 0) {
+    await keepLateError(transaction, claimed, end.errorClass);
     return;
   }
   await transaction

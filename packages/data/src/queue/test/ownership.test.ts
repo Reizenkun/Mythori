@@ -63,6 +63,9 @@ async function staleAndFresh(): Promise<{ stale: Claimed; fresh: Claimed }> {
 /** What an attempt reports when its model has no known price: what it read and wrote, no cost. */
 const NO_COST_USAGE: AttemptUsage = { inputTokens: 100, outputTokens: 20, calls: 2 };
 
+/** What an attempt reports when its model has a price: what it read and wrote, and its cost. */
+const PRICED_USAGE: AttemptUsage = { ...NO_COST_USAGE, costUsd: 0.25 };
+
 /** An attempt that lost its job, and whose late answer reported usage with no cost. */
 async function lostWithUsageButNoCost(): Promise<Claimed> {
   const { stale } = await staleAndFresh();
@@ -122,6 +125,32 @@ test('a later hand-back with no usage keeps what a lost attempt spent without a 
   expect(await queue.handBack(stale)).toBe(false);
   expect(await attemptOf(db, stale.attemptId)).toMatchObject({ ...NO_COST_USAGE, costUsd: null });
   expect((await jobRow(db, stale.job.id)).costUsd).toBe(before.costUsd);
+});
+
+test('a lost attempt keeps the error a later word names after its cost is recorded', async () => {
+  const { stale } = await staleAndFresh();
+  const before = await jobRow(db, stale.job.id);
+  expect(await queue.complete(stale, noWrite, PRICED_USAGE)).toBe('lost');
+  clock += LATE_MS;
+  const lateFailure = { retry: true, usage: { costUsd: 0.5, inputTokens: 999 } };
+  expect(await queue.fail(stale, 'aborted', lateFailure)).toBe(false);
+  expect(await attemptOf(db, stale.attemptId)).toMatchObject({
+    ...PRICED_USAGE,
+    status: 'discarded',
+    errorClass: 'aborted',
+  });
+  expect((await jobRow(db, stale.job.id)).costUsd).toBe(before.costUsd + 0.25);
+});
+
+test('a later word that names no error leaves a lost attempt’s recorded cost as it was', async () => {
+  const { stale } = await staleAndFresh();
+  const before = await jobRow(db, stale.job.id);
+  expect(await queue.complete(stale, noWrite, PRICED_USAGE)).toBe('lost');
+  const recorded = await attemptOf(db, stale.attemptId);
+  clock += LATE_MS;
+  expect(await queue.handBack(stale)).toBe(false);
+  expect(await attemptOf(db, stale.attemptId)).toEqual(recorded);
+  expect((await jobRow(db, stale.job.id)).costUsd).toBe(before.costUsd + 0.25);
 });
 
 test('an attempt whose job row is gone is lost', async () => {
