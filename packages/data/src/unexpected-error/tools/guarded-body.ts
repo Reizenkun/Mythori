@@ -6,27 +6,33 @@ import type { ReadableStreamReadResult } from 'node:stream/web';
  */
 export const BODY_FAILED_TEXT = "the answer's body failed; the journal holds why";
 
+type CancelBody = (reason: unknown) => Promise<void>;
+
 /**
  * Reads the body's first chunk, then hands over a stream of it and the rest. A failure before the
  * first chunk rejects here, so the hook that awaits this answers it as an unexpected error. Once
  * the first chunk is sent the answer's status is gone: a later failure goes to onFail, and the
- * stream breaks off with a fixed text, since the server or Elysia would hand the body's own error,
- * with its whole text, to the connection or to console.warn. The body is read once for each chunk
- * the reader asks for, never ahead of it.
+ * stream breaks off with a fixed text. On the server that breaks the connection, and the client
+ * never sees the text; Elysia's own stream handler would give the body's error, whole, to
+ * console.warn. A client that leaves before the first chunk, which `leave` tells, cancels the
+ * body and gets an empty stream: no failure. After the first chunk the server cancels the stream
+ * it was handed. The body is read once for each chunk the reader asks for, never ahead of it.
  */
 export async function guardedBody<Chunk>(
   body: ReadableStream<Chunk>,
   onFail: (error: unknown) => void,
+  leave: AbortSignal,
 ): Promise<ReadableStream<Chunk>> {
   // A body that is locked or read already throws here, which rejects like a failed first read.
   const reader = body.getReader();
-  let first: ReadableStreamReadResult<Chunk>;
-  try {
-    first = await reader.read();
-  } catch (error) {
-    await cancelFailed(reader, error);
-    throw error;
-  }
+  const cancelBody: CancelBody = async (reason) => {
+    try {
+      await reader.cancel(reason);
+    } catch (error) {
+      onFail(error);
+    }
+  };
+  const first = await firstRead(reader, leave, cancelBody);
   if (first.done) {
     return new ReadableStream<Chunk>({
       start: (controller) => {
@@ -34,7 +40,55 @@ export async function guardedBody<Chunk>(
       },
     });
   }
-  const firstChunk = first.value;
+  return restOf(reader, first.value, onFail, cancelBody);
+}
+
+/**
+ * The body's first read. A client that leaves before it comes cancels the body, and the read
+ * counts as the end: whatever it gives afterwards is dropped. A read that fails while the client
+ * is there cancels the body and rejects with the body's error.
+ */
+async function firstRead<Chunk>(
+  reader: ReadableStreamDefaultReader<Chunk>,
+  leave: AbortSignal,
+  cancelBody: CancelBody,
+): Promise<ReadableStreamReadResult<Chunk>> {
+  if (leave.aborted) {
+    await cancelBody(leave.reason);
+    return { done: true, value: undefined };
+  }
+  // Set by the listener when the client leaves while the read is pending.
+  const departure: { cancel?: Promise<void> } = {};
+  const onLeave = (): void => {
+    departure.cancel = cancelBody(leave.reason);
+  };
+  leave.addEventListener('abort', onLeave, { once: true });
+  let outcome: { read: ReadableStreamReadResult<Chunk> } | { error: unknown };
+  try {
+    outcome = { read: await reader.read() };
+  } catch (error) {
+    outcome = { error };
+  } finally {
+    leave.removeEventListener('abort', onLeave);
+  }
+  if (departure.cancel !== undefined) {
+    await departure.cancel;
+    return { done: true, value: undefined };
+  }
+  if ('error' in outcome) {
+    await cancelFailed(reader, outcome.error);
+    throw outcome.error;
+  }
+  return outcome.read;
+}
+
+/** The first chunk, then the body's later chunks, one read for each pull. */
+function restOf<Chunk>(
+  reader: ReadableStreamDefaultReader<Chunk>,
+  firstChunk: Chunk,
+  onFail: (error: unknown) => void,
+  cancelBody: CancelBody,
+): ReadableStream<Chunk> {
   let isCancelled = false;
   return new ReadableStream<Chunk>(
     {
@@ -65,11 +119,7 @@ export async function guardedBody<Chunk>(
       },
       cancel: async (reason) => {
         isCancelled = true;
-        try {
-          await reader.cancel(reason);
-        } catch (error) {
-          onFail(error);
-        }
+        await cancelBody(reason);
       },
     },
     // No chunk is read ahead of the reader: a pull comes only for a read it asked for.

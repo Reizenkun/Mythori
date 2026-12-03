@@ -1,7 +1,13 @@
+import { getEventListeners } from 'node:events';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { BODY_FAILED_TEXT, guardedBody } from '../../tools/guarded-body.ts';
 import { MARKER } from '../route-tools.ts';
+
+/** The signal of a client that never leaves. */
+const STAYS = new AbortController().signal;
+
+const LEFT = 'the client left';
 
 interface Seen {
   /** How many times the body was read from its source. */
@@ -58,7 +64,7 @@ describe('guardedBody', () => {
     const chunks = [{ n: 1 }, new Uint8Array([2]), 'three'];
     const onFail = vi.fn();
     const { body } = bodyOf(chunks);
-    const read = await readAll(await guardedBody(body, onFail));
+    const read = await readAll(await guardedBody(body, onFail, STAYS));
     expect(read).toHaveLength(3);
     read.forEach((chunk, index) => {
       expect(chunk).toBe(chunks[index]);
@@ -69,7 +75,7 @@ describe('guardedBody', () => {
   test('an empty body gives an empty stream', async () => {
     const onFail = vi.fn();
     const { body } = bodyOf([]);
-    expect(await readAll(await guardedBody(body, onFail))).toEqual([]);
+    expect(await readAll(await guardedBody(body, onFail, STAYS))).toEqual([]);
     expect(onFail).not.toHaveBeenCalled();
   });
 
@@ -78,16 +84,18 @@ describe('guardedBody', () => {
     const onFail = vi.fn();
     const error = new Error(MARKER);
     const { body } = bodyOf([], error);
-    await expect(guardedBody(body, onFail)).rejects.toBe(error);
+    const client = new AbortController();
+    await expect(guardedBody(body, onFail, client.signal)).rejects.toBe(error);
     expect(cancel).toHaveBeenCalledWith(error);
     expect(onFail).not.toHaveBeenCalled();
+    expect(getEventListeners(client.signal, 'abort')).toHaveLength(0);
   });
 
   test("a later read that fails goes to onFail once, and the reader gets the fixed text, not the body's", async () => {
     const onFail = vi.fn();
     const error = new Error(MARKER);
     const { body } = bodyOf(['first'], error);
-    const reader = (await guardedBody(body, onFail)).getReader();
+    const reader = (await guardedBody(body, onFail, STAYS)).getReader();
     expect(await reader.read()).toEqual({ done: false, value: 'first' });
     const failure: unknown = await reader.read().catch((thrown: unknown) => thrown);
     expect(failure).toBeInstanceOf(Error);
@@ -99,7 +107,7 @@ describe('guardedBody', () => {
   test('a reader that cancels mid-stream cancels the body with its reason, and nothing goes to onFail', async () => {
     const onFail = vi.fn();
     const { body, seen } = bodyOf(['first', 'second', 'third']);
-    const reader = (await guardedBody(body, onFail)).getReader();
+    const reader = (await guardedBody(body, onFail, STAYS)).getReader();
     await reader.read();
     await reader.cancel('the client left');
     expect(seen.cancelReasons).toEqual(['the client left']);
@@ -123,7 +131,7 @@ describe('guardedBody', () => {
       },
       { highWaterMark: 0 },
     );
-    const reader = (await guardedBody(body, onFail)).getReader();
+    const reader = (await guardedBody(body, onFail, STAYS)).getReader();
     await reader.read();
     const pending = reader.read();
     await nextTurn();
@@ -147,7 +155,7 @@ describe('guardedBody', () => {
       },
       { highWaterMark: 0 },
     );
-    const reader = (await guardedBody(body, onFail)).getReader();
+    const reader = (await guardedBody(body, onFail, STAYS)).getReader();
     await reader.read();
     await reader.cancel('the client left');
     expect(onFail.mock.calls).toEqual([[cancelError]]);
@@ -156,12 +164,12 @@ describe('guardedBody', () => {
   test('a locked body rejects', async () => {
     const { body } = bodyOf(['first']);
     body.getReader();
-    await expect(guardedBody(body, vi.fn())).rejects.toBeInstanceOf(TypeError);
+    await expect(guardedBody(body, vi.fn(), STAYS)).rejects.toBeInstanceOf(TypeError);
   });
 
   test('the body is read once for each chunk the reader asks for, never ahead of it', async () => {
     const { body, seen } = bodyOf(['a', 'b', 'c']);
-    const reader = (await guardedBody(body, vi.fn())).getReader();
+    const reader = (await guardedBody(body, vi.fn(), STAYS)).getReader();
     expect(seen.reads).toBe(1);
     expect(await reader.read()).toEqual({ done: false, value: 'a' });
     await nextTurn();
@@ -169,5 +177,85 @@ describe('guardedBody', () => {
     expect(await reader.read()).toEqual({ done: false, value: 'b' });
     await nextTurn();
     expect(seen.reads).toBe(2);
+  });
+});
+
+/** A body whose first read never comes back; its cancel is the one given. */
+function stalledBody(cancel: (reason: unknown) => void): ReadableStream<unknown> {
+  return new ReadableStream<unknown>(
+    { pull: () => new Promise<void>(() => undefined), cancel },
+    { highWaterMark: 0 },
+  );
+}
+
+describe('guardedBody: a client that leaves before the first chunk', () => {
+  test('one that has left already gets an empty stream; the body is cancelled, never read', async () => {
+    const onFail = vi.fn();
+    const client = new AbortController();
+    client.abort(LEFT);
+    const { body, seen } = bodyOf(['first']);
+    expect(await readAll(await guardedBody(body, onFail, client.signal))).toEqual([]);
+    expect(seen.cancelReasons).toEqual([LEFT]);
+    expect(seen.reads).toBe(0);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('one that leaves during the first read gets an empty stream, and the body is cancelled', async () => {
+    const onFail = vi.fn();
+    const client = new AbortController();
+    const reasons: unknown[] = [];
+    const body = stalledBody((reason) => {
+      reasons.push(reason);
+    });
+    const guarded = guardedBody(body, onFail, client.signal);
+    await nextTurn();
+    client.abort(LEFT);
+    expect(await readAll(await guarded)).toEqual([]);
+    expect(reasons).toEqual([LEFT]);
+    expect(onFail).not.toHaveBeenCalled();
+    expect(getEventListeners(client.signal, 'abort')).toHaveLength(0);
+  });
+
+  test('one that leaves during a first read that then rejects gets an empty stream, and nothing fails', async () => {
+    const onFail = vi.fn();
+    const client = new AbortController();
+    const { promise: read, reject: failRead } = Promise.withResolvers<never>();
+    // A standard stream ends a pending read once it is cancelled; a body of another kind may
+    // reject it instead, as this reader does.
+    const reader = { read: () => read, cancel: async () => undefined };
+    const body = { getReader: () => reader } as unknown as ReadableStream<unknown>;
+    const guarded = guardedBody(body, onFail, client.signal);
+    await nextTurn();
+    client.abort(LEFT);
+    failRead(new Error(MARKER));
+    expect(await readAll(await guarded)).toEqual([]);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('one that leaves while the body cannot be cancelled sends that error to onFail once', async () => {
+    const onFail = vi.fn();
+    const client = new AbortController();
+    const cancelError = new Error('the source would not stop');
+    const body = stalledBody(() => {
+      throw cancelError;
+    });
+    const guarded = guardedBody(body, onFail, client.signal);
+    await nextTurn();
+    client.abort(LEFT);
+    expect(await readAll(await guarded)).toEqual([]);
+    expect(onFail.mock.calls).toEqual([[cancelError]]);
+  });
+
+  test('one that leaves after the first chunk was handed over is no longer heard by the guard', async () => {
+    const onFail = vi.fn();
+    const client = new AbortController();
+    const { body, seen } = bodyOf(['first', 'second']);
+    const guarded = await guardedBody(body, onFail, client.signal);
+    expect(getEventListeners(client.signal, 'abort')).toHaveLength(0);
+    client.abort(LEFT);
+    await nextTurn();
+    expect(seen.cancelReasons).toEqual([]);
+    expect(await readAll(guarded)).toEqual(['first', 'second']);
+    expect(onFail).not.toHaveBeenCalled();
   });
 });

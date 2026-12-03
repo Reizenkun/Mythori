@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import { Elysia } from 'elysia';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -151,4 +152,48 @@ describe('unexpectedErrorAnswer: bodies', () => {
     expectUnexpectedAnswer(await send(bodyRoutes(write), '/read-already'));
     expect(records).toHaveLength(1);
   });
+});
+
+// A body the guard waits on for good would hold a test until vitest's own limit, with no word.
+const CANCEL_LIMIT_MS = 5_000;
+
+function cancelledWithin(cancelled: Promise<unknown>): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`the body was not cancelled within ${CANCEL_LIMIT_MS} ms`));
+    }, CANCEL_LIMIT_MS);
+    cancelled.then((reason) => {
+      clearTimeout(timer);
+      resolve(reason);
+    });
+  });
+}
+
+describe('unexpectedErrorAnswer: a client that leaves', { timeout: 3 * CANCEL_LIMIT_MS }, () => {
+  test.each([
+    ['a Response', (body: ReadableStream<Uint8Array>) => new Response(body)],
+    ['a returned ReadableStream', (body: ReadableStream<Uint8Array>) => body],
+  ])(
+    '%s whose first chunk never comes is cancelled when the request is aborted, with no record',
+    async (_name, answerWith) => {
+      const { records, write } = journal();
+      const { promise: cancelled, resolve: cancel } = Promise.withResolvers<unknown>();
+      const stalled = new ReadableStream<Uint8Array>({
+        pull: () => new Promise<void>(() => undefined),
+        cancel,
+      });
+      const app = new Elysia()
+        .use(unexpectedErrorAnswer(write))
+        .get('/stalled', () => answerWith(stalled));
+      const client = new AbortController();
+      const answered = app.handle(
+        new Request('http://localhost/stalled', { signal: client.signal }),
+      );
+      await nextTurn();
+      client.abort();
+      await cancelledWithin(cancelled);
+      await answered;
+      expect(records).toEqual([]);
+    },
+  );
 });

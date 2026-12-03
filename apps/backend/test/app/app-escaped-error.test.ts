@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { sse, status } from 'elysia';
@@ -72,6 +73,46 @@ function bodyOf(chunks: string[], fails: boolean): ReadableStream<Uint8Array> {
         controller.close();
       }
     },
+  });
+}
+
+// The wait of a handler that answers after the client has left, and when that client leaves.
+const SLOW_ANSWER_MS = 400;
+const EARLY_LEAVE_MS = 100;
+// When a client leaves a body whose first chunk never comes.
+const STALLED_LEAVE_MS = 300;
+// A body nobody cancels would hold a test until vitest's own limit, with no word on why.
+const CANCEL_LIMIT_MS = 5_000;
+
+// The cancel of each stalled body, by the path that answers with it.
+const cancels = new Map<string, (reason: unknown) => void>();
+
+/** Resolves when the body the path answers with next is cancelled. */
+function cancelOf(path: string): Promise<unknown> {
+  const { promise, resolve } = Promise.withResolvers<unknown>();
+  cancels.set(path, resolve);
+  return promise;
+}
+
+/** A body whose first chunk never comes; its cancel is told to the test through cancelOf. */
+function stalledBody(path: string): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    pull: () => new Promise<void>(() => undefined),
+    cancel: (reason) => {
+      cancels.get(path)?.(reason);
+    },
+  });
+}
+
+function cancelledWithin(cancelled: Promise<unknown>): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`the body was not cancelled within ${CANCEL_LIMIT_MS} ms`));
+    }, CANCEL_LIMIT_MS);
+    cancelled.then((reason) => {
+      clearTimeout(timer);
+      resolve(reason);
+    });
   });
 }
 
@@ -174,7 +215,17 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       .get('/api/response-fails-first', () => new Response(bodyOf([], true)))
       .get('/api/stream-fails-first', () => bodyOf([], true))
       .get('/api/response-fails-later', () => new Response(bodyOf(['first;'], true)))
-      .get('/api/response-whole', () => new Response(bodyOf(['one;', 'two;'], false)));
+      .get('/api/response-whole', () => new Response(bodyOf(['one;', 'two;'], false)))
+      .get('/api/response-stalled', () => new Response(stalledBody('/api/response-stalled')))
+      .get('/api/stream-stalled', () => stalledBody('/api/stream-stalled'))
+      .get('/api/response-stalled-late', async () => {
+        await delay(SLOW_ANSWER_MS);
+        return new Response(stalledBody('/api/response-stalled-late'));
+      })
+      .get('/api/stream-stalled-late', async () => {
+        await delay(SLOW_ANSWER_MS);
+        return stalledBody('/api/stream-stalled-late');
+      });
     server = await listenLoopback(app, escapedErrorAnswer(local, write));
     local.port = server.port;
     base = `http://${LOOPBACK_HOST}:${server.port}`;
@@ -311,6 +362,35 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     expect(records[0]).toContain('GET /api/response-fails-later\n');
     expect(records[0]).toContain(MARKER);
   });
+
+  test.each([
+    ['a Response whose first chunk never comes', '/api/response-stalled', STALLED_LEAVE_MS],
+    [
+      'a returned ReadableStream whose first chunk never comes',
+      '/api/stream-stalled',
+      STALLED_LEAVE_MS,
+    ],
+    ['a Response that comes after the client left', '/api/response-stalled-late', EARLY_LEAVE_MS],
+    [
+      'a returned ReadableStream that comes after the client left',
+      '/api/stream-stalled-late',
+      EARLY_LEAVE_MS,
+    ],
+  ])(
+    '%s is cancelled when the client leaves, with no record, and the server goes on',
+    async (_name, path, leaveAfterMs) => {
+      const cancelled = cancelOf(path);
+      const leaving = fetch(`${base}${path}`, {
+        headers: WINDOW_HEADERS,
+        signal: AbortSignal.timeout(leaveAfterMs),
+      });
+      await expect(leaving).rejects.toThrow();
+      await cancelledWithin(cancelled);
+      expect(records).toEqual([]);
+      const health = await ask('/api/health', { headers: WINDOW_HEADERS });
+      expect(health.status).toBe(200);
+    },
+  );
 
   test('a healthy Response arrives whole, with no record', async () => {
     const answer = await ask('/api/response-whole', { headers: WINDOW_HEADERS });

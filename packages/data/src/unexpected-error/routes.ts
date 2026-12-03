@@ -20,6 +20,13 @@ import type {
  */
 export function unexpectedErrorAnswer(write: JournalWrite) {
   return new Elysia({ name: 'unexpected-error' })
+    .onRequest(({ request }) => {
+      // The server arms a request's signal on its first read, and a signal first read after the
+      // client has gone never aborts. Read here as the request comes, it tells the body guard
+      // below when a client leaves before the first chunk. Nothing is returned: a value would
+      // become the answer.
+      void request.signal;
+    })
     .onError({ as: 'global' }, ({ error, request, path, set }) => {
       if (!isUnexpected(error)) {
         return;
@@ -46,14 +53,15 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       if (isGenerator(responseValue)) {
         return guardedStream(responseValue, onFail);
       }
-      // A body's failure before its first chunk would reset the connection with no record, and a
-      // later one would reach console.warn, or the connection, with the body's whole error.
+      // A body's failure before its first chunk would reset the connection with no record. A later
+      // one breaks the connection on the server, and the client never sees its text; Elysia's own
+      // stream handler gives the body's whole error to console.warn.
       if (responseValue instanceof ReadableStream) {
-        return guardedBody(responseValue, onFail);
+        return guardedBody(responseValue, onFail, request.signal);
       }
       if (responseValue instanceof Response && responseValue.body !== null) {
         const { status, statusText, headers } = responseValue;
-        const body = await guardedBody(responseValue.body, onFail);
+        const body = await guardedBody(responseValue.body, onFail, request.signal);
         return new Response(body, { status, statusText, headers });
       }
     });
