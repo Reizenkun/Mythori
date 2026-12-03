@@ -79,16 +79,26 @@ function bodyOf(chunks: string[], ending: Ending): ReadableStream<Uint8Array> {
   });
 }
 
-// The wait of a handler that answers after the client has left, and when that client leaves.
+// How long a slow handler goes on after it has started: its client leaves meanwhile.
 const SLOW_ANSWER_MS = 400;
-const EARLY_LEAVE_MS = 100;
-// When a client leaves a body whose first chunk never comes.
-const STALLED_LEAVE_MS = 300;
-// A body nobody cancels would hold a test until vitest's own limit, with no word on why.
-const CANCEL_LIMIT_MS = 5_000;
+// A handler that never starts, or a body nobody cancels, would hold a test until vitest's own
+// limit, with no word on why.
+const WAIT_LIMIT_MS = 5_000;
 
-// The cancel of each stalled body, by the path that answers with it.
+// The start of each handler a client leaves, and the cancel of each stalled body, by path.
+const starts = new Map<string, () => void>();
 const cancels = new Map<string, (reason: unknown) => void>();
+
+/** Resolves when the handler of the path starts next. */
+function startOf(path: string): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  starts.set(path, resolve);
+  return promise;
+}
+
+function started(path: string): void {
+  starts.get(path)?.();
+}
 
 /** Resolves when the body the path answers with next is cancelled. */
 function cancelOf(path: string): Promise<unknown> {
@@ -107,14 +117,15 @@ function stalledBody(path: string): ReadableStream<Uint8Array> {
   });
 }
 
-function cancelledWithin(cancelled: Promise<unknown>): Promise<unknown> {
+/** Waits for the promise, or rejects with what did not happen once the limit has passed. */
+function within<Value>(promise: Promise<Value>, whatDidNotHappen: string): Promise<Value> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`the body was not cancelled within ${CANCEL_LIMIT_MS} ms`));
-    }, CANCEL_LIMIT_MS);
-    cancelled.then((reason) => {
+      reject(new Error(`${whatDidNotHappen} within ${WAIT_LIMIT_MS} ms`));
+    }, WAIT_LIMIT_MS);
+    promise.then((value) => {
       clearTimeout(timer);
-      resolve(reason);
+      resolve(value);
     });
   });
 }
@@ -222,13 +233,21 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       .get('/api/response-null-later', () => new Response(bodyOf(['first;'], 'fails with null')))
       .get('/api/response-null-first', () => new Response(bodyOf([], 'fails with null')))
       .get('/api/response-whole', () => new Response(bodyOf(['one;', 'two;'], 'ends')))
-      .get('/api/response-stalled', () => new Response(stalledBody('/api/response-stalled')))
-      .get('/api/stream-stalled', () => stalledBody('/api/stream-stalled'))
+      .get('/api/response-stalled', () => {
+        started('/api/response-stalled');
+        return new Response(stalledBody('/api/response-stalled'));
+      })
+      .get('/api/stream-stalled', () => {
+        started('/api/stream-stalled');
+        return stalledBody('/api/stream-stalled');
+      })
       .get('/api/response-stalled-late', async () => {
+        started('/api/response-stalled-late');
         await delay(SLOW_ANSWER_MS);
         return new Response(stalledBody('/api/response-stalled-late'));
       })
       .get('/api/stream-stalled-late', async () => {
+        started('/api/stream-stalled-late');
         await delay(SLOW_ANSWER_MS);
         return stalledBody('/api/stream-stalled-late');
       })
@@ -387,29 +406,23 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     expect(records[0]).toContain(MARKER);
   });
 
+  // The client leaves once the handler has started: a slow handler is still running then.
   test.each([
-    ['a Response whose first chunk never comes', '/api/response-stalled', STALLED_LEAVE_MS],
-    [
-      'a returned ReadableStream whose first chunk never comes',
-      '/api/stream-stalled',
-      STALLED_LEAVE_MS,
-    ],
-    ['a Response that comes after the client left', '/api/response-stalled-late', EARLY_LEAVE_MS],
-    [
-      'a returned ReadableStream that comes after the client left',
-      '/api/stream-stalled-late',
-      EARLY_LEAVE_MS,
-    ],
+    ['a Response whose first chunk never comes', '/api/response-stalled'],
+    ['a returned ReadableStream whose first chunk never comes', '/api/stream-stalled'],
+    ['a Response that comes after the client left', '/api/response-stalled-late'],
+    ['a returned ReadableStream that comes after the client left', '/api/stream-stalled-late'],
   ])(
     '%s is cancelled when the client leaves, with no record, and the server goes on',
-    async (_name, path, leaveAfterMs) => {
+    async (_name, path) => {
+      const handlerStarted = startOf(path);
       const cancelled = cancelOf(path);
-      const leaving = fetch(`${base}${path}`, {
-        headers: WINDOW_HEADERS,
-        signal: AbortSignal.timeout(leaveAfterMs),
-      });
+      const client = new AbortController();
+      const leaving = fetch(`${base}${path}`, { headers: WINDOW_HEADERS, signal: client.signal });
+      await within(handlerStarted, 'the handler did not start');
+      client.abort();
       await expect(leaving).rejects.toThrow();
-      await cancelledWithin(cancelled);
+      await within(cancelled, 'the body was not cancelled');
       expect(records).toEqual([]);
       const health = await ask('/api/health', { headers: WINDOW_HEADERS });
       expect(health.status).toBe(200);
