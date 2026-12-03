@@ -225,6 +225,12 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       .get('/api/stream-stalled-late', async () => {
         await delay(SLOW_ANSWER_MS);
         return stalledBody('/api/stream-stalled-late');
+      })
+      // Its text holds no async, no await and no call right after return or the arrow: Elysia
+      // does not await it, and hands the hook the Promise itself.
+      .get('/api/promise-response-fails-first', () => {
+        const pending = Promise.resolve(new Response(bodyOf([], true)));
+        return pending;
       });
     server = await listenLoopback(app, escapedErrorAnswer(local, write));
     local.port = server.port;
@@ -290,6 +296,12 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     [
       'a returned ReadableStream that fails before its first chunk',
       '/api/stream-fails-first',
+      1,
+      MARKER,
+    ],
+    [
+      'a Promise of a Response whose body fails before its first chunk',
+      '/api/promise-response-fails-first',
       1,
       MARKER,
     ],

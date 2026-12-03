@@ -197,3 +197,75 @@ describe('unexpectedErrorAnswer: a client that leaves', { timeout: 3 * CANCEL_LI
     },
   );
 });
+
+function pendingOf<Value>(value: Value): Promise<Value> {
+  return Promise.resolve(value);
+}
+
+function rejectedWith(text: string): Promise<never> {
+  return Promise.reject(new Error(text));
+}
+
+function* failingFrames() {
+  yield failNow();
+}
+
+function failNow(): never {
+  throw new Error(MARKER);
+}
+
+// Elysia awaits a handler only when its text looks asynchronous. These hold no async, no await
+// and no call right after return or the arrow, so Elysia hands the hook the Promise itself.
+function promiseRoutes(write: JournalWrite) {
+  return new Elysia()
+    .use(unexpectedErrorAnswer(write))
+    .get('/promise-response', () => {
+      const pending = pendingOf(new Response(failingBeforeFirstChunk()));
+      return pending;
+    })
+    .get('/promise-stream', () => {
+      const pending = pendingOf(failingBeforeFirstChunk());
+      return pending;
+    })
+    .get('/promise-generator', () => {
+      const pending = pendingOf(failingFrames());
+      return pending;
+    })
+    .get('/promise-error', () => {
+      const pending = pendingOf(new Error(MARKER));
+      return pending;
+    })
+    .get('/promise-object', () => {
+      const pending = pendingOf({ saved: true });
+      return pending;
+    })
+    .get('/promise-rejects', () => {
+      const pending = rejectedWith(MARKER);
+      return pending;
+    });
+}
+
+describe('unexpectedErrorAnswer: a Promise a plain function returns', () => {
+  test.each([
+    ['a Response whose body fails before its first chunk', '/promise-response'],
+    ['a ReadableStream that fails before its first chunk', '/promise-stream'],
+    ['a generator that throws before its first chunk', '/promise-generator'],
+    ['an Error', '/promise-error'],
+    ['nothing: it rejects', '/promise-rejects'],
+  ])('of %s is answered as unexpected, with one record', async (_name, path) => {
+    const { records, write } = journal();
+    expectUnexpectedAnswer(await send(promiseRoutes(write), path));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain(MARKER);
+  });
+
+  test('of a plain object is answered with its JSON', async () => {
+    const { records, write } = journal();
+    const answer = await promiseRoutes(write).handle(
+      new Request('http://localhost/promise-object'),
+    );
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ saved: true });
+    expect(records).toEqual([]);
+  });
+});

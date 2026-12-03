@@ -42,26 +42,29 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       // Async, and reads a stream's first chunk itself: Elysia reads it outside its error handling
       // for a plain function that returns a generator and for a sync generator function, so a
       // failure before that chunk would escape onError.
+      // Elysia awaits a handler only when its text looks asynchronous: a plain function that
+      // returns a stored Promise hands this hook the Promise itself.
+      const value = responseValue instanceof Promise ? await responseValue : responseValue;
       // Elysia sends a returned Error as JSON with its message: thrown, it goes to the hook above.
-      if (responseValue instanceof Error) {
-        throw responseValue;
+      if (value instanceof Error) {
+        throw value;
       }
       const onFail = (error: unknown): void => {
         journal(write, { at: new Date(), method: request.method, path, error });
       };
       // Elysia hands a stream's failure after its first chunk to console.warn with its whole text.
-      if (isGenerator(responseValue)) {
-        return guardedStream(responseValue, onFail);
+      if (isGenerator(value)) {
+        return guardedStream(value, onFail);
       }
       // A body's failure before its first chunk would reset the connection with no record. A later
       // one breaks the connection on the server, and the client never sees its text; Elysia's own
       // stream handler gives the body's whole error to console.warn.
-      if (responseValue instanceof ReadableStream) {
-        return guardedBody(responseValue, onFail, request.signal);
+      if (value instanceof ReadableStream) {
+        return guardedBody(value, onFail, request.signal);
       }
-      if (responseValue instanceof Response && responseValue.body !== null) {
-        const { status, statusText, headers } = responseValue;
-        const body = await guardedBody(responseValue.body, onFail, request.signal);
+      if (value instanceof Response && value.body !== null) {
+        const { status, statusText, headers } = value;
+        const body = await guardedBody(value.body, onFail, request.signal);
         return new Response(body, { status, statusText, headers });
       }
     });
