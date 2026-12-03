@@ -1,5 +1,5 @@
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { type ChildProcessWithoutNullStreams, type StdioOptions, spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PORT_LINE_PREFIX } from '../src/port-line.ts';
 
 const ENTRY_PATH = fileURLToPath(new URL('../src/main.ts', import.meta.url));
@@ -13,11 +13,26 @@ interface EntryRun {
   exited: Promise<number | null>;
 }
 
+/** What a test may add to the entry's start. */
+interface EntryOptions {
+  /** A module Node loads before the entry; the test sends it messages over a channel. */
+  preload?: string;
+}
+
 const runs = new Set<EntryRun>();
 
 /** Starts the backend's entry the way the shell does: Node running the TypeScript source. */
-export function spawnEntry(): EntryRun {
-  const child = spawn(process.execPath, [ENTRY_PATH], { stdio: 'pipe', windowsHide: true });
+export function spawnEntry(options: EntryOptions = {}): EntryRun {
+  const { preload } = options;
+  const args =
+    preload === undefined ? [ENTRY_PATH] : ['--import', pathToFileURL(preload).href, ENTRY_PATH];
+  const stdio: StdioOptions = preload === undefined ? 'pipe' : ['pipe', 'pipe', 'pipe', 'ipc'];
+  // The three streams are pipes either way. Node's types know it only for a stdio of three pipes,
+  // and the channel the preload hears messages on is a fourth entry.
+  const child = spawn(process.execPath, args, {
+    stdio,
+    windowsHide: true,
+  }) as ChildProcessWithoutNullStreams;
   const exited = new Promise<number | null>((resolve) => {
     child.once('close', (code) => {
       resolve(code);
@@ -37,8 +52,11 @@ export function spawnEntry(): EntryRun {
 }
 
 /** Starts the entry, writes it the launch line and waits for the port it reports. */
-export async function startEntry(launchLine: string): Promise<{ run: EntryRun; port: number }> {
-  const run = spawnEntry();
+export async function startEntry(
+  launchLine: string,
+  options: EntryOptions = {},
+): Promise<{ run: EntryRun; port: number }> {
+  const run = spawnEntry(options);
   run.child.stdin.write(launchLine);
   const port = await readPort(run);
   return { run, port };
@@ -56,6 +74,19 @@ export async function readPort(run: EntryRun): Promise<number> {
 /** Resolves once the entry's standard error holds the text; the two streams arrive in any order. */
 export function waitForStderr(run: EntryRun, text: string): Promise<void> {
   return waitForOutput(run, 'stderr', text);
+}
+
+/** Resolves with the entry's exit code; rejects with what it said if it has not ended in time. */
+export function exitWithin(run: EntryRun, limitMs: number): Promise<number | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`the entry did not end within ${limitMs} ms; stderr:\n${run.stderr}`));
+    }, limitMs);
+    run.exited.then((code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
 }
 
 /** Ends every entry started since the last call, each through its own child handle. */

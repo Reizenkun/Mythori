@@ -1,0 +1,55 @@
+import { type ProcessFault, processFaultRecord } from '@mythori/data/unexpected-error/index.ts';
+import type { FaultWatch } from './types/process-faults.ts';
+
+/** The exit code of a fault no request's handling caught, once its record is journaled. */
+export const FAULT_EXIT_CODE = 70;
+
+/** The exit code when the journal is gone: standard error failed or did not take the record. */
+export const JOURNAL_LOST_EXIT_CODE = 74;
+
+/** How long the journal may take a fault's record before the process ends without it. */
+export const FAULT_WRITE_LIMIT_MS = 2_000;
+
+/**
+ * Ends the process after a fault no request's handling caught: its record goes to the journal,
+ * then the process exits with 70. Node's own report would print the error with every field it
+ * holds, a failed query's parameters among them. Faults after the first are not journaled: one
+ * record, one exit. A journal that fails, or that does not take the record in time, ends the
+ * process with 74, and nothing more is written to it.
+ */
+export function watchProcessFaults(watch: FaultWatch): void {
+  const { source, journal, exit } = watch;
+  let ending = false;
+  let exited = false;
+  const exitOnce = (code: number): void => {
+    if (exited) {
+      return;
+    }
+    exited = true;
+    exit(code);
+  };
+  const onFault = (kind: ProcessFault['kind'], error: unknown): void => {
+    if (ending) {
+      return;
+    }
+    ending = true;
+    // Armed before the write: a write that never calls back must not hold the process.
+    setTimeout(() => exitOnce(JOURNAL_LOST_EXIT_CODE), FAULT_WRITE_LIMIT_MS);
+    const record = processFaultRecord({ at: new Date(), kind, error });
+    try {
+      journal.write(record, (writeError) => {
+        exitOnce(writeError ? JOURNAL_LOST_EXIT_CODE : FAULT_EXIT_CODE);
+      });
+    } catch {
+      exitOnce(JOURNAL_LOST_EXIT_CODE);
+    }
+  };
+  source.on('uncaughtException', (error) => onFault('uncaught exception', error));
+  source.on('unhandledRejection', (error) => onFault('unhandled rejection', error));
+  // Without a listener a failing stream's error is itself an uncaught exception, and its record
+  // would go to the same failing stream.
+  journal.on('error', () => {
+    ending = true;
+    exitOnce(JOURNAL_LOST_EXIT_CODE);
+  });
+}

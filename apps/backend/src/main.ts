@@ -2,7 +2,17 @@ import { buildApp, escapedErrorAnswer } from './app.ts';
 import { readLaunchLine } from './launch-line.ts';
 import { LOOPBACK_HOST, listenLoopback } from './listen.ts';
 import { portLine } from './port-line.ts';
+import { watchProcessFaults } from './process-faults.ts';
 import type { LocalAddress } from './types/launch.ts';
+
+// Installed before anything else runs. Node's own report of a fault nothing caught prints every
+// field of the error, a failed query's parameters among them, and exits with 1, the code of a
+// backend that cannot start.
+watchProcessFaults({
+  source: process,
+  journal: process.stderr,
+  exit: (code) => process.exit(code),
+});
 
 // Standard output carries the port line and nothing else, because the shell reads the port from
 // it; everything said for people goes to standard error, which the shell writes to its log.
