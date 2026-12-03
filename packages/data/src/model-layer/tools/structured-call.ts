@@ -68,7 +68,7 @@ export function cachedSystem(system: string): CallSystem {
   };
 }
 
-/** Refusals over the rate a call waits out at the service's gate before it gives the 429 to its caller. */
+/** Refusals over the rate a call waits out at the gate of its service and model before it gives the 429 to its caller. */
 const RATE_REFUSALS = 8;
 
 type RequestOption = NonNullable<ReturnType<typeof optionRefused>>;
@@ -240,11 +240,11 @@ function readAnswer<S extends z.ZodType>(
 }
 
 /**
- * `gate`: the call went through its service's gate, which waits out a 429
- * for every call to that service and hears what each answer says of the
- * limit. The SDK's own retries would ask again behind the gate's back, so
- * they are off; a network failure goes back to the caller, which tries again
- * as it does for any transient error.
+ * `gate`: the call went through the gate of its service and model, which waits
+ * out a 429 for every call to that model of the service and hears what each
+ * answer says of the limit. The SDK's own retries would ask again behind the
+ * gate's back, so they are off; a network failure goes back to the caller,
+ * which tries again as it does for any transient error.
  */
 async function callOnce<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
