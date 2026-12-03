@@ -7,10 +7,12 @@ import type {
 } from '../../types/events.ts';
 import { readStream } from './read-stream.ts';
 
-/** The wait before the first retry after a live connection; each later break doubles it. */
+/** The wait after the first break; each later break doubles it. */
 export const FIRST_RETRY_MS = 500;
 /** The longest wait before a retry. */
 export const LONGEST_RETRY_MS = 10_000;
+/** How long a connection stays live before the retries start over. */
+export const STEADY_MS = 10_000;
 
 type ReadFrame = Exclude<StreamFrame, { kind: 'unreadable' }>;
 
@@ -25,9 +27,10 @@ interface Following {
  * Follows the backend's events across reconnections until stop(). A connection starts at the last
  * stored id read; its first frame makes the stream live and asks the page to read its snapshot
  * again, and a reset drops the position and asks the same with its reason. Every break is retried
- * after a wait that doubles up to the longest and starts again after the next live connection. A
- * throw of onEvent or onResync ends the connection as a handler break; a throw of onState is
- * dropped. No handler is called after stop().
+ * after a wait that doubles up to the longest, and starts over once a connection has stayed live
+ * for STEADY_MS: a connection that breaks right after its first frame does not. A throw of onEvent
+ * or onResync ends the connection as a handler break; a throw of onState is dropped. No handler is
+ * called after stop().
  */
 export function followEvents(handlers: EventsHandlers): EventsFollower {
   const controller = new AbortController();
@@ -58,13 +61,18 @@ export function followEvents(handlers: EventsHandlers): EventsFollower {
 async function follow(following: Following): Promise<void> {
   let attempt = 0;
   while (!following.signal.aborted) {
+    let steady: ReturnType<typeof setTimeout> | undefined;
     const end = await readStream({
       position: following.position,
       signal: following.signal,
       onFrame: frameTaker(following, () => {
-        attempt = 0;
+        steady = setTimeout(() => {
+          attempt = 0;
+        }, STEADY_MS);
       }),
     });
+    // The connection has ended, by a break or by the stop.
+    clearTimeout(steady);
     if (end === null || following.signal.aborted) {
       return;
     }
@@ -157,7 +165,7 @@ function untilStopped(handlers: EventsHandlers, signal: AbortSignal): EventsHand
   };
 }
 
-// The first wait after a live connection, doubled at each break after it, up to the longest.
+// The first wait after a steady connection, doubled at each break after it, up to the longest.
 function retryDelay(attempt: number): number {
   return Math.min(FIRST_RETRY_MS * 2 ** (attempt - 1), LONGEST_RETRY_MS);
 }

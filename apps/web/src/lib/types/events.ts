@@ -45,7 +45,10 @@ export interface StreamRequest {
 /** Why the page should read its snapshot again: a new connection, or the reason of a reset. */
 export type ResyncReason = 'connected' | EventsResetReason;
 
-/** The stream as the page shows it: `attempt` counts the breaks since it was last live. */
+/**
+ * The stream as the page shows it: `attempt` counts the breaks since a connection last stayed live
+ * for the follower's STEADY_MS.
+ */
 export type StreamState =
   | { status: 'connecting' }
   | { status: 'live' }

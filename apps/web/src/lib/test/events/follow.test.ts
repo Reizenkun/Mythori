@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { followEvents, LONGEST_RETRY_MS } from '../../tools/events/follow.ts';
+import { followEvents, LONGEST_RETRY_MS, STEADY_MS } from '../../tools/events/follow.ts';
 import type { EventsFollower, EventsHandlers, StreamState } from '../../types/events.ts';
 import { fakeStream, stubFetch } from '../fakes/fake-fetch.ts';
 
@@ -40,6 +40,24 @@ function sent(...chunks: string[]): FetchAnswer {
     stream.end();
     return stream.response;
   };
+}
+
+// A connection whose body the test writes as it goes.
+function written() {
+  const streams: FakeStream[] = [];
+  const answer: FetchAnswer = (call) => {
+    const stream = fakeStream(call);
+    streams.push(stream);
+    return stream.response;
+  };
+  const body = (): FakeStream => {
+    const [stream] = streams;
+    if (stream === undefined) {
+      throw new Error('The connection was not made yet.');
+    }
+    return stream;
+  };
+  return { answer, body };
 }
 
 // The backend answers each connection in turn; the last answer stands for every later one.
@@ -97,6 +115,24 @@ async function retry(): Promise<void> {
   await settle();
 }
 
+// Each wait in turn: no connection a millisecond before it ends, the next one as it ends.
+async function expectWaits(calls: FetchCalls, delays: number[]): Promise<void> {
+  for (const delay of delays) {
+    const asked = calls.length;
+    vi.advanceTimersByTime(delay - 1);
+    await settle();
+    expect(calls, `a connection before the wait of ${delay} ms ended`).toHaveLength(asked);
+
+    vi.advanceTimersByTime(1);
+    await settle();
+    expect(calls, `no connection when the wait of ${delay} ms ended`).toHaveLength(asked + 1);
+  }
+}
+
+function waits(log: string[]): string[] {
+  return log.filter((entry) => entry.startsWith('waiting'));
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
@@ -145,7 +181,7 @@ describe('the states', () => {
       'live',
       'resync connected',
       'event job.split 4',
-      'waiting ended 1',
+      'waiting ended 2',
     ]);
   });
 });
@@ -215,36 +251,77 @@ describe('the position', () => {
 });
 
 describe('the retries', () => {
-  test('the wait doubles from the first to the longest, and starts again after live', async () => {
-    const failures = Array.from({ length: 7 }, () => unreachable);
-    const calls = connections(...failures, sent(PING), unreachable);
+  test('connections that each send a ping and end double the wait up to the longest', async () => {
+    const pings = Array.from({ length: 6 }, () => sent(PING));
+    const calls = connections(...pings, stalled);
     const { log } = startFollowing();
     await settle();
-    const delays = [500, 1_000, 2_000, 4_000, 8_000, 10_000, 10_000, 500, 1_000];
 
-    for (const delay of delays) {
-      const asked = calls.length;
-      vi.advanceTimersByTime(delay - 1);
-      await settle();
-      expect(calls).toHaveLength(asked);
+    await expectWaits(calls, [500, 1_000, 2_000, 4_000, 8_000, 10_000]);
 
-      vi.advanceTimersByTime(1);
-      await settle();
-      expect(calls).toHaveLength(asked + 1);
-    }
-
-    expect(log.filter((entry) => entry.startsWith('waiting'))).toEqual([
-      'waiting unreachable 1',
-      'waiting unreachable 2',
-      'waiting unreachable 3',
-      'waiting unreachable 4',
-      'waiting unreachable 5',
-      'waiting unreachable 6',
-      'waiting unreachable 7',
+    expect(waits(log)).toEqual([
       'waiting ended 1',
-      'waiting unreachable 2',
-      'waiting unreachable 3',
+      'waiting ended 2',
+      'waiting ended 3',
+      'waiting ended 4',
+      'waiting ended 5',
+      'waiting ended 6',
     ]);
+  });
+
+  test('a handler that throws at every connection doubles the wait', async () => {
+    const calls = connections(sent(PING));
+    const { log } = startFollowing({
+      onResync: () => {
+        throw new Error('the snapshot failed');
+      },
+    });
+    await settle();
+
+    await expectWaits(calls, [500, 1_000, 2_000, 4_000]);
+
+    expect(waits(log)).toEqual([
+      'waiting handler 1',
+      'waiting handler 2',
+      'waiting handler 3',
+      'waiting handler 4',
+      'waiting handler 5',
+    ]);
+  });
+
+  test('a break a millisecond before the connection stayed live does not start the count over', async () => {
+    const live = written();
+    const calls = connections(unreachable, unreachable, unreachable, live.answer, stalled);
+    const { log } = startFollowing();
+    await settle();
+    await expectWaits(calls, [500, 1_000, 2_000]);
+    live.body().send(PING);
+    await settle();
+
+    vi.advanceTimersByTime(STEADY_MS - 1);
+    live.body().fail(new TypeError('terminated'));
+    await settle();
+
+    expect(log.at(-1)).toBe('waiting broken 4');
+    expect(vi.getTimerCount()).toBe(1);
+    await expectWaits(calls, [4_000]);
+  });
+
+  test('a break once the connection stayed live starts the count over', async () => {
+    const live = written();
+    const calls = connections(unreachable, unreachable, unreachable, live.answer, stalled);
+    const { log } = startFollowing();
+    await settle();
+    await expectWaits(calls, [500, 1_000, 2_000]);
+    live.body().send(PING);
+    await settle();
+
+    vi.advanceTimersByTime(STEADY_MS);
+    live.body().fail(new TypeError('terminated'));
+    await settle();
+
+    expect(log.at(-1)).toBe('waiting broken 1');
+    await expectWaits(calls, [500]);
   });
 });
 
