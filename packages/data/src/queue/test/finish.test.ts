@@ -332,6 +332,27 @@ test('a failed attempt that may retry is not refused for a reason that is not wr
   expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
 });
 
+test('a job asked to run again is not refused for a reason that is not written', async () => {
+  const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
+  const claimed = await claimOne(queue);
+  await queue.requeue(database.job('translate', 's', { basis: CHANGED_BASIS }));
+  clock += WORK_MS;
+  const usage: AttemptUsage = { modelId: 'm', costUsd: 0.25 };
+  const failure = { retry: false, reason: 'a\u0000b', usage };
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await jobRow(db, id)).toMatchObject({
+    status: 'queued',
+    basis: CHANGED_BASIS,
+    closedReason: null,
+    runAgain: false,
+  });
+  expect(await attemptOf(db, claimed.attemptId)).toMatchObject({
+    status: 'error',
+    endedAt: new Date(clock),
+    ...usage,
+  });
+});
+
 test('a job whose basis changed while it waited closes as superseded, its write undone', async () => {
   const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
   currentBasis = CHANGED_BASIS;

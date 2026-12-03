@@ -162,23 +162,23 @@ export function fail(
       await recordLost(transaction, claimed, end);
       return false;
     }
-    // The count of attempts goes on from here, and a failed job has no finish time. A job that
-    // waits for another attempt does not stand: it keeps no reason.
+    // A job asked to run again goes on from its start: it is not given up.
+    const isGivenUp = !options.retry && !row.runAgain;
+    // The count of attempts goes on from here, and a failed job has no finish time. A job that is
+    // not given up does not stand: it keeps no reason, and the reason is not read.
     await transaction
       .update(jobs)
       .set({
         status: options.retry ? 'queued' : 'failed',
         errorClass,
-        closedReason: options.retry ? null : givenUpReason(options.reason),
+        closedReason: isGivenUp ? givenUpReason(options.reason) : null,
         attemptId: null,
         leaseUntil: null,
         costUsd: costAdded(options.usage),
       })
       .where(eq(jobs.id, row.id));
     await endAttempt(transaction, claimed, 'error', end);
-    const isQueuedAgain = await runAgain(transaction, row);
-    // A job asked to run again goes on from its start: it is not given up.
-    const isGivenUp = !options.retry && !isQueuedAgain;
+    await runAgain(transaction, row);
     if (isGivenUp) {
       await options.onGiveUp?.(transaction);
     }
