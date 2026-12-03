@@ -24,6 +24,12 @@
     if (failure.kind === 'no_backend') {
       return `${failure.kind} ${failure.failure.code}`;
     }
+    if (failure.kind === 'unreadable') {
+      return `${failure.kind} ${failure.httpStatus}`;
+    }
+    if (failure.kind === 'invalid_call') {
+      return `${failure.kind} ${failure.part}`;
+    }
     return failure.kind;
   }
 </script>
