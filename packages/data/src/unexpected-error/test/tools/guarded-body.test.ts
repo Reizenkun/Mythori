@@ -1,7 +1,7 @@
 import { getEventListeners } from 'node:events';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { BODY_FAILED_TEXT, guardedBody } from '../../tools/guarded-body.ts';
+import { BODY_FAILED_TEXT, BODY_READ_BEFORE_TEXT, guardedBody } from '../../tools/guarded-body.ts';
 import { MARKER } from '../route-tools.ts';
 
 /** The signal of a client that never leaves. */
@@ -161,7 +161,7 @@ describe('guardedBody', () => {
     expect(onFail.mock.calls).toEqual([[cancelError]]);
   });
 
-  test('a locked body rejects', async () => {
+  test('a stream that is locked and was not read rejects with its own TypeError', async () => {
     const { body } = bodyOf(['first']);
     body.getReader();
     await expect(guardedBody(body, vi.fn(), STAYS)).rejects.toBeInstanceOf(TypeError);
@@ -177,6 +177,67 @@ describe('guardedBody', () => {
     expect(await reader.read()).toEqual({ done: false, value: 'b' });
     await nextTurn();
     expect(seen.reads).toBe(2);
+  });
+});
+
+describe('guardedBody: a body read before it came', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('one with a chunk read and its reader let go rejects with the fixed text; the body is cancelled and not read again', async () => {
+    const onFail = vi.fn();
+    const { body, seen } = bodyOf(['first', 'second']);
+    const reader = body.getReader();
+    await reader.read();
+    reader.releaseLock();
+    await expect(guardedBody(body, onFail, STAYS)).rejects.toThrow(BODY_READ_BEFORE_TEXT);
+    expect(seen.cancelReasons).toHaveLength(1);
+    expect(seen.reads).toBe(1);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('one read to its end and let go rejects with the fixed text', async () => {
+    const onFail = vi.fn();
+    const { body } = bodyOf(['first']);
+    const reader = body.getReader();
+    expect(await reader.read()).toEqual({ done: false, value: 'first' });
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    reader.releaseLock();
+    await expect(guardedBody(body, onFail, STAYS)).rejects.toThrow(BODY_READ_BEFORE_TEXT);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('one cancelled before rejects with the fixed text', async () => {
+    const onFail = vi.fn();
+    const { body } = bodyOf(['first']);
+    await body.cancel('cancelled before');
+    await expect(guardedBody(body, onFail, STAYS)).rejects.toThrow(BODY_READ_BEFORE_TEXT);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('one with a chunk read and its reader still held rejects with the fixed text; no cancel is tried', async () => {
+    const readerCancel = vi.spyOn(ReadableStreamDefaultReader.prototype, 'cancel');
+    const streamCancel = vi.spyOn(ReadableStream.prototype, 'cancel');
+    const onFail = vi.fn();
+    const { body, seen } = bodyOf(['first', 'second']);
+    await body.getReader().read();
+    await expect(guardedBody(body, onFail, STAYS)).rejects.toThrow(BODY_READ_BEFORE_TEXT);
+    expect(readerCancel).not.toHaveBeenCalled();
+    expect(streamCancel).not.toHaveBeenCalled();
+    expect(seen.cancelReasons).toEqual([]);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('the body of Response.json, never read, is guarded as before', async () => {
+    const onFail = vi.fn();
+    const body = Response.json({ saved: true }).body;
+    if (body === null) {
+      throw new Error('Response.json gave no body');
+    }
+    const guarded = await guardedBody(body, onFail, STAYS);
+    expect(await new Response(guarded).json()).toEqual({ saved: true });
+    expect(onFail).not.toHaveBeenCalled();
   });
 });
 

@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import type { ReadableStreamReadResult } from 'node:stream/web';
 import { sse } from 'elysia';
 
@@ -6,6 +7,12 @@ import { sse } from 'elysia';
  * stream.
  */
 export const BODY_FAILED_TEXT = "the answer's body failed; the journal holds why";
+
+/**
+ * What the guard rejects with for a body some code read, or cancelled, before the route returned
+ * it.
+ */
+export const BODY_READ_BEFORE_TEXT = "the answer's body was read before it was returned";
 
 type CancelBody = (reason: unknown) => Promise<void>;
 
@@ -19,14 +26,22 @@ type CancelBody = (reason: unknown) => Promise<void>;
  * body and gets an empty stream: no failure. After the first chunk the server cancels the stream
  * it was handed. The body is read once for each chunk the reader asks for, never ahead of it. A
  * body with Elysia's mark of server-sent events, sse(), hands over a stream with the same mark,
- * the empty one too.
+ * the empty one too. A body some code read from, or cancelled, before it came here is refused
+ * with a fixed text and never read: the rest of it is no whole answer. Such a body is cancelled
+ * first, unless a reader still holds it.
  */
 export async function guardedBody<Chunk>(
   body: ReadableStream<Chunk>,
   onFail: (error: unknown) => void,
   leave: AbortSignal,
 ): Promise<ReadableStream<Chunk>> {
-  // A body that is locked or read already throws here, which rejects like a failed first read.
+  // A body read before is refused: a locked one at once, since its reader is not the guard's to
+  // cancel, another once it is cancelled. A body locked and not read throws at getReader, which
+  // rejects like a failed first read. Any other body is read.
+  const isReadBefore = wasReadBefore(body);
+  if (isReadBefore && body.locked) {
+    throw new Error(BODY_READ_BEFORE_TEXT);
+  }
   const reader = body.getReader();
   const cancelBody: CancelBody = async (reason) => {
     try {
@@ -35,6 +50,11 @@ export async function guardedBody<Chunk>(
       onFail(error);
     }
   };
+  if (isReadBefore) {
+    const refusal = new Error(BODY_READ_BEFORE_TEXT);
+    await cancelBody(refusal);
+    throw refusal;
+  }
   const first = await firstRead(reader, leave, cancelBody);
   if (first.done) {
     const empty = new ReadableStream<Chunk>({
@@ -45,6 +65,16 @@ export async function guardedBody<Chunk>(
     return markedLike(body, empty);
   }
   return markedLike(body, restOf(reader, first.value, onFail, cancelBody));
+}
+
+/** True for a body some code read from, or cancelled, before it came here. */
+function wasReadBefore(body: ReadableStream<unknown>): boolean {
+  // At run time the function takes a web stream too, as Node documents it; the installed Node
+  // types name only Node's own streams.
+  const isDisturbed = Readable.isDisturbed as (
+    stream: Readable | ReadableStream<unknown>,
+  ) => boolean;
+  return isDisturbed(body);
 }
 
 /**

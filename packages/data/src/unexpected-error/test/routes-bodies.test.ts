@@ -3,8 +3,9 @@ import { inspect } from 'node:util';
 import { Elysia, sse } from 'elysia';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { unexpectedErrorAnswer } from '../routes.ts';
+import { BODY_READ_BEFORE_TEXT } from '../tools/guarded-body.ts';
 import type { JournalWrite } from '../types/unexpected-error.ts';
-import { expectUnexpectedAnswer, journal, MARKER, send } from './route-tools.ts';
+import { expectUnexpectedAnswer, fail, journal, MARKER, send } from './route-tools.ts';
 
 const encoder = new TextEncoder();
 
@@ -44,6 +45,13 @@ function healthyBody(): ReadableStream<Uint8Array> {
   });
 }
 
+/** Reads the body's first chunk and lets its reader go, as a handler that skips that chunk would. */
+async function takeFirstChunk(body: ReadableStream<Uint8Array>): Promise<void> {
+  const reader = body.getReader();
+  await reader.read();
+  reader.releaseLock();
+}
+
 function eventsBody(): ReadableStream<string> {
   return new ReadableStream({
     start: (controller) => {
@@ -70,6 +78,16 @@ function bodyRoutes(write: JournalWrite) {
     .get('/read-already', async () => {
       const response = new Response('read');
       await response.text();
+      return response;
+    })
+    .get('/stream-read-before', async () => {
+      const body = healthyBody();
+      await takeFirstChunk(body);
+      return body;
+    })
+    .get('/response-read-before', async () => {
+      const response = new Response(healthyBody());
+      await takeFirstChunk(response.body ?? fail('a Response over a stream has a body'));
       return response;
     });
 }
@@ -169,7 +187,21 @@ describe('unexpectedErrorAnswer: bodies', () => {
     const { records, write } = journal();
     expectUnexpectedAnswer(await send(bodyRoutes(write), '/read-already'));
     expect(records).toHaveLength(1);
+    expect(records[0]).toContain(BODY_READ_BEFORE_TEXT);
   });
+
+  test.each([
+    ['a returned ReadableStream', '/stream-read-before'],
+    ['a Response', '/response-read-before'],
+  ])(
+    '%s whose first chunk was read before it was returned is answered as unexpected, with one record',
+    async (_name, path) => {
+      const { records, write } = journal();
+      expectUnexpectedAnswer(await send(bodyRoutes(write), path));
+      expect(records).toHaveLength(1);
+      expect(records[0]).toContain(BODY_READ_BEFORE_TEXT);
+    },
+  );
 });
 
 // A body the guard waits on for good would hold a test until vitest's own limit, with no word.
