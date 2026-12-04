@@ -5,6 +5,7 @@ import { claim, heartbeat } from './claim.ts';
 import { anyActive, counts } from './counts.ts';
 import { enqueue, requeue } from './enqueue.ts';
 import { checkpoint, complete, fail, handBack } from './finish.ts';
+import { takeLead } from './lead/lead-lock.ts';
 import { split } from './split.ts';
 
 /**
@@ -26,5 +27,6 @@ export function createQueue(db: Database, now: Clock = Date.now): Queue {
     cancel: (jobId) => cancel(store, jobId),
     counts: (filter) => counts(store, filter),
     anyActive: (filter) => anyActive(store, filter),
+    takeLead: (onLost) => takeLead(db, onLost),
   };
 }

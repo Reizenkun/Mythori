@@ -1,4 +1,5 @@
 import type { Database, jobs, Transaction } from '../../database/index.ts';
+import type { LeadLock } from './lead.ts';
 
 /** A job's row as the queue reads it. */
 export type Job = typeof jobs.$inferSelect;
@@ -180,4 +181,9 @@ export interface Queue {
   counts(filter: JobFilter): Promise<Record<JobStatus, number>>;
   /** Whether any job the filter names waits or runs. */
   anyActive(filter: JobFilter): Promise<boolean>;
+  /**
+   * Takes the lead of the queue for this program, or null when another session holds it.
+   * onLost is called once, with the reason, when the lead's session ends before release.
+   */
+  takeLead(onLost: (reason: string) => void): Promise<LeadLock | null>;
 }
