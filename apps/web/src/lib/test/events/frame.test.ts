@@ -1,5 +1,5 @@
 import { eventKinds } from '@mythori/shared/schemas/events.ts';
-import type { EventType } from '@mythori/shared/types/events.ts';
+import type { EventPayload, EventType } from '@mythori/shared/types/events.ts';
 import { createParser, type EventSourceMessage } from 'eventsource-parser';
 import { describe, expect, test } from 'vitest';
 import { toFrame } from '../../tools/events/frame.ts';
@@ -8,14 +8,32 @@ const CREATED_AT = 1796185571949;
 const JOB = { id: 7, kind: 'translate', scope: 'scene' };
 
 // A valid payload of every type the stream knows.
-const PAYLOADS: { [T in EventType]: unknown } = {
+const PAYLOADS: { [T in EventType]: EventPayload<T> } = {
   'job.started': JOB,
   'job.progress': JOB,
   'job.ended': JOB,
   'job.failed': { ...JOB, code: 'timeout', isFinal: false },
   'job.split': { id: 7, halves: [8, 9] },
   'run.state': { runId: 3, state: 'paused' },
-  'run.report': { runId: 3, report: { lines: 12 } },
+  'run.report': {
+    runId: 3,
+    report: {
+      jobs: 12,
+      done: 9,
+      failed: 2,
+      stale: 1,
+      split: 0,
+      cancelled: 0,
+      waiting: 0,
+      running: 0,
+      left: 0,
+      unlisted: 0,
+      reasons: [
+        { of: 'failed', errorClass: 'transient', reason: null, count: 2 },
+        { of: 'stale', errorClass: null, reason: 'the source line changed', count: 1 },
+      ],
+    },
+  },
   'role.hold': { field: 'middle', reason: 'the service refused the key' },
   'role.released': { field: 'middle' },
 };
