@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
-use crate::failure::{FailureCode, LaunchFailure};
+use crate::tools::failure::{FailureCode, LaunchFailure};
 
 const RUNTIME_FOLDER: &str = "runtime";
 const NODE_FILE: &str = "node.exe";

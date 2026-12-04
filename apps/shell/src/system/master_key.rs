@@ -3,9 +3,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use crate::failure::{FailureCode, LaunchFailure};
-use crate::token::lower_hex;
-use crate::tools::dpapi;
+use crate::system::dpapi;
+use crate::tools::failure::{FailureCode, LaunchFailure};
+use crate::tools::token::lower_hex;
 
 pub const MASTER_KEY_FILE: &str = "master-key";
 // 256 bits, the length of the key the backend encrypts service keys with.
@@ -148,7 +148,7 @@ mod tests {
     use std::thread;
 
     use super::*;
-    use crate::test_folder::TestFolder;
+    use crate::test::test_folder::TestFolder;
 
     const TEXT_CHARACTERS: usize = 64;
     const STARTS_AT_ONCE: usize = 8;

@@ -56,7 +56,7 @@ mod tests {
     use std::process::Command;
 
     use super::*;
-    use crate::test_folder::TestFolder;
+    use crate::test::test_folder::TestFolder;
 
     fn journal_text(logs_folder: &Path) -> String {
         fs::read_to_string(logs_folder.join(JOURNAL_FILE)).expect("the journal could not be read")

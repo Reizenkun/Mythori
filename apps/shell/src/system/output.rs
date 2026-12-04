@@ -3,7 +3,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 
-use crate::journal::write_note;
+use crate::system::journal::write_note;
 
 // The backend writes its journal to stderr and only this line to stdout. A library that prints to
 // stdout cannot pass for it: the prefix must stand at the first byte of a whole line.
@@ -143,7 +143,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::test_folder::TestFolder;
+    use crate::test::test_folder::TestFolder;
 
     const REPORT_LIMIT: Duration = Duration::from_secs(5);
     const LONG_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;

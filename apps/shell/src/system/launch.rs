@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::failure::{FailureCode, LaunchFailure};
-use crate::job::KillOnCloseJob;
-use crate::journal::Journal;
-use crate::output::{PortReport, follow_output};
-use crate::program::BackendProgram;
-use crate::token::launch_token;
-use crate::tools::master_key::MasterKey;
+use crate::system::job::KillOnCloseJob;
+use crate::system::journal::Journal;
+use crate::system::master_key::MasterKey;
+use crate::system::output::{PortReport, follow_output};
+use crate::tools::failure::{FailureCode, LaunchFailure};
+use crate::tools::program::BackendProgram;
+use crate::tools::token::launch_token;
 
 pub const LISTENS_NOTE: &str = "the backend listens on port ";
 pub const PORT_DEADLINE: Duration = Duration::from_secs(30);
@@ -199,12 +199,12 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::journal::JOURNAL_FILE;
-    use crate::program::development_program;
-    use crate::test_folder::TestFolder;
-    use crate::test_http::health_status;
-    use crate::test_wait::holds_within;
-    use crate::tools::master_key::load_or_create;
+    use crate::system::journal::JOURNAL_FILE;
+    use crate::system::master_key::load_or_create;
+    use crate::test::test_folder::TestFolder;
+    use crate::test::test_http::health_status;
+    use crate::test::test_wait::holds_within;
+    use crate::tools::program::development_program;
 
     const WINDOW_ORIGIN: &str = "http://tauri.localhost";
     const SILENCE_DEADLINE: Duration = Duration::from_millis(300);

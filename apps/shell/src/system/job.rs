@@ -89,7 +89,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::test_wait::holds_within;
+    use crate::test::test_wait::holds_within;
 
     // Starts nothing until a line comes on its input; then it starts a detached grandchild, and
     // both wait forever. Its input closing ends it, so a test that fails before its job holds it
