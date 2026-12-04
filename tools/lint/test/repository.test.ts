@@ -129,6 +129,22 @@ test('the repository check runs every check', () => {
   ]);
 });
 
+// The top of every src/ the layout names is checked, a package of parts too.
+test('the repository check reports a stray file at the top of each src/', () => {
+  const strays = [
+    'apps/backend/src/stray',
+    'apps/shell/src/stray',
+    'packages/data/src/stray',
+    'packages/machine/src/stray',
+    'packages/shared/src/stray',
+    'packages/system/src/stray',
+    'tools/lint/src/stray',
+  ];
+  const files = { ...Object.fromEntries(strays.map((path) => [path, ''])), ...MODULE_MANIFESTS };
+  const violations = checkRepository(repositoryOf(files));
+  expect(violations.map((violation) => violation.path).sort()).toEqual(strays);
+});
+
 test('the repository meets its own checks', () => {
   const violations = checkRepository(readRepository(REPOSITORY_ROOT));
   const report = violations.map((violation) => {

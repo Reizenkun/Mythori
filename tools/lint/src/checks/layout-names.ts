@@ -13,7 +13,23 @@ interface Shape {
   message: string;
 }
 
+interface PackageTop {
+  folder: string;
+  files: readonly string[];
+}
+
 const PART_ROOTS = ['packages/data/src', 'packages/machine/src', 'packages/system/src'];
+
+// The top of a src/ holds folders and the files that start a program or assemble the package.
+// Its folders are not judged here.
+const PACKAGE_TOPS: readonly PackageTop[] = [
+  { folder: 'apps/backend/src', files: ['main.ts', 'app.ts'] },
+  { folder: 'tools/lint/src', files: ['repository.ts'] },
+  { folder: 'apps/shell/src', files: ['main.rs', 'lib.rs'] },
+  { folder: 'packages/shared/src', files: [] },
+  ...PART_ROOTS.map((folder) => ({ folder, files: [] })),
+];
+
 const SHARED_FOLDER = 'apps/web/src/lib';
 const ROOT_PAGE = 'apps/web/src/routes';
 
@@ -72,6 +88,7 @@ const ROUTE_FILE_PLACE_MESSAGE =
 export function checkLayoutNames(repository: Repository): Violation[] {
   const root = treeOf(repository.paths);
   return [
+    ...checkPackageTops(root),
     ...checkParts(root),
     ...checkSharedFolder(root),
     ...checkPages(root),
@@ -143,6 +160,26 @@ function withoutExtension(name: string): string {
     return name;
   }
   return name.slice(0, -extension.length);
+}
+
+// Every file counts, a dot file too.
+function checkPackageTops(root: Folder): Violation[] {
+  const violations: Violation[] = [];
+  for (const top of PACKAGE_TOPS) {
+    const names = folderAt(root, top.folder)?.files ?? [];
+    const message = packageTopMessage(top);
+    for (const name of names) {
+      if (!top.files.includes(name)) {
+        violations.push({ path: posix.join(top.folder, name), message });
+      }
+    }
+  }
+  return violations;
+}
+
+function packageTopMessage(top: PackageTop): string {
+  const allowed = top.files.length === 0 ? 'folders' : `folders and ${top.files.join(', ')}`;
+  return `${top.folder} holds at its top only ${allowed}: any other file goes into a folder named after its role.`;
 }
 
 function checkParts(root: Folder): Violation[] {
