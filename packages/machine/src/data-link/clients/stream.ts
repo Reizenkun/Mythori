@@ -5,8 +5,8 @@ import {
 } from '@mythori/shared/contract/machine-link.ts';
 import type { MachineEvent } from '@mythori/shared/types/machine-link.ts';
 import { type EventSourceMessage, EventSourceParserStream } from 'eventsource-parser/stream';
+import { causeText, refusalText, seconds, tokenHeader, urlOf } from '../tools/request.ts';
 import type { DataAddress } from '../types/data-link.ts';
-import { causeText, refusalText, seconds, tokenHeader, urlOf } from './request.ts';
 
 export const CONNECT_DEADLINE_MS = 10_000;
 // Three missed pings: one late ping is no reason to drop the connection.

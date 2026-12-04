@@ -1,7 +1,7 @@
 import { MACHINE_CONTRACT, MACHINE_HELLO_PATH } from '@mythori/shared/contract/machine-link.ts';
 import type { HelloAnswer, MachineHello } from '@mythori/shared/types/machine-link.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { HELLO_DEADLINE_MS, sayHello } from '../../tools/hello.ts';
+import { HELLO_DEADLINE_MS, sayHello } from '../../clients/hello.ts';
 import type { DataAddress } from '../../types/data-link.ts';
 import { fakeStream, stubFetch } from '../fake-data.ts';
 

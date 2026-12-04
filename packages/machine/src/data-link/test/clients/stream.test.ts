@@ -2,7 +2,7 @@ import { getEventListeners } from 'node:events';
 import { MACHINE_EVENTS_PATH, MACHINE_PING_MS } from '@mythori/shared/contract/machine-link.ts';
 import type { MachineEvent } from '@mythori/shared/types/machine-link.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { CONNECT_DEADLINE_MS, readEvents, SILENCE_MS } from '../../tools/stream.ts';
+import { CONNECT_DEADLINE_MS, readEvents, SILENCE_MS } from '../../clients/stream.ts';
 import type { DataAddress } from '../../types/data-link.ts';
 import { fakeStream, stubFetch } from '../fake-data.ts';
 

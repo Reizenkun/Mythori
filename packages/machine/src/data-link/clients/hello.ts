@@ -1,7 +1,7 @@
 import { helloAnswer, MACHINE_HELLO_PATH } from '@mythori/shared/contract/machine-link.ts';
 import type { HelloAnswer, MachineHello } from '@mythori/shared/types/machine-link.ts';
+import { causeText, refusalText, seconds, tokenHeader, urlOf } from '../tools/request.ts';
 import type { DataAddress } from '../types/data-link.ts';
-import { causeText, refusalText, seconds, tokenHeader, urlOf } from './request.ts';
 
 export const HELLO_DEADLINE_MS = 10_000;
 
