@@ -6,7 +6,7 @@ import {
   unexpectedErrorAnswer,
   unexpectedErrorResponse,
 } from '@mythori/data/unexpected-error/index.ts';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
 import { writeJournal } from './journal.ts';
 import { judgeRequest } from './local-guard.ts';

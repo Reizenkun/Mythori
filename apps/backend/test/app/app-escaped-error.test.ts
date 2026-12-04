@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { sse, status } from 'elysia';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';

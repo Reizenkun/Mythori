@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isPlainHttpOutside, isServiceAddress } from '../src/service-address.ts';
+import { isPlainHttpOutside, isServiceAddress } from '../../src/tools/service-address.ts';
 
 // The URL reader folds a full-width letter and an ideographic full stop, as fetch does.
 const FULL_WIDTH_LOCALHOST = 'http://\uFF4Cocalhost/v1';

@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { afterEach, describe, expect, test } from 'vitest';
 import { portLine } from '../src/port-line.ts';
 import { spawnEntry, startEntry, stopEntries, waitForStderr } from './start-entry.ts';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isServiceAddress } from '../service-address.ts';
+import { isServiceAddress } from '../tools/service-address.ts';
 import type { ServiceKind } from '../types/model-services.ts';
 
 export const serviceKind = z.enum([

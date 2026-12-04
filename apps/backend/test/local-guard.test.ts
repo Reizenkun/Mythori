@@ -1,4 +1,4 @@
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { describe, expect, test } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import type { LocalAddress, RefusalCode } from '../src/types/launch.ts';

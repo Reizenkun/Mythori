@@ -1,4 +1,4 @@
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type { ConnectionAnswer } from '../../types/connection.ts';
 import type { BackendAddress, ShellAnswer } from '../../types/shell.ts';
 import { backendAddress } from '../shell/index.ts';

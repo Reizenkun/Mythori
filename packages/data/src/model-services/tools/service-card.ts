@@ -1,4 +1,4 @@
-import { isPlainHttpOutside } from '@mythori/shared/service-address.ts';
+import { isPlainHttpOutside } from '@mythori/shared/tools/service-address.ts';
 import type { ModelService, ServiceCheckFailure } from '@mythori/shared/types/model-services.ts';
 import type { ServiceRow } from '../types/model-services.ts';
 

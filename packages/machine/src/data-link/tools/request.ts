@@ -1,5 +1,5 @@
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
-import { isPlainHttpOutside, isServiceAddress } from '@mythori/shared/service-address.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
+import { isPlainHttpOutside, isServiceAddress } from '@mythori/shared/tools/service-address.ts';
 import type { DataAddress } from '../types/data-link.ts';
 
 const MS_PER_SECOND = 1000;

@@ -1,5 +1,5 @@
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { sse, t } from 'elysia';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../src/app.ts';
