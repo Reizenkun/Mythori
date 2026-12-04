@@ -59,7 +59,7 @@ function heldBy(client: PoolClient, onLost: (reason: string) => void): LeadLock 
   };
   client.on('error', onError);
   client.once('end', onEnd);
-  const release = async (): Promise<void> => {
+  const giveUp = async (): Promise<void> => {
     if (!isHeld) {
       return;
     }
@@ -71,7 +71,28 @@ function heldBy(client: PoolClient, onLost: (reason: string) => void): LeadLock 
     }
     client.release(true);
   };
+  let releasing: Promise<void> | null = null;
+  const release = (): Promise<void> => {
+    releasing ??= giveUp();
+    return releasing;
+  };
   return { isHeld: () => isHeld, release };
+}
+
+/**
+ * The lead on a connection taken for it: asks for the lock, and gives the connection back when it
+ * is not given.
+ */
+export async function leadOn(
+  client: PoolClient,
+  onLost: (reason: string) => void,
+): Promise<LeadLock | null> {
+  const isTaken = await tryLock(client);
+  if (!isTaken) {
+    client.release();
+    return null;
+  }
+  return heldBy(client, onLost);
 }
 
 /**
@@ -83,11 +104,5 @@ export async function takeLead(
   db: Database,
   onLost: (reason: string) => void,
 ): Promise<LeadLock | null> {
-  const client = await ownConnection(db);
-  const isTaken = await tryLock(client);
-  if (!isTaken) {
-    client.release();
-    return null;
-  }
-  return heldBy(client, onLost);
+  return leadOn(await ownConnection(db), onLost);
 }
