@@ -2,7 +2,7 @@ import type { Database } from '../../database/index.ts';
 import type { Clock, Queue, QueueStore } from '../types/queue.ts';
 import { cancel } from './cancel.ts';
 import { claim, heartbeat } from './claim.ts';
-import { counts } from './counts.ts';
+import { anyActive, counts } from './counts.ts';
 import { enqueue, requeue } from './enqueue.ts';
 import { checkpoint, complete, fail, handBack } from './finish.ts';
 import { split } from './split.ts';
@@ -16,7 +16,7 @@ export function createQueue(db: Database, now: Clock = Date.now): Queue {
   return {
     enqueue: (job) => enqueue(store, job),
     requeue: (job) => requeue(store, job),
-    claim: (worker, filter, leaseMs) => claim(store, worker, filter, leaseMs),
+    claim: (worker, filter, leaseMs, runId) => claim(store, { worker, runId }, filter, leaseMs),
     heartbeat: (claimed, leaseMs) => heartbeat(store, claimed, leaseMs),
     checkpoint: (claimed, where, write) => checkpoint(store, claimed, where, write),
     handBack: (claimed, usage) => handBack(store, claimed, usage),
@@ -25,5 +25,6 @@ export function createQueue(db: Database, now: Clock = Date.now): Queue {
     fail: (claimed, errorClass, options) => fail(store, claimed, errorClass, options),
     cancel: (jobId) => cancel(store, jobId),
     counts: (filter) => counts(store, filter),
+    anyActive: (filter) => anyActive(store, filter),
   };
 }

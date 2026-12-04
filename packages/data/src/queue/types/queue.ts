@@ -78,6 +78,12 @@ export interface JobFilter {
   kinds?: readonly string[];
 }
 
+/** Who takes a job: the worker of the attempt, and the run the job is taken for, when there is one. */
+export interface Taker {
+  worker: string;
+  runId?: number;
+}
+
 /**
  * A job taken by one attempt. The attempt owns the job while the job's attemptId is this one and
  * it is running.
@@ -110,9 +116,16 @@ export interface Queue {
   requeue(job: NewJob): Promise<number>;
   /**
    * Takes the next job the filter names for a new attempt of the worker: a queued one, or a
-   * running one whose lease has run out. Null when there is none.
+   * running one whose lease has run out. Null when there is none. With a run given, the job taken
+   * belongs to that run from then on; with none, it keeps the run it had. A run that is not
+   * running takes nothing: null.
    */
-  claim(worker: string, filter: JobFilter, leaseMs: number): Promise<Claimed | null>;
+  claim(
+    worker: string,
+    filter: JobFilter,
+    leaseMs: number,
+    runId?: number,
+  ): Promise<Claimed | null>;
   /** Moves the lease on; false when the attempt no longer owns the job. */
   heartbeat(claimed: Claimed, leaseMs: number): Promise<boolean>;
   /**
@@ -165,4 +178,6 @@ export interface Queue {
   cancel(jobId: number): Promise<void>;
   /** How many of the jobs the filter names stand at each status; a status with none counts 0. */
   counts(filter: JobFilter): Promise<Record<JobStatus, number>>;
+  /** Whether any job the filter names waits or runs. */
+  anyActive(filter: JobFilter): Promise<boolean>;
 }
