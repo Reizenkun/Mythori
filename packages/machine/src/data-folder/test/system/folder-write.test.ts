@@ -1,6 +1,6 @@
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { type FileHandle, mkdir, open, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeFolder, removeMade, tryWrite } from '../../system/folder-write.ts';
 import { DENIED_CAUSE, IS_ROOT, ROOT_SKIP_NOTE, whileDenied } from '../denied-folder.ts';
 import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
@@ -8,6 +8,9 @@ import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts'
 const IS_WINDOWS = process.platform === 'win32';
 
 afterEach(removeTemporaryFolders);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 async function stands(folder: string): Promise<boolean> {
   try {
@@ -15,6 +18,16 @@ async function stands(folder: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// Every file handle of Node shares one prototype: a spy on it sees the write of any handle.
+async function spyOnHandleWrite() {
+  const probe = join(await temporaryFolder(), 'probe');
+  const handle = await open(probe, 'w');
+  await handle.close();
+  await unlink(probe);
+  const prototype: FileHandle = Object.getPrototypeOf(handle);
+  return vi.spyOn(prototype, 'writeFile');
 }
 
 describe('makeFolder', () => {
@@ -57,8 +70,19 @@ describe('makeFolder', () => {
 
 describe('tryWrite', () => {
   test('makes a file in the folder and leaves nothing', async () => {
+    const write = await spyOnHandleWrite();
     const root = await temporaryFolder();
     expect(await tryWrite(root)).toEqual({ ok: true });
+    expect(await readdir(root)).toEqual([]);
+    expect(write).toHaveBeenCalledOnce();
+    expect(write.mock.calls[0]?.[0]).toEqual(expect.stringMatching(/./));
+  });
+
+  test('fails when the test makes the write of data fail, and leaves nothing', async () => {
+    const noSpace = Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    (await spyOnHandleWrite()).mockRejectedValueOnce(noSpace);
+    const root = await temporaryFolder();
+    expect(await tryWrite(root)).toEqual({ ok: false, cause: 'ENOSPC' });
     expect(await readdir(root)).toEqual([]);
   });
 

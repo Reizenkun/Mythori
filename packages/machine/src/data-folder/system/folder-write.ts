@@ -3,10 +3,13 @@ import { mkdir, open, rmdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { causeOf } from '../tools/cause.ts';
 import type { Made, WriteTry } from '../types/data-folder.ts';
+import { writeAndClose } from './write-and-close.ts';
 
 // The random part keeps the name off a file of the user's.
 const WRITE_TEST_PREFIX = '.mythori-write-test-';
 const WRITE_TEST_RANDOM_BYTES = 8;
+// Data, not only a name: a folder that takes a file's name but not its data is refused.
+const WRITE_TEST_TEXT = 'x'.repeat(4096);
 
 /** Makes a full, normalised folder and the folders above it that do not stand yet. */
 export async function makeFolder(folder: string): Promise<Made> {
@@ -28,7 +31,7 @@ function asWritten(first: string, folder: string): string {
   return first.slice(prefixLength);
 }
 
-/** Whether a file can be made in the folder: makes one, closes it and removes it. */
+/** Whether a file with data can be made in the folder: makes and writes one, then removes it. */
 export async function tryWrite(folder: string): Promise<WriteTry> {
   const name = `${WRITE_TEST_PREFIX}${randomBytes(WRITE_TEST_RANDOM_BYTES).toString('hex')}`;
   try {
@@ -39,14 +42,14 @@ export async function tryWrite(folder: string): Promise<WriteTry> {
   }
 }
 
-// The removal is set before the open, so a close that fails still takes the file away. Only a
-// file this call made is removed: 'wx' fails on one that stood.
+// The removal is set before the open, so a write or a close that fails still takes the file away.
+// Only a file this call made is removed: 'wx' fails on one that stood.
 async function makeAndRemove(file: string): Promise<void> {
   let isMade = false;
   try {
     const handle = await open(file, 'wx');
     isMade = true;
-    await handle.close();
+    await writeAndClose(handle, WRITE_TEST_TEXT);
   } finally {
     if (isMade) {
       await unlink(file);

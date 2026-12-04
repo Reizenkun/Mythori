@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { type FileHandle, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { causeOf } from '../tools/cause.ts';
 import { folderForm, SYSTEM_FLAVOR } from '../tools/folder-form.ts';
 import type { FormProblem, RecordRead } from '../types/data-folder.ts';
+import { writeAndClose } from './write-and-close.ts';
 
 /**
  * The record of the chosen data folder, in the shell's service folder and so outside the data
@@ -93,6 +94,8 @@ export async function recordChoice(serviceFolder: string, folder: string): Promi
   try {
     const handle = await open(draft, 'wx');
     isDraftLeft = true;
+    // On the disk before the move: a power cut after it must not leave an empty record in place
+    // of the old one.
     await writeAndClose(handle, `${JSON.stringify({ dataFolder: folder })}\n`);
     const readBack = await readRecordFile(draft);
     const problem = readBackProblem(readBack, folder);
@@ -119,17 +122,6 @@ function readBackProblem(read: RecordRead, folder: string): string | null {
     return `${DRAFT} reads back as another folder`;
   }
   return null;
-}
-
-async function writeAndClose(handle: FileHandle, text: string): Promise<void> {
-  try {
-    await handle.writeFile(text, 'utf8');
-    // On the disk before the move: a power cut after it must not leave an empty record in place
-    // of the old one.
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
 }
 
 async function removeDraft(draft: string): Promise<void> {
