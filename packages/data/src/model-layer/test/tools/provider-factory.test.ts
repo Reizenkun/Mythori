@@ -1,5 +1,18 @@
-import { expect, test } from 'vitest';
-import { providerOptionsFor, thinkingRoom, withoutOption } from '../../tools/provider-factory.ts';
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import {
+  createLanguageModel,
+  providerOptionsFor,
+  thinkingRoom,
+  withoutOption,
+} from '../../tools/provider-factory.ts';
+import { structuredCall } from '../../tools/structured-call.ts';
+import type { ProviderConfig } from '../../types/provider-factory.ts';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 test('providers without a flex tier get no extra options', () => {
   expect(
@@ -193,4 +206,136 @@ test.each([
   ['thinking off', { anthropic: { thinking: { type: 'disabled' } } }, 0],
 ])('%s keeps its room', (_, options, room) => {
   expect(thinkingRoom(options)).toBe(room);
+});
+
+describe('the key a call sends', () => {
+  const MODELS = {
+    openai: 'gpt-4.1',
+    anthropic: 'claude-haiku-4-5',
+    google: 'gemini-2.5-flash',
+    openrouter: 'some/model',
+    'openai-compatible': 'some/model',
+  } as const;
+  type Kind = keyof typeof MODELS;
+  /** The variable each SDK reads a key from when it is given none. */
+  const KEY_VARIABLES = {
+    openai: 'OPENAI_API_KEY',
+    anthropic: 'ANTHROPIC_API_KEY',
+    google: 'GOOGLE_GENERATIVE_AI_API_KEY',
+  } as const;
+  const SDK_KINDS = ['openai', 'anthropic', 'google'] as const;
+  // Shaped like a key, so a request that carries it shows.
+  const ENVIRONMENT_KEY = 'sk-environment-0123456789-not-the-services';
+  const OWN_KEY = 'sk-own-0123456789abcdefghij-wxyz';
+  const KEY_HEADERS = ['authorization', 'x-api-key', 'x-goog-api-key'];
+  /** What a service without a key is sent in place of one: what the check of a service sends. */
+  const NO_KEY_HEADERS = {
+    openai: {},
+    anthropic: { 'x-api-key': '' },
+    google: { 'x-goog-api-key': '' },
+  };
+
+  interface Sent {
+    url: string;
+    headers: Record<string, string>;
+  }
+
+  /** The requests one call to a model of the service sends, each answered with an error. */
+  async function requestsOf(kind: Kind, service: Partial<ProviderConfig>): Promise<Sent[]> {
+    const sent: Sent[] = [];
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const address = url instanceof Request ? url.url : String(url);
+      sent.push({ url: address, headers: Object.fromEntries(new Headers(init?.headers)) });
+      return new Response('{"error":{"message":"refused for the test"}}', {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof globalThis.fetch;
+    const provider: ProviderConfig = { kind, name: kind, ...service };
+    // A service of its own for each call: no call waits at the gate of the one before.
+    await structuredCall({
+      model: createLanguageModel(randomUUID(), provider, MODELS[kind], fetch),
+      system: 'Translate.',
+      user: '1. こんにちは',
+      schema: z.object({ n: z.number() }),
+      structured: 'prompt',
+    });
+    return sent;
+  }
+
+  function keyHeadersOf(request: Sent | undefined): Record<string, string> {
+    const headers = Object.entries(request?.headers ?? {});
+    return Object.fromEntries(headers.filter(([name]) => KEY_HEADERS.includes(name)));
+  }
+
+  // A service without a key took the key of the program's own environment, and sent it there.
+  test.each(SDK_KINDS)(
+    'a service of %s without a key sends none from the environment',
+    async (kind) => {
+      vi.stubEnv(KEY_VARIABLES[kind], ENVIRONMENT_KEY);
+      const requests = await requestsOf(kind, { apiKey: null });
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(requests)).not.toContain(ENVIRONMENT_KEY);
+      expect(keyHeadersOf(requests[0])).toEqual(NO_KEY_HEADERS[kind]);
+    },
+  );
+
+  // With no key in the environment either, the SDK refused before any request.
+  test.each(SDK_KINDS)(
+    'a service of %s without a key is asked, though the environment has no key',
+    async (kind) => {
+      vi.stubEnv(KEY_VARIABLES[kind], undefined);
+      const requests = await requestsOf(kind, { apiKey: null });
+      expect(requests).toHaveLength(1);
+      expect(keyHeadersOf(requests[0])).toEqual(NO_KEY_HEADERS[kind]);
+    },
+  );
+
+  test('an OpenAI service without a key sends its own authorization header as it is', async () => {
+    vi.stubEnv(KEY_VARIABLES.openai, undefined);
+    const service = { apiKey: null, headers: { authorization: 'Basic own' } };
+    const requests = await requestsOf('openai', service);
+    expect(requests).toHaveLength(1);
+    expect(keyHeadersOf(requests[0])).toEqual({ authorization: 'Basic own' });
+  });
+
+  test.each([
+    ['openai', { authorization: `Bearer ${OWN_KEY}` }],
+    ['anthropic', { 'x-api-key': OWN_KEY }],
+    ['google', { 'x-goog-api-key': OWN_KEY }],
+  ] as const)(
+    'a service of %s with a key sends its own, not the environment’s',
+    async (kind, sent) => {
+      vi.stubEnv(KEY_VARIABLES[kind], ENVIRONMENT_KEY);
+      const requests = await requestsOf(kind, { apiKey: OWN_KEY });
+      expect(requests).toHaveLength(1);
+      expect(keyHeadersOf(requests[0])).toEqual(sent);
+    },
+  );
+
+  test.each([
+    ['openai', 'OPENAI_BASE_URL', 'https://api.openai.com/v1/'],
+    ['anthropic', 'ANTHROPIC_BASE_URL', 'https://api.anthropic.com/v1/'],
+  ] as const)(
+    'a service of %s is asked at its own address, not the environment’s',
+    async (kind, variable, standard) => {
+      vi.stubEnv(variable, 'http://environment.invalid/v1');
+      const own = await requestsOf(kind, { apiKey: OWN_KEY, baseUrl: 'https://own.invalid/v1' });
+      expect(own.map((request) => request.url.startsWith('https://own.invalid/v1/'))).toEqual([
+        true,
+      ]);
+      const unset = await requestsOf(kind, { apiKey: OWN_KEY });
+      expect(unset.map((request) => request.url.startsWith(standard))).toEqual([true]);
+    },
+  );
+
+  test.each([
+    ['openrouter', {}],
+    ['openai-compatible', { baseUrl: 'https://own.invalid/v1' }],
+  ] as const)('a service of %s without a key sends no authorization', async (kind, address) => {
+    vi.stubEnv(KEY_VARIABLES.openai, ENVIRONMENT_KEY);
+    const requests = await requestsOf(kind, { apiKey: null, ...address });
+    expect(requests).toHaveLength(1);
+    expect(keyHeadersOf(requests[0])).toEqual({});
+  });
 });

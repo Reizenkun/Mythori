@@ -5,6 +5,7 @@ pub mod launch;
 pub mod output;
 pub mod program;
 pub mod token;
+pub mod tools;
 
 #[cfg(test)]
 mod test_folder;

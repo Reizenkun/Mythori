@@ -5,7 +5,9 @@ import { portLine } from '../src/port-line.ts';
 import { spawnEntry, startEntry, stopEntries, waitForStderr } from './start-entry.ts';
 
 const TOKEN = 'd'.repeat(64);
-const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost' })}\n`;
+const WINDOW_ORIGIN = 'http://tauri.localhost';
+const MASTER_KEY = '9f3d58e2a6c10b7f493e8d25c0a71f6b3e9d4c825be0c93a174f6d28e1b7a04c';
+const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: WINDOW_ORIGIN, masterKey: MASTER_KEY })}\n`;
 const LISTENING = 'backend: listening on';
 
 // How long the entry must outlive the end of its standard input to count as staying up.
@@ -55,6 +57,18 @@ describe('the backend entry', { timeout: START_TIMEOUT_MS }, () => {
     expect(run.stdout).toBe('');
   });
 
+  test('exits with code 1 on a line without the master key without printing any of it', async () => {
+    const run = spawnEntry();
+    run.child.stdin.write(`${JSON.stringify({ token: TOKEN, windowOrigin: WINDOW_ORIGIN })}\n`);
+    expect(await run.exited).toBe(1);
+    expect(run.stderr).toContain(
+      'backend: cannot start: the launch line holds no master key of 64 hexadecimal characters\n',
+    );
+    expect(run.stderr).not.toContain(TOKEN);
+    expect(run.stderr).not.toContain(WINDOW_ORIGIN);
+    expect(run.stdout).toBe('');
+  });
+
   test('keeps running when standard input ends after the line was read', async () => {
     const { run, port } = await startEntry(LAUNCH_LINE);
     run.child.stdin.end();
@@ -71,10 +85,12 @@ describe('the backend entry', { timeout: START_TIMEOUT_MS }, () => {
     expect(run.stderr).toContain(`${LISTENING} 127.0.0.1:${port}\n`);
   });
 
-  test('does not print the token on standard error', async () => {
+  test('does not print the token or the master key on standard error', async () => {
     const { run, port } = await startEntry(LAUNCH_LINE);
     await waitForStderr(run, LISTENING);
     await askHealth(port, { [LAUNCH_TOKEN_HEADER]: TOKEN });
     expect(run.stderr).not.toContain(TOKEN);
+    // A boolean, so a failure does not print the output that holds the key.
+    expect(run.stderr.includes(MASTER_KEY)).toBe(false);
   });
 });

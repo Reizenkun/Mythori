@@ -5,7 +5,8 @@ import { runMachine, stopMachines } from './run-machine.ts';
 
 const TOKEN = 'e'.repeat(64);
 const WRONG_TOKEN = 'f'.repeat(64);
-const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost' })}\n`;
+const MASTER_KEY = 'b'.repeat(64);
+const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost', masterKey: MASTER_KEY })}\n`;
 
 // Two processes that Node starts from their sources, and the machine's own run limit.
 const BOUNDARY_TIMEOUT_MS = 90_000;

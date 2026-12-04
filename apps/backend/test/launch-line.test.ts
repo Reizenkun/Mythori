@@ -1,15 +1,20 @@
 import { PassThrough } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { masterKeyFromText } from '@mythori/data/keys/index.ts';
 import { describe, expect, test } from 'vitest';
 import { MAX_LAUNCH_LINE_LENGTH, parseLaunchLine, readLaunchLine } from '../src/launch-line.ts';
+import type { LaunchLine } from '../src/types/launch.ts';
 
 const TOKEN = '0123456789abcdef'.repeat(4);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
-const LAUNCH = { token: TOKEN, windowOrigin: WINDOW_ORIGIN };
+const MASTER_KEY = '5be0c93a174f6d28e1b7a04c9f3d58e2a6c10b7f493e8d25c0a71f6b3e9d4c82';
+const LAUNCH = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, masterKey: MASTER_KEY };
 const LINE = JSON.stringify(LAUNCH);
+const NO_MASTER_KEY = 'the launch line holds no master key of 64 hexadecimal characters';
 
 const TEN_MEGABYTES = 10 * 1024 * 1024;
 const QUICK_REFUSAL_MS = 1000;
+const LONG_MASTER_KEY_CHARACTERS = 60_000;
 
 /** Writes each chunk on a turn of its own, so the reader gets it as a chunk of its own. */
 async function feed(input: PassThrough, chunks: ReadonlyArray<string | Buffer>): Promise<void> {
@@ -28,12 +33,20 @@ function errorOf(action: () => unknown): Error {
   throw new Error('the action did not throw');
 }
 
+// A key object has no own properties, so toEqual would take any two keys for one: the token and
+// the origin are compared with toEqual, the key with its own equals.
+function expectLaunchOf(launch: LaunchLine, masterKeyText: string = MASTER_KEY): void {
+  const { masterKey, ...rest } = launch;
+  expect(rest).toEqual({ token: TOKEN, windowOrigin: WINDOW_ORIGIN });
+  expect(masterKey.equals(masterKeyFromText(masterKeyText))).toBe(true);
+}
+
 describe('readLaunchLine', () => {
   test('reads a whole line, then stops listening and pauses the stream', async () => {
     const input = new PassThrough();
     const reading = readLaunchLine(input);
     await feed(input, [`${LINE}\n`]);
-    await expect(reading).resolves.toEqual(LAUNCH);
+    expectLaunchOf(await reading);
     expect(input.listenerCount('data')).toBe(0);
     expect(input.listenerCount('end')).toBe(0);
     expect(input.isPaused()).toBe(true);
@@ -43,14 +56,14 @@ describe('readLaunchLine', () => {
     const input = new PassThrough();
     const reading = readLaunchLine(input);
     await feed(input, [LINE.slice(0, 10), LINE.slice(10, 40), `${LINE.slice(40)}\n`]);
-    await expect(reading).resolves.toEqual(LAUNCH);
+    expectLaunchOf(await reading);
   });
 
   test('drops the text that came after the newline in the same chunk', async () => {
     const input = new PassThrough();
     const reading = readLaunchLine(input);
     await feed(input, [`${LINE}\nnot a launch line\n`]);
-    await expect(reading).resolves.toEqual(LAUNCH);
+    expectLaunchOf(await reading);
     expect(input.read()).toBeNull();
   });
 
@@ -58,14 +71,14 @@ describe('readLaunchLine', () => {
     const input = new PassThrough();
     const reading = readLaunchLine(input);
     await feed(input, [`${LINE}\r\n`]);
-    await expect(reading).resolves.toEqual(LAUNCH);
+    expectLaunchOf(await reading);
   });
 
   test('counts a multi-byte character split over chunks as one character', async () => {
     // The line is exactly as long as the limit allows, so a split character read as two
     // replacement characters would push it over and the line would be refused.
     const euro = Buffer.from('€');
-    const head = `{"token":"${TOKEN}","windowOrigin":"${WINDOW_ORIGIN}","note":"`;
+    const head = `{"token":"${TOKEN}","windowOrigin":"${WINDOW_ORIGIN}","masterKey":"${MASTER_KEY}","note":"`;
     const tail = '"}';
     const padding = 'x'.repeat(MAX_LAUNCH_LINE_LENGTH - head.length - 1 - tail.length);
     const input = new PassThrough();
@@ -75,7 +88,7 @@ describe('readLaunchLine', () => {
       euro.subarray(0, 1),
       Buffer.concat([euro.subarray(1), Buffer.from(`${tail}\n`)]),
     ]);
-    await expect(reading).resolves.toEqual(LAUNCH);
+    expectLaunchOf(await reading);
   });
 
   test('refuses a stream that ends before a newline', async () => {
@@ -150,8 +163,49 @@ describe('parseLaunchLine', () => {
     );
   });
 
+  test.each([
+    ['64 lower-case characters', MASTER_KEY],
+    ['64 upper-case characters', MASTER_KEY.toUpperCase()],
+    [
+      '64 characters of mixed case',
+      `${MASTER_KEY.slice(0, 32).toUpperCase()}${MASTER_KEY.slice(32)}`,
+    ],
+  ])('takes a master key of %s', (_name, masterKey) => {
+    const launch = parseLaunchLine(JSON.stringify({ ...LAUNCH, masterKey }));
+    expectLaunchOf(launch, masterKey);
+  });
+
+  test.each([
+    ['no master key', { token: TOKEN, windowOrigin: WINDOW_ORIGIN }],
+    ['a master key of null', { ...LAUNCH, masterKey: null }],
+    ['a master key that is a number', { ...LAUNCH, masterKey: 42 }],
+    ['a master key that is a boolean', { ...LAUNCH, masterKey: true }],
+    ['a master key that is an array', { ...LAUNCH, masterKey: [MASTER_KEY] }],
+    ['a master key that is an object', { ...LAUNCH, masterKey: { text: MASTER_KEY } }],
+    ['an empty master key', { ...LAUNCH, masterKey: '' }],
+    ['a master key of 63 characters', { ...LAUNCH, masterKey: MASTER_KEY.slice(1) }],
+    ['a master key of 65 characters', { ...LAUNCH, masterKey: `${MASTER_KEY}0` }],
+    [
+      'a master key with a character that is not hexadecimal',
+      { ...LAUNCH, masterKey: `g${MASTER_KEY.slice(1)}` },
+    ],
+    ['a master key with a space before it', { ...LAUNCH, masterKey: ` ${MASTER_KEY}` }],
+    ['a master key with a newline after it', { ...LAUNCH, masterKey: `${MASTER_KEY}\n` }],
+  ])('refuses %s', (_name, fields) => {
+    const error = errorOf(() => parseLaunchLine(JSON.stringify(fields)));
+    expect(error.message).toBe(NO_MASTER_KEY);
+  });
+
+  test('refuses a master key of 60,000 characters in under a second', () => {
+    const masterKey = 'a'.repeat(LONG_MASTER_KEY_CHARACTERS);
+    const startedAt = performance.now();
+    const error = errorOf(() => parseLaunchLine(JSON.stringify({ ...LAUNCH, masterKey })));
+    expect(performance.now() - startedAt).toBeLessThan(QUICK_REFUSAL_MS);
+    expect(error.message).toBe(NO_MASTER_KEY);
+  });
+
   test('ignores a field it does not know', () => {
     const text = JSON.stringify({ ...LAUNCH, fieldOfLaterVersion: 'ignored' });
-    expect(parseLaunchLine(text)).toEqual(LAUNCH);
+    expectLaunchOf(parseLaunchLine(text));
   });
 });

@@ -1,3 +1,4 @@
+import { type MasterKey, masterKeyFromText } from '@mythori/data/keys/index.ts';
 import type { LaunchLine } from './types/launch.ts';
 
 /** The most characters the launch line may hold: the shell's line is far shorter. */
@@ -5,11 +6,13 @@ export const MAX_LAUNCH_LINE_LENGTH = 65_536;
 
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 
-// Every message names what is wrong and never quotes the line: the line holds the token.
+// Every message names what is wrong and never quotes the line: the line holds the token and the
+// master key.
 const NOT_JSON = 'the launch line is not JSON';
 const NOT_OBJECT = 'the launch line is not a JSON object';
 const NO_TOKEN = 'the launch line holds no token of 64 lower-case hexadecimal characters';
 const NO_WINDOW_ORIGIN = 'the launch line holds no window origin';
+const NO_MASTER_KEY = 'the launch line holds no master key of 64 hexadecimal characters';
 const ENDED_EARLY = 'standard input ended before the launch line';
 const TOO_LONG = `the launch line is longer than ${MAX_LAUNCH_LINE_LENGTH} characters`;
 
@@ -25,14 +28,26 @@ export function parseLaunchLine(text: string): LaunchLine {
   if (!isObject) {
     throw new Error(NOT_OBJECT);
   }
-  const { token, windowOrigin } = value as Record<string, unknown>;
+  const { token, windowOrigin, masterKey } = value as Record<string, unknown>;
   if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) {
     throw new Error(NO_TOKEN);
   }
   if (typeof windowOrigin !== 'string' || !isOrigin(windowOrigin)) {
     throw new Error(NO_WINDOW_ORIGIN);
   }
-  return { token, windowOrigin };
+  return { token, windowOrigin, masterKey: masterKeyOf(masterKey) };
+}
+
+// The key's own error is not passed on: the line's messages say in one way what is wrong.
+function masterKeyOf(value: unknown): MasterKey {
+  if (typeof value !== 'string') {
+    throw new Error(NO_MASTER_KEY);
+  }
+  try {
+    return masterKeyFromText(value);
+  } catch {
+    throw new Error(NO_MASTER_KEY);
+  }
 }
 
 /** Whether the text is an origin as a browser sends it: scheme, host and port, no path, no slash. */
