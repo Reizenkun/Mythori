@@ -117,7 +117,8 @@ export interface Queue {
   /**
    * Takes the next job the filter names for a new attempt of the worker: a queued one, or a
    * running one whose lease has run out. Null when there is none. With a run given, the job taken
-   * belongs to that run from then on; with none, it keeps the run it had.
+   * belongs to that run from then on; with none, it keeps the run it had. A run that is not
+   * running takes nothing: null.
    */
   claim(
     worker: string,

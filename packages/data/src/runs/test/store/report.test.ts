@@ -115,6 +115,9 @@ test('an empty run ends with every count 0', async () => {
 });
 
 test('the counts agree with the jobs of the run, and left with the jobs of the workspace', async () => {
+  const earlier = await startRun();
+  await queue.complete(await takenFor(earlier.id, 'earlier-run'), noWrite);
+  await ended(earlier);
   const run = await startRun();
   for (const kind of ['done-1', 'done-2', 'done-3']) {
     await queue.complete(await takenFor(run.id, kind), noWrite);
@@ -141,14 +144,6 @@ test('the counts agree with the jobs of the run, and left with the jobs of the w
   const { workspaceId, otherWorkspaceId } = database;
   await queue.enqueue({ workspaceId, kind: 'never-taken', scope: '1' });
   await queue.enqueue({ workspaceId, kind: 'never-taken', scope: '2' });
-  const [earlier] = await db
-    .insert(runs)
-    .values({ workspaceId, state: 'ended', startedBy: database.userId })
-    .returning({ id: runs.id });
-  if (earlier === undefined) {
-    throw new Error('the earlier run was not written');
-  }
-  await queue.complete(await takenFor(earlier.id, 'earlier-run'), noWrite);
   await queue.enqueue({ workspaceId: otherWorkspaceId, kind: 'other-workspace', scope: '1' });
 
   const workspaceCounts = await queue.counts({ workspaceId });

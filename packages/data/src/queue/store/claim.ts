@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
 import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
-import { jobAttempts, jobs } from '../../database/index.ts';
+import type { Transaction } from '../../database/index.ts';
+import { jobAttempts, jobs, runs } from '../../database/index.ts';
 import type { Claimed, JobFilter, Querier, QueueStore, Taker } from '../types/queue.ts';
+import { limitLockWait } from './ownership.ts';
 
 /** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
 export function matching(filter: JobFilter): SQL | undefined {
@@ -50,8 +52,24 @@ export function nextJob(querier: Querier, now: Date, filter: JobFilter) {
 }
 
 /**
+ * Whether the run takes jobs: false when it is there and not running. Its row stays locked against
+ * its end until the transaction ends. A run that is not there is left to the foreign key.
+ */
+async function takesJobs(transaction: Transaction, runId: number): Promise<boolean> {
+  // The lock the foreign key takes anyway. An end's lock waits for it, so no job is given to a run
+  // whose report is being written; a pause's or a stop's does not, and such a job hands itself back.
+  const [run] = await transaction
+    .select({ state: runs.state })
+    .from(runs)
+    .where(eq(runs.id, runId))
+    .for('key share');
+  return run === undefined || run.state === 'running';
+}
+
+/**
  * Takes the next job the filter names, by priority and then by age, for a new attempt of the
- * taker's worker; with a run given, for that run. Null when there is none.
+ * taker's worker; with a run given, for that run. Null when there is none. A run that is not
+ * running takes nothing: null.
  */
 export function claim(
   store: QueueStore,
@@ -64,8 +82,15 @@ export function claim(
   const { worker, runId } = taker;
   const attemptId = randomUUID();
   return store.db.transaction(async (transaction) => {
-    // Read once the transaction has its connection: a claim that waited for one longer than the
-    // lease would write a lease already run out, and another worker could take the job at once.
+    if (runId !== undefined) {
+      await limitLockWait(transaction);
+      if (!(await takesJobs(transaction, runId))) {
+        return null;
+      }
+    }
+    // Read once the transaction has its connection, and the run's row when a run is given: a claim
+    // that waited for either longer than the lease would write a lease already run out, and
+    // another worker could take the job at once.
     const now = new Date(store.now());
     const leaseUntil = new Date(now.getTime() + leaseMs);
     const next = nextJob(transaction, now, filter);
