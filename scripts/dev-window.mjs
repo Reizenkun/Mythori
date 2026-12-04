@@ -1,8 +1,9 @@
 // Opens the program's window with the live interface. The launcher holds an address of its own on
 // 127.0.0.1 and serves the interface's development server through it: the window can open only a
 // socket this process holds for as long as it runs, and a restart of the development server does
-// not release it. `tauri dev` gets that address. Arguments after `--` go to `tauri dev`, for
-// example `npm run dev:window -- --config tauri.dev-bridge.conf.json`.
+// not release it. Each live-reload handshake goes to the development server in use, and the page is
+// told the held port for its live-reload socket. `tauri dev` gets that address. Arguments after
+// `--` go to `tauri dev`, for example `npm run dev:window -- --config tauri.dev-bridge.conf.json`.
 import { spawn } from 'node:child_process';
 import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -28,8 +29,10 @@ const cli = createRequire(import.meta.url).resolve('@tauri-apps/cli/tauri.js');
 // SvelteKit reads its project from the working folder.
 process.chdir(web);
 const held = createHttpServer();
-const interfaceServer = await startInterface(held);
+const relay = createHandshakeRelay();
+held.on('upgrade', relay.handle);
 const devUrl = await holdAddress(held);
+const interfaceServer = await startInterface(held, relay);
 console.log(`the launcher holds ${devUrl} for the window`);
 
 const config = JSON.stringify({ build: { devUrl } });
@@ -48,17 +51,55 @@ child.on('error', (error) => {
   end(1);
 });
 
-// Vite answers only through the held server, its live-reload socket included. Its handler is in
-// place before the held server listens, so no request meets a server without one.
-async function startInterface(held) {
+// Vite answers only through the held server: its requests through the request handler, its
+// live-reload handshakes through the relay. The address is held first, since the page is told its
+// port; nothing is told the address before Vite answers on it.
+async function startInterface(held, relay) {
   try {
-    const started = await createServer({ server: { middlewareMode: true, hmr: { server: held } } });
+    const ws = { server: relay.server, clientPort: held.address().port };
+    const started = await createServer({ server: { middlewareMode: true, ws } });
     held.on('request', started.middlewares);
     return started;
   } catch (error) {
     console.error(error);
     process.exit(1);
   }
+}
+
+// Stands in for the held server where Vite attaches its handshake listeners. Vite attaches one for
+// every server it builds, and in a restart the new server's listener comes before the old one's
+// leaves: two listeners on one handshake throw. The relay hands each handshake to the listener in
+// use only. When that one leaves, the last one attached takes its place; any attached before it
+// belongs to a restart that failed.
+function createHandshakeRelay() {
+  const attached = [];
+  let inUse = null;
+  return {
+    server: {
+      on(event, listener) {
+        checkHandshakeEvent(event);
+        attached.push(listener);
+        inUse ??= listener;
+      },
+      off(event, listener) {
+        checkHandshakeEvent(event);
+        const index = attached.indexOf(listener);
+        if (index !== -1) attached.splice(index, 1);
+        if (listener === inUse) {
+          attached.splice(0, attached.length - 1);
+          inUse = attached[0] ?? null;
+        }
+      },
+    },
+    handle(request, socket, head) {
+      if (inUse) inUse(request, socket, head);
+      else socket.destroy();
+    },
+  };
+}
+
+function checkHandshakeEvent(event) {
+  if (event !== 'upgrade') throw new Error(`the handshake relay has no event ${event}`);
 }
 
 // The first port is the launcher's own; when it is refused, any free port will do.
