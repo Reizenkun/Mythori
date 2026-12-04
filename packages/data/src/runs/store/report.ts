@@ -21,7 +21,7 @@ type ReportRow =
 
 type ReportReason = RunReport['reasons'][number];
 
-/** Code-unit order, with no value last, as the database sorts text ascending. */
+/** Code-unit order, with no value last. */
 function compareText(first: string | null, second: string | null): number {
   if (first === second) {
     return 0;
@@ -68,6 +68,7 @@ export async function reportOf(transaction: Transaction, run: Run): Promise<RunR
     waiting: 0,
     running: 0,
     left: 0,
+    unlisted: 0,
     reasons: [],
   };
   const reasons: ReportReason[] = [];
@@ -107,5 +108,7 @@ export async function reportOf(transaction: Transaction, run: Run): Promise<RunR
     }
   }
   report.reasons = reasons.sort(byWeight).slice(0, RUN_REPORT_REASONS_LIMIT);
+  const listed = report.reasons.reduce((sum, group) => sum + group.count, 0);
+  report.unlisted = report.failed + report.stale - listed;
   return report;
 }

@@ -11,6 +11,7 @@ const report = {
   waiting: 1,
   running: 1,
   left: 3,
+  unlisted: 0,
   reasons: [
     { of: 'failed', errorClass: 'transient', reason: null, count: 2 },
     { of: 'stale', errorClass: null, reason: 'the source line changed', count: 1 },

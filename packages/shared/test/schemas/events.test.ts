@@ -20,6 +20,7 @@ const report = {
   waiting: 0,
   running: 0,
   left: 0,
+  unlisted: 0,
   reasons: [{ of: 'failed', errorClass: 'transient', reason: null, count: 1 }],
 };
 

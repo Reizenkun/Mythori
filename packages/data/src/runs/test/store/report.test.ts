@@ -42,6 +42,7 @@ const NO_JOBS: RunReport = {
   waiting: 0,
   running: 0,
   left: 0,
+  unlisted: 0,
   reasons: [],
 };
 
@@ -89,6 +90,11 @@ async function takenFor(runId: number, kind: string): Promise<Claimed> {
     throw new Error(`no job of ${kind} was taken`);
   }
   return claimed;
+}
+
+/** The failed and stale jobs the report's reasons count. */
+function listedJobs(report: RunReport): number {
+  return report.reasons.reduce((sum, group) => sum + group.count, 0);
 }
 
 async function noWrite(): Promise<void> {}
@@ -158,6 +164,7 @@ test('the counts agree with the jobs of the run, and left with the jobs of the w
     waiting: 2,
     running: 1,
     left: 5,
+    unlisted: 0,
     reasons: [
       { of: 'failed', errorClass: 'transient', reason: null, count: 2 },
       { of: 'failed', errorClass: 'truncated', reason: truncatedReason, count: 1 },
@@ -174,6 +181,7 @@ test('the counts agree with the jobs of the run, and left with the jobs of the w
     report.waiting +
     report.running;
   expect(report.jobs).toBe(parts);
+  expect(report.failed + report.stale).toBe(listedJobs(report) + report.unlisted);
   expect(report.jobs).toBe(
     await db.$count(jobs, and(eq(jobs.workspaceId, workspaceId), eq(jobs.runId, run.id))),
   );
@@ -189,9 +197,11 @@ test('sixty stale jobs with sixty reasons keep fifty of the reasons', {
     await queue.complete(await takenFor(run.id, reason), staleWrite(reason));
   }
   const report = await ended(run);
-  expect(report).toMatchObject({ jobs: STALE_JOBS, stale: STALE_JOBS });
+  const unlisted = STALE_JOBS - REASONS_KEPT;
+  expect(report).toMatchObject({ jobs: STALE_JOBS, stale: STALE_JOBS, unlisted });
   const kept = report.reasons.map((group) => group.reason);
   expect(kept).toEqual([...reasons].sort().slice(0, REASONS_KEPT));
+  expect(report.stale).toBe(listedJobs(report) + report.unlisted);
 });
 
 test('the end is written with its report, then announced', async () => {

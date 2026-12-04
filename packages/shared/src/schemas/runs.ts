@@ -18,7 +18,8 @@ export const runReportReason = z.object({
 /**
  * What a run did, counted once at its end. Its jobs add up:
  * `jobs = done + failed + stale + split + cancelled + waiting + running`. The reasons break down
- * the failed and stale jobs and are not part of the sum.
+ * the failed and stale jobs and are not part of the sum; with the jobs they leave out,
+ * `failed + stale` = the sum of the reasons' counts + `unlisted`.
  */
 export const runReport = z.object({
   /** The run's jobs: those it took and the halves its splits made. */
@@ -34,5 +35,10 @@ export const runReport = z.object({
   running: count,
   /** The jobs queued or running in the workspace at the end, whatever their run. */
   left: count,
+  /**
+   * The failed and stale jobs whose reason is not among those listed: there were more groups than
+   * the limit.
+   */
+  unlisted: count,
   reasons: z.array(runReportReason).max(RUN_REPORT_REASONS_LIMIT),
 });
