@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { afterEach, describe, expect, type TestContext, test } from 'vitest';
 import {
@@ -64,6 +64,13 @@ function folderOfLength(root: string, length: number): string {
 async function linkTo(target: string, link: string): Promise<string> {
   await symlink(target, link, 'junction');
   return link;
+}
+
+// The program's runtime folder taken away; the path it stood at is returned.
+async function removeRuntime(places: ProgramPlaces): Promise<string> {
+  const runtime = join(places.programFolder, RUNTIME_FOLDER);
+  await rmdir(runtime);
+  return runtime;
 }
 
 describe('checkDataFolder accepts', () => {
@@ -173,6 +180,24 @@ describe('checkDataFolder refuses the program folder', () => {
     const runtime = join(places.programFolder, RUNTIME_FOLDER);
     const link = await linkTo(runtime, join(root, 'link'));
     expect(await checkDataFolder(join(link, 'x'), places)).toEqual(PROGRAM_FOLDER);
+  });
+
+  test('a folder where its runtime folder links to, and makes nothing there', async () => {
+    const { root, places } = await setUp();
+    const elsewhere = join(root, 'elsewhere');
+    await mkdir(elsewhere);
+    await linkTo(elsewhere, await removeRuntime(places));
+    expect(await checkDataFolder(join(elsewhere, 'data'), places)).toEqual(PROGRAM_FOLDER);
+    expect(await readdir(elsewhere)).toEqual([]);
+    const folder = defaultDataFolder(places.programFolder);
+    expect(await checkDataFolder(folder, places)).toEqual({ ok: true, folder });
+  });
+
+  test('a folder inside its runtime folder while that does not stand, and makes nothing', async () => {
+    const { places } = await setUp();
+    const runtime = await removeRuntime(places);
+    expect(await checkDataFolder(join(runtime, 'x'), places)).toEqual(PROGRAM_FOLDER);
+    expect(await stands(runtime)).toBe(false);
   });
 });
 
@@ -296,6 +321,14 @@ describe('checkDataFolder tells what it could not check', () => {
     await linkTo(loop, loop);
     const programPlaces = { ...places, programFolder: join(loop, 'program') };
     expect(await checkDataFolder(join(root, 'data'), programPlaces)).toEqual(LOOPED);
+    expect(await stands(join(root, 'data'))).toBe(false);
+  });
+
+  test('a runtime folder that is a link leading to itself, and makes nothing', async () => {
+    const { root, places } = await setUp();
+    const runtime = await removeRuntime(places);
+    await linkTo(runtime, runtime);
+    expect(await checkDataFolder(join(root, 'data'), places)).toEqual(LOOPED);
     expect(await stands(join(root, 'data'))).toBe(false);
   });
 

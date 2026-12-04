@@ -110,8 +110,11 @@ async function placeProblemOf(
   if (!program.ok) {
     return { code: 'not_checked', cause: program.cause };
   }
-  const runtime = path.join(program.real, RUNTIME_FOLDER);
-  const isProgramFolder = isSameFolder(real, program.real) || isInside(real, runtime);
+  const runtime = await realPlace(path.join(program.real, RUNTIME_FOLDER));
+  if (!runtime.ok) {
+    return { code: 'not_checked', cause: runtime.cause };
+  }
+  const isProgramFolder = isSameFolder(real, program.real) || isInside(real, runtime.real);
   if (isProgramFolder) {
     return { code: 'program_folder' };
   }
