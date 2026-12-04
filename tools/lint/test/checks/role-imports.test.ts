@@ -30,6 +30,10 @@ const TOUCHING_IMPORTS = [
   "import { createSocket } from 'node:dgram';",
   "import { Worker } from 'node:worker_threads';",
   "import cluster from 'node:cluster';",
+  "import { setPriority } from 'node:os';",
+  "import { cpus } from 'os';",
+  "import { kill } from 'node:process';",
+  "import { exit } from 'process';",
   "import type { Server } from 'node:http';",
   "const net = await import('node:net');",
   "const tls = require('tls');",
@@ -48,6 +52,8 @@ const HARMLESS_IMPORTS = [
   "import { randomUUID } from 'node:crypto';",
   "import { copy } from 'fs-extra';",
   "import Pool from 'pg-pool';",
+  "import { cpu } from 'os-utils';",
+  "import nextTick from 'process-nextick-args';",
   "import { tool } from '@ai-sdk-extra/x';",
   "import { readList } from './fs.ts';",
 ];
@@ -65,6 +71,7 @@ const TOOLS_FILES: Record<string, string> = {
   'apps/web/src/lib/tools/api/client.ts': FS_IMPORT,
   // A file of another role, a test and a file outside src/ may import it.
   'packages/data/src/queue/system/files.ts': FS_IMPORT,
+  'packages/data/src/queue/system/priority.ts': "import { setPriority } from 'node:os';\n",
   'packages/data/src/queue/store/claim.ts': FS_IMPORT,
   'packages/data/src/queue/clients/x.ts': FS_IMPORT,
   'packages/data/src/queue/test/tools/claim.test.ts': FS_IMPORT,

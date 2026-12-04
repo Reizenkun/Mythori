@@ -28,6 +28,8 @@ const OPERATING_SYSTEM_MODULES = [
   'dgram',
   'worker_threads',
   'cluster',
+  'os',
+  'process',
 ];
 const DATABASE_AND_MODEL_PACKAGES = ['pg', 'drizzle-orm', 'ai'];
 const MODEL_SDK_SCOPE = '@ai-sdk/';
