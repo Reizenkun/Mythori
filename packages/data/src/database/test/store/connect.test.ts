@@ -7,6 +7,7 @@ import type { Pool, PoolClient, PoolConfig } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { CONNECTION_WAIT_MS, connect, localPoolConfig } from '../../store/connect.ts';
 import type { TestServer } from '../../types/test-server.ts';
+import { shortenWait } from '../pool-wait.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   NON_LATIN_FOLDER_NAME,
@@ -88,17 +89,6 @@ async function limitedPool(max: number, port?: number): Promise<Pool> {
   const pool = await connectLimited(max, port);
   pools.push(pool);
   return pool;
-}
-
-/**
- * Makes every caller who comes from now on wait at most `waitMs`. pg's pool has one limit for two
- * waits, a caller's behind a full pool and the opening of a new connection, and reads it when a
- * caller comes. Opening a connection to the file's server was measured at up to 323 ms on a quiet
- * machine and 645 ms beside a full run, so a test opens the connections it needs under the
- * program's limit and shortens the wait only after.
- */
-function shortenWait(pool: Pool, waitMs: number): void {
-  pool.options.connectionTimeoutMillis = waitMs;
 }
 
 async function openGate(): Promise<Gate> {
