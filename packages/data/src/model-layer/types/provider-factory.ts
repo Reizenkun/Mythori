@@ -23,6 +23,7 @@ export interface ProviderConfig {
   kind: ProviderKind;
   name: string;
   baseUrl?: string | null;
+  /** The service's key; none sends none, never a key from the program's environment. */
   apiKey?: string | null;
   headers?: Record<string, string>;
   /** Override for how JSON output is requested; see defaultStructuredMode. */

@@ -1,2 +1,9 @@
 export { modelChoicesRoutes } from './routes.ts';
-export type { ChoiceRow, ModelChoicesAccess, SetChoiceOutcome } from './types/model-choices.ts';
+export { resolveModel } from './store/resolve-model.ts';
+export type {
+  ChoiceRow,
+  Chosen,
+  ModelChoicesAccess,
+  ResolvedModel,
+  SetChoiceOutcome,
+} from './types/model-choices.ts';

@@ -55,6 +55,21 @@ export function createLanguageModel(
   return model;
 }
 
+/** `fetch` without the header the SDK writes for an empty key; a header of the service's own stays. */
+function withoutEmptyBearer(
+  fetchImpl: typeof globalThis.fetch | undefined,
+): typeof globalThis.fetch {
+  return (input, init) => {
+    const send = fetchImpl ?? globalThis.fetch;
+    const headers = new Headers(init?.headers);
+    if (headers.get('authorization') !== 'Bearer') {
+      return send(input, init);
+    }
+    headers.delete('authorization');
+    return send(input, { ...init, headers });
+  };
+}
+
 function modelOf(
   provider: ProviderConfig,
   modelId: string,
@@ -62,14 +77,20 @@ function modelOf(
   fetch?: typeof globalThis.fetch,
 ) {
   const apiKey = provider.apiKey ?? undefined;
+  // Given no key, the SDKs of these three read one from the program's environment and send it to
+  // the service; given an empty one, they send that, as the check of a service does. OpenAI's
+  // writes it as a bare "Bearer", which goes, so that no authorization goes, as with the check.
+  const keyOrEmpty = provider.apiKey ?? '';
   const headers = provider.headers;
   switch (provider.kind) {
     case 'anthropic':
-      return createAnthropic({ apiKey, baseURL, headers, fetch })(modelId);
-    case 'openai':
-      return createOpenAI({ apiKey, baseURL, headers, fetch })(modelId);
+      return createAnthropic({ apiKey: keyOrEmpty, baseURL, headers, fetch })(modelId);
+    case 'openai': {
+      const sent = provider.apiKey ? fetch : withoutEmptyBearer(fetch);
+      return createOpenAI({ apiKey: keyOrEmpty, baseURL, headers, fetch: sent })(modelId);
+    }
     case 'google':
-      return createGoogleGenerativeAI({ apiKey, baseURL, headers, fetch })(modelId);
+      return createGoogleGenerativeAI({ apiKey: keyOrEmpty, baseURL, headers, fetch })(modelId);
     case 'openrouter':
     case 'openai-compatible':
       if (!baseURL) throw new Error(`Provider "${provider.name}" needs a base URL`);
