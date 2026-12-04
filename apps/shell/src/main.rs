@@ -19,8 +19,11 @@ use mythori_launch::tools::master_key::load_or_create;
 use mythori_launch::tools::service_folder::default_service_folder;
 use tauri::{AppHandle, Manager, Url};
 
-const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npx tauri dev --config tauri.dev-bridge.conf.json`";
+const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npm run dev:window -- --config tauri.dev-bridge.conf.json`";
 const GLOBAL_API_WITHOUT_BRIDGE: &str = "this build gives the page the Tauri API object without the development bridge: remove withGlobalTauri from its configuration";
+// The launcher names here the address of the server it holds.
+const DEV_SERVER_VARIABLE: &str = "MYTHORI_DEV_SERVER";
+const DEV_ADDRESS_WITHOUT_ITS_SERVER: &str = "this build opens a development address that no launcher vouches for: start the window with `npm run dev:window`";
 // The origin of the interface the program carries; the backend answers no other browser page.
 const EMBEDDED_ORIGIN: &str = "http://tauri.localhost";
 const BACKEND_THREAD: &str = "backend";
@@ -46,12 +49,37 @@ fn check_bridge_matches_config(has_bridge: bool, has_global_api: bool) -> Result
     }
 }
 
+// A window at a development address shows whatever answers there. A build with one starts only
+// beside the launcher that holds the server at that address and names it in the variable.
+fn check_dev_server_is_held(
+    dev_address: Option<&Url>,
+    held: Option<&str>,
+) -> Result<(), &'static str> {
+    match (dev_address, held.map(Url::parse)) {
+        (None, _) => Ok(()),
+        (Some(address), Some(Ok(held))) if held == *address => Ok(()),
+        _ => Err(DEV_ADDRESS_WITHOUT_ITS_SERVER),
+    }
+}
+
 fn main() {
     let context = tauri::generate_context!();
     let has_bridge = cfg!(feature = "dev-bridge");
     let has_global_api = context.config().app.with_global_tauri;
     check_bridge_matches_config(has_bridge, has_global_api)
         .expect("the configuration is unsafe to start");
+    // The window opens the development address in any build without Tauri's `custom-protocol`
+    // feature, which only `tauri build` adds: the same condition as in `window_origin`. A value of
+    // the variable that is not Unicode names no address.
+    let dev_address = context
+        .config()
+        .build
+        .dev_url
+        .as_ref()
+        .filter(|_| tauri::is_dev());
+    let held = dev_address.and_then(|_| std::env::var(DEV_SERVER_VARIABLE).ok());
+    check_dev_server_is_held(dev_address, held.as_deref())
+        .expect("the development address is unsafe to open");
 
     // Registered first, so that a second copy leaves before it starts anything of its own.
     let single_instance = tauri_plugin_single_instance::init(|app, _arguments, _folder| {
@@ -309,6 +337,86 @@ mod tests {
     #[test]
     fn a_development_window_without_a_dev_server_has_the_embedded_origin() {
         assert_eq!(window_origin(true, None), EMBEDDED_ORIGIN);
+    }
+
+    // A program built by cargo, `cargo test` included, opens what the configuration names. A
+    // development address there would show whatever server holds that port, a foreign one too.
+    #[test]
+    fn the_window_of_a_cargo_build_opens_the_carried_interface() {
+        let app = mock_builder()
+            .build(tauri::generate_context!(assets = noop_assets()))
+            .expect("the mock application did not build");
+        let windows = &app.config().app.windows;
+        assert!(!windows.is_empty(), "the configuration names no window");
+        for config in windows {
+            let window = WebviewWindowBuilder::from_config(app.handle(), config)
+                .expect("the window's configuration was refused")
+                .build()
+                .expect("the window was not built");
+            let url = window
+                .url()
+                .expect("the window's address could not be read");
+            assert_eq!(
+                url.origin().ascii_serialization(),
+                EMBEDDED_ORIGIN,
+                "the window opens {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_build_without_a_development_address_starts_without_the_variable() {
+        assert_eq!(check_dev_server_is_held(None, None), Ok(()));
+    }
+
+    #[test]
+    fn a_build_without_a_development_address_ignores_the_variable() {
+        assert_eq!(
+            check_dev_server_is_held(None, Some("not an address")),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_development_address_without_the_variable_is_refused() {
+        assert_eq!(
+            check_dev_server_is_held(Some(&dev_url()), None),
+            Err(DEV_ADDRESS_WITHOUT_ITS_SERVER)
+        );
+    }
+
+    #[test]
+    fn a_development_address_the_variable_names_starts() {
+        assert_eq!(
+            check_dev_server_is_held(Some(&dev_url()), Some(DEV_URL)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn the_variable_may_name_the_address_without_its_trailing_slash() {
+        let without_slash = DEV_URL.trim_end_matches('/');
+
+        assert_eq!(
+            check_dev_server_is_held(Some(&dev_url()), Some(without_slash)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_development_address_the_variable_does_not_name_is_refused() {
+        assert_eq!(
+            check_dev_server_is_held(Some(&dev_url()), Some("http://localhost:5174/")),
+            Err(DEV_ADDRESS_WITHOUT_ITS_SERVER)
+        );
+    }
+
+    #[test]
+    fn a_variable_that_is_not_an_address_is_refused() {
+        assert_eq!(
+            check_dev_server_is_held(Some(&dev_url()), Some("not an address")),
+            Err(DEV_ADDRESS_WITHOUT_ITS_SERVER)
+        );
     }
 
     // Asks the command through the mock runtime, the way the window's call reaches it.

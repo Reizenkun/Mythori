@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, type Column, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobAttempts, jobs } from '../../database/index.ts';
 import type { AttemptEnd, AttemptUsage, Claimed, Job } from '../types/queue.ts';
@@ -138,6 +138,35 @@ export async function recordLost(
 }
 
 /**
+ * Each column a job asked to run again starts over, with the value it starts over with, read from
+ * the job's own row; write gives what is set.
+ */
+function startOver(write: (column: Column, value: SQL) => SQL) {
+  return {
+    basis: write(jobs.basis, sql`${jobs.runAgainBasis}`),
+    checkpoint: write(jobs.checkpoint, sql`null`),
+    errorClass: write(jobs.errorClass, sql`null`),
+    closedReason: write(jobs.closedReason, sql`null`),
+    finishedAt: write(jobs.finishedAt, sql`null`),
+  };
+}
+
+/** The columns a job asked to run again starts over with; the mark goes with them. */
+export function startedOver() {
+  return { ...startOver((_column, value) => value), runAgain: false, runAgainBasis: null };
+}
+
+/**
+ * The same columns for a row that may not carry the mark: each is its start-over value when the
+ * row is marked and the column itself when it is not. The mark is cleared either way.
+ */
+export function startedOverWhenAsked() {
+  const whenAsked = (column: Column, value: SQL): SQL =>
+    sql`case when ${jobs.runAgain} then ${value} else ${column} end`;
+  return { ...startOver(whenAsked), runAgain: false, runAgainBasis: null };
+}
+
+/**
  * Queues the job again when it was asked to run again while it ran, from the basis that request
  * gave: true when it did. The row is the one read under its lock in this transaction.
  */
@@ -145,22 +174,11 @@ export async function runAgain(transaction: Transaction, row: Job): Promise<bool
   if (!row.runAgain) {
     return false;
   }
-  // The same start a requeue gives a job that is not running; what the job has cost stays.
+  // The same start a requeue gives a job that is not running; what the job has cost stays. The
+  // basis is read from the row itself, which this transaction holds locked.
   await transaction
     .update(jobs)
-    .set({
-      status: 'queued',
-      attempts: 0,
-      basis: row.runAgainBasis,
-      runAgain: false,
-      runAgainBasis: null,
-      errorClass: null,
-      finishedAt: null,
-      checkpoint: null,
-      attemptId: null,
-      leaseUntil: null,
-      closedReason: null,
-    })
+    .set({ status: 'queued', attempts: 0, attemptId: null, leaseUntil: null, ...startedOver() })
     .where(eq(jobs.id, row.id));
   return true;
 }
