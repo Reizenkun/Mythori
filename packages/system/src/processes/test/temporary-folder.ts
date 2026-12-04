@@ -20,7 +20,13 @@ export async function temporaryFolder(): Promise<string> {
 export async function removeTemporaryFolders(): Promise<void> {
   // Taken before the first wait: a folder made meanwhile is left to the next removal.
   const made = roots.splice(0);
-  for (const root of made) {
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  for (const [index, root] of made.entries()) {
+    try {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (error) {
+      // The folder that failed and those not yet tried stay recorded for the next removal.
+      roots.push(...made.slice(index));
+      throw error;
+    }
   }
 }
