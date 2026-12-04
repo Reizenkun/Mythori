@@ -27,17 +27,17 @@ type CancelBody = (reason: unknown) => Promise<void>;
  * it was handed. The body is read once for each chunk the reader asks for, never ahead of it. A
  * body with Elysia's mark of server-sent events, sse(), hands over a stream with the same mark,
  * the empty one too. A body some code read from, or cancelled, before it came here is refused
- * with a fixed text and never read: the rest of it is no whole answer. Such a body is cancelled
- * first, unless a reader still holds it.
+ * with a fixed text and never read: the rest of it is no whole answer. Its cancel is started, not
+ * awaited, unless a reader still holds it.
  */
 export async function guardedBody<Chunk>(
   body: ReadableStream<Chunk>,
   onFail: (error: unknown) => void,
   leave: AbortSignal,
 ): Promise<ReadableStream<Chunk>> {
-  // A body read before is refused: a locked one at once, since its reader is not the guard's to
-  // cancel, another once it is cancelled. A body locked and not read throws at getReader, which
-  // rejects like a failed first read. Any other body is read.
+  // A body read before is refused at once: a locked one with no cancel, since its reader is not the
+  // guard's to cancel; another once its cancel is started, not awaited. A body locked and not read
+  // throws at getReader, which rejects like a failed first read. Any other body is read.
   const isReadBefore = wasReadBefore(body);
   if (isReadBefore && body.locked) {
     throw new Error(BODY_READ_BEFORE_TEXT);
@@ -52,7 +52,9 @@ export async function guardedBody<Chunk>(
   };
   if (isReadBefore) {
     const refusal = new Error(BODY_READ_BEFORE_TEXT);
-    await cancelBody(refusal);
+    // Started, never awaited: a source whose cancel never settles would hold the request for
+    // good. A cancel that fails still goes to onFail.
+    void cancelBody(refusal);
     throw refusal;
   }
   const first = await firstRead(reader, leave, cancelBody);

@@ -52,6 +52,16 @@ async function takeFirstChunk(body: ReadableStream<Uint8Array>): Promise<void> {
   reader.releaseLock();
 }
 
+/** A body of chunks without end whose cancel never settles. */
+function stuckOnCancel(): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    pull: (controller) => {
+      controller.enqueue(encoder.encode('chunk;'));
+    },
+    cancel: () => new Promise<void>(() => undefined),
+  });
+}
+
 function eventsBody(): ReadableStream<string> {
   return new ReadableStream({
     start: (controller) => {
@@ -89,7 +99,34 @@ function bodyRoutes(write: JournalWrite) {
       const response = new Response(healthyBody());
       await takeFirstChunk(response.body ?? fail('a Response over a stream has a body'));
       return response;
+    })
+    .get('/stream-read-before-stuck', async () => {
+      const body = stuckOnCancel();
+      await takeFirstChunk(body);
+      return body;
     });
+}
+
+// A guard that waits on a body for good leaves the handling unsettled: the row ends at this limit
+// with the reason, before vitest's own.
+const ANSWER_LIMIT_MS = 1_000;
+
+function answeredWithin<Value>(answer: Promise<Value>): Promise<Value> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`no answer came within ${ANSWER_LIMIT_MS} ms`));
+    }, ANSWER_LIMIT_MS);
+    answer.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function handle(write: JournalWrite, path: string): Promise<Response> {
@@ -202,6 +239,15 @@ describe('unexpectedErrorAnswer: bodies', () => {
       expect(records[0]).toContain(BODY_READ_BEFORE_TEXT);
     },
   );
+
+  test('a returned ReadableStream read before whose cancel never settles is still answered as unexpected, with one record', async () => {
+    const { records, write } = journal();
+    expectUnexpectedAnswer(
+      await answeredWithin(send(bodyRoutes(write), '/stream-read-before-stuck')),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain(BODY_READ_BEFORE_TEXT);
+  });
 });
 
 // A body the guard waits on for good would hold a test until vitest's own limit, with no word.

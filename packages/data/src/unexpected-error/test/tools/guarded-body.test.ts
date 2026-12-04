@@ -180,6 +180,38 @@ describe('guardedBody', () => {
   });
 });
 
+/** A body with one chunk read and its reader let go; its cancel is the one given. */
+async function readBeforeWith(
+  cancel: (reason: unknown) => void | PromiseLike<void>,
+): Promise<ReadableStream<unknown>> {
+  const body = new ReadableStream<unknown>(
+    {
+      pull: (controller) => {
+        controller.enqueue('chunk');
+      },
+      cancel,
+    },
+    { highWaterMark: 0 },
+  );
+  const reader = body.getReader();
+  await reader.read();
+  reader.releaseLock();
+  return body;
+}
+
+const STILL_PENDING = 'the guard was still pending after a few turns of the event loop';
+
+/** What the guard rejected with, or resolved to, within a few turns of the event loop. */
+async function outcomeWithinTurns(guarded: Promise<unknown>): Promise<unknown> {
+  const turnsPassed = async (): Promise<string> => {
+    for (let turn = 0; turn < 3; turn += 1) {
+      await nextTurn();
+    }
+    return STILL_PENDING;
+  };
+  return Promise.race([guarded.catch((error: unknown) => error), turnsPassed()]);
+}
+
 describe('guardedBody: a body read before it came', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -227,6 +259,32 @@ describe('guardedBody: a body read before it came', () => {
     expect(streamCancel).not.toHaveBeenCalled();
     expect(seen.cancelReasons).toEqual([]);
     expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test('one let go whose cancel never settles rejects with the fixed text all the same; the cancel is started', async () => {
+    const onFail = vi.fn();
+    const reasons: unknown[] = [];
+    const body = await readBeforeWith((reason) => {
+      reasons.push(reason);
+      return new Promise<void>(() => undefined);
+    });
+    const outcome = await outcomeWithinTurns(guardedBody(body, onFail, STAYS));
+    expect(outcome).toBeInstanceOf(Error);
+    expect(String(outcome)).toContain(BODY_READ_BEFORE_TEXT);
+    expect(reasons).toHaveLength(1);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  test("one let go whose cancel fails rejects with the fixed text, and the cancel's error goes to onFail once", async () => {
+    const onFail = vi.fn();
+    const cancelError = new Error('the source would not stop');
+    const body = await readBeforeWith(() => {
+      throw cancelError;
+    });
+    await expect(guardedBody(body, onFail, STAYS)).rejects.toThrow(BODY_READ_BEFORE_TEXT);
+    // The cancel is started, not awaited: its failure may come after the guard has rejected.
+    await nextTurn();
+    expect(onFail.mock.calls).toEqual([[cancelError]]);
   });
 
   test('the body of Response.json, never read, is guarded as before', async () => {
