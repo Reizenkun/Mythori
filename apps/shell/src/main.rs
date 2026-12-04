@@ -66,8 +66,9 @@ fn main() {
     let has_global_api = context.config().app.with_global_tauri;
     check_bridge_matches_config(has_bridge, has_global_api)
         .expect("the configuration is unsafe to start");
-    // The window opens the development address only under `tauri dev`, as in `window_origin`. A
-    // value of the variable that is not Unicode names no address.
+    // The window opens the development address in any build without Tauri's `custom-protocol`
+    // feature, which only `tauri build` adds: the same condition as in `window_origin`. A value of
+    // the variable that is not Unicode names no address.
     let dev_address = context
         .config()
         .build

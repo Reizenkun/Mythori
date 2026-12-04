@@ -102,7 +102,7 @@ npx drizzle-kit generate --name=<words that say what changed>
 
 A second run must print "No schema changes, nothing to migrate". Only one branch at a time adds a migration, made on top of the latest `main`: drizzle applies only the migrations newer than the newest one a database has applied, and skips an older one without a word.
 
-Rust in the shell. The shell carries the built interface, so build it first, from the root: `npm run build -w @mythori/web`. Without `apps/web/build` every cargo command fails with "The `frontendDist` configuration is set to `"../web/build"` but this path doesn't exist". A program built by cargo shows the interface as it was when the shell last compiled. Then, from `apps/shell`:
+Rust in the shell. The shell carries the built interface, so build it first, from the root: `npm run build -w @mythori/web`. Without `apps/web/build` every cargo command that compiles the shell (`check`, `clippy`, `build`, `run`, `test`) fails with "The `frontendDist` configuration is set to `"../web/build"` but this path doesn't exist". A program built by cargo shows the interface as it was when the shell last compiled. Then, from `apps/shell`:
 
 ```
 cargo fmt --check
