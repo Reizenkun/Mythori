@@ -15,6 +15,8 @@ use mythori_launch::launch::{
     BackendAddress, LaunchPlan, PORT_DEADLINE, RunningBackend, exit_detail, launch,
 };
 use mythori_launch::program::BackendProgram;
+use mythori_launch::tools::master_key::load_or_create;
+use mythori_launch::tools::service_folder::default_service_folder;
 use tauri::{AppHandle, Manager, Url};
 
 const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npx tauri dev --config tauri.dev-bridge.conf.json`";
@@ -145,7 +147,10 @@ fn run_backend(app: AppHandle) {
             return;
         }
     };
-    let launched = backend_program(&app).and_then(|program| {
+    // The key is read from its file at every launch and kept nowhere after it.
+    let master_key = service_folder(&app).and_then(|folder| load_or_create(&folder));
+    let launched = master_key.and_then(|master_key| {
+        let program = backend_program(&app)?;
         let dev_url = app.config().build.dev_url.as_ref();
         let origin = window_origin(tauri::is_dev(), dev_url);
         launch(&LaunchPlan {
@@ -153,6 +158,7 @@ fn run_backend(app: AppHandle) {
             job: &job,
             journal,
             window_origin: &origin,
+            master_key: &master_key,
             port_deadline: PORT_DEADLINE,
         })
     });
@@ -203,8 +209,12 @@ fn service_folder(app: &AppHandle) -> Result<PathBuf, LaunchFailure> {
     if let Some(folder) = chosen_service_folder() {
         return Ok(folder);
     }
-    app.path().app_local_data_dir().map_err(|error| {
+    let installed = app.path().app_local_data_dir().map_err(|error| {
         let detail = format!("the shell's service folder is unknown: {error}");
+        launch_failure(FailureCode::Journal, detail)
+    })?;
+    default_service_folder(installed, cfg!(debug_assertions)).ok_or_else(|| {
+        let detail = "the shell's service folder has no name".to_owned();
         launch_failure(FailureCode::Journal, detail)
     })
 }

@@ -1,4 +1,4 @@
-import type { Pool, PoolConfig } from 'pg';
+import type { Pool, PoolClient, PoolConfig } from 'pg';
 import pg from 'pg';
 import { reasonOf } from '../../errors/index.ts';
 import { DATABASE_USER } from '../tools/cluster.ts';
@@ -9,12 +9,79 @@ const APPLICATION_NAME = 'mythori';
 const OWN_SESSION_OPTIONS = '-c client_encoding=UTF8';
 
 /**
+ * How long a caller waits for a free connection of the pool, and a new connection for its
+ * opening.
+ */
+export const CONNECTION_WAIT_MS = 10_000;
+
+/** What pg's pool says when a caller's wait for a free connection ran out. */
+const WAIT_RAN_OUT = 'timeout exceeded when trying to connect';
+
+/** The callback of the pool's callback form of taking a connection. */
+type Taken = Parameters<Pool['connect']>[0];
+
+/**
+ * The error a caller's wait for a connection ended with. pg's words for a wait that ran out
+ * become what the pool held at that moment; every other error stays as it came.
+ */
+function waitRanOut(pool: WaitNamingPool, error: Error): Error {
+  if (error.message !== WAIT_RAN_OUT) {
+    return error;
+  }
+  const taken = pool.takenCount;
+  const idle = pool.idleCount;
+  // pg's totalCount also counts the connections it is still opening.
+  const opening = pool.totalCount - idle - taken;
+  const counts = `${taken} of ${pool.options.max} taken, ${idle} idle, ${opening} being opened`;
+  const held = `${counts}, ${pool.waitingCount} more waiting`;
+  const closing = pool.ending ? ', the pool is closing' : '';
+  const wait = pool.options.connectionTimeoutMillis;
+  return new Error(`no connection to the database came free in ${wait} ms: ${held}${closing}`, {
+    cause: error,
+  });
+}
+
+/** A pool whose caller, when its wait for a connection runs out, learns what the pool held. */
+class WaitNamingPool extends pg.Pool {
+  #taken = 0;
+
+  constructor(config: PoolConfig) {
+    super(config);
+    this.on('acquire', () => {
+      this.#taken += 1;
+    });
+    this.on('release', () => {
+      this.#taken -= 1;
+    });
+  }
+
+  /** The connections handed to callers and not given back. */
+  get takenCount(): number {
+    return this.#taken;
+  }
+
+  override connect(): Promise<PoolClient>;
+  override connect(callback: Taken): void;
+  override connect(callback?: Taken): Promise<PoolClient> | undefined {
+    if (callback === undefined) {
+      return super.connect().catch((error: unknown) => {
+        throw error instanceof Error ? waitRanOut(this, error) : error;
+      });
+    }
+    super.connect((error, client, done) => {
+      callback(error instanceof Error ? waitRanOut(this, error) : error, client, done);
+    });
+    return undefined;
+  }
+}
+
+/**
  * The connection to the local database. pg takes a key over its PG* variable of the environment
  * only when the key is neither missing nor empty nor false (ssl: when it is not missing), so each
  * key here holds such a value: measured, PGSSLMODE=require breaks the connection unless ssl is
  * given, PGSSLNEGOTIATION=direct unless sslnegotiation is, and PGOPTIONS reaches the session
- * unless options is. pg still reads PGCONNECT_TIMEOUT, PGBINARY and PGREPLICATION, for keys this
- * connection leaves out.
+ * unless options is. pg still reads PGBINARY and PGREPLICATION, for keys this connection leaves
+ * out.
  *
  * The driver itself always asks for UTF-8 in its startup message, so no key is needed for the
  * encoding and PGCLIENT_ENCODING changes nothing. The options' only work is to stand where pg
@@ -36,7 +103,11 @@ export function localPoolConfig(port: number, password: string): PoolConfig {
 
 /** A pool of connections to a PostgreSQL server, proven to answer before it is returned. */
 export async function connect(config: PoolConfig, onLog: LogSink): Promise<Pool> {
-  const pool = new pg.Pool(config);
+  const pool = new WaitNamingPool({
+    ...config,
+    // pg reads 0 and a value that is not a number as no limit at all.
+    connectionTimeoutMillis: config.connectionTimeoutMillis || CONNECTION_WAIT_MS,
+  });
   const lost = (error: Error): void => {
     onLog(`the database connection was lost: ${error.message}\n`);
   };

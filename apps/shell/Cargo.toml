@@ -12,7 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 tauri = { version = "=2.12.7", features = [] }
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_JobObjects"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 getrandom = "=0.4.3"
 dunce = "=1.0.5"
