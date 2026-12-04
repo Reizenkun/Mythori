@@ -3,9 +3,7 @@
   "productName": "Mythori",
   "identifier": "app.mythori.desktop",
   "build": {
-    "devUrl": "http://localhost:5173",
     "frontendDist": "../web/build",
-    "beforeDevCommand": "npm run dev --workspace @mythori/web",
     "beforeBuildCommand": "npm run build --workspace @mythori/web"
   },
   "app": {

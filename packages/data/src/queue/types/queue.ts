@@ -1,4 +1,5 @@
 import type { Database, jobs, Transaction } from '../../database/index.ts';
+import type { LeadLock } from './lead.ts';
 
 /** A job's row as the queue reads it. */
 export type Job = typeof jobs.$inferSelect;
@@ -118,7 +119,8 @@ export interface Queue {
    * Takes the next job the filter names for a new attempt of the worker: a queued one, or a
    * running one whose lease has run out. Null when there is none. With a run given, the job taken
    * belongs to that run from then on; with none, it keeps the run it had. A run that is not
-   * running takes nothing: null.
+   * running takes nothing: null. A dead worker's job that was asked to run again starts over from
+   * the basis that request gave.
    */
   claim(
     worker: string,
@@ -180,4 +182,15 @@ export interface Queue {
   counts(filter: JobFilter): Promise<Record<JobStatus, number>>;
   /** Whether any job the filter names waits or runs. */
   anyActive(filter: JobFilter): Promise<boolean>;
+  /**
+   * Takes the lead of the queue for this program, or null when another session holds it.
+   * onLost is called once, with the reason, when the lead's session ends before release.
+   */
+  takeLead(onLost: (reason: string) => void): Promise<LeadLock | null>;
+  /**
+   * Returns every running job to the queue and ends its running attempts as discarded: the count.
+   * For the program that has just taken the lead: no attempt of its own runs yet. A job asked to
+   * run again starts over from the basis that request gave; any other keeps what it had.
+   */
+  returnAbandoned(): Promise<number>;
 }
