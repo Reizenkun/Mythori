@@ -1,9 +1,12 @@
 export { createQueue } from './store/queue.ts';
+export { SPLIT_REASON } from './tools/split-reason.ts';
+export { StaleBasisError } from './tools/stale-basis.ts';
 export type {
   AttemptUsage,
   Claimed,
   Clock,
   FailOptions,
+  HalfScopes,
   Job,
   JobBasis,
   JobCheckpoint,

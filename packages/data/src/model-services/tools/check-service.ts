@@ -1,3 +1,4 @@
+import { MODEL_ID_MAX_CHARACTERS } from '@mythori/shared/schemas/model-choices.ts';
 import type { ServiceCheckFailure } from '@mythori/shared/types/model-services.ts';
 import type { MasterKey } from '../../keys/index.ts';
 import { decryptServiceKey, KeyUnreadableError } from '../../keys/index.ts';
@@ -10,11 +11,6 @@ import type { CheckOutcome, ServiceRow } from '../types/model-services.ts';
  * user waits on it.
  */
 export const CHECK_TIMEOUT_MS = 20_000;
-/**
- * An id is the key of its row's index, which PostgreSQL holds to 2,704 bytes: 500 UTF-16 units
- * are at most 1,500 bytes of UTF-8.
- */
-export const MODEL_ID_MAX_CHARACTERS = 500;
 /**
  * How many arrays and objects a model's value may nest. The walk below and the JSON writer that
  * stores the list in jsonb are both recursive, and overflowed the stack at about 4,600 levels; no

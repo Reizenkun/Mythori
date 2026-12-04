@@ -40,7 +40,7 @@ function silent() {
 
 const call = (fetch: typeof globalThis.fetch, extra: { timeoutMs: number; signal?: AbortSignal }) =>
   structuredCall({
-    model: createLanguageModel(provider, 'm', fetch),
+    model: createLanguageModel('k', provider, 'm', fetch),
     system: 'Translate.',
     user: '1. こんにちは',
     schema,
@@ -108,6 +108,7 @@ const ONE_LINE = '{"items":[{"n":1,"text":"Привет"}]}';
 test('a Claude service is shown where the system prompt ends, so the next request reads it from the cache', async () => {
   const { fetch, bodies } = listening(() => claudeAnswer(ONE_LINE));
   const model = createLanguageModel(
+    'k',
     { kind: 'anthropic', name: 'Claude', apiKey: 'k' },
     'claude-haiku-5-5',
     fetch,
@@ -127,7 +128,7 @@ test('a Claude service is shown where the system prompt ends, so the next reques
 test('another kind of service gets the system prompt as before, with the shape of the answer and no cache mark', async () => {
   const { fetch, bodies } = listening((body) => chatAnswer(body, ONE_LINE));
   const result = await structuredCall({
-    model: createLanguageModel(provider, 'm', fetch),
+    model: createLanguageModel('k', provider, 'm', fetch),
     system: 'Translate.',
     user: '1. こんにちは',
     schema,
@@ -294,7 +295,12 @@ test('an OpenAI-compatible stream that ends without a finish is a passing failur
 test('an interrupted stream is a passing failure, though its text is a whole answer', async () => {
   const cut = (async () => responsesAnswer(ONE_LINE, 'cut')) as unknown as typeof globalThis.fetch;
   const result = await structuredCall({
-    model: createLanguageModel({ kind: 'openai', name: 'OpenAI', apiKey: 'k' }, 'gpt-5-mini', cut),
+    model: createLanguageModel(
+      'k',
+      { kind: 'openai', name: 'OpenAI', apiKey: 'k' },
+      'gpt-5-mini',
+      cut,
+    ),
     system: 'Translate.',
     user: '1. こんにちは',
     schema,
