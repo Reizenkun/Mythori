@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobAttempts, jobs, runs } from '../../database/index.ts';
 import type { Claimed, JobFilter, Querier, QueueStore, Taker } from '../types/queue.ts';
-import { limitLockWait } from './ownership.ts';
+import { limitLockWait, startedOverWhenAsked } from './ownership.ts';
 
 /** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
 export function matching(filter: JobFilter): SQL | undefined {
@@ -107,11 +107,7 @@ export function claim(
         attemptId,
         leaseUntil,
         attempts: sql`case when ${jobs.runAgain} then 1 else ${jobs.attempts} + 1 end`,
-        basis: sql`case when ${jobs.runAgain} then ${jobs.runAgainBasis} else ${jobs.basis} end`,
-        checkpoint: sql`case when ${jobs.runAgain} then null else ${jobs.checkpoint} end`,
-        errorClass: sql`case when ${jobs.runAgain} then null else ${jobs.errorClass} end`,
-        runAgain: false,
-        runAgainBasis: null,
+        ...startedOverWhenAsked(),
         runId,
       })
       .where(eq(jobs.id, sql`(${next})`))

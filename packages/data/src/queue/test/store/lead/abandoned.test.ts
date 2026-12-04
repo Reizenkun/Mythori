@@ -30,6 +30,7 @@ const HELD_TEST_TIMEOUT_MS = 15_000;
 const MANY_JOBS = 200;
 // Two hundred enqueues and claims, one transaction each.
 const MANY_JOBS_TIMEOUT_MS = 60_000;
+const ENDED_BY_TEST = 'ended by the test';
 
 let database: QueueDatabase;
 let db: Database;
@@ -137,6 +138,21 @@ describe('returnAbandoned', () => {
       leaseUntil: null,
     });
     expect((await attemptOf(db, claimed.attemptId)).status).toBe('discarded');
+  });
+
+  test('a running job asked to run again keeps nothing of how it ended', async () => {
+    const claimed = await runningJob('s');
+    await queue.requeue(database.job('translate', 's', { basis: { facts: 'v2' } }));
+    // No way of the queue leaves an end on a running row: it is written here, so that the return
+    // is seen to clear every column of how a job ended.
+    const ended = { closedReason: ENDED_BY_TEST, finishedAt: new Date(clock) };
+    await db.update(jobs).set(ended).where(eq(jobs.id, claimed.job.id));
+    expect(await jobRow(db, claimed.job.id)).toMatchObject(ended);
+    expect(await queue.returnAbandoned()).toBe(1);
+    expect(await jobRow(db, claimed.job.id)).toMatchObject({
+      closedReason: null,
+      finishedAt: null,
+    });
   });
 
   test('a late word of an abandoned attempt is lost, and what it spent is kept once', async () => {

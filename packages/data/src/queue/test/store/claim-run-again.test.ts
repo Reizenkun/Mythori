@@ -1,5 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
+import { jobs } from '../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { Claimed, JobFilter, JobWrite, Queue } from '../../types/queue.ts';
@@ -16,6 +18,7 @@ const START_MS = 1_000_000;
 // A lease the tests outlive by moving the clock past it.
 const SHORT_LEASE_MS = 1000;
 const EVERY_JOB: JobFilter = {};
+const ENDED_BY_TEST = 'ended by the test';
 
 let database: QueueDatabase;
 let db: Database;
@@ -73,6 +76,21 @@ describe('claim of a dead worker’s job', () => {
     };
     expect(taken.job).toMatchObject(startedOver);
     expect(await jobRow(db, dead.job.id)).toMatchObject(startedOver);
+  });
+
+  test('a job asked to run again keeps nothing of how it ended', async () => {
+    const dead = await deadWorkersJob();
+    await queue.requeue(database.job('translate', 's', { basis: { facts: 'v2' } }));
+    // No way of the queue leaves an end on a running row: it is written here, so that the claim
+    // is seen to clear every column of how a job ended.
+    const ended = { closedReason: ENDED_BY_TEST, finishedAt: new Date(clock) };
+    await db.update(jobs).set(ended).where(eq(jobs.id, dead.job.id));
+    expect(await jobRow(db, dead.job.id)).toMatchObject(ended);
+    clock += SHORT_LEASE_MS + 1;
+    const taken = await claimOne(queue, 'w3');
+    const notEnded = { closedReason: null, finishedAt: null };
+    expect(taken.job).toMatchObject(notEnded);
+    expect(await jobRow(db, dead.job.id)).toMatchObject(notEnded);
   });
 
   test('counts one more attempt of a job not asked to run again, keeping where it stood', async () => {
