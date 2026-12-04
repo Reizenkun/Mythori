@@ -50,7 +50,7 @@ describe('a service that takes only so many requests a minute', () => {
       sent++;
       return answer(init);
     }) as typeof globalThis.fetch;
-    const model = createLanguageModel({ ...provider, apiKey: 'gate-0' }, 'm', fetch);
+    const model = createLanguageModel('gate-0', { ...provider, apiKey: 'gate-0' }, 'm', fetch);
     const told = taught(model);
     const passed = passes(model);
     const ask = asker(model);
@@ -78,7 +78,7 @@ describe('a service that takes only so many requests a minute', () => {
       }
       return answer(init);
     }) as typeof globalThis.fetch;
-    const model = createLanguageModel({ ...provider, apiKey: 'gate-1' }, 'm', fetch);
+    const model = createLanguageModel('gate-1', { ...provider, apiKey: 'gate-1' }, 'm', fetch);
     const told = taught(model);
     const passed = passes(model);
     const ask = asker(model);
@@ -103,7 +103,7 @@ describe('a service that takes only so many requests a minute', () => {
       }
       return answer(init);
     }) as typeof globalThis.fetch;
-    const model = createLanguageModel({ ...provider, apiKey: 'gate-2' }, 'm', fetch);
+    const model = createLanguageModel('gate-2', { ...provider, apiKey: 'gate-2' }, 'm', fetch);
     const told = taught(model);
     expect((await asker(model)()).kind).toBe('ok');
     expect(told.refused.mock.calls).toEqual([[50, 60]]);
@@ -127,7 +127,7 @@ describe('a service that takes only so many requests a minute', () => {
         'x-ratelimit-reset-requests': '700ms',
       });
     }) as typeof globalThis.fetch;
-    const ask = asker(createLanguageModel({ ...provider, apiKey: 'gate-3' }, 'm', fetch));
+    const ask = asker(createLanguageModel('gate-3', { ...provider, apiKey: 'gate-3' }, 'm', fetch));
     expect((await ask()).kind).toBe('ok');
     expect((await ask()).kind).toBe('ok');
     expect(between(sent, 1, 0)).toBeGreaterThanOrEqual(650);
@@ -139,7 +139,7 @@ describe('a service that takes only so many requests a minute', () => {
         'x-ratelimit-remaining': '2',
         'x-ratelimit-reset': '1',
       })) as typeof globalThis.fetch;
-    const model = createLanguageModel({ ...provider, apiKey: 'gate-4' }, 'm', fetch);
+    const model = createLanguageModel('gate-4', { ...provider, apiKey: 'gate-4' }, 'm', fetch);
     const told = taught(model);
     const passed = passes(model);
     const ask = asker(model);
@@ -163,7 +163,7 @@ describe('a service that takes only so many requests a minute', () => {
         headers: { 'content-type': 'application/json', 'retry-after-ms': '300' },
       });
     }) as typeof globalThis.fetch;
-    const ask = asker(createLanguageModel({ ...provider, apiKey: 'gate-5' }, 'm', fetch));
+    const ask = asker(createLanguageModel('gate-5', { ...provider, apiKey: 'gate-5' }, 'm', fetch));
     expect((await ask()).kind).toBe('ok');
     expect(between(sent, 1, 0)).toBeGreaterThanOrEqual(290);
     expect(between(sent, 1, 0)).toBeLessThan(1500);
@@ -180,7 +180,7 @@ describe('a service that takes only so many requests a minute', () => {
         headers: { 'content-type': 'application/json', 'retry-after': '0.6' },
       });
     }) as typeof globalThis.fetch;
-    const ask = asker(createLanguageModel({ ...provider, apiKey: 'gate-6' }, 'm', fetch));
+    const ask = asker(createLanguageModel('gate-6', { ...provider, apiKey: 'gate-6' }, 'm', fetch));
     expect(await ask()).toMatchObject({ kind: 'failed', classified: { errorClass: 'transient' } });
     expect((await ask()).kind).toBe('ok');
     expect(between(sent, 1, 0)).toBeGreaterThanOrEqual(550);
@@ -193,7 +193,7 @@ describe('a service that takes only so many requests a minute', () => {
       if (sent.length === 2) return new Response('Bad gateway', { status: 502 });
       return said(await answer(init), { 'x-ratelimit-remaining': '2', 'x-ratelimit-reset': '1' });
     }) as typeof globalThis.fetch;
-    const model = createLanguageModel({ ...provider, apiKey: 'gate-7' }, 'm', fetch);
+    const model = createLanguageModel('gate-7', { ...provider, apiKey: 'gate-7' }, 'm', fetch);
     const passed = passes(model);
     const ask = asker(model);
     expect((await ask()).kind).toBe('ok');
@@ -213,9 +213,9 @@ describe("what a service's refusals and answers teach its gate", () => {
   afterEach(() => vi.useRealTimers());
 
   type Gate = NonNullable<ReturnType<typeof gateOf>>;
-  const gateFor = (key: string) => {
+  const gateFor = (serviceId: string) => {
     const model = {};
-    gateModel(model, key);
+    gateModel(model, serviceId, 'm');
     const gate = gateOf(model);
     if (gate === null) throw new Error('the model has no gate');
     return gate;

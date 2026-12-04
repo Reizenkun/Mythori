@@ -1,0 +1,287 @@
+import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { sse, status } from 'elysia';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
+import { LOOPBACK_HOST, listenLoopback } from '../../src/listen.ts';
+import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
+
+const TOKEN = 'c'.repeat(64);
+const WINDOW_ORIGIN = 'http://tauri.localhost';
+const WINDOW_HEADERS = { [LAUNCH_TOKEN_HEADER]: TOKEN, origin: WINDOW_ORIGIN };
+
+// Stands for an error's text that must stay out of the answer: a failed query's message carries
+// its parameters, a service key's cipher among them.
+const MARKER = 'cipher-0f9e8d7c6b5a';
+
+const UNEXPECTED_BODY = { error: { code: 'server.unexpected' } };
+
+// An error that escapes the app and nothing catches leaves its request unanswered: the fetch's
+// own limit ends it before vitest's, with the reason.
+const ANSWER_LIMIT_MS = 5_000;
+// A test asks twice: the request, then the health route.
+const TEST_LIMIT_MS = 3 * ANSWER_LIMIT_MS;
+
+function fail(text: string): never {
+  throw new Error(text);
+}
+
+function throwNull(): never {
+  throw null;
+}
+
+// Elysia reads the code of a thrown null or undefined before any hook sees it, and fails there
+// with a TypeError of its own: the thrown value never reaches a hook, and the record holds
+// Elysia's error. The rows that expect these texts fail on the day Elysia hands the value on.
+const NULL_READ = "TypeError: Cannot read properties of null (reading 'code')";
+const UNDEFINED_READ = "TypeError: Cannot read properties of undefined (reading 'code')";
+
+// Characters past Latin-1, which an answer's header cannot carry.
+const NON_LATIN1_NAME = 'file-Ā一.txt';
+// A character inside Latin-1 but outside ASCII, which a header carries.
+const LATIN1_VALUE = 'café';
+
+// Elysia reads any object with a `next` function as a stream. An iterator helper is no generator,
+// so the hook of unexpected errors leaves it to Elysia, which reads its first chunk unguarded.
+function failingIterator() {
+  return [1, 2].values().map(() => fail(MARKER));
+}
+
+function* nullGenerator() {
+  yield throwNull();
+}
+
+async function* asyncNullGenerator() {
+  yield throwNull();
+}
+
+describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_MS }, () => {
+  const records: string[] = [];
+  const write: JournalWrite = (text) => {
+    records.push(text);
+  };
+  let server: ListeningServer;
+  let base: string;
+
+  function ask(path: string, init: RequestInit = {}): Promise<Response> {
+    return fetch(`${base}${path}`, { ...init, signal: AbortSignal.timeout(ANSWER_LIMIT_MS) });
+  }
+
+  beforeAll(async () => {
+    const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
+    // The hooks stand for a part's own hooks that fail; each fails on its own path only.
+    const app = buildApp(local, write)
+      .onError(({ code }) => {
+        if (code === 'NOT_FOUND') {
+          fail(MARKER);
+        }
+      })
+      .mapResponse({ as: 'global' }, ({ path }) => {
+        if (path === '/api/global-map-throws') {
+          fail(MARKER);
+        }
+      })
+      .get('/api/throws-null', () => {
+        throw null;
+      })
+      .get('/api/throws-undefined', () => {
+        throw undefined;
+      })
+      .get('/api/async-throws-null', async () => {
+        throw null;
+      })
+      .get('/api/before-throws-null', () => 'ok', {
+        beforeHandle: () => {
+          throw null;
+        },
+      })
+      .get('/api/map-throws', () => 'ok', { mapResponse: () => fail(MARKER) })
+      .get('/api/global-map-throws', () => 'ok')
+      .get('/api/async-map-throws', () => 'ok', { mapResponse: async () => fail(MARKER) })
+      .get('/api/map-throws-null', () => 'ok', {
+        mapResponse: () => {
+          throw null;
+        },
+      })
+      .get('/api/iterator-throws', () => failingIterator())
+      .get('/api/sync-stream-null', function* () {
+        yield throwNull();
+      })
+      .get('/api/async-stream-null', async function* () {
+        yield throwNull();
+      })
+      .get('/api/plain-generator-null', () => nullGenerator())
+      .get('/api/events-null', () => sse(asyncNullGenerator()))
+      .get('/api/iterator-null', () => [1, 2].values().map(() => throwNull()))
+      .get(
+        '/api/teapot-error-throws',
+        () => {
+          throw status(418, 'teapot');
+        },
+        { error: () => fail(MARKER) },
+      )
+      .get('/api/head-non-latin1', ({ set }) => {
+        set.headers['content-disposition'] = `attachment; filename="${NON_LATIN1_NAME}"`;
+        return 'ok';
+      })
+      .get('/api/head-line-break', ({ set }) => {
+        set.headers['x-note'] = 'a\nb';
+        return 'ok';
+      })
+      .get('/api/head-control', ({ set }) => {
+        set.headers['x-note'] = 'a\x01b';
+        return 'ok';
+      })
+      .get('/api/head-name-space', ({ set }) => {
+        set.headers['x note'] = 'ab';
+        return 'ok';
+      })
+      .get('/api/status-99', ({ set }) => {
+        set.status = 99;
+        return 'ok';
+      })
+      .get('/api/status-1000', ({ set }) => {
+        set.status = 1000;
+        return 'ok';
+      })
+      .get('/api/response-control', () => new Response('ok', { headers: { 'x-note': 'a\x01b' } }))
+      .get('/api/cookies', ({ cookie, set }) => {
+        cookie.first?.set({ value: '1' });
+        cookie.second?.set({ value: '2' });
+        set.headers['x-name'] = LATIN1_VALUE;
+        return 'ok';
+      });
+    server = await listenLoopback(app, escapedErrorAnswer(local, write));
+    local.port = server.port;
+    base = `http://${LOOPBACK_HOST}:${server.port}`;
+  });
+
+  beforeEach(() => {
+    records.length = 0;
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
+
+  // The hook of unexpected errors answers a mapResponse that throws an Error first and writes one
+  // record; mapResponse then fails again on that answer, which the listener answers and journals.
+  // A thrown null fails inside Elysia before any error hook, so only the listener writes.
+  test.each([
+    ['a route throws null', '/api/throws-null', 1, NULL_READ],
+    ['a route throws undefined', '/api/throws-undefined', 1, UNDEFINED_READ],
+    ['an async route throws null', '/api/async-throws-null', 1, NULL_READ],
+    ['a hook before the handler throws null', '/api/before-throws-null', 1, NULL_READ],
+    ["a route's mapResponse throws", '/api/map-throws', 2, MARKER],
+    ['a global mapResponse throws', '/api/global-map-throws', 2, MARKER],
+    ['an async mapResponse throws', '/api/async-map-throws', 2, MARKER],
+    ['a mapResponse throws null', '/api/map-throws-null', 1, NULL_READ],
+    [
+      'an iterator a plain function returns fails before its first chunk',
+      '/api/iterator-throws',
+      1,
+      MARKER,
+    ],
+    ['a later error hook throws on a thrown status', '/api/teapot-error-throws', 1, MARKER],
+    ['a later error hook throws on an unknown path', '/api/nowhere', 1, MARKER],
+    ['a sync generator throws null before its first chunk', '/api/sync-stream-null', 1, NULL_READ],
+    [
+      'an async generator throws null before its first chunk',
+      '/api/async-stream-null',
+      1,
+      NULL_READ,
+    ],
+    [
+      'a generator a plain function returns throws null before its first chunk',
+      '/api/plain-generator-null',
+      1,
+      NULL_READ,
+    ],
+    [
+      'an event stream of an async generator throws null before its first chunk',
+      '/api/events-null',
+      1,
+      NULL_READ,
+    ],
+    // The one form whose null reaches the listener as it was thrown: Elysia reads the iterator's
+    // first chunk outside its error handling.
+    [
+      'an iterator a plain function returns throws null before its first chunk',
+      '/api/iterator-null',
+      1,
+      '\n  a thrown null\n',
+    ],
+  ])(
+    '%s: answered with the code only and the window header, journaled, and the server goes on',
+    async (_name, path, recordCount, recordText) => {
+      const answer = await ask(path, { headers: WINDOW_HEADERS });
+      const text = await answer.text();
+      expect(answer.status).toBe(500);
+      expect(JSON.parse(text)).toEqual(UNEXPECTED_BODY);
+      expect(text).not.toContain(MARKER);
+      expect(answer.headers.get('access-control-allow-origin')).toBe(WINDOW_ORIGIN);
+      expect(records).toHaveLength(recordCount);
+      for (const record of records) {
+        expect(record).toContain(`GET ${path}\n`);
+      }
+      expect(records.join('')).toContain(recordText);
+      const health = await ask('/api/health', { headers: WINDOW_HEADERS });
+      expect(health.status).toBe(200);
+    },
+  );
+
+  // The server writes an answer's head after the app has answered: a status or a header Node
+  // refuses fails there, past every hook of the app.
+  test.each([
+    ['a header value past Latin-1', '/api/head-non-latin1'],
+    ['a header value with a line break', '/api/head-line-break'],
+    ['a header value with a control character', '/api/head-control'],
+    ['a header name with a space', '/api/head-name-space'],
+    ['the status 99', '/api/status-99'],
+    ['the status 1000', '/api/status-1000'],
+    ['a returned Response whose header holds a control character', '/api/response-control'],
+  ])(
+    'an answer whose head holds %s is answered as an unexpected error, and the server goes on',
+    async (_name, path) => {
+      const answer = await ask(path, { headers: WINDOW_HEADERS });
+      const text = await answer.text();
+      expect(answer.status).toBe(500);
+      expect(text).toBe(JSON.stringify(UNEXPECTED_BODY));
+      expect(answer.headers.get('access-control-allow-origin')).toBe(WINDOW_ORIGIN);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toContain(`GET ${path}\n`);
+      const health = await ask('/api/health', { headers: WINDOW_HEADERS });
+      expect(health.status).toBe(200);
+    },
+  );
+
+  test('an answer with two cookies and a Latin-1 header is sent as it is', async () => {
+    const answer = await ask('/api/cookies', { headers: WINDOW_HEADERS });
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe('ok');
+    const cookies = answer.headers.getSetCookie();
+    expect(cookies).toHaveLength(2);
+    expect(cookies[0]).toMatch(/^first=1/);
+    expect(cookies[1]).toMatch(/^second=2/);
+    // Node sends a header's text as UTF-8, and fetch reads each byte of it as one character.
+    const sent = Buffer.from(answer.headers.get('x-name') ?? '', 'latin1').toString('utf8');
+    expect(sent).toBe(LATIN1_VALUE);
+    expect(records).toEqual([]);
+  });
+
+  test('of a request without the window origin is answered without the window header', async () => {
+    const answer = await ask('/api/throws-null', { headers: { [LAUNCH_TOKEN_HEADER]: TOKEN } });
+    expect(answer.status).toBe(500);
+    expect(await answer.json()).toEqual(UNEXPECTED_BODY);
+    expect(answer.headers.get('access-control-allow-origin')).toBeNull();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain('GET /api/throws-null\n');
+  });
+
+  test('of a request without the token is never reached: the refusal comes, and no record', async () => {
+    const answer = await ask('/api/throws-null');
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: { code: 'auth.token_invalid' } });
+    expect(records).toEqual([]);
+  });
+});

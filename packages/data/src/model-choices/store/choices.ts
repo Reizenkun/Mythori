@@ -1,0 +1,63 @@
+import type { ModelChoiceInput, ModelField } from '@mythori/shared/types/model-choices.ts';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import type { Database } from '../../database/index.ts';
+import { modelChoices, modelServices } from '../../database/index.ts';
+import type { ChoiceRow, SetChoiceOutcome } from '../types/model-choices.ts';
+
+/**
+ * How long a choice waits for a row another transaction holds, its service's or its field's,
+ * before it gives up with PostgreSQL's error 55P03. Without a limit, a transaction that holds the
+ * row and never ends would hold the request for ever, with nothing on the screen.
+ */
+export const CHOICE_LOCK_WAIT_LIMIT_MS = 5000;
+
+/** The workspace's choices: a row for each field ever chosen, a cleared one included. */
+export function listChoices(db: Database, workspaceId: string): Promise<ChoiceRow[]> {
+  return db
+    .select()
+    .from(modelChoices)
+    .where(eq(modelChoices.workspaceId, workspaceId))
+    .orderBy(asc(modelChoices.field));
+}
+
+/**
+ * Sets the field's choice whole: its service, its model and the settings it is called with. A
+ * choice of neither clears the field and keeps its row. A service the workspace does not have
+ * writes nothing.
+ */
+export function setChoice(
+  db: Database,
+  workspaceId: string,
+  field: ModelField,
+  input: ModelChoiceInput,
+): Promise<SetChoiceOutcome> {
+  return db.transaction(async (transaction) => {
+    // Limits each wait for a lock in the rest of the transaction, the write included; the
+    // command refuses a bound parameter, so its text is built from the constant alone.
+    await transaction.execute(sql.raw(`set local lock_timeout = ${CHOICE_LOCK_WAIT_LIMIT_MS}`));
+    if (input.serviceId !== null) {
+      // The lock holds back a removal of the service until the choice is written, and waits for
+      // one in flight, which then leaves no service to find.
+      const [service] = await transaction
+        .select({ id: modelServices.id })
+        .from(modelServices)
+        .where(
+          and(eq(modelServices.workspaceId, workspaceId), eq(modelServices.id, input.serviceId)),
+        )
+        .for('key share');
+      if (service === undefined) {
+        return { kind: 'service_not_found' };
+      }
+    }
+    const choice = { serviceId: input.serviceId, modelId: input.modelId, params: input.params };
+    const [written] = await transaction
+      .insert(modelChoices)
+      .values({ workspaceId, field, ...choice })
+      .onConflictDoUpdate({ target: [modelChoices.workspaceId, modelChoices.field], set: choice })
+      .returning();
+    if (written === undefined) {
+      throw new Error('the model choice was not written');
+    }
+    return { kind: 'set', choice: written };
+  });
+}
