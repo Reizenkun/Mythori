@@ -63,6 +63,8 @@ function heldBy(client: PoolClient, onLost: (reason: string) => void): LeadLock 
     if (!isHeld) {
       return;
     }
+    // Safe to stop listening before the unlock: the listener the database part put on every
+    // connection of its pool stays, so an error meanwhile is logged and not thrown.
     stopHolding();
     try {
       await client.query(lockQuery('select pg_advisory_unlock($1::bigint)'));

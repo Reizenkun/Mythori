@@ -25,12 +25,17 @@ const pools: Pool[] = [];
 const taken: PoolClient[] = [];
 
 /**
- * A database over a pool of its own, as the part opens one: pg's default size, and the wait for
- * a free connection given here or the part's own.
+ * A database over a pool of its own, as the part opens one: pg's default size, the wait for a
+ * free connection given here or the part's own, and what the pool logs kept in the list given.
  */
-async function pooledDatabase(waitMs?: number): Promise<{ db: Database; pool: Pool }> {
+async function pooledDatabase(
+  waitMs?: number,
+  log: string[] = [],
+): Promise<{ db: Database; pool: Pool }> {
   const config = localPoolConfig(testServer.server.port, testServer.password);
-  const pool = await connect({ ...config, connectionTimeoutMillis: waitMs }, () => {});
+  const pool = await connect({ ...config, connectionTimeoutMillis: waitMs }, (text) => {
+    log.push(text);
+  });
   pools.push(pool);
   return { db: drizzle({ client: pool }), pool };
 }
@@ -142,6 +147,16 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const client = new pg.Client(localPoolConfig(testServer.server.port, testServer.password));
     const db = drizzle({ client });
     await expect(ownConnection(db)).rejects.toThrow('not opened over a pool');
+  });
+
+  test('a connection taken for one holder is never without a listener for its errors', async () => {
+    const log: string[] = [];
+    const { db } = await pooledDatabase(undefined, log);
+    const client = await ownConnection(db);
+    // Released after the test, whatever comes of it: the pool's close waits for it.
+    taken.push(client);
+    expect(() => client.emit('error', new Error('cut'))).not.toThrow();
+    expect(log).toEqual(['the database connection was lost: cut\n']);
   });
 });
 
