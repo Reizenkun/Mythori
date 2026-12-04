@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ProcessRow, TreeRoot } from '../types/kill-tree.ts';
+import { isProcessAlive } from './process-alive.ts';
 import { reasonText, runProgram, windowsSystemProgram } from './run-program.ts';
 
 const KILL_POLL_MS = 20;
@@ -38,23 +39,6 @@ export function plainWholeNumber(line: string | undefined): number | null {
     return null;
   }
   return value;
-}
-
-/** Whether a process with this id exists, whether or not this user may signal it. */
-export function isProcessAlive(processId: number): boolean {
-  try {
-    process.kill(processId, 0);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ESRCH') {
-      return false;
-    }
-    if (code === 'EPERM') {
-      return true;
-    }
-    throw error;
-  }
 }
 
 /**

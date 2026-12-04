@@ -3,12 +3,8 @@ import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  descendantsIn,
-  isProcessAlive,
-  KILL_DEADLINE_MS,
-  killTree,
-} from '../../system/kill-tree.ts';
+import { descendantsIn, KILL_DEADLINE_MS, killTree } from '../../system/kill-tree.ts';
+import { isProcessAlive } from '../../system/process-alive.ts';
 import type { ProcessRow, TreeRoot } from '../../types/kill-tree.ts';
 import type { StartedRoot } from '../../types/kill-tree-rounds.ts';
 import {

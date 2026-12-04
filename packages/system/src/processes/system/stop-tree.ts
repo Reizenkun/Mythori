@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { StartedProgram } from '../types/processes.ts';
 import { isGroupAlive, isProcessAlive } from './process-alive.ts';
 import { hasProgramEnded } from './program-exit.ts';
+import { startError, windowsSystemProgram } from './run-program.ts';
 
 /** How long a stop waits for what it stopped to be gone before it fails. */
 export const STOP_DEADLINE_MS = 10_000;
@@ -14,11 +14,7 @@ const runningStops = new WeakMap<ChildProcess, Promise<void>>();
 
 /** Runs taskkill over the tree of a process; gives taskkill's exit code. */
 function runTaskkill(processId: number): Promise<number | null> {
-  const systemRoot = process.env.SystemRoot;
-  if (systemRoot === undefined) {
-    throw new Error('SystemRoot is not set, so taskkill cannot be found');
-  }
-  const taskkill = join(systemRoot, 'System32', 'taskkill.exe');
+  const taskkill = windowsSystemProgram('taskkill.exe');
   return new Promise((resolve, reject) => {
     const child = spawn(taskkill, ['/T', '/F', '/PID', String(processId)], {
       stdio: 'ignore',
@@ -28,7 +24,7 @@ function runTaskkill(processId: number): Promise<number | null> {
       timeout: STOP_DEADLINE_MS,
     });
     child.once('error', (error) => {
-      reject(new Error(`could not start taskkill: ${error.message}`, { cause: error }));
+      reject(startError(taskkill, error));
     });
     child.once('close', (code) => {
       resolve(code);

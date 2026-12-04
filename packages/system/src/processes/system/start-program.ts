@@ -1,12 +1,13 @@
 import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import type { StartedProgram } from '../types/processes.ts';
+import { startError } from './run-program.ts';
 
 /** Starts a program with its two outputs piped; resolves once its process exists. */
 export function startProgram(program: string, args: readonly string[]): Promise<StartedProgram> {
   return new Promise((resolve, reject) => {
     const fail = (error: Error): void => {
-      reject(new Error(`could not start ${program}: ${error.message}`, { cause: error }));
+      reject(startError(program, error));
     };
     let child: ChildProcessByStdio<null, Readable, Readable>;
     try {

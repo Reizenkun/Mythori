@@ -19,6 +19,12 @@ describe('startProgram', () => {
     await expect(start).rejects.toThrow(name);
   });
 
+  test('says of a program that does not exist that it was not found', async () => {
+    await expect(startProgram('mythori-no-such-program', [])).rejects.toThrow(
+      'could not start mythori-no-such-program: not found',
+    );
+  });
+
   test('rejects an argument the system cannot pass', async () => {
     await expect(startProgram(process.execPath, ['a\0b'])).rejects.toThrow('could not start');
   });
