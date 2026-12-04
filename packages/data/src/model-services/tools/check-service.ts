@@ -1,10 +1,11 @@
 import { MODEL_ID_MAX_CHARACTERS } from '@mythori/shared/schemas/model-choices.ts';
 import type { ServiceCheckFailure } from '@mythori/shared/types/model-services.ts';
 import type { MasterKey } from '../../keys/index.ts';
-import { decryptServiceKey, KeyUnreadableError } from '../../keys/index.ts';
+import { KeyUnreadableError } from '../../keys/index.ts';
 import type { ModelInfo, ProviderConfig } from '../../model-layer/index.ts';
 import { classifyThrown, confirmKey, listModels, ModelListError } from '../../model-layer/index.ts';
 import type { CheckOutcome, ServiceRow } from '../types/model-services.ts';
+import { providerConfigOf } from './provider-config.ts';
 
 /**
  * One deadline for the whole check, the key request and every request of the list included: the
@@ -53,24 +54,6 @@ function watchFetch(fetchImpl: typeof fetch, deadline: AbortSignal): WatchedFetc
     return response;
   };
   return { fetch: watched, lastFailure: () => lastFailure };
-}
-
-function keyOf(service: ServiceRow, masterKey: MasterKey): string | null {
-  if (service.keyCipher === null) {
-    return null;
-  }
-  return decryptServiceKey(masterKey, service.keyCipher);
-}
-
-function providerOf(service: ServiceRow, apiKey: string | null): ProviderConfig {
-  return {
-    kind: service.kind,
-    name: service.name,
-    baseUrl: service.baseUrl,
-    apiKey,
-    headers: service.headers,
-    structuredMode: service.structuredMode ?? undefined,
-  };
 }
 
 function failed(failure: ServiceCheckFailure): CheckOutcome {
@@ -175,9 +158,9 @@ export async function checkService(
   masterKey: MasterKey,
   fetchImpl: typeof fetch,
 ): Promise<CheckOutcome> {
-  let apiKey: string | null;
+  let provider: ProviderConfig;
   try {
-    apiKey = keyOf(service, masterKey);
+    provider = providerConfigOf(service, masterKey);
   } catch (error) {
     if (error instanceof KeyUnreadableError) {
       return failed('key_unreadable');
@@ -188,7 +171,6 @@ export async function checkService(
   const timer = setTimeout(() => deadline.abort(), CHECK_TIMEOUT_MS);
   const watched = watchFetch(fetchImpl, deadline.signal);
   try {
-    const provider = providerOf(service, apiKey);
     // A key the service refuses ends the check before the list: the last good list stays.
     await confirmKey(provider, watched.fetch);
     const models = await listModels(provider, watched.fetch);
