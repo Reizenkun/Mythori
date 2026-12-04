@@ -9,7 +9,7 @@ import {
   ValidationError,
 } from 'elysia';
 import { describe, expect, test } from 'vitest';
-import { isUnexpected } from '../tools/unexpected.ts';
+import { isUnexpected } from '../../tools/unexpected.ts';
 
 describe('isUnexpected', () => {
   test.each([

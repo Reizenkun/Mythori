@@ -1,6 +1,6 @@
 import { sse } from 'elysia';
 import { describe, expect, test, vi } from 'vitest';
-import { guardedStream, isGenerator } from '../tools/guarded-stream.ts';
+import { guardedStream, isGenerator } from '../../tools/guarded-stream.ts';
 
 const MARKER = 'cipher-0f9e8d7c6b5a';
 

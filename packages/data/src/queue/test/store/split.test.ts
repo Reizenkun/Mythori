@@ -1,13 +1,13 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import type { Database } from '../../database/index.ts';
-import { jobs, runs, users } from '../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
-import { LOCK_WAIT_LIMIT_MS } from '../store/ownership.ts';
-import { createQueue } from '../store/queue.ts';
-import { SPLIT_REASON } from '../tools/split-reason.ts';
-import { StaleBasisError } from '../tools/stale-basis.ts';
+import type { Database } from '../../../database/index.ts';
+import { jobs, runs, users } from '../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
+import { createQueue } from '../../store/queue.ts';
+import { SPLIT_REASON } from '../../tools/split-reason.ts';
+import { StaleBasisError } from '../../tools/stale-basis.ts';
 import type {
   AttemptUsage,
   Claimed,
@@ -17,8 +17,8 @@ import type {
   JobWrite,
   NewJob,
   Queue,
-} from '../types/queue.ts';
-import type { QueueDatabase } from '../types/queue-database.ts';
+} from '../../types/queue.ts';
+import type { QueueDatabase } from '../../types/queue-database.ts';
 import {
   attemptOf,
   claimOne,
@@ -28,7 +28,7 @@ import {
   jobRow,
   LOCK_NOT_AVAILABLE,
   openQueueDatabase,
-} from './queue-database.ts';
+} from '../queue-database.ts';
 
 const START_MS = 1_000_000;
 // How long an attempt works on its job before it splits it.

@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database } from '../../database/index.ts';
-import { jobs } from '../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
-import { createQueue } from '../store/queue.ts';
-import type { JobFilter, Queue } from '../types/queue.ts';
-import type { QueueDatabase } from '../types/queue-database.ts';
-import { closeQueueDatabase, emptyQueue, LEASE_MS, openQueueDatabase } from './queue-database.ts';
+import type { Database } from '../../../database/index.ts';
+import { jobs } from '../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { createQueue } from '../../store/queue.ts';
+import type { JobFilter, Queue } from '../../types/queue.ts';
+import type { QueueDatabase } from '../../types/queue-database.ts';
+import { closeQueueDatabase, emptyQueue, LEASE_MS, openQueueDatabase } from '../queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const EVERY_JOB: JobFilter = {};

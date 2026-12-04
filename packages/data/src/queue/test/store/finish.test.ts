@@ -1,11 +1,11 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import type { Database } from '../../database/index.ts';
-import { jobs } from '../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
-import { createQueue } from '../store/queue.ts';
-import { StaleBasisError } from '../tools/stale-basis.ts';
+import type { Database } from '../../../database/index.ts';
+import { jobs } from '../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { createQueue } from '../../store/queue.ts';
+import { StaleBasisError } from '../../tools/stale-basis.ts';
 import type {
   AttemptUsage,
   Claimed,
@@ -14,8 +14,8 @@ import type {
   JobFilter,
   JobWrite,
   Queue,
-} from '../types/queue.ts';
-import type { QueueDatabase } from '../types/queue-database.ts';
+} from '../../types/queue.ts';
+import type { QueueDatabase } from '../../types/queue-database.ts';
 import {
   attemptOf,
   claimOne,
@@ -24,7 +24,7 @@ import {
   jobRow,
   LEASE_MS,
   openQueueDatabase,
-} from './queue-database.ts';
+} from '../queue-database.ts';
 
 const START_MS = 1_000_000;
 // How long an attempt works on its job before it completes it.

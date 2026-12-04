@@ -1,7 +1,7 @@
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { describe, expect, test } from 'vitest';
-import { journalText, processFaultRecord, unreadableErrorText } from '../tools/journal-text.ts';
-import type { ProcessFault } from '../types/unexpected-error.ts';
+import { journalText, processFaultRecord, unreadableErrorText } from '../../tools/journal-text.ts';
+import type { ProcessFault } from '../../types/unexpected-error.ts';
 
 const AT = new Date('2026-12-02T10:00:00.000Z');
 const HEADER = 'backend: unexpected error at 2026-12-02T10:00:00.000Z on GET /boom';

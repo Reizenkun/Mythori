@@ -6,14 +6,14 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database } from '../../database/index.ts';
-import { jobAttempts, jobs, runs, workspaces } from '../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
-import { claim, nextJob } from '../store/claim.ts';
-import { LOCK_WAIT_LIMIT_MS } from '../store/ownership.ts';
-import { createQueue } from '../store/queue.ts';
-import type { Claimed, JobFilter, Queue, Taker } from '../types/queue.ts';
-import type { QueueDatabase } from '../types/queue-database.ts';
+import type { Database } from '../../../database/index.ts';
+import { jobAttempts, jobs, runs, workspaces } from '../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { claim, nextJob } from '../../store/claim.ts';
+import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
+import { createQueue } from '../../store/queue.ts';
+import type { Claimed, JobFilter, Queue, Taker } from '../../types/queue.ts';
+import type { QueueDatabase } from '../../types/queue-database.ts';
 import {
   attemptRows,
   closeQueueDatabase,
@@ -24,7 +24,7 @@ import {
   openQueueDatabase,
   planOf,
   untilLockWait,
-} from './queue-database.ts';
+} from '../queue-database.ts';
 
 const START_MS = 1_000_000;
 // A lease the tests outlive by moving the clock past it.

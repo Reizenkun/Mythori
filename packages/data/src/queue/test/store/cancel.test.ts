@@ -1,13 +1,13 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import type { Database } from '../../database/index.ts';
-import { jobs } from '../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
-import { LOCK_WAIT_LIMIT_MS } from '../store/ownership.ts';
-import { createQueue } from '../store/queue.ts';
-import type { JobFilter, Queue } from '../types/queue.ts';
-import type { QueueDatabase } from '../types/queue-database.ts';
+import type { Database } from '../../../database/index.ts';
+import { jobs } from '../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
+import { createQueue } from '../../store/queue.ts';
+import type { JobFilter, Queue } from '../../types/queue.ts';
+import type { QueueDatabase } from '../../types/queue-database.ts';
 import {
   attemptRows,
   closeQueueDatabase,
@@ -17,7 +17,7 @@ import {
   LEASE_MS,
   LOCK_NOT_AVAILABLE,
   openQueueDatabase,
-} from './queue-database.ts';
+} from '../queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const EVERY_JOB: JobFilter = {};

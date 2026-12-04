@@ -1,13 +1,13 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database } from '../../database/index.ts';
-import { jobs } from '../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
-import { standingJob } from '../store/enqueue.ts';
-import { createQueue } from '../store/queue.ts';
-import type { Job, JobStatus, Queue } from '../types/queue.ts';
-import type { QueueDatabase } from '../types/queue-database.ts';
+import type { Database } from '../../../database/index.ts';
+import { jobs } from '../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { standingJob } from '../../store/enqueue.ts';
+import { createQueue } from '../../store/queue.ts';
+import type { Job, JobStatus, Queue } from '../../types/queue.ts';
+import type { QueueDatabase } from '../../types/queue-database.ts';
 import {
   closeQueueDatabase,
   emptyQueue,
@@ -16,7 +16,7 @@ import {
   openQueueDatabase,
   planOf,
   untilLockWait,
-} from './queue-database.ts';
+} from '../queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const CLOSED_STATUSES = ['done', 'failed', 'cancelled'] as const;
