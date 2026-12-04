@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { modelField } from '@mythori/shared/schemas/model-choices.ts';
+import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { ModelChoiceParams, ModelField } from '@mythori/shared/types/model-choices.ts';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
@@ -11,7 +12,14 @@ import {
 } from '../../../database/index.ts';
 import { encryptServiceKey, randomMasterKey } from '../../../keys/index.ts';
 import type { ModelInfo } from '../../../model-layer/index.ts';
-import { gateKeys, gateOf, MODEL_LIST_VERSION, resetGates } from '../../../model-layer/index.ts';
+import {
+  gateKeys,
+  gateOf,
+  MODEL_LIST_VERSION,
+  resetGates,
+  structuredCall,
+} from '../../../model-layer/index.ts';
+import { startServiceStub } from '../../../service-stub/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { setChoice } from '../../store/choices.ts';
@@ -38,6 +46,22 @@ async function aService(ofWorkspace: string = workspaceId): Promise<string> {
     workspaceId: ofWorkspace,
     name: 'service',
     kind: 'openai',
+    keyCipher: key.cipher,
+    keyHint: key.hint,
+  });
+  return id;
+}
+
+/** An OpenAI-compatible service at `baseUrl`, with a key, as the services' part stores it. */
+async function aServiceAt(baseUrl: string): Promise<string> {
+  const id = randomUUIDv7();
+  const key = encryptServiceKey(masterKey, SERVICE_KEY);
+  await db.insert(modelServices).values({
+    id,
+    workspaceId,
+    name: 'stub',
+    kind: 'openai-compatible',
+    baseUrl,
     keyCipher: key.cipher,
     keyHint: key.hint,
   });
@@ -198,5 +222,32 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect((await resolved('middle')).modelId).toBe('model-a');
     await choose('middle', serviceId, 'model-b', { temperature: null });
     expect(await resolved('middle')).toMatchObject({ modelId: 'model-b', temperature: null });
+  });
+
+  test('a resolved model reaches its service with the stored key, asking for the chosen model', async () => {
+    const data = { items: [{ n: 1, text: 'first' }] };
+    const stub = await startServiceStub({
+      apiKey: SERVICE_KEY,
+      models: [{ id: 'model-a' }],
+      chat: () => ({ kind: 'text', content: JSON.stringify(data) }),
+    });
+    try {
+      await choose('middle', await aServiceAt(stub.baseUrl), 'model-a');
+      const model = await resolved('middle');
+      const result = await structuredCall({
+        model: model.model,
+        structured: model.structured,
+        system: 'Translate each line.',
+        user: '1. one',
+        schema: translationChunkOutput,
+        timeoutMs: 3000,
+      });
+      expect(result).toMatchObject({ kind: 'ok', data });
+      expect(stub.requests).toHaveLength(1);
+      expect(stub.requests[0]?.authorization).toBe(`Bearer ${SERVICE_KEY}`);
+      expect(stub.requests[0]?.body?.model).toBe('model-a');
+    } finally {
+      await stub.close();
+    }
   });
 });
