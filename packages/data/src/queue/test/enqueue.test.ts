@@ -212,20 +212,15 @@ describe('requeue', () => {
     expect(await jobRow(db, id)).toMatchObject({ runAgain: true, runAgainBasis: null });
   });
 
-  test('a job whose worker died is marked too, and keeps the mark when another takes it', async () => {
+  test('a job whose worker died is marked too', async () => {
     const id = await queue.enqueue(database.job('translate', 's'));
     await queue.claim('w1', {}, LEASE_MS);
     const later = createQueue(db, () => NOW_MS + LEASE_MS + 1);
     await later.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+    // The mark is the requeue's. A claim that takes the job then starts it over from the mark's
+    // basis: that is the claim's, and its tests hold it.
     expect(await jobRow(db, id)).toMatchObject({
       status: 'running',
-      runAgain: true,
-      runAgainBasis: { card: '2' },
-    });
-    const taken = await later.claim('w2', {}, LEASE_MS);
-    expect(taken?.job).toMatchObject({
-      id,
-      attempts: 2,
       runAgain: true,
       runAgainBasis: { card: '2' },
     });

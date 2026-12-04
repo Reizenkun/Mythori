@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobAttempts, jobs, runs } from '../../database/index.ts';
 import type { Claimed, JobFilter, Querier, QueueStore, Taker } from '../types/queue.ts';
-import { limitLockWait } from './ownership.ts';
+import { limitLockWait, startedOverWhenAsked } from './ownership.ts';
 
 /** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
 export function matching(filter: JobFilter): SQL | undefined {
@@ -69,7 +69,7 @@ async function takesJobs(transaction: Transaction, runId: number): Promise<boole
 /**
  * Takes the next job the filter names, by priority and then by age, for a new attempt of the
  * taker's worker; with a run given, for that run. Null when there is none. A run that is not
- * running takes nothing: null.
+ * running takes nothing: null. A dead worker's job that was asked to run again starts over.
  */
 export function claim(
   store: QueueStore,
@@ -97,14 +97,17 @@ export function claim(
     const now = new Date(store.now());
     const leaseUntil = new Date(now.getTime() + leaseMs);
     const next = nextJob(transaction, now, named);
-    // A run left out is not written (drizzle drops an undefined value): the job keeps its run.
+    // A run left out is not written (drizzle drops an undefined value): the job keeps its run. A
+    // job taken from a dead worker that was asked to run again starts over from the basis that
+    // request gave, as runAgain starts it; a queued job never carries the mark.
     const [job] = await transaction
       .update(jobs)
       .set({
         status: 'running',
         attemptId,
         leaseUntil,
-        attempts: sql`${jobs.attempts} + 1`,
+        attempts: sql`case when ${jobs.runAgain} then 1 else ${jobs.attempts} + 1 end`,
+        ...startedOverWhenAsked(),
         runId,
       })
       .where(eq(jobs.id, sql`(${next})`))
