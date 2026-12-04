@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { CHOICE_FILE, readChoice, recordChoice } from '../../system/choice.ts';
+import { CHOICE_FILE, readRecord, recordChoice } from '../../system/choice.ts';
 import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
@@ -10,6 +10,10 @@ const IS_WINDOWS = process.platform === 'win32';
 const NON_LATIN_NAME = 'αβγ жзи 字';
 
 const FULL_PATH_WITH_NULL = IS_WINDOWS ? 'C:\\a\u0000b' : '/a\u0000b';
+const NOT_A_FULL_PATH = `${CHOICE_FILE} names a data folder that is not a full path`;
+
+// What the system tells of a file moved over a folder.
+const MOVE_OVER_FOLDER_CODE = IS_WINDOWS ? 'EPERM' : 'EISDIR';
 
 const UNREADABLE_RECORDS = [
   { name: 'text that is not JSON', text: 'not json', reason: `${CHOICE_FILE} is not JSON` },
@@ -25,7 +29,7 @@ const UNREADABLE_RECORDS = [
   {
     name: 'a data folder that is not a full path',
     text: '{"dataFolder":"data"}',
-    reason: `${CHOICE_FILE} names a data folder that is not a full path`,
+    reason: NOT_A_FULL_PATH,
   },
   {
     name: 'a data folder with a name no folder can have',
@@ -42,14 +46,13 @@ interface Setup {
   folder: string;
 }
 
-// A temporary root with the shell's service folder and a standing data folder.
+// A temporary root with the shell's service folder, and a data folder that need not stand: the
+// record names it either way.
 async function setUp(): Promise<Setup> {
   const root = await temporaryFolder();
   const serviceFolder = join(root, 'service');
   await mkdir(serviceFolder);
-  const folder = join(root, 'data');
-  await mkdir(folder);
-  return { root, serviceFolder, folder };
+  return { root, serviceFolder, folder: join(root, 'data') };
 }
 
 function recordText(folder: string): string {
@@ -61,28 +64,34 @@ async function writeRecord(serviceFolder: string, text: string): Promise<void> {
 }
 
 describe('recordChoice', () => {
-  test('records the folder as one JSON line, which readChoice then reads', async () => {
+  test('records the folder as one JSON line, which readRecord then names', async () => {
     const { serviceFolder, folder } = await setUp();
     await recordChoice(serviceFolder, folder);
     const text = await readFile(join(serviceFolder, CHOICE_FILE), 'utf8');
     expect(text).toBe(recordText(folder));
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'chosen', folder });
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'named', folder });
+  });
+
+  test('records a folder that does not stand', async () => {
+    const { root, serviceFolder } = await setUp();
+    const gone = join(root, 'gone');
+    await recordChoice(serviceFolder, gone);
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'named', folder: gone });
   });
 
   test('records over an earlier choice', async () => {
     const { root, serviceFolder, folder } = await setUp();
     const later = join(root, 'later');
-    await mkdir(later);
     await recordChoice(serviceFolder, folder);
     await recordChoice(serviceFolder, later);
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'chosen', folder: later });
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'named', folder: later });
   });
 
   test('makes the service folder when it does not stand yet', async () => {
     const { root, folder } = await setUp();
     const serviceFolder = join(root, 'not-yet', 'service');
     await recordChoice(serviceFolder, folder);
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'chosen', folder });
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'named', folder });
   });
 
   test('leaves no draft beside the record', async () => {
@@ -91,68 +100,55 @@ describe('recordChoice', () => {
     expect(await readdir(serviceFolder)).toEqual([CHOICE_FILE]);
   });
 
-  test('rejects when the record cannot be put in place, and leaves no draft', async () => {
+  test('rejects a draft that does not read back, with the reason, before it is moved', async () => {
     const { serviceFolder, folder } = await setUp();
-    await mkdir(join(serviceFolder, CHOICE_FILE));
-    await expect(recordChoice(serviceFolder, folder)).rejects.toThrow();
+    await recordChoice(serviceFolder, folder);
+    const recording = recordChoice(serviceFolder, 'data');
+    await expect(recording).rejects.toThrow(
+      `the draft of ${CHOICE_FILE} does not read back: ${NOT_A_FULL_PATH}`,
+    );
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'named', folder });
     expect(await readdir(serviceFolder)).toEqual([CHOICE_FILE]);
   });
 
-  test('rejects when the record does not read back as the chosen folder', async () => {
-    const { root, serviceFolder } = await setUp();
-    const gone = join(root, 'gone');
-    const recording = recordChoice(serviceFolder, gone);
-    await expect(recording).rejects.toThrow(
-      `${CHOICE_FILE} does not read back as the chosen folder`,
-    );
+  test('rejects with the code of a move that fails, and leaves no draft', async () => {
+    const { serviceFolder, folder } = await setUp();
+    await mkdir(join(serviceFolder, CHOICE_FILE));
+    const recording = recordChoice(serviceFolder, folder);
+    await expect(recording).rejects.toMatchObject({ code: MOVE_OVER_FOLDER_CODE });
+    expect(await readdir(serviceFolder)).toEqual([CHOICE_FILE]);
   });
 
   test('keeps a non-Latin folder byte for byte', async () => {
     const { root, serviceFolder } = await setUp();
     const folder = join(root, NON_LATIN_NAME);
-    await mkdir(folder);
     await recordChoice(serviceFolder, folder);
     const bytes = await readFile(join(serviceFolder, CHOICE_FILE));
     expect(bytes.equals(Buffer.from(recordText(folder), 'utf8'))).toBe(true);
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'chosen', folder });
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'named', folder });
   });
 });
 
-describe('readChoice', () => {
+describe('readRecord', () => {
   test('tells none when nothing is recorded', async () => {
     const { serviceFolder } = await setUp();
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'none' });
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'none' });
   });
 
   test('tells none when the service folder does not stand', async () => {
     const { root } = await setUp();
-    expect(await readChoice(join(root, 'not-yet'))).toEqual({ kind: 'none' });
-  });
-
-  test('tells a recorded folder that does not stand as missing', async () => {
-    const { root, serviceFolder } = await setUp();
-    const folder = join(root, 'gone');
-    await writeRecord(serviceFolder, recordText(folder));
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'missing', folder });
-  });
-
-  test('tells a recorded folder where a file stands as missing', async () => {
-    const { root, serviceFolder } = await setUp();
-    const folder = join(root, 'file.txt');
-    await writeFile(folder, 'x');
-    await writeRecord(serviceFolder, recordText(folder));
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'missing', folder });
+    expect(await readRecord(join(root, 'not-yet'))).toEqual({ kind: 'none' });
   });
 
   test.each(UNREADABLE_RECORDS)('tells $name as unreadable, with the reason', async (row) => {
     const { serviceFolder } = await setUp();
     await writeRecord(serviceFolder, row.text);
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'unreadable', reason: row.reason });
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'unreadable', reason: row.reason });
   });
 
   test('tells a record it cannot read as unreadable, with the code', async () => {
     const { serviceFolder } = await setUp();
     await mkdir(join(serviceFolder, CHOICE_FILE));
-    expect(await readChoice(serviceFolder)).toEqual({ kind: 'unreadable', reason: 'EISDIR' });
+    expect(await readRecord(serviceFolder)).toEqual({ kind: 'unreadable', reason: 'EISDIR' });
   });
 });

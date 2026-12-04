@@ -10,10 +10,10 @@ export function isSameOrInside(folder: string, parent: string, flavor: PathFlavo
   if (way === '') {
     return true;
   }
-  const leavesParent = way === PARENT_NAME || way.startsWith(`${PARENT_NAME}${paths.sep}`);
+  const isOutsideParent = way === PARENT_NAME || way.startsWith(`${PARENT_NAME}${paths.sep}`);
   // A folder on another drive of Windows comes back as its whole path.
   const isElsewhere = paths.isAbsolute(way);
-  return !leavesParent && !isElsewhere;
+  return !isOutsideParent && !isElsewhere;
 }
 
 // Windows tells names apart without their letter case.

@@ -1,4 +1,5 @@
-export { CHOICE_FILE, readChoice, recordChoice } from './system/choice.ts';
+export { CHOICE_FILE, readRecord, recordChoice } from './system/choice.ts';
+export { lookAtFolder } from './system/folder-look.ts';
 export {
   checkDataFolder,
   DATA_SUBFOLDER,
@@ -10,10 +11,11 @@ export { folderForm } from './tools/folder-form.ts';
 export { isSameOrInside } from './tools/inside.ts';
 export type {
   FolderForm,
+  FolderLook,
   FolderProblem,
   FolderVerdict,
   FormProblem,
   PathFlavor,
   ProgramPlaces,
-  RecordedChoice,
+  RecordRead,
 } from './types/data-folder.ts';

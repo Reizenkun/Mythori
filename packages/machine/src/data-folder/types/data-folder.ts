@@ -46,11 +46,20 @@ export type Made = { ok: true; firstMade: string | null } | { ok: false; cause: 
 export type WriteTry = { ok: true } | { ok: false; cause: string };
 
 /**
- * The data folder the record in the service folder names: `none` when nothing is recorded,
- * `missing` when no folder stands at the recorded path, `unreadable` with the reason.
+ * What the record in the service folder names, whether a folder stands there or not: `none` when
+ * nothing is recorded, `unreadable` with the reason.
  */
-export type RecordedChoice =
+export type RecordRead =
   | { kind: 'none' }
-  | { kind: 'chosen'; folder: string }
-  | { kind: 'missing'; folder: string }
+  | { kind: 'named'; folder: string }
   | { kind: 'unreadable'; reason: string };
+
+/**
+ * Whether a folder stands at a path: `absent` when nothing does, or something that is no folder;
+ * `unread` with the code when the look itself failed, so a folder that cannot be looked at is
+ * not taken for one that is gone.
+ */
+export type FolderLook =
+  | { kind: 'folder' }
+  | { kind: 'absent' }
+  | { kind: 'unread'; cause: string };

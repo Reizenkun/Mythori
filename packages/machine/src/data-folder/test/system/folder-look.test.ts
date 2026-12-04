@@ -1,13 +1,60 @@
 import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, type TestContext, test } from 'vitest';
-import { existingAncestor } from '../../system/folder-look.ts';
+import { existingAncestor, lookAtFolder } from '../../system/folder-look.ts';
 import { missingDriveRoot } from '../missing-drive.ts';
 import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 
 afterEach(removeTemporaryFolders);
+
+// Junctions on Windows, which needs no right of its own to make them; symbolic links elsewhere.
+async function linkTo(target: string, link: string): Promise<void> {
+  await symlink(target, link, 'junction');
+}
+
+describe('lookAtFolder', () => {
+  test('finds a folder that stands', async () => {
+    const root = await temporaryFolder();
+    expect(await lookAtFolder(root)).toEqual({ kind: 'folder' });
+  });
+
+  test('tells nothing at the path as absent', async () => {
+    const root = await temporaryFolder();
+    expect(await lookAtFolder(join(root, 'gone'))).toEqual({ kind: 'absent' });
+  });
+
+  test('tells a file at the path as absent', async () => {
+    const root = await temporaryFolder();
+    const file = join(root, 'file.txt');
+    await writeFile(file, 'x');
+    expect(await lookAtFolder(file)).toEqual({ kind: 'absent' });
+  });
+
+  test('tells a path under a file as absent', async () => {
+    const root = await temporaryFolder();
+    const file = join(root, 'file.txt');
+    await writeFile(file, 'x');
+    expect(await lookAtFolder(join(file, 'sub'))).toEqual({ kind: 'absent' });
+  });
+
+  test('tells a link to nothing as absent', async () => {
+    const root = await temporaryFolder();
+    const link = join(root, 'link');
+    await linkTo(join(root, 'gone'), link);
+    expect(await lookAtFolder(link)).toEqual({ kind: 'absent' });
+  });
+
+  test('tells two links that lead to each other as unread, keeping the code', async () => {
+    const root = await temporaryFolder();
+    const first = join(root, 'first');
+    const second = join(root, 'second');
+    await linkTo(second, first);
+    await linkTo(first, second);
+    expect(await lookAtFolder(first)).toEqual({ kind: 'unread', cause: 'ELOOP' });
+  });
+});
 
 describe('existingAncestor', () => {
   test('finds a standing folder itself', async () => {

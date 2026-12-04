@@ -1,9 +1,9 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { causeOf } from '../tools/cause.ts';
-import type { ExistingAncestor } from '../types/data-folder.ts';
+import type { ExistingAncestor, FolderLook } from '../types/data-folder.ts';
 
-// A name on the way that does not stand, or a file where a folder should be: look one level up.
+// A name on the way that does not stand, or a file where a folder should be.
 const MISSING_CODES = new Set(['ENOENT', 'ENOTDIR']);
 
 type Look =
@@ -31,6 +31,20 @@ async function foundAt(real: string, rest: string[]): Promise<ExistingAncestor> 
     return { kind: 'found', real, rest, isFolder: stats.isDirectory() };
   } catch (error) {
     return { kind: 'unread', cause: causeOf(error) };
+  }
+}
+
+/** Whether a folder stands at a path, links followed; a look that fails otherwise keeps its code. */
+export async function lookAtFolder(place: string): Promise<FolderLook> {
+  try {
+    const stats = await stat(place);
+    return stats.isDirectory() ? { kind: 'folder' } : { kind: 'absent' };
+  } catch (error) {
+    const cause = causeOf(error);
+    if (MISSING_CODES.has(cause)) {
+      return { kind: 'absent' };
+    }
+    return { kind: 'unread', cause };
   }
 }
 

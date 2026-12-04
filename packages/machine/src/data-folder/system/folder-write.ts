@@ -4,7 +4,7 @@ import path from 'node:path';
 import { causeOf } from '../tools/cause.ts';
 import type { Made, WriteTry } from '../types/data-folder.ts';
 
-// The dot hides the file from a plain listing; the random part keeps it off a file of the user's.
+// The random part keeps the name off a file of the user's.
 const WRITE_TEST_PREFIX = '.mythori-write-test-';
 const WRITE_TEST_RANDOM_BYTES = 8;
 
