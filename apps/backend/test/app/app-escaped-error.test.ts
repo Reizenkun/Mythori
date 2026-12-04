@@ -1,7 +1,9 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { inspect } from 'node:util';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
 import { sse, status } from 'elysia';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/listen.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
@@ -53,6 +55,79 @@ function* nullGenerator() {
 
 async function* asyncNullGenerator() {
   yield throwNull();
+}
+
+const encoder = new TextEncoder();
+const WHOLE_BODY = 'one;two;';
+
+type Ending = 'ends' | 'fails' | 'fails with null';
+
+/** A body that gives the chunks, then ends, fails with the marker, or fails with null. */
+function bodyOf(chunks: string[], ending: Ending): ReadableStream<Uint8Array> {
+  const left = [...chunks];
+  return new ReadableStream({
+    pull: (controller) => {
+      const chunk = left.shift();
+      if (chunk !== undefined) {
+        controller.enqueue(encoder.encode(chunk));
+      } else if (ending === 'ends') {
+        controller.close();
+      } else {
+        controller.error(ending === 'fails' ? new Error(MARKER) : null);
+      }
+    },
+  });
+}
+
+// How long a slow handler goes on after it has started: its client leaves meanwhile.
+const SLOW_ANSWER_MS = 400;
+// A handler that never starts, or a body nobody cancels, would hold a test until vitest's own
+// limit, with no word on why.
+const WAIT_LIMIT_MS = 5_000;
+
+// The start of each handler a client leaves, and the cancel of each stalled body, by path.
+const starts = new Map<string, () => void>();
+const cancels = new Map<string, (reason: unknown) => void>();
+
+/** Resolves when the handler of the path starts next. */
+function startOf(path: string): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  starts.set(path, resolve);
+  return promise;
+}
+
+function started(path: string): void {
+  starts.get(path)?.();
+}
+
+/** Resolves when the body the path answers with next is cancelled. */
+function cancelOf(path: string): Promise<unknown> {
+  const { promise, resolve } = Promise.withResolvers<unknown>();
+  cancels.set(path, resolve);
+  return promise;
+}
+
+/** A body whose first chunk never comes; its cancel is told to the test through cancelOf. */
+function stalledBody(path: string): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    pull: () => new Promise<void>(() => undefined),
+    cancel: (reason) => {
+      cancels.get(path)?.(reason);
+    },
+  });
+}
+
+/** Waits for the promise, or rejects with what did not happen once the limit has passed. */
+function within<Value>(promise: Promise<Value>, whatDidNotHappen: string): Promise<Value> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${whatDidNotHappen} within ${WAIT_LIMIT_MS} ms`));
+    }, WAIT_LIMIT_MS);
+    promise.then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    });
+  });
 }
 
 describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_MS }, () => {
@@ -150,6 +225,37 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
         cookie.second?.set({ value: '2' });
         set.headers['x-name'] = LATIN1_VALUE;
         return 'ok';
+      })
+      .get('/api/response-fails-first', () => new Response(bodyOf([], 'fails')))
+      .get('/api/stream-fails-first', () => bodyOf([], 'fails'))
+      .get('/api/response-fails-later', () => new Response(bodyOf(['first;'], 'fails')))
+      .get('/api/stream-fails-later', () => bodyOf(['first;'], 'fails'))
+      .get('/api/response-null-later', () => new Response(bodyOf(['first;'], 'fails with null')))
+      .get('/api/response-null-first', () => new Response(bodyOf([], 'fails with null')))
+      .get('/api/response-whole', () => new Response(bodyOf(['one;', 'two;'], 'ends')))
+      .get('/api/response-stalled', () => {
+        started('/api/response-stalled');
+        return new Response(stalledBody('/api/response-stalled'));
+      })
+      .get('/api/stream-stalled', () => {
+        started('/api/stream-stalled');
+        return stalledBody('/api/stream-stalled');
+      })
+      .get('/api/response-stalled-late', async () => {
+        started('/api/response-stalled-late');
+        await delay(SLOW_ANSWER_MS);
+        return new Response(stalledBody('/api/response-stalled-late'));
+      })
+      .get('/api/stream-stalled-late', async () => {
+        started('/api/stream-stalled-late');
+        await delay(SLOW_ANSWER_MS);
+        return stalledBody('/api/stream-stalled-late');
+      })
+      // Its text holds no async, no await and no call right after return or the arrow: Elysia
+      // does not await it, and hands the hook the Promise itself.
+      .get('/api/promise-response-fails-first', () => {
+        const pending = Promise.resolve(new Response(bodyOf([], 'fails')));
+        return pending;
       });
     server = await listenLoopback(app, escapedErrorAnswer(local, write));
     local.port = server.port;
@@ -166,7 +272,9 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
 
   // The hook of unexpected errors answers a mapResponse that throws an Error first and writes one
   // record; mapResponse then fails again on that answer, which the listener answers and journals.
-  // A thrown null fails inside Elysia before any error hook, so only the listener writes.
+  // Only a null that the route itself or another hook throws fails inside Elysia, before any error
+  // hook: the listener alone writes, and its record holds Elysia's TypeError. A null that a
+  // stream, a body or a stored Promise fails with reaches the hook, which journals it as itself.
   test.each([
     ['a route throws null', '/api/throws-null', 1, NULL_READ],
     ['a route throws undefined', '/api/throws-undefined', 1, UNDEFINED_READ],
@@ -184,30 +292,54 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     ],
     ['a later error hook throws on a thrown status', '/api/teapot-error-throws', 1, MARKER],
     ['a later error hook throws on an unknown path', '/api/nowhere', 1, MARKER],
-    ['a sync generator throws null before its first chunk', '/api/sync-stream-null', 1, NULL_READ],
+    [
+      'a sync generator throws null before its first chunk',
+      '/api/sync-stream-null',
+      1,
+      '\n  a thrown null\n',
+    ],
     [
       'an async generator throws null before its first chunk',
       '/api/async-stream-null',
       1,
-      NULL_READ,
+      '\n  a thrown null\n',
     ],
     [
       'a generator a plain function returns throws null before its first chunk',
       '/api/plain-generator-null',
       1,
-      NULL_READ,
+      '\n  a thrown null\n',
     ],
     [
       'an event stream of an async generator throws null before its first chunk',
       '/api/events-null',
       1,
-      NULL_READ,
+      '\n  a thrown null\n',
     ],
     // The one form whose null reaches the listener as it was thrown: Elysia reads the iterator's
     // first chunk outside its error handling.
     [
       'an iterator a plain function returns throws null before its first chunk',
       '/api/iterator-null',
+      1,
+      '\n  a thrown null\n',
+    ],
+    ['a Response whose body fails before its first chunk', '/api/response-fails-first', 1, MARKER],
+    [
+      'a returned ReadableStream that fails before its first chunk',
+      '/api/stream-fails-first',
+      1,
+      MARKER,
+    ],
+    [
+      'a Promise of a Response whose body fails before its first chunk',
+      '/api/promise-response-fails-first',
+      1,
+      MARKER,
+    ],
+    [
+      'a Response whose body fails with null before its first chunk',
+      '/api/response-null-first',
       1,
       '\n  a thrown null\n',
     ],
@@ -266,6 +398,88 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     // Node sends a header's text as UTF-8, and fetch reads each byte of it as one character.
     const sent = Buffer.from(answer.headers.get('x-name') ?? '', 'latin1').toString('utf8');
     expect(sent).toBe(LATIN1_VALUE);
+    expect(records).toEqual([]);
+  });
+
+  test('a Response whose body fails after its first chunk breaks off, journaled once', async () => {
+    // Measured: the server breaks the connection before the head reaches the client, so the
+    // fetch itself rejects; where the head does arrive, the read of the body rejects.
+    const read = ask('/api/response-fails-later', { headers: WINDOW_HEADERS }).then((answer) =>
+      answer.text(),
+    );
+    await expect(read).rejects.toThrow();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain('GET /api/response-fails-later\n');
+    expect(records[0]).toContain(MARKER);
+  });
+
+  // The client leaves once the handler has started: a slow handler is still running then.
+  test.each([
+    ['a Response whose first chunk never comes', '/api/response-stalled'],
+    ['a returned ReadableStream whose first chunk never comes', '/api/stream-stalled'],
+    ['a Response that comes after the client left', '/api/response-stalled-late'],
+    ['a returned ReadableStream that comes after the client left', '/api/stream-stalled-late'],
+  ])(
+    '%s is cancelled when the client leaves, with no record, and the server goes on',
+    async (_name, path) => {
+      const handlerStarted = startOf(path);
+      const cancelled = cancelOf(path);
+      const client = new AbortController();
+      const leaving = fetch(`${base}${path}`, { headers: WINDOW_HEADERS, signal: client.signal });
+      await within(handlerStarted, 'the handler did not start');
+      client.abort();
+      await expect(leaving).rejects.toThrow();
+      await within(cancelled, 'the body was not cancelled');
+      expect(records).toEqual([]);
+      const health = await ask('/api/health', { headers: WINDOW_HEADERS });
+      expect(health.status).toBe(200);
+    },
+  );
+
+  /** What the fetch, or the read of its body, rejected with; it fails the row when nothing did. */
+  async function brokenOff(path: string, headers: Record<string, string>): Promise<unknown> {
+    try {
+      await (await ask(path, { headers })).text();
+    } catch (error) {
+      return error;
+    }
+    throw new Error(`the answer of ${path} arrived whole`);
+  }
+
+  test('a returned ReadableStream that fails after its first chunk breaks off, and one record holds the error', async () => {
+    const failure = await brokenOff('/api/stream-fails-later', WINDOW_HEADERS);
+    // Rejected by the broken connection, not by the fetch's own limit.
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).name).not.toBe('TimeoutError');
+    expect(records.filter((record) => record.includes(MARKER))).toHaveLength(1);
+  });
+
+  test('a returned ReadableStream that fails after its first chunk ends there for a request without the window origin', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const answer = await ask('/api/stream-fails-later', {
+        headers: { [LAUNCH_TOKEN_HEADER]: TOKEN },
+      });
+      expect(await answer.text()).toBe('first;');
+      expect(records.filter((record) => record.includes(MARKER))).toHaveLength(1);
+      expect(inspect(warn.mock.calls)).not.toContain(MARKER);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('a Response whose body fails with null after its first chunk breaks off, and its record names the null', async () => {
+    const failure = await brokenOff('/api/response-null-later', WINDOW_HEADERS);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).name).not.toBe('TimeoutError');
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain('\n  a thrown null\n');
+  });
+
+  test('a healthy Response arrives whole, with no record', async () => {
+    const answer = await ask('/api/response-whole', { headers: WINDOW_HEADERS });
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe(WHOLE_BODY);
     expect(records).toEqual([]);
   });
 
