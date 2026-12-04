@@ -5,6 +5,8 @@ export const PART_ROOTS: readonly string[] = [
   'packages/system/src',
 ];
 
+const INTERFACE_SOURCE = 'apps/web/src/';
+const INTERFACE_FILE = /\.(?:[cm]?[jt]sx?|svelte|html)$/;
 const SHARED_TEST_FOLDER = 'apps/web/src/lib/test/';
 const ROUTES_FOLDER = 'apps/web/src/routes/';
 const TEST_FOLDER = 'test';
@@ -18,6 +20,11 @@ const PAGE_OWN_FOLDERS = ['components', 'tools', 'types', 'test'];
 
 // The folders named after what their code is or touches.
 const ROLE_FOLDERS = ['store', 'system', 'clients', 'tools', 'types', 'test', 'components'];
+
+// True for a file of the interface's source that holds code: a script, a component or app.html.
+export function isInterfaceSource(path: string): boolean {
+  return path.startsWith(INTERFACE_SOURCE) && INTERFACE_FILE.test(path);
+}
 
 // True for a file in a test/ folder of the interface: src/lib/test, or a page's own test/.
 // In a page, the first of its own folders on the way down decides: a page's test/ holds tests,

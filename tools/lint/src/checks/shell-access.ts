@@ -1,10 +1,8 @@
 import { importSpecifiers } from '../tools/imports.ts';
-import { isInInterfaceTestFolder } from '../tools/layout.ts';
+import { isInInterfaceTestFolder, isInterfaceSource } from '../tools/layout.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
-const INTERFACE_SOURCE = 'apps/web/src/';
 const SHELL_FOLDER = 'apps/web/src/lib/tools/shell/';
-const INTERFACE_FILE = /\.(?:[cm]?[jt]sx?|svelte|html)$/;
 const SHELL_PACKAGE_PREFIX = '@tauri-apps/';
 
 // A test stands in for the shell with its mocks, so that one package is open to the files of a
@@ -36,9 +34,8 @@ export function checkShellAccess(repository: Repository): Violation[] {
 }
 
 function isChecked(path: string): boolean {
-  const isInterfaceFile = path.startsWith(INTERFACE_SOURCE) && INTERFACE_FILE.test(path);
   const isShellFile = path.startsWith(SHELL_FOLDER);
-  return isInterfaceFile && !isShellFile;
+  return isInterfaceSource(path) && !isShellFile;
 }
 
 function shellImports(path: string, text: string): Violation[] {
