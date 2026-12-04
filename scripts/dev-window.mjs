@@ -2,9 +2,11 @@
 // 127.0.0.1 and serves the interface's development server through it: the window can open only a
 // socket this process holds for as long as it runs, and a restart of the development server does
 // not release it. Each live-reload handshake goes to the development server in use, and the page is
-// told the held port for its live-reload socket. `tauri dev` gets that address. Arguments after
-// `--` go to `tauri dev`, for example `npm run dev:window -- --config tauri.dev-bridge.conf.json`.
-import { spawn } from 'node:child_process';
+// told the held port for its live-reload socket. `tauri dev` gets that address, and an error that
+// ends the launcher ends `tauri dev` and the program too. Arguments after `--` go to `tauri dev`,
+// for example `npm run dev:window -- --config tauri.dev-bridge.conf.json`.
+import { spawn, spawnSync } from 'node:child_process';
+import { writeSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -20,6 +22,7 @@ const HOST = '127.0.0.1';
 // spares a recompile of the shell, and Vite's usual 5173 is where other projects' servers live.
 const FIRST_PORT = 15173;
 const CLOSE_LIMIT_MS = 5000;
+const TASKKILL_LIMIT_MS = 5000;
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const web = join(root, 'apps', 'web');
@@ -41,6 +44,7 @@ const child = spawn(process.execPath, [cli, 'dev', '--config', config, ...proces
   stdio: 'inherit',
   env: { ...process.env, [DEV_SERVER_VARIABLE]: devUrl },
 });
+process.on('exit', endTauriDevWithTheLauncher);
 let isEnding = false;
 child.on('exit', (code, signal) => {
   if (signal) console.error(`tauri dev ended by the signal ${signal}`);
@@ -134,6 +138,30 @@ function listen(held, port) {
     held.once('error', onError);
     held.listen(port, HOST);
   });
+}
+
+// A launcher that ends while `tauri dev` runs, by an error of its own too, would leave cargo and
+// the program running with no server at their address. Node runs this listener of the process's
+// `exit` before it prints an uncaught error, so only synchronous work is done here. Its lines and
+// taskkill's own are the evidence: taskkill's status is not read.
+function endTauriDevWithTheLauncher() {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  const pid = String(child.pid);
+  writeSync(
+    process.stderr.fd,
+    `the launcher is ending while tauri dev (pid ${pid}) still runs: it ends tauri dev and the processes under it\n`,
+  );
+  const { error } = spawnSync('taskkill', ['/pid', pid, '/T', '/F'], {
+    stdio: 'inherit',
+    timeout: TASKKILL_LIMIT_MS,
+    windowsHide: true,
+  });
+  if (error) {
+    writeSync(
+      process.stderr.fd,
+      `taskkill could not run or did not end in time (${error.message}): end tauri dev (pid ${pid}) and the processes under it by hand\n`,
+    );
+  }
 }
 
 // `exit` and `error` may both come: the first one ends the launcher.
