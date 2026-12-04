@@ -10,10 +10,9 @@ import type { TestServer } from '../../types/test-server.ts';
 import { DATABASE_TEST_TIMEOUT_MS, removeTemporaryDataFolders } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
 
-// Short enough to keep the tests quick, long enough that a query on a taken connection ends first.
-const LIMIT_MS = 300;
-// A wait the release in the test always comes before.
-const LONG_LIMIT_MS = 5000;
+// The pool's own wait for a free connection: short enough to keep the tests quick, long enough
+// that a query on a taken connection ends first.
+const WAIT_MS = 300;
 // Where a Node timer makes the wait and the code does not read its clock again, a test's bound
 // is the limit less this: a timer can fire early by Date.now(), and a 50 ms timer came out 48 ms
 // on Linux.
@@ -25,18 +24,19 @@ let testServer: TestServer;
 const pools: Pool[] = [];
 const taken: PoolClient[] = [];
 
-/** A database over a pool of its own, as the part opens one: pg's default size. */
-async function pooledDatabase(): Promise<{ db: Database; pool: Pool }> {
-  const pool = await connect(
-    localPoolConfig(testServer.server.port, testServer.password),
-    () => {},
-  );
+/**
+ * A database over a pool of its own, as the part opens one: pg's default size, and the wait for
+ * a free connection given here or the part's own.
+ */
+async function pooledDatabase(waitMs?: number): Promise<{ db: Database; pool: Pool }> {
+  const config = localPoolConfig(testServer.server.port, testServer.password);
+  const pool = await connect({ ...config, connectionTimeoutMillis: waitMs }, () => {});
   pools.push(pool);
   return { db: drizzle({ client: pool }), pool };
 }
 
-/** Takes every connection the pool has room for, so that the next taker waits. */
-async function takeAll(pool: Pool): Promise<void> {
+/** Takes every connection the pool has room for, so that the next taker waits: their count. */
+async function takeAll(pool: Pool): Promise<number> {
   const size = pool.options.max;
   if (size === undefined) {
     throw new Error('the pool does not say its size');
@@ -44,6 +44,7 @@ async function takeAll(pool: Pool): Promise<void> {
   while (taken.length < size) {
     taken.push(await pool.connect());
   }
+  return size;
 }
 
 /** Polls the pool until the check holds; fails with what it waited for after a deadline. */
@@ -60,6 +61,11 @@ async function untilPool(check: () => boolean, what: string): Promise<void> {
 async function answerOf(client: PoolClient): Promise<unknown> {
   const result = await client.query('select 1 as one');
   return result.rows[0]?.one;
+}
+
+/** The pool's own count of the connections handed out and not given back. */
+function takenCountOf(pool: Pool): unknown {
+  return 'takenCount' in pool ? pool.takenCount : undefined;
 }
 
 beforeAll(async () => {
@@ -83,7 +89,7 @@ afterAll(async () => {
 describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('gives a connection that answers, and returns it to the pool on release', async () => {
     const { db, pool } = await pooledDatabase();
-    const client = await ownConnection(db, LIMIT_MS);
+    const client = await ownConnection(db);
     expect(pool.idleCount).toBe(pool.totalCount - 1);
     expect(await answerOf(client)).toBe(1);
     client.release();
@@ -91,19 +97,32 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     expect(pool.waitingCount).toBe(0);
   });
 
-  test('with every connection taken, rejects after the limit and names it', async () => {
-    const { db, pool } = await pooledDatabase();
-    await takeAll(pool);
+  test("with every connection taken, rejects by the pool's limit and says what the pool held", async () => {
+    const { db, pool } = await pooledDatabase(WAIT_MS);
+    const size = await takeAll(pool);
     const before = Date.now();
-    const waiting = ownConnection(db, LIMIT_MS);
-    await expect(waiting).rejects.toThrow(`within ${LIMIT_MS} ms`);
-    expect(Date.now() - before).toBeGreaterThanOrEqual(LIMIT_MS - EARLY_TIMER_MS);
+    const waiting = ownConnection(db);
+    await expect(waiting).rejects.toThrow(`came free in ${WAIT_MS} ms`);
+    expect(Date.now() - before).toBeGreaterThanOrEqual(WAIT_MS - EARLY_TIMER_MS);
+    await expect(waiting).rejects.toThrow(`${size} of ${size} taken`);
+  });
+
+  test('a wait that ran out leaves no waiter in the pool', async () => {
+    const { db, pool } = await pooledDatabase(WAIT_MS);
+    await takeAll(pool);
+    await expect(ownConnection(db)).rejects.toThrow(`came free in ${WAIT_MS} ms`);
+    expect(pool.waitingCount).toBe(0);
+    taken.pop()?.release();
+    const eleventh = await ownConnection(db);
+    taken.push(eleventh);
+    expect(await answerOf(eleventh)).toBe(1);
+    expect(pool.totalCount).toBe(taken.length);
   });
 
   test('gives a connection freed before the limit to the one who waits', async () => {
     const { db, pool } = await pooledDatabase();
     await takeAll(pool);
-    const waiting = ownConnection(db, LONG_LIMIT_MS);
+    const waiting = ownConnection(db);
     await untilPool(() => pool.waitingCount === 1, 'one waiter');
     taken.pop()?.release();
     const client = await waiting;
@@ -112,22 +131,21 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     expect(pool.totalCount).toBe(taken.length);
   });
 
-  test('puts a connection that arrives after the limit back in the pool', async () => {
+  test('a connection destroyed on release frees its place', async () => {
     const { db, pool } = await pooledDatabase();
-    await takeAll(pool);
-    await expect(ownConnection(db, LIMIT_MS)).rejects.toThrow(`within ${LIMIT_MS} ms`);
-    expect(pool.waitingCount).toBe(1);
-    taken.pop()?.release();
-    await untilPool(() => pool.waitingCount === 0, 'no waiter');
-    const eleventh = await ownConnection(db, LIMIT_MS);
-    taken.push(eleventh);
-    expect(await answerOf(eleventh)).toBe(1);
-    expect(pool.totalCount).toBe(taken.length);
+    const destroyed = await ownConnection(db);
+    expect(takenCountOf(pool)).toBe(1);
+    destroyed.release(true);
+    expect(takenCountOf(pool)).toBe(0);
+    const next = await ownConnection(db);
+    taken.push(next);
+    expect(await answerOf(next)).toBe(1);
+    expect(takenCountOf(pool)).toBe(1);
   });
 
   test('refuses a database made over a single client', async () => {
     const client = new pg.Client(localPoolConfig(testServer.server.port, testServer.password));
     const db = drizzle({ client });
-    await expect(ownConnection(db, LIMIT_MS)).rejects.toThrow('not opened over a pool');
+    await expect(ownConnection(db)).rejects.toThrow('not opened over a pool');
   });
 });
