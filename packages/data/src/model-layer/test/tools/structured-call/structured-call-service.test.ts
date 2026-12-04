@@ -22,6 +22,9 @@ const MODEL_ID = 'model-a';
 const CALL_LIMIT_MS = 3000;
 const SILENT_LIMIT_MS = 300;
 
+// What a wait for a request to reach the stub may take at most.
+const ARRIVAL_LIMIT_MS = 2000;
+
 const GOOD_DATA = {
   items: [
     { n: 1, text: 'first' },
@@ -261,7 +264,9 @@ describe('the call against a service over HTTP', () => {
       kind: 'failed',
       classified: { errorClass: 'timeout', waitedMs: SILENT_LIMIT_MS },
     });
-    expect(stub.requests).toHaveLength(1);
+    // The stub records a request once its whole body came: on a loaded machine, after the call
+    // gave up.
+    await vi.waitFor(() => expect(stub.requests).toHaveLength(1), { timeout: ARRIVAL_LIMIT_MS });
   });
 
   test('gives an answer cut by its length as truncated, with its tokens and no text kept', async () => {
