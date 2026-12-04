@@ -13,7 +13,8 @@ export interface StructuredCallOptions<S extends z.ZodType> {
    * ask for is asked there in the request's own words, and read by `schema`.
    */
   shown?: z.ZodType;
-  temperature?: number;
+  /** Unset: DEFAULT_TEMPERATURE; null: none is sent, for a model that takes none. */
+  temperature?: number | null;
   maxOutputTokens?: number;
   /** native: provider JSON mode; prompt: schema described in the system prompt. */
   structured?: 'native' | 'prompt';
