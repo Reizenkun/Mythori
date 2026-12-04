@@ -6,8 +6,8 @@ import {
   runProgram,
   windowsSystemProgram,
 } from '@mythori/system/processes/index.ts';
-import { databasePlaces } from '../tools/data-folder.ts';
-import { readPostmasterFile, SERVER_PATIENCE_MS } from '../tools/server.ts';
+import { databasePlaces } from '../system/data-folder.ts';
+import { readPostmasterFile, SERVER_PATIENCE_MS } from '../system/server.ts';
 
 // Longer than a start or a stop can wait by itself: a hung start or stop in a test must end
 // with the tool's own reason, not as a test that timed out.

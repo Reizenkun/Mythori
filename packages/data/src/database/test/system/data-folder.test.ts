@@ -7,14 +7,14 @@ import {
   isOwnerOnlyDescriptor,
   makeOwnerOnly,
   readAccessDescriptor,
-} from '../../tools/access/owner-only.ts';
-import { createCluster } from '../../tools/cluster.ts';
+} from '../../system/access/owner-only.ts';
+import { createCluster } from '../../system/cluster.ts';
 import {
   createPassword,
   databasePlaces,
   readPassword,
   renameWhenFree,
-} from '../../tools/data-folder.ts';
+} from '../../system/data-folder.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
 import type { DatabasePlaces } from '../../types/database.ts';
 import {

@@ -1,6 +1,6 @@
 import { createServer } from 'node:net';
 import { describe, expect, test } from 'vitest';
-import { findFreePort } from '../../tools/free-port.ts';
+import { findFreePort } from '../../system/free-port.ts';
 
 function listenOnce(port: number): Promise<void> {
   return new Promise((resolve, reject) => {

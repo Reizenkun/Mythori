@@ -16,7 +16,7 @@ import {
   ensureUtf8Manifests,
   manifestPath,
   UTF8_MANIFEST_TEXT,
-} from '../../tools/utf8-manifests.ts';
+} from '../../system/utf8-manifests.ts';
 import type { PostgresPrograms } from '../../types/database.ts';
 
 // Lets a test act once, at the moment a program's time is about to be set: the only way to

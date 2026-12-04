@@ -8,10 +8,10 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { CONNECTION_WAIT_MS, connect } from '../../store/connect.ts';
 import { MIGRATIONS_RECORD } from '../../store/migrate.ts';
 import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
-import { hasCluster } from '../../tools/cluster.ts';
-import { databasePlaces } from '../../tools/data-folder.ts';
+import { hasCluster } from '../../system/cluster.ts';
+import { databasePlaces } from '../../system/data-folder.ts';
+import { readPostmasterFile } from '../../system/server.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
-import { readPostmasterFile } from '../../tools/server.ts';
 import type {
   Database,
   DatabasePlaces,

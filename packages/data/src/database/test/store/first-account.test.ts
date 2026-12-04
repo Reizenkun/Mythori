@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { ensureFirstAccount } from '../../store/first-account.ts';
 import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
 import { users, workspaces } from '../../store/schema/accounts.ts';
-import { databasePlaces } from '../../tools/data-folder.ts';
-import { readPostmasterFile } from '../../tools/server.ts';
+import { databasePlaces } from '../../system/data-folder.ts';
+import { readPostmasterFile } from '../../system/server.ts';
 import type { Database, FirstAccount, LocalDatabase, OpenDatabase } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import {

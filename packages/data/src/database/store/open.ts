@@ -1,10 +1,10 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { reasonOf } from '../../errors/index.ts';
-import { createCluster, hasCluster } from '../tools/cluster.ts';
-import { databasePlaces, readPassword } from '../tools/data-folder.ts';
+import { createCluster, hasCluster } from '../system/cluster.ts';
+import { databasePlaces, readPassword } from '../system/data-folder.ts';
+import { startServerOnFreePort, stopServer } from '../system/server.ts';
 import { postgresPrograms } from '../tools/postgres-programs.ts';
-import { startServerOnFreePort, stopServer } from '../tools/server.ts';
 import type {
   Database,
   FirstAccount,

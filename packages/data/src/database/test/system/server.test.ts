@@ -5,10 +5,9 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isProcessAlive, killTree } from '@mythori/system/processes/index.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { createCluster } from '../../tools/cluster.ts';
-import { databasePlaces } from '../../tools/data-folder.ts';
-import { findFreePort } from '../../tools/free-port.ts';
-import { postgresPrograms } from '../../tools/postgres-programs.ts';
+import { createCluster } from '../../system/cluster.ts';
+import { databasePlaces } from '../../system/data-folder.ts';
+import { findFreePort } from '../../system/free-port.ts';
 import {
   isReady,
   parsePostmasterFile,
@@ -16,7 +15,8 @@ import {
   startServer,
   startServerOnFreePort,
   stopServer,
-} from '../../tools/server.ts';
+} from '../../system/server.ts';
+import { postgresPrograms } from '../../tools/postgres-programs.ts';
 import type { PostgresPrograms, RunningServer } from '../../types/database.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,

@@ -6,7 +6,7 @@ import {
   isOwnerOnlyDescriptor,
   makeOwnerOnly,
   readAccessDescriptor,
-} from '../../../tools/access/owner-only.ts';
+} from '../../../system/access/owner-only.ts';
 import {
   removeTemporaryDataFolders,
   temporaryDataFolder,

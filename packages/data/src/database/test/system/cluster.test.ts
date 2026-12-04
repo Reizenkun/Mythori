@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { createCluster, hasCluster } from '../../tools/cluster.ts';
-import { databasePlaces } from '../../tools/data-folder.ts';
+import { createCluster, hasCluster } from '../../system/cluster.ts';
+import { databasePlaces } from '../../system/data-folder.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
 import type { PostgresPrograms } from '../../types/database.ts';
 import {

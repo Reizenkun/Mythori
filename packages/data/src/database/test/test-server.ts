@@ -1,9 +1,9 @@
 import pg from 'pg';
 import { DATABASE_NAME, localPoolConfig } from '../store/connect.ts';
-import { createCluster, DATABASE_USER } from '../tools/cluster.ts';
-import { databasePlaces, readPassword } from '../tools/data-folder.ts';
+import { createCluster, DATABASE_USER } from '../system/cluster.ts';
+import { databasePlaces, readPassword } from '../system/data-folder.ts';
+import { startServerOnFreePort, stopServer } from '../system/server.ts';
 import { postgresPrograms } from '../tools/postgres-programs.ts';
-import { startServerOnFreePort, stopServer } from '../tools/server.ts';
 import type { TestServer } from '../types/test-server.ts';
 import { temporaryDataFolder } from './temporary-data-folder.ts';
 
