@@ -1,3 +1,4 @@
+export { CHOICE_FILE, readChoice, recordChoice } from './system/choice.ts';
 export {
   checkDataFolder,
   DATA_SUBFOLDER,
@@ -14,4 +15,5 @@ export type {
   FormProblem,
   PathFlavor,
   ProgramPlaces,
+  RecordedChoice,
 } from './types/data-folder.ts';

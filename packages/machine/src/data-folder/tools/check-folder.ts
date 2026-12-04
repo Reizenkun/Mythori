@@ -5,10 +5,9 @@ import type {
   ExistingAncestor,
   FolderProblem,
   FolderVerdict,
-  PathFlavor,
   ProgramPlaces,
 } from '../types/data-folder.ts';
-import { folderForm } from './folder-form.ts';
+import { folderForm, SYSTEM_FLAVOR } from './folder-form.ts';
 import { isSameOrInside } from './inside.ts';
 
 /**
@@ -24,7 +23,6 @@ export const MAX_DATA_FOLDER_LENGTH = 180;
 export const RUNTIME_FOLDER = 'runtime';
 export const DATA_SUBFOLDER = 'data';
 
-const SYSTEM_FLAVOR: PathFlavor = process.platform === 'win32' ? 'win32' : 'posix';
 // What a path with nothing standing on it, not even its root, is told by.
 const NO_SUCH_PATH = 'ENOENT';
 // What mkdir tells of a file that stands where the folder should be.

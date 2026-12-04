@@ -1,6 +1,9 @@
 import path from 'node:path';
 import type { FolderForm, PathFlavor } from '../types/data-folder.ts';
 
+/** The rules on paths of the system this program runs on. */
+export const SYSTEM_FLAVOR: PathFlavor = process.platform === 'win32' ? 'win32' : 'posix';
+
 // A drive and its separator only: a path relative to a drive's current folder (C:data), one on
 // the current drive (\data), a share (\\server\share) and a device path (\\?\C:\) are refused.
 const DRIVE_ROOT = /^[A-Za-z]:[\\/]$/;

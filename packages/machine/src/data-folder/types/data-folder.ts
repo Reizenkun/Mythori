@@ -44,3 +44,13 @@ export type Made = { ok: true; firstMade: string | null } | { ok: false; cause: 
 
 /** Whether a file could be made in a folder. */
 export type WriteTry = { ok: true } | { ok: false; cause: string };
+
+/**
+ * The data folder the record in the service folder names: `none` when nothing is recorded,
+ * `missing` when no folder stands at the recorded path, `unreadable` with the reason.
+ */
+export type RecordedChoice =
+  | { kind: 'none' }
+  | { kind: 'chosen'; folder: string }
+  | { kind: 'missing'; folder: string }
+  | { kind: 'unreadable'; reason: string };
