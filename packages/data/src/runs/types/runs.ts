@@ -1,4 +1,4 @@
-import type { RunReport } from '@mythori/shared/types/runs.ts';
+import type { RunReport, RunState } from '@mythori/shared/types/runs.ts';
 import type { Database, runs } from '../../database/index.ts';
 import type { EventHub } from '../../events/index.ts';
 import type { Clock } from '../../queue/index.ts';
@@ -10,6 +10,12 @@ export type Run = typeof runs.$inferSelect;
 export interface NewRun {
   workspaceId: string;
   startedBy: string;
+}
+
+/** A move of a workspace's live run: to `to`, when it stands at one of `from`. */
+export interface RunMove {
+  from: readonly RunState[];
+  to: RunState;
 }
 
 /** The workspace's live run after a call, and whether the call changed it. */

@@ -6,7 +6,7 @@ import type { EventStore, NewEvent } from '../../events/index.ts';
 import { EventHub } from '../../events/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
 import { openTestDatabase } from '../../test-database/index.ts';
-import type { RunsDatabase } from '../types/runs-database.ts';
+import type { HeldRow, RunsDatabase } from '../types/runs-database.ts';
 
 // The longest a held row stays held: past the runs' own limit on a wait for a row, so that the
 // limit ends the wait first, and short of a held test's timeout, so that a wait the runs do not
@@ -64,13 +64,6 @@ export function failingHub(error: Error): EventHub {
     prune: readNothing,
   };
   return new EventHub(store);
-}
-
-/** A row another connection holds locked: release it in a finally. */
-interface HeldRow {
-  locked: Promise<void>;
-  release: () => void;
-  done: Promise<void>;
 }
 
 /**

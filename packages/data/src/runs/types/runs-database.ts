@@ -10,3 +10,10 @@ export interface RunsDatabase {
   /** A second workspace, for the runs of another one. */
   otherWorkspaceId: string;
 }
+
+/** A row another connection holds locked: release it in a finally. */
+export interface HeldRow {
+  locked: Promise<void>;
+  release: () => void;
+  done: Promise<void>;
+}

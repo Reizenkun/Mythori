@@ -2,7 +2,7 @@ import type { RunState } from '@mythori/shared/types/runs.ts';
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { runs, workspaces } from '../../database/index.ts';
-import type { EndedRun, NewRun, Run, RunChange, RunStore } from '../types/runs.ts';
+import type { EndedRun, NewRun, Run, RunChange, RunMove, RunStore } from '../types/runs.ts';
 import { reportOf } from './report.ts';
 
 /** The states a run ends from: a paused run waits for the user. */
@@ -64,7 +64,7 @@ export function startRun(store: RunStore, run: NewRun): Promise<RunChange> {
 export function changeRun(
   store: RunStore,
   workspaceId: string,
-  change: { from: readonly RunState[]; to: RunState },
+  move: RunMove,
 ): Promise<RunChange | null> {
   return store.db.transaction(async (transaction) => {
     await limitLockWait(transaction);
@@ -72,8 +72,8 @@ export function changeRun(
     // changed it since anyone read it.
     const [changed] = await transaction
       .update(runs)
-      .set({ state: change.to })
-      .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.state, change.from)))
+      .set({ state: move.to })
+      .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.state, move.from)))
       .returning();
     if (changed !== undefined) {
       return { run: changed, isChanged: true };

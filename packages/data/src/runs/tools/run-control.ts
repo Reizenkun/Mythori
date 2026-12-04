@@ -1,10 +1,17 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { changeRun, endRun, liveRunOf, liveRuns, startRun } from '../store/runs.ts';
-import type { Run, RunChange, RunControl, RunControlSetup, RunStore } from '../types/runs.ts';
+import type {
+  Run,
+  RunChange,
+  RunControl,
+  RunControlSetup,
+  RunMove,
+  RunStore,
+} from '../types/runs.ts';
 
-const PAUSE = { from: ['running'], to: 'paused' } as const;
-const RESUME = { from: ['paused'], to: 'running' } as const;
-const STOP = { from: ['running', 'paused'], to: 'stopping' } as const;
+const PAUSE: RunMove = { from: ['running'], to: 'paused' };
+const RESUME: RunMove = { from: ['paused'], to: 'running' };
+const STOP: RunMove = { from: ['running', 'paused'], to: 'stopping' };
 
 /** The control of the workspaces' runs over the database, announcing on the hub. */
 export function createRunControl(setup: RunControlSetup): RunControl {
@@ -27,11 +34,8 @@ export function createRunControl(setup: RunControlSetup): RunControl {
     return run;
   }
 
-  async function changed(
-    workspaceId: string,
-    change: Parameters<typeof changeRun>[2],
-  ): Promise<Run | null> {
-    const made = await changeRun(store, workspaceId, change);
+  async function changed(workspaceId: string, move: RunMove): Promise<Run | null> {
+    const made = await changeRun(store, workspaceId, move);
     return made === null ? null : await announced(made);
   }
 
