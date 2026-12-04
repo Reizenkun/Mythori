@@ -16,6 +16,7 @@ use mythori_launch::launch::{
 };
 use mythori_launch::program::BackendProgram;
 use mythori_launch::tools::master_key::load_or_create;
+use mythori_launch::tools::service_folder::default_service_folder;
 use tauri::{AppHandle, Manager, Url};
 
 const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npx tauri dev --config tauri.dev-bridge.conf.json`";
@@ -208,8 +209,12 @@ fn service_folder(app: &AppHandle) -> Result<PathBuf, LaunchFailure> {
     if let Some(folder) = chosen_service_folder() {
         return Ok(folder);
     }
-    app.path().app_local_data_dir().map_err(|error| {
+    let installed = app.path().app_local_data_dir().map_err(|error| {
         let detail = format!("the shell's service folder is unknown: {error}");
+        launch_failure(FailureCode::Journal, detail)
+    })?;
+    default_service_folder(installed, cfg!(debug_assertions)).ok_or_else(|| {
+        let detail = "the shell's service folder has no name".to_owned();
         launch_failure(FailureCode::Journal, detail)
     })
 }
