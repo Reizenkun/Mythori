@@ -39,25 +39,31 @@ async function tryLock(client: PoolClient): Promise<boolean> {
 /** The lead held by the connection's session: lost when the session ends, given up on release. */
 function heldBy(client: PoolClient, onLost: (reason: string) => void): LeadLock {
   let isHeld = true;
-  let isReleased = false;
   let firstError: string | null = null;
   const onError = (error: Error): void => {
     firstError ??= error.message;
   };
-  const onEnd = (): void => {
+  // The lead is no longer held, and nothing more of its session is heard: a session that ends
+  // after this is not a loss.
+  const stopHolding = (): void => {
     isHeld = false;
+    client.off('error', onError);
+    client.off('end', onEnd);
+  };
+  const onEnd = (): void => {
+    stopHolding();
+    // Back in the pool before the loss is heard: whoever hears it may close the database, and the
+    // close waits for every connection taken.
+    client.release(true);
     onLost(firstError ?? CONNECTION_ENDED);
   };
   client.on('error', onError);
   client.once('end', onEnd);
   const release = async (): Promise<void> => {
-    if (isReleased) {
+    if (!isHeld) {
       return;
     }
-    isReleased = true;
-    isHeld = false;
-    client.off('error', onError);
-    client.off('end', onEnd);
+    stopHolding();
     try {
       await client.query(lockQuery('select pg_advisory_unlock($1::bigint)'));
     } catch {
@@ -71,6 +77,7 @@ function heldBy(client: PoolClient, onLost: (reason: string) => void): LeadLock 
 /**
  * Takes the lead of the queue on a connection of its own, or null when another session holds it.
  * onLost is called once, with the driver's first reason, when the session ends before release.
+ * onLost must not throw; when it is called the connection is already back in the pool.
  */
 export async function takeLead(
   db: Database,

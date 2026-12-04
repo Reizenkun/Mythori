@@ -2,6 +2,10 @@
 export interface LeadLock {
   /** False once the session that held the lock has ended, or after release(). */
   isHeld(): boolean;
-  /** Gives the lead up. A second call does nothing. */
+  /**
+   * Gives the lead up, and its connection back to the pool. Call it before the database is
+   * closed: the close waits for every connection taken. A lead that was lost has already given
+   * its connection back. A second call does nothing.
+   */
   release(): Promise<void>;
 }
