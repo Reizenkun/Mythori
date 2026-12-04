@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { checkRepository, readRepository } from '../src/repository.ts';
-import { repositoryOf } from './checks/repository-of.ts';
+import { repositoryOf } from './repository-of.ts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 

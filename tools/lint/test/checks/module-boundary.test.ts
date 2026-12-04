@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { checkModuleBoundary } from '../../src/checks/module-boundary.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 const MESSAGE =
   'data and machine do not import each other: they talk by requests and a stream of events.';

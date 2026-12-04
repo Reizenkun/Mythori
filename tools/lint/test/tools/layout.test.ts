@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isInInterfaceTestFolder } from '../src/layout.ts';
+import { isInInterfaceTestFolder } from '../../src/tools/layout.ts';
 
 test.each([
   'apps/web/src/lib/test/setup.ts',

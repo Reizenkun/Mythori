@@ -1,5 +1,5 @@
-import { importSpecifiers } from '../imports.ts';
-import { isInInterfaceTestFolder } from '../layout.ts';
+import { importSpecifiers } from '../tools/imports.ts';
+import { isInInterfaceTestFolder } from '../tools/layout.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 const INTERFACE_SOURCE = 'apps/web/src/';

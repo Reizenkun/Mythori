@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { checkLayoutNames } from '../../src/checks/layout-names.ts';
 import type { Violation } from '../../src/types/repository.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 const PART_MESSAGE =
   "A part's folder holds only index.ts, routes.ts, store/, system/, clients/, tools/, types/ and test/.";

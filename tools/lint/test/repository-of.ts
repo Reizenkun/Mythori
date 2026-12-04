@@ -1,4 +1,4 @@
-import type { Repository } from '../../src/types/repository.ts';
+import type { Repository } from '../src/types/repository.ts';
 
 export function repositoryOf(files: Record<string, string>): Repository {
   return {

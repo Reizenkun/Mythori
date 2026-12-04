@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { importSpecifiers, resolveSpecifier } from '../src/imports.ts';
-import type { ImportSpecifier } from '../src/types/imports.ts';
+import { importSpecifiers, resolveSpecifier } from '../../src/tools/imports.ts';
+import type { ImportSpecifier } from '../../src/types/imports.ts';
 
 function at(specifier: string, line: number): ImportSpecifier {
   return { specifier, line };

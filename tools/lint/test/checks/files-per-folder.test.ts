@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { checkFilesPerFolder } from '../../src/checks/files-per-folder.ts';
 import type { Violation } from '../../src/types/repository.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 const FOLDER = 'packages/data/src/queue';
 

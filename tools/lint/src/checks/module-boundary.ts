@@ -1,4 +1,4 @@
-import { importSpecifiers, resolveSpecifier } from '../imports.ts';
+import { importSpecifiers, resolveSpecifier } from '../tools/imports.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 interface Module {

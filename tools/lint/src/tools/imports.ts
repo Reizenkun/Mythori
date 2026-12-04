@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import type { ImportSpecifier } from './types/imports.ts';
+import type { ImportSpecifier } from '../types/imports.ts';
 
 interface FoundSpecifier {
   specifier: string;

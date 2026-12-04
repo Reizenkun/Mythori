@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { importSpecifiers, resolveSpecifier } from '../imports.ts';
+import { importSpecifiers, resolveSpecifier } from '../tools/imports.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 const ROUTES_FOLDER = 'apps/web/src/routes/';

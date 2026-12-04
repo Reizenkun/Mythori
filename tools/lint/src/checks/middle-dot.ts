@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { isInInterfaceTestFolder } from '../layout.ts';
+import { isInInterfaceTestFolder } from '../tools/layout.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 interface CommentMarks {
