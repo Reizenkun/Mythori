@@ -78,8 +78,11 @@ export function claim(
   leaseMs: number,
 ): Promise<Claimed | null> {
   // Copied before any wait: a caller that changes its taker meanwhile would otherwise have the job
-  // taken for one run and its attempt recorded for another worker.
+  // taken for one run and its attempt recorded for another worker, and one that changes its
+  // filter, a job it did not name at the call.
   const { worker, runId } = taker;
+  const { workspaceId, projectId } = filter;
+  const named: JobFilter = { workspaceId, projectId, kinds: [...(filter.kinds ?? [])] };
   const attemptId = randomUUID();
   return store.db.transaction(async (transaction) => {
     if (runId !== undefined) {
@@ -93,7 +96,7 @@ export function claim(
     // another worker could take the job at once.
     const now = new Date(store.now());
     const leaseUntil = new Date(now.getTime() + leaseMs);
-    const next = nextJob(transaction, now, filter);
+    const next = nextJob(transaction, now, named);
     // A run left out is not written (drizzle drops an undefined value): the job keeps its run.
     const [job] = await transaction
       .update(jobs)

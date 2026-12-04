@@ -323,6 +323,26 @@ describe('claim', () => {
       await held.end();
     }
   });
+
+  test('takes the job the filter named at the call, though the filter changes meanwhile', async () => {
+    const workspaceId = database.otherWorkspaceId;
+    await queue.enqueue(database.job('translate', 'changed'));
+    const id = await queue.enqueue(database.job('analyze', 'named', { workspaceId }));
+    const kinds = ['analyze'];
+    const filter: JobFilter = { workspaceId, kinds };
+    const held = heldPoolOfOne();
+    try {
+      await held.started;
+      const claiming = createQueue(held.db, () => clock).claim('w', filter, LEASE_MS);
+      await held.untilWaiting();
+      filter.workspaceId = database.workspaceId;
+      kinds[0] = 'translate';
+      held.release();
+      expect((await claiming)?.job.id).toBe(id);
+    } finally {
+      await held.end();
+    }
+  });
 });
 
 describe('claim for a run', () => {
