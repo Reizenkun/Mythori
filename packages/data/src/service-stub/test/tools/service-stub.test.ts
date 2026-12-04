@@ -40,7 +40,7 @@ const TEXT_ANSWER: StubChatAnswer = { kind: 'text', content: 'hello' };
 // What a wait for a request to reach the stub may take at most.
 const ARRIVAL_LIMIT_MS = 2000;
 
-// How long a client waits for a silent answer before it gives up.
+// How long a client waits for a silent answer, once the stub has its request, before it gives up.
 const SILENT_WAIT_MS = 300;
 
 const DATA_FIELD = 'data: ';
@@ -393,15 +393,19 @@ describe('the service stub answering chat', () => {
     const script = silentScript();
     const stub = await startStub({ apiKey: null, models: MODELS, chat: script.chat });
     const arrival = arrivalOf(script);
-    const [answer] = await Promise.allSettled([
-      fetch(`${stub.baseUrl}/chat/completions`, {
-        method: 'POST',
-        body: CHAT_TEXT,
-        signal: AbortSignal.timeout(SILENT_WAIT_MS),
-      }),
-      arrival,
-    ]);
-    expect(answer).toMatchObject({ status: 'rejected', reason: { name: 'TimeoutError' } });
+    const giveUp = new AbortController();
+    const answer = fetch(`${stub.baseUrl}/chat/completions`, {
+      method: 'POST',
+      body: CHAT_TEXT,
+      signal: giveUp.signal,
+    });
+    // The client's wait starts once the stub has the request: a request slow to send is not cut
+    // off before its body is whole.
+    const [arrived] = await Promise.allSettled([arrival]);
+    setTimeout(() => giveUp.abort(), SILENT_WAIT_MS);
+    const [answered] = await Promise.allSettled([answer]);
+    expect(arrived.status, 'the request reached the stub').toBe('fulfilled');
+    expect(answered).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } });
     expect(stub.requests).toEqual([
       { method: 'POST', path: CHAT_PATH, authorization: null, body: CHAT_BODY },
     ]);
