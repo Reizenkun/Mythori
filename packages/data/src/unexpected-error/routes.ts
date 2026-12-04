@@ -2,6 +2,7 @@ import { Elysia } from 'elysia';
 import { guardedBody } from './tools/guarded-body.ts';
 import { guardedStream, isGenerator } from './tools/guarded-stream.ts';
 import { journalText, unreadableErrorText } from './tools/journal-text.ts';
+import { ThrownNullish } from './tools/thrown-nullish.ts';
 import { isUnexpected } from './tools/unexpected.ts';
 import type {
   JournalWrite,
@@ -31,7 +32,7 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       if (!isUnexpected(error)) {
         return;
       }
-      journal(write, { at: new Date(), method: request.method, path, error });
+      journal(write, { at: new Date(), method: request.method, path, error: thrownValueOf(error) });
       set.status = 500;
       // A route or a hook may have set another type before it failed; the body is JSON.
       set.headers['content-type'] = 'application/json';
@@ -44,28 +45,36 @@ export function unexpectedErrorAnswer(write: JournalWrite) {
       // failure before that chunk would escape onError.
       // Elysia awaits a handler only when its text looks asynchronous: a plain function that
       // returns a stored Promise hands this hook the Promise itself.
-      const value = responseValue instanceof Promise ? await responseValue : responseValue;
-      // Elysia sends a returned Error as JSON with its message: thrown, it goes to the hook above.
-      if (value instanceof Error) {
-        throw value;
-      }
-      const onFail = (error: unknown): void => {
-        journal(write, { at: new Date(), method: request.method, path, error });
-      };
-      // Elysia hands a stream's failure after its first chunk to console.warn with its whole text.
-      if (isGenerator(value)) {
-        return guardedStream(value, onFail);
-      }
-      // A body's failure before its first chunk would reset the connection with no record. A later
-      // one breaks the connection on the server, and the client never sees its text; Elysia's own
-      // stream handler gives the body's whole error to console.warn.
-      if (value instanceof ReadableStream) {
-        return guardedBody(value, onFail, request.signal);
-      }
-      if (value instanceof Response && value.body !== null) {
-        const { status, statusText, headers } = value;
-        const body = await guardedBody(value.body, onFail, request.signal);
-        return new Response(body, { status, statusText, headers });
+      try {
+        const value = responseValue instanceof Promise ? await responseValue : responseValue;
+        // Elysia sends a returned Error as JSON with its message: thrown, it goes to the hook
+        // above.
+        if (value instanceof Error) {
+          throw value;
+        }
+        const onFail = (error: unknown): void => {
+          journal(write, { at: new Date(), method: request.method, path, error });
+        };
+        // Elysia hands a stream's failure after its first chunk to console.warn with its whole
+        // text.
+        if (isGenerator(value)) {
+          return await guardedStream(value, onFail);
+        }
+        // A body's failure before its first chunk would reset the connection with no record. A
+        // later one breaks the connection on the server, and the client never sees its text;
+        // Elysia's own stream handler gives the body's whole error to console.warn.
+        if (value instanceof ReadableStream) {
+          return await guardedBody(value, onFail, request.signal);
+        }
+        if (value instanceof Response && value.body !== null) {
+          const { status, statusText, headers } = value;
+          const body = await guardedBody(value.body, onFail, request.signal);
+          return new Response(body, { status, statusText, headers });
+        }
+      } catch (error) {
+        // Elysia reads a thrown value's code before the hook above sees it, and fails on null and
+        // undefined: these go on in a stand-in, which the hook above journals as the value.
+        throw error === null || error === undefined ? new ThrownNullish(error) : error;
       }
     });
 }
@@ -77,7 +86,12 @@ export function unexpectedErrorResponse(
   request: Request,
   error: unknown,
 ): Response {
-  journal(write, { at: new Date(), method: request.method, path: pathOf(request), error });
+  journal(write, {
+    at: new Date(),
+    method: request.method,
+    path: pathOf(request),
+    error: thrownValueOf(error),
+  });
   const body: UnexpectedErrorBody = { error: { code: 'server.unexpected' } };
   return Response.json(body, { status: 500 });
 }
@@ -88,6 +102,11 @@ function pathOf(request: Request): string {
   } catch {
     return '(address not read)';
   }
+}
+
+/** The value thrown, with a ThrownNullish taken back to the null or undefined it stands for. */
+function thrownValueOf(error: unknown): unknown {
+  return error instanceof ThrownNullish ? error.thrown : error;
 }
 
 // A hook that throws ends a listening server's process: nothing in writing the record may stop

@@ -272,7 +272,9 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
 
   // The hook of unexpected errors answers a mapResponse that throws an Error first and writes one
   // record; mapResponse then fails again on that answer, which the listener answers and journals.
-  // A thrown null fails inside Elysia before any error hook, so only the listener writes.
+  // Only a null that the route itself or another hook throws fails inside Elysia, before any error
+  // hook: the listener alone writes, and its record holds Elysia's TypeError. A null that a
+  // stream, a body or a stored Promise fails with reaches the hook, which journals it as itself.
   test.each([
     ['a route throws null', '/api/throws-null', 1, NULL_READ],
     ['a route throws undefined', '/api/throws-undefined', 1, UNDEFINED_READ],
@@ -290,24 +292,29 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
     ],
     ['a later error hook throws on a thrown status', '/api/teapot-error-throws', 1, MARKER],
     ['a later error hook throws on an unknown path', '/api/nowhere', 1, MARKER],
-    ['a sync generator throws null before its first chunk', '/api/sync-stream-null', 1, NULL_READ],
+    [
+      'a sync generator throws null before its first chunk',
+      '/api/sync-stream-null',
+      1,
+      '\n  a thrown null\n',
+    ],
     [
       'an async generator throws null before its first chunk',
       '/api/async-stream-null',
       1,
-      NULL_READ,
+      '\n  a thrown null\n',
     ],
     [
       'a generator a plain function returns throws null before its first chunk',
       '/api/plain-generator-null',
       1,
-      NULL_READ,
+      '\n  a thrown null\n',
     ],
     [
       'an event stream of an async generator throws null before its first chunk',
       '/api/events-null',
       1,
-      NULL_READ,
+      '\n  a thrown null\n',
     ],
     // The one form whose null reaches the listener as it was thrown: Elysia reads the iterator's
     // first chunk outside its error handling.
@@ -334,7 +341,7 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
       'a Response whose body fails with null before its first chunk',
       '/api/response-null-first',
       1,
-      NULL_READ,
+      '\n  a thrown null\n',
     ],
   ])(
     '%s: answered with the code only and the window header, journaled, and the server goes on',

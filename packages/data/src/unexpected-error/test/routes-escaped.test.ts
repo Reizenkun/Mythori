@@ -2,6 +2,7 @@ import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { status } from 'elysia';
 import { describe, expect, test } from 'vitest';
 import { unexpectedErrorResponse } from '../routes.ts';
+import { ThrownNullish } from '../tools/thrown-nullish.ts';
 import { answerOf, expectUnexpectedAnswer, fail, journal, MARKER } from './route-tools.ts';
 
 const HEADER = /^backend: unexpected error at \S+ on GET \/boom\n/;
@@ -35,12 +36,24 @@ describe('unexpectedErrorResponse', () => {
   });
 
   // The route form that hands the listener a raw null: an iterator a plain function returns,
-  // which throws null before its first chunk. Elysia turns a null thrown anywhere else into a
-  // TypeError of its own.
+  // which throws null before its first chunk. Elysia turns a null that a route or a hook throws
+  // into a TypeError of its own; the hook of unexpected errors hands on a null its own work fails
+  // with as a ThrownNullish.
   test('a thrown null is journaled as its kind', async () => {
     const { records, write } = journal();
     expectUnexpectedAnswer(
       await answerOf(unexpectedErrorResponse(write, requestTo('/boom'), null)),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatch(HEADER);
+    expect(records[0]).toContain('\n  a thrown null\n');
+  });
+
+  test('the stand-in for a null the hook failed with is journaled as the null', async () => {
+    const { records, write } = journal();
+    const error = new ThrownNullish(null);
+    expectUnexpectedAnswer(
+      await answerOf(unexpectedErrorResponse(write, requestTo('/boom'), error)),
     );
     expect(records).toHaveLength(1);
     expect(records[0]).toMatch(HEADER);
