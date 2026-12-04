@@ -22,8 +22,9 @@ const INTERFACE_FOLDERS = ['components', 'tools', 'types', 'test'];
 
 const PART_SHAPE: Shape = {
   files: ['index.ts', 'routes.ts'],
-  folders: ['store', 'tools', 'types', 'test'],
-  message: "A part's folder holds only index.ts, routes.ts, store/, tools/, types/ and test/.",
+  folders: ['store', 'system', 'clients', 'tools', 'types', 'test'],
+  message:
+    "A part's folder holds only index.ts, routes.ts, store/, system/, clients/, tools/, types/ and test/.",
 };
 
 const SHARED_SHAPE: Shape = {

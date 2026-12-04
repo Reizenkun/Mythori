@@ -4,7 +4,7 @@ import type { Violation } from '../../src/types/repository.ts';
 import { repositoryOf } from './repository-of.ts';
 
 const PART_MESSAGE =
-  "A part's folder holds only index.ts, routes.ts, store/, tools/, types/ and test/.";
+  "A part's folder holds only index.ts, routes.ts, store/, system/, clients/, tools/, types/ and test/.";
 const SHARED_MESSAGE = 'src/lib holds only components/, tools/, types/ and test/.';
 const PAGE_FILE_MESSAGE =
   "A page's folder holds only +page, +layout and +error files, components/, tools/, types/, test/ and child pages.";
@@ -16,6 +16,7 @@ const ROUTE_FILE_PLACE_MESSAGE =
 const CAUGHT: Violation[] = [
   { path: 'packages/data/src/queue/helpers.ts', message: PART_MESSAGE },
   { path: 'packages/machine/src/spawn/lib', message: PART_MESSAGE },
+  { path: 'packages/data/src/queue/client', message: PART_MESSAGE },
   { path: 'apps/web/src/lib/index.ts', message: SHARED_MESSAGE },
   { path: 'apps/web/src/lib/assets', message: SHARED_MESSAGE },
   { path: 'apps/web/src/routes/work/helpers.ts', message: PAGE_FILE_MESSAGE },
@@ -59,6 +60,8 @@ const BREAKING = [
   'apps/web/src/routes/work/+server.ts',
   'packages/machine/src/spawn/lib/x.ts',
   'packages/machine/src/spawn/lib/y.ts',
+  // Only the names of the shape pass, not a name close to one of them.
+  'packages/data/src/queue/client/x.ts',
   'apps/web/src/lib/assets/x.svg',
   'apps/web/src/lib/assets/y.svg',
   'apps/web/src/routes/work/parts/x.ts',
@@ -89,6 +92,8 @@ const PASSES = [
   'packages/data/src/queue/tools/dispatcher/run.ts',
   'packages/data/src/queue/types/queue.ts',
   'packages/data/src/queue/test/claim.test.ts',
+  'packages/data/src/database/system/server.ts',
+  'packages/data/src/model-layer/clients/model-list.ts',
   'packages/machine/src/spawn/index.ts',
   'apps/web/src/lib/components/button.svelte',
   'apps/web/src/lib/tools/api/client.ts',
