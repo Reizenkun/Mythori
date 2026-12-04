@@ -5,8 +5,8 @@ import {
   KeyUnreadableError,
   type MasterKey,
 } from '@mythori/data/keys/index.ts';
-import { readLaunchLine } from '../../src/launch-line.ts';
-import { portLine } from '../../src/port-line.ts';
+import { readLaunchLine } from '../../src/tools/launch-line.ts';
+import { portLine } from '../../src/tools/port-line.ts';
 import { MADE_UP_SERVICE_KEY } from './run-service-key-program.ts';
 
 // A backend in a process of its own that does with the master key what the real one will: it reads

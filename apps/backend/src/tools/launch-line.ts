@@ -1,5 +1,5 @@
 import { type MasterKey, masterKeyFromText } from '@mythori/data/keys/index.ts';
-import type { LaunchLine } from './types/launch.ts';
+import type { LaunchLine } from '../types/launch.ts';
 
 /** The most characters the launch line may hold: the shell's line is far shorter. */
 export const MAX_LAUNCH_LINE_LENGTH = 65_536;

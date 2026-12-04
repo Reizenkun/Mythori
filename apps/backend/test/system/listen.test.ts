@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { buildApp, escapedErrorAnswer } from '../src/app.ts';
-import { catchEscapes, listenLoopback } from '../src/listen.ts';
-import type { EscapedErrorAnswer, ListeningServer, LocalAddress } from '../src/types/launch.ts';
+import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
+import { catchEscapes, listenLoopback } from '../../src/system/listen.ts';
+import type { EscapedErrorAnswer, ListeningServer, LocalAddress } from '../../src/types/launch.ts';
 
 const LOCAL: LocalAddress = {
   token: 'e'.repeat(64),

@@ -1,7 +1,7 @@
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { describe, expect, test } from 'vitest';
-import { buildApp } from '../src/app.ts';
-import type { LocalAddress, RefusalCode } from '../src/types/launch.ts';
+import { buildApp } from '../../src/app.ts';
+import type { LocalAddress, RefusalCode } from '../../src/types/launch.ts';
 
 const TOKEN = 'a'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';

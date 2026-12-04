@@ -8,8 +8,8 @@ import {
 } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
-import { writeJournal } from './journal.ts';
-import { judgeRequest } from './local-guard.ts';
+import { writeJournal } from './system/journal.ts';
+import { judgeRequest } from './tools/local-guard.ts';
 import type { EscapedErrorAnswer, LocalAddress, RequestFacts } from './types/launch.ts';
 
 // How long the window may reuse a preflight's answer; 7200 is the most Chromium keeps.

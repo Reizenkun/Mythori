@@ -1,7 +1,7 @@
 import { validateHeaderName, validateHeaderValue } from 'node:http';
 import type { AddressInfo, Server } from 'node:net';
 import type { AnyElysia } from 'elysia';
-import type { EscapedErrorAnswer, FetchMiddleware, ListeningServer } from './types/launch.ts';
+import type { EscapedErrorAnswer, FetchMiddleware, ListeningServer } from '../types/launch.ts';
 
 /** The only address the backend listens on: no other machine reaches it. */
 export const LOOPBACK_HOST = '127.0.0.1';

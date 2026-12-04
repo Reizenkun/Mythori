@@ -5,7 +5,7 @@ import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { sse, status } from 'elysia';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
-import { LOOPBACK_HOST, listenLoopback } from '../../src/listen.ts';
+import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
 
 const TOKEN = 'c'.repeat(64);

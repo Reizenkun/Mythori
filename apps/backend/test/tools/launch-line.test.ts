@@ -2,8 +2,12 @@ import { PassThrough } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
 import { describe, expect, test } from 'vitest';
-import { MAX_LAUNCH_LINE_LENGTH, parseLaunchLine, readLaunchLine } from '../src/launch-line.ts';
-import type { LaunchLine } from '../src/types/launch.ts';
+import {
+  MAX_LAUNCH_LINE_LENGTH,
+  parseLaunchLine,
+  readLaunchLine,
+} from '../../src/tools/launch-line.ts';
+import type { LaunchLine } from '../../src/types/launch.ts';
 
 const TOKEN = '0123456789abcdef'.repeat(4);
 const WINDOW_ORIGIN = 'http://tauri.localhost';

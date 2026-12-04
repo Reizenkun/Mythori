@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { writeJournal } from '../src/journal.ts';
+import { writeJournal } from '../../src/system/journal.ts';
 
 const RECORD = 'backend: unexpected error at 2026-12-02T10:00:00.000Z on GET /api/throws\n';
 

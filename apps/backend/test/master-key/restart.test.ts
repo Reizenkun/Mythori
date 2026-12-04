@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { portLine } from '../../src/port-line.ts';
+import { portLine } from '../../src/tools/port-line.ts';
 import {
   MADE_UP_SERVICE_KEY,
   runServiceKeyProgram,

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
-import { LOOPBACK_HOST } from './listen.ts';
-import type { GuardVerdict, LocalAddress, RequestFacts } from './types/launch.ts';
+import { LOOPBACK_HOST } from '../system/listen.ts';
+import type { GuardVerdict, LocalAddress, RequestFacts } from '../types/launch.ts';
 
 /**
  * Decides whether the backend answers a request. The Host check turns away a page that reached
