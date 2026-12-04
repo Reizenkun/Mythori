@@ -13,7 +13,7 @@ interface Shape {
   message: string;
 }
 
-const PART_ROOTS = ['packages/data/src', 'packages/machine/src'];
+const PART_ROOTS = ['packages/data/src', 'packages/machine/src', 'packages/system/src'];
 const SHARED_FOLDER = 'apps/web/src/lib';
 const ROOT_PAGE = 'apps/web/src/routes';
 

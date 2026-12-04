@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { startProgram } from '../../tools/start-program.ts';
+import { startProgram } from '../../system/start-program.ts';
 import { exitCode, firstLine } from '../program-output.ts';
 import { startForTest, startIdleProgram, stopStartedPrograms } from '../started-programs.ts';
 

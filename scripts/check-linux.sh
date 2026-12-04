@@ -32,7 +32,7 @@ SCRIPT=$(realpath "${BASH_SOURCE[0]}")
 readonly SCRIPT
 readonly SETTLE_TENTHS=20
 readonly STOP_WAIT_TENTHS=50
-readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @mythori/backend -w @mythori/lint)
+readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @mythori/system -w @mythori/backend -w @mythori/lint)
 # What the npm of NODE_VERSION answers to a dry run of the install when nothing is left
 # to add, change or remove. A new npm with another answer fails a complete install here;
 # then this text is replaced by the new answer.

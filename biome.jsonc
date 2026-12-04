@@ -4,14 +4,14 @@
   "files": { "includes": ["**", "!**/*.md", "!packages/data/migrations"] },
   "plugins": [
     {
-      // A later line wins. A test lies in the test/ folder of its package; data, machine and web
-      // are stricter: the test/ folder of the part, of src/lib, or of the page.
+      // A later line wins. A test lies in the test/ folder of its package; data, machine, system
+      // and web are stricter: the test/ folder of the part, of src/lib, or of the page.
       "path": "./tools/lint/plugins/test-location.grit",
       "includes": [
         "**",
         "!{apps,packages,tools}/*/test/**",
-        "{packages/data,packages/machine,apps/web}/**",
-        "!packages/{data,machine}/src/*/test/**",
+        "{packages/data,packages/machine,packages/system,apps/web}/**",
+        "!packages/{data,machine,system}/src/*/test/**",
         "!apps/web/src/lib/test/**",
         "!apps/web/src/routes/**/test/**",
         "apps/web/src/routes/**/{components,tools,types,test}/**/test/**"
@@ -26,8 +26,8 @@
       "includes": [
         "**",
         "!{apps,packages,tools}/*/**/types/**",
-        "{packages/data,packages/machine,apps/web}/**",
-        "!packages/{data,machine}/src/*/types/**",
+        "{packages/data,packages/machine,packages/system,apps/web}/**",
+        "!packages/{data,machine,system}/src/*/types/**",
         "!apps/web/src/lib/types/**",
         "!apps/web/src/routes/**/types/**",
         "apps/web/src/routes/**/{components,tools,types,test}/**/types/**",

@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import type { Readable } from 'node:stream';
-import { hasProgramEnded } from '../tools/program-exit.ts';
+import { hasProgramEnded } from '../system/program-exit.ts';
 
 /** The first line a program writes to a stream; rejects when the stream ends before one. */
 export function firstLine(stream: Readable): Promise<string> {

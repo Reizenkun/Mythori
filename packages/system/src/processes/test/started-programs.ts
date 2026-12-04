@@ -1,5 +1,5 @@
-import { startProgram } from '../tools/start-program.ts';
-import { stopTree } from '../tools/stop-tree.ts';
+import { startProgram } from '../system/start-program.ts';
+import { stopTree } from '../system/stop-tree.ts';
 import type { StartedProgram } from '../types/processes.ts';
 
 const startedPrograms: StartedProgram[] = [];

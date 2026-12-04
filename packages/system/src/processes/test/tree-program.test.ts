@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, test } from 'vitest';
-import { isProcessAlive } from '../tools/process-alive.ts';
+import { isProcessAlive } from '../system/process-alive.ts';
 import { exitCode } from './program-output.ts';
 import { startTree, TREE_PROGRAM, TREE_TEST_TIMEOUT_MS } from './start-tree.ts';
 import { startForTest, stopStartedPrograms } from './started-programs.ts';

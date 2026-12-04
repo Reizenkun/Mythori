@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { hasProgramEnded } from '../../tools/program-exit.ts';
+import { hasProgramEnded } from '../../system/program-exit.ts';
 import { exitCode } from '../program-output.ts';
 import { startForTest, startIdleProgram, stopStartedPrograms } from '../started-programs.ts';
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { isGroupAlive, isProcessAlive } from '../../tools/process-alive.ts';
+import { isGroupAlive, isProcessAlive } from '../../system/process-alive.ts';
 import { exitCode } from '../program-output.ts';
 import { startForTest, startIdleProgram, stopStartedPrograms } from '../started-programs.ts';
 

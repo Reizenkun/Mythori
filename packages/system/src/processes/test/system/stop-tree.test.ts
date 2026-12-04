@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { isProcessAlive } from '../../tools/process-alive.ts';
-import { hasProgramEnded } from '../../tools/program-exit.ts';
-import { stopTree } from '../../tools/stop-tree.ts';
+import { isProcessAlive } from '../../system/process-alive.ts';
+import { hasProgramEnded } from '../../system/program-exit.ts';
+import { stopTree } from '../../system/stop-tree.ts';
 import { exitCode } from '../program-output.ts';
 import { startTree, TREE_TEST_TIMEOUT_MS } from '../start-tree.ts';
 import { startForTest, startIdleProgram, stopStartedPrograms } from '../started-programs.ts';
@@ -24,8 +24,8 @@ vi.mock('node:child_process', async (importOriginal) => {
 // after Node has seen the program's own process end.
 const groupLook = vi.hoisted(() => ({ isHeldAlive: false }));
 
-vi.mock('../../tools/process-alive.ts', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../../tools/process-alive.ts')>();
+vi.mock('../../system/process-alive.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../system/process-alive.ts')>();
   return {
     ...original,
     isGroupAlive: (groupId: number): boolean =>
