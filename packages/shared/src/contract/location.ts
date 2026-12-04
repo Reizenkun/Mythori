@@ -10,17 +10,31 @@ export const LOCATION_PATH = '/api/location';
 // limit, not as an invalid request; it only keeps a hostile body small.
 export const MAX_FOLDER_TEXT = 1000;
 
+// Kept as written: a trim here would also take white space a folder's name may end in, such as an
+// ideographic space. The window strips the ASCII white space a paste brings along.
 export const locationChoice = z.object({
-  folder: z.string().trim().min(1).max(MAX_FOLDER_TEXT),
+  folder: z.string().min(1).max(MAX_FOLDER_TEXT),
 });
 
 /**
+ * Why a choice recorded earlier is not used: its folder is gone, or the record cannot be read.
+ */
+export const earlierChoice = z.discriminatedUnion('problem', [
+  z.object({ problem: z.literal('folder_missing'), folder: z.string() }),
+  z.object({ problem: z.literal('record_unreadable'), reason: z.string() }),
+]);
+
+/**
  * Where the data folder stands: `needed` until one is chosen, with the folder the program offers
- * and a recorded folder that is gone; `opening` while its database opens; `ready`; `failed` with
- * the reason the database did not open.
+ * and why an earlier choice is not used, if there is one; `opening` while its database opens;
+ * `ready`; `failed` with the reason the database did not open, or its folder could not be looked at.
  */
 export const locationAnswer = z.discriminatedUnion('state', [
-  z.object({ state: z.literal('needed'), suggested: z.string(), missing: z.string().nullable() }),
+  z.object({
+    state: z.literal('needed'),
+    suggested: z.string(),
+    earlier: earlierChoice.nullable(),
+  }),
   z.object({ state: z.literal('opening'), folder: z.string() }),
   z.object({ state: z.literal('ready'), folder: z.string() }),
   z.object({ state: z.literal('failed'), folder: z.string(), reason: z.string() }),
