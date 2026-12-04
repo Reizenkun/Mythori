@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isInInterfaceTestFolder } from '../../src/tools/layout.ts';
+import { isInInterfaceTestFolder, isInTestFolder, roleOf } from '../../src/tools/layout.ts';
 
 test.each([
   'apps/web/src/lib/test/setup.ts',
@@ -22,4 +22,32 @@ test.each([
   'packages/data/src/queue/test/claim.test.ts',
 ])('%s lies in no test folder of the interface', (path) => {
   expect(isInInterfaceTestFolder(path)).toBe(false);
+});
+
+// In a package of parts the folder right under the part is the role; elsewhere, the first folder
+// below src/ named after a role. Without src/ as the third folder a file has no role.
+test.each([
+  ['packages/data/src/queue/tools/dispatcher/run.ts', 'tools'],
+  ['packages/data/src/tools/system/run.ts', 'system'],
+  ['packages/data/src/queue/index.ts', undefined],
+  ['packages/data/src/queue/test/tools/x.test.ts', 'test'],
+  ['apps/backend/src/tools/port-line.ts', 'tools'],
+  ['apps/backend/test/tools/x.test.ts', undefined],
+  ['tools/lint/src/repository.ts', undefined],
+  ['tools/lint/src/checks/x.ts', undefined],
+  ['tools/lint/src/tools/imports.ts', 'tools'],
+  ['apps/web/src/lib/tools/api/client.ts', 'tools'],
+  ['apps/web/src/routes/work/tools/x.ts', 'tools'],
+])('the role of %s is %s', (path, role) => {
+  expect(roleOf(path)).toBe(role);
+});
+
+test.each([
+  ['packages/data/src/queue/test/store/claim.test.ts', true],
+  ['packages/data/src/queue/test/queue-database.ts', true],
+  ['apps/backend/test/app.test.ts', true],
+  ['packages/data/src/test-service/system/service-stub.ts', false],
+  ['packages/data/src/queue/store/claim.ts', false],
+])('%s lies in a test folder: %s', (path, isTest) => {
+  expect(isInTestFolder(path)).toBe(isTest);
 });

@@ -1,4 +1,5 @@
 import { importSpecifiers, resolveSpecifier } from '../tools/imports.ts';
+import { packageName } from '../tools/package-name.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 interface Module {
@@ -21,7 +22,8 @@ const MESSAGE =
 export function checkModuleBoundary(repository: Repository): Violation[] {
   const violations: Violation[] = [];
   for (const [module, other] of MODULE_PAIRS) {
-    const otherModule = { folder: `packages/${other}/`, name: packageName(repository, other) };
+    const otherFolder = `packages/${other}`;
+    const otherModule = { folder: `${otherFolder}/`, name: packageName(repository, otherFolder) };
     for (const path of repository.paths) {
       const isModuleScript = path.startsWith(`packages/${module}/`) && MODULE_SCRIPT.test(path);
       if (isModuleScript) {
@@ -52,13 +54,4 @@ function reachesModule(fromPath: string, specifier: string, module: Module): boo
     return false;
   }
   return target.startsWith(module.folder);
-}
-
-function packageName(repository: Repository, module: string): string {
-  const manifestPath = `packages/${module}/package.json`;
-  const manifest = JSON.parse(repository.read(manifestPath)) as { name?: unknown };
-  if (typeof manifest.name !== 'string') {
-    throw new Error(`${manifestPath} names no package`);
-  }
-  return manifest.name;
 }

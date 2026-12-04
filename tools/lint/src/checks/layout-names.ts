@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { PART_ROOTS } from '../tools/layout.ts';
 import type { Repository, Violation } from '../types/repository.ts';
 
 interface Folder {
@@ -17,8 +18,6 @@ interface PackageTop {
   folder: string;
   files: readonly string[];
 }
-
-const PART_ROOTS = ['packages/data/src', 'packages/machine/src', 'packages/system/src'];
 
 // The top of a src/ holds folders and the files that start a program or assemble the package.
 // Its folders are not judged here.
