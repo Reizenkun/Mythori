@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { mockModel, scriptedModel } from '../../../tools/mock.ts';
-import { createLanguageModel } from '../../../tools/provider-factory.ts';
+import { createLanguageModel } from '../../../clients/provider-factory.ts';
+import { callTimeLimit, structuredCall } from '../../../clients/structured-call.ts';
 import { sleep } from '../../../tools/service-gate.ts';
-import { callTimeLimit, structuredCall } from '../../../tools/structured-call.ts';
 import type { ScriptedReply } from '../../../types/mock.ts';
 import { EARLY_TIMER_MS } from '../../elapsed.ts';
+import { mockModel, scriptedModel } from '../../mock.ts';
 import { chatAnswer, claudeAnswer, responsesAnswer, sse } from './chat-answer.ts';
 
 // A service that takes the request and never answers (an overloaded free

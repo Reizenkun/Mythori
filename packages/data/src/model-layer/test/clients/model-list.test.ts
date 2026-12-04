@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { listModels, ModelListError, publishedPrices } from '../../tools/model-list.ts';
+import { listModels, ModelListError, publishedPrices } from '../../clients/model-list.ts';
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
 
 type Route = (url: URL, init?: RequestInit) => { status?: number; body: unknown } | undefined;

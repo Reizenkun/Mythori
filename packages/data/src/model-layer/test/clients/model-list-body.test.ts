@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { listModels, ModelListError } from '../../tools/model-list.ts';
+import { listModels, ModelListError } from '../../clients/model-list.ts';
 import type { ProviderConfig } from '../../types/provider-factory.ts';
 
 // Every reader takes the fields of an object: off null it threw a TypeError, which the check of a

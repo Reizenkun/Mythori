@@ -4,6 +4,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { ReasoningEffort } from '@mythori/shared/schemas/api.ts';
+import { gateModel } from '../tools/service-gate.ts';
 import type { ModelThinking } from '../types/model-list.ts';
 import type {
   CallParams,
@@ -12,7 +13,6 @@ import type {
   ProviderKind,
   ProviderOptions,
 } from '../types/provider-factory.ts';
-import { gateModel } from './service-gate.ts';
 
 /**
  * OpenAI-compatible endpoints get only `response_format: json_object` from the

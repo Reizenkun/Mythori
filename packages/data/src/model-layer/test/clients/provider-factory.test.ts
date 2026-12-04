@@ -6,8 +6,8 @@ import {
   providerOptionsFor,
   thinkingRoom,
   withoutOption,
-} from '../../tools/provider-factory.ts';
-import { structuredCall } from '../../tools/structured-call.ts';
+} from '../../clients/provider-factory.ts';
+import { structuredCall } from '../../clients/structured-call.ts';
 import type { ProviderConfig } from '../../types/provider-factory.ts';
 
 afterEach(() => {

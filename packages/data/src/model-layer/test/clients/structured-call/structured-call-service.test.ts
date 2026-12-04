@@ -1,11 +1,11 @@
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ServiceStub, StubChatAnswer } from '../../../../service-stub/index.ts';
-import { STUB_TOKENS, startServiceStub } from '../../../../service-stub/index.ts';
+import type { ServiceStub, StubChatAnswer } from '../../../../test-service/index.ts';
+import { STUB_TOKENS, startServiceStub } from '../../../../test-service/index.ts';
+import { createLanguageModel } from '../../../clients/provider-factory.ts';
+import { structuredCall } from '../../../clients/structured-call.ts';
 import { linesRead } from '../../../tools/answer-lines.ts';
-import { createLanguageModel } from '../../../tools/provider-factory.ts';
 import { gateOf, resetGates } from '../../../tools/service-gate.ts';
-import { structuredCall } from '../../../tools/structured-call.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
 import { between, passes } from './gate-passes.ts';
 

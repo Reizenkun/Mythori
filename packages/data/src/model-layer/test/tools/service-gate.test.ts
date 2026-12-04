@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createLanguageModel } from '../../tools/provider-factory.ts';
+import { createLanguageModel } from '../../clients/provider-factory.ts';
 import {
   gateKeys,
   gateModel,

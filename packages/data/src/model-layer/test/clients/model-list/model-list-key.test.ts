@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { confirmKey, ModelListError } from '../../../tools/model-list.ts';
+import { confirmKey, ModelListError } from '../../../clients/model-list.ts';
 import type { ProviderConfig, ProviderKind } from '../../../types/provider-factory.ts';
 
 const SERVICE_KEY = 'sk-or-v1-test-key';

@@ -1,6 +1,14 @@
 import type { LanguageModel } from 'ai';
 import { Output, streamText } from 'ai';
 import type { z } from 'zod';
+import {
+  classifyFinish,
+  classifyThrown,
+  optionRefused,
+  parseStructured,
+} from '../tools/classify-error.ts';
+import { shapeInstruction } from '../tools/schema-text.ts';
+import { gateOf, rateHeaders } from '../tools/service-gate.ts';
 import type { ProviderOptions } from '../types/provider-factory.ts';
 import type {
   CallSystem,
@@ -8,15 +16,7 @@ import type {
   StructuredCallOptions,
   StructuredCallResult,
 } from '../types/structured-call.ts';
-import {
-  classifyFinish,
-  classifyThrown,
-  optionRefused,
-  parseStructured,
-} from './classify-error.ts';
 import { thinkingRoom, withoutOption } from './provider-factory.ts';
-import { shapeInstruction } from './schema-text.ts';
-import { gateOf, rateHeaders } from './service-gate.ts';
 
 type Gate = NonNullable<ReturnType<typeof gateOf>>;
 

@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import type { LocalDatabase, LocalDatabaseSetup } from '../../../database/index.ts';
 import { users, workspaces } from '../../../database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../tools/open-test-database.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../system/open-test-database.ts';
 import type { TestDatabase } from '../../types/test-database.ts';
 
 const opening = vi.hoisted(() => ({

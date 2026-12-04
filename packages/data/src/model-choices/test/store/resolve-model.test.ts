@@ -19,9 +19,9 @@ import {
   resetGates,
   structuredCall,
 } from '../../../model-layer/index.ts';
-import { startServiceStub } from '../../../service-stub/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { startServiceStub } from '../../../test-service/index.ts';
 import { setChoice } from '../../store/choices.ts';
 import { resolveModel } from '../../store/resolve-model.ts';
 import type { ResolvedModel } from '../../types/model-choices.ts';

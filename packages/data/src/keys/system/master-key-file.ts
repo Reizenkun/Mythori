@@ -1,7 +1,7 @@
 import { constants, type Stats } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
+import { masterKeyFromText } from '../tools/master-key.ts';
 import type { MasterKey } from '../types/keys.ts';
-import { masterKeyFromText } from './master-key.ts';
 
 // A read-only open of a named pipe waits for a writer, forever when none comes, and the server
 // would wait with it. Without blocking the open returns at once and the pipe is refused as not a

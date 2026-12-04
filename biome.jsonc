@@ -70,7 +70,7 @@
     {
       // Files moved in unchanged that do not yet meet the function limits.
       // A file leaves this list when it is split; no file is ever added for new code.
-      "includes": ["packages/data/src/model-layer/tools/structured-call.ts"],
+      "includes": ["packages/data/src/model-layer/clients/structured-call.ts"],
       "linter": {
         "rules": {
           "complexity": { "noExcessiveLinesPerFunction": "off", "useMaxParams": "off" }
@@ -79,7 +79,7 @@
     },
     {
       // A test file moved in over the file limit; it leaves this entry when it is split.
-      "includes": ["packages/data/src/model-layer/test/tools/model-list.test.ts"],
+      "includes": ["packages/data/src/model-layer/test/clients/model-list.test.ts"],
       "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
     }
   ]

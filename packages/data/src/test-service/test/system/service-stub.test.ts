@@ -3,7 +3,7 @@ import { type ClientRequest, request as httpRequest, type IncomingMessage } from
 import { text as textOf } from 'node:stream/consumers';
 import { afterEach, describe, expect, test } from 'vitest';
 import { listModels } from '../../../model-layer/index.ts';
-import { STUB_TOKENS, startServiceStub } from '../../tools/service-stub.ts';
+import { STUB_TOKENS, startServiceStub } from '../../system/service-stub.ts';
 import type {
   ServiceStub,
   ServiceStubSetup,

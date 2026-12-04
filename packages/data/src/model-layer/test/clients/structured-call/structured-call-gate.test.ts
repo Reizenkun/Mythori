@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import { createLanguageModel } from '../../../tools/provider-factory.ts';
+import { createLanguageModel } from '../../../clients/provider-factory.ts';
+import { structuredCall } from '../../../clients/structured-call.ts';
 import { gateModel, gateOf, resetGates, sleep } from '../../../tools/service-gate.ts';
-import { structuredCall } from '../../../tools/structured-call.ts';
 import { chatAnswer } from './chat-answer.ts';
 import { between, passes } from './gate-passes.ts';
 

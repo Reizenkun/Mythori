@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { afterEach, describe, expect, test } from 'vitest';
-import { readMasterKeyFile } from '../../tools/master-key-file.ts';
+import { readMasterKeyFile } from '../../system/master-key-file.ts';
 
 const KEY_HEX = '5be0c93a174f6d28e1b7a04c9f3d58e2a6c10b7f493e8d25c0a71f6b3e9d4c82';
 const KEY_BYTES = Buffer.from(KEY_HEX, 'hex');

@@ -1,4 +1,4 @@
-export { STUB_TOKENS, startServiceStub } from './tools/service-stub.ts';
+export { STUB_TOKENS, startServiceStub } from './system/service-stub.ts';
 export type {
   ServiceStub,
   ServiceStubSetup,
