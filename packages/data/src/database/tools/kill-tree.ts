@@ -10,6 +10,12 @@ const KILL_POLL_MS = 20;
 // only 1,989 ms and was cut off. The deadline leaves room for three slow readings; a kill on a
 // quiet machine still ends at its first clean reading.
 export const KILL_DEADLINE_MS = 30_000;
+// The kill's readings of the process table and its taskkills run at high priority: a kill is most
+// needed on a busy machine. Measured beside two busy loops for each logical processor: a reading
+// took 10.9 to 20 s at ordinary priority and 1.05 to 1.25 s at high, a taskkill 1.2 to 3.0 s and
+// 0.5 to 1.3 s. A kill of a tree of children failed at its deadline in 2 of 2 tries as it was, and
+// in 2 of 2 with only its readings at high; with both at high it ended in 3 of 3, in 6.5 to 9.4 s.
+const IS_URGENT = true;
 // Node notes the root's exit by its own clock, and the system dates a process's creation by its
 // clock: 200 ms allow for the difference between the two. Measured: in a fresh Node process the
 // creation times of six processes lay inside the milliseconds Node noted before and after each
@@ -208,7 +214,7 @@ async function taskkill(processIds: readonly number[], timeoutMs: number): Promi
   for (const id of processIds) {
     args.push('/PID', String(id));
   }
-  await runProgram(windowsSystemProgram('taskkill.exe'), args, timeoutMs);
+  await runProgram(windowsSystemProgram('taskkill.exe'), args, timeoutMs, IS_URGENT);
 }
 
 function processRow(line: string): ProcessRow | null {
@@ -231,7 +237,7 @@ export async function readProcessTable(timeoutMs: number): Promise<ProcessRow[]>
   let output: string;
   try {
     const args = ['-NoProfile', '-NonInteractive', '-Command', PROCESS_TABLE_COMMAND];
-    output = await runProgram(powershell, args, timeoutMs);
+    output = await runProgram(powershell, args, timeoutMs, IS_URGENT);
   } catch (error) {
     throw new Error(UNREADABLE_TABLE, { cause: error });
   }

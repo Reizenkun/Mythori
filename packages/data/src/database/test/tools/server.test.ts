@@ -68,10 +68,11 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
   const SHORT_LIMIT_MS = 300;
   return {
     ...actual,
-    runProgram: (program: string, args: readonly string[], timeoutMs?: number): Promise<string> => {
+    runProgram: (...runArgs: Parameters<typeof actual.runProgram>): Promise<string> => {
+      const [, args, timeoutMs] = runArgs;
       const isStop = args[0] === 'stop';
       if (!pgCtl.isNeverEnding || !isStop) {
-        return actual.runProgram(program, args, timeoutMs);
+        return actual.runProgram(...runArgs);
       }
       pgCtl.stops.push({ waitSeconds: Number(args.at(-1)), limitMs: timeoutMs });
       if (timeoutMs === undefined) {

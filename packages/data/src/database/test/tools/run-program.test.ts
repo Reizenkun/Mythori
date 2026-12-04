@@ -1,3 +1,4 @@
+import { constants } from 'node:os';
 import { basename } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { lastLines, runProgram } from '../../tools/run-program.ts';
@@ -49,6 +50,29 @@ describe('runProgram', () => {
       "process.stdin.resume(); process.stdin.on('end', () => console.log('input ended'))",
     );
     expect(output).toContain('input ended');
+  });
+
+  test('runs an urgent program and resolves with its output', async () => {
+    const script = "console.log('urgent output')";
+    const output = await runProgram(process.execPath, ['-e', script], undefined, true);
+    expect(output).toContain('urgent output');
+  });
+
+  test.runIf(process.platform === 'win32')('runs an urgent program at high priority', async () => {
+    const script = "console.log(require('node:os').getPriority())";
+    const output = await runProgram(process.execPath, ['-e', script], undefined, true);
+    expect(Number(output.trim())).toBe(constants.priority.PRIORITY_HIGH);
+  });
+
+  test('rejects an urgent program that does not exist with the words not found', async () => {
+    const run = runProgram('mythori-no-such-program', [], undefined, true);
+    await expect(run).rejects.toThrow('not found');
+  });
+
+  test('stops an urgent program that runs past its limit, and says it was cut off', async () => {
+    const script = 'setTimeout(() => {}, 10_000)';
+    const sleeping = runProgram(process.execPath, ['-e', script], 300, true);
+    await expect(sleeping).rejects.toThrow('did not end within 300 ms and was cut off');
   });
 });
 

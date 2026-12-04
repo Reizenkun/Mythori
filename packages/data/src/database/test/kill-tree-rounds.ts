@@ -308,7 +308,8 @@ async function sweepChildren(rounds: readonly StartedRoot[], sweepLimitMs: numbe
       args.push('/PID', String(id));
     }
     try {
-      await runProgram(windowsSystemProgram('taskkill.exe'), args, taskkillTimeMs);
+      // Urgent, as the kill under test runs its own taskkill on the same busy machine.
+      await runProgram(windowsSystemProgram('taskkill.exe'), args, taskkillTimeMs, true);
       killError = null;
     } catch (error) {
       // Some may have ended meanwhile, or the limit cut it off; the next reading decides.

@@ -61,6 +61,8 @@ const taskkill = vi.hoisted(() => ({
   isNeverEnding: false,
   failsLeft: 0,
 }));
+/** Whether each reading of the process table and each taskkill was asked to run urgent. */
+const urgency = vi.hoisted(() => ({ asked: [] as (boolean | undefined)[] }));
 // The time between the kill's own reading of the clock and the test's, either side of a call.
 const TIME_LEFT_SLACK_MS = 50;
 // Longer than the 3 s a reading of the table was once allowed; measured, a cold PowerShell under
@@ -68,16 +70,19 @@ const TIME_LEFT_SLACK_MS = 50;
 const SLOW_READ_MS = 3_500;
 
 // Lets a test make the next readings of the process table fail, or one of them slow, as a
-// PowerShell on a loaded machine would, see the limit each taskkill was given, and make a
-// taskkill fail or never end.
+// PowerShell on a loaded machine would, see the limit each taskkill was given and whether it and
+// each reading were urgent, and make a taskkill fail or never end.
 vi.mock('../../tools/run-program.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
   const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
   return {
     ...actual,
     runProgram: async (...args: Parameters<typeof actual.runProgram>): Promise<string> => {
-      const [program, programArgs, timeoutMs] = args;
+      const [program, programArgs, timeoutMs, isUrgent] = args;
       const isTableRead = program.endsWith('powershell.exe');
+      if (isTableRead || program.endsWith('taskkill.exe')) {
+        urgency.asked.push(isUrgent);
+      }
       if (isTableRead && tableRead.readsToFail > 0) {
         tableRead.readsToFail -= 1;
         throw new Error('powershell.exe did not answer, on purpose');
@@ -91,7 +96,7 @@ vi.mock('../../tools/run-program.ts', async (importOriginal) => {
         const wait = [`setTimeout(() => {}, ${slowerMs})`];
         await actual.runProgram(process.execPath, ['-e', ...wait], timeoutMs);
         const leftMs = timeoutMs === undefined ? undefined : timeoutMs - (Date.now() - startedAtMs);
-        return actual.runProgram(program, programArgs, leftMs);
+        return actual.runProgram(program, programArgs, leftMs, isUrgent);
       }
       if (program.endsWith('taskkill.exe')) {
         taskkill.runs.push({ limitMs: timeoutMs, calledAtMs: Date.now() });
@@ -275,6 +280,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     let children = 0;
     await withCleanup(
       async () => {
+        urgency.asked.length = 0;
         for (let round = 0; round < ROUNDS; round++) {
           const file = join(folder, `children-${round}`);
           const mark = String(randomInt(MARK_FROM, MARK_TO));
@@ -300,6 +306,8 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
           survivors.push(...(await survivorsOf(killed)));
         }
         expect(survivors, `${survivors.length} of ${children} children survived`).toEqual([]);
+        const isWindows = process.platform === 'win32';
+        expect([...new Set(urgency.asked)]).toEqual(isWindows ? [true] : []);
       },
       () => endRounds(rounds),
     );
