@@ -1,6 +1,17 @@
+import { constants } from 'node:os';
 import { basename } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { lastLines, runProgram } from '../../tools/run-program.ts';
+
+// An urgent child is raised only once spawn has returned, and the child already runs by then, so
+// it reads its priority again every 10 ms until it is high. Measured with the raise 500 ms late:
+// a child that read it once printed 0 at 35 ms, one that read it again printed -14 at 538 ms.
+const RAISE_POLL_MS = 10;
+// How long the child reads before it prints what it has: a child never raised printed 0 after
+// about 10 s.
+const RAISE_WAIT_MS = 10_000;
+// The test's own limit, past the child's whole wait.
+const RAISE_TEST_TIMEOUT_MS = 2 * RAISE_WAIT_MS;
 
 function runScript(script: string): Promise<string> {
   return runProgram(process.execPath, ['-e', script]);
@@ -49,6 +60,47 @@ describe('runProgram', () => {
       "process.stdin.resume(); process.stdin.on('end', () => console.log('input ended'))",
     );
     expect(output).toContain('input ended');
+  });
+
+  test('runs an urgent program and resolves with its output', async () => {
+    const script = "console.log('urgent output')";
+    const output = await runProgram(process.execPath, ['-e', script], undefined, true);
+    expect(output).toContain('urgent output');
+  });
+
+  test.runIf(process.platform === 'win32')(
+    'runs an urgent program at high priority',
+    {
+      timeout: RAISE_TEST_TIMEOUT_MS,
+    },
+    async () => {
+      const script = `
+      const { constants, getPriority } = require('node:os');
+      const deadline = Date.now() + ${RAISE_WAIT_MS};
+      const look = () => {
+        const priority = getPriority();
+        if (priority === constants.priority.PRIORITY_HIGH || Date.now() >= deadline) {
+          console.log(priority);
+          return;
+        }
+        setTimeout(look, ${RAISE_POLL_MS});
+      };
+      look();
+    `;
+      const output = await runProgram(process.execPath, ['-e', script], undefined, true);
+      expect(Number(output.trim())).toBe(constants.priority.PRIORITY_HIGH);
+    },
+  );
+
+  test('rejects an urgent program that does not exist with the words not found', async () => {
+    const run = runProgram('mythori-no-such-program', [], undefined, true);
+    await expect(run).rejects.toThrow('not found');
+  });
+
+  test('stops an urgent program that runs past its limit, and says it was cut off', async () => {
+    const script = 'setTimeout(() => {}, 10_000)';
+    const sleeping = runProgram(process.execPath, ['-e', script], 300, true);
+    await expect(sleeping).rejects.toThrow('did not end within 300 ms and was cut off');
   });
 });
 

@@ -7,6 +7,7 @@ import { connect, localPoolConfig, takenCountOf } from '../../store/connect.ts';
 import { ownConnection, takenConnections } from '../../store/own-connection.ts';
 import type { Database } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
+import { shortenWait } from '../pool-wait.ts';
 import { DATABASE_TEST_TIMEOUT_MS, removeTemporaryDataFolders } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
 
@@ -25,15 +26,12 @@ const pools: Pool[] = [];
 const taken: PoolClient[] = [];
 
 /**
- * A database over a pool of its own, as the part opens one: pg's default size, the wait for a
- * free connection given here or the part's own, and what the pool logs kept in the list given.
+ * A database over a pool of its own, as the part opens one: pg's default size, the part's own
+ * wait for a connection, and what the pool logs kept in the list given.
  */
-async function pooledDatabase(
-  waitMs?: number,
-  log: string[] = [],
-): Promise<{ db: Database; pool: Pool }> {
+async function pooledDatabase(log: string[] = []): Promise<{ db: Database; pool: Pool }> {
   const config = localPoolConfig(testServer.server.port, testServer.password);
-  const pool = await connect({ ...config, connectionTimeoutMillis: waitMs }, (text) => {
+  const pool = await connect(config, (text) => {
     log.push(text);
   });
   pools.push(pool);
@@ -98,8 +96,9 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   });
 
   test("with every connection taken, rejects by the pool's limit and says what the pool held", async () => {
-    const { db, pool } = await pooledDatabase(WAIT_MS);
+    const { db, pool } = await pooledDatabase();
     const size = await takeAll(pool);
+    shortenWait(pool, WAIT_MS);
     const before = Date.now();
     const waiting = ownConnection(db);
     await expect(waiting).rejects.toThrow(`came free in ${WAIT_MS} ms`);
@@ -108,8 +107,9 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   });
 
   test('a wait that ran out leaves no waiter in the pool', async () => {
-    const { db, pool } = await pooledDatabase(WAIT_MS);
+    const { db, pool } = await pooledDatabase();
     await takeAll(pool);
+    shortenWait(pool, WAIT_MS);
     await expect(ownConnection(db)).rejects.toThrow(`came free in ${WAIT_MS} ms`);
     expect(pool.waitingCount).toBe(0);
     taken.pop()?.release();
@@ -151,7 +151,7 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
 
   test('a connection taken for one holder is never without a listener for its errors', async () => {
     const log: string[] = [];
-    const { db } = await pooledDatabase(undefined, log);
+    const { db } = await pooledDatabase(log);
     const client = await ownConnection(db);
     // Released after the test, whatever comes of it: the pool's close waits for it.
     taken.push(client);

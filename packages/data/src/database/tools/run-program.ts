@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { constants, setPriority } from 'node:os';
 import { basename, join } from 'node:path';
 
 /** How many lines of a failed program's output its error carries: the reason is at the end. */
@@ -45,13 +46,27 @@ export function reasonText(reason: unknown): string {
 }
 
 /**
+ * Raises a started program to high priority. A refused raise is no error: the program runs on at
+ * the priority it was given, only slower on a busy machine; an ordinary user on Linux is refused.
+ */
+function raisePriority(processId: number): void {
+  try {
+    setPriority(processId, constants.priority.PRIORITY_HIGH);
+  } catch {
+    // The program keeps the priority it was given.
+  }
+}
+
+/**
  * Runs a program to its end; resolves with its output, rejects with the reason it failed. With
- * a limit, a program still running after it is cut off, and rejects saying so.
+ * a limit, a program still running after it is cut off, and rejects saying so. An urgent program
+ * runs at high priority, so that busy processors do not hold it back.
  */
 export function runProgram(
   program: string,
   args: readonly string[],
   timeoutMs?: number,
+  isUrgent = false,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, {
@@ -59,6 +74,11 @@ export function runProgram(
       windowsHide: true,
       timeout: timeoutMs,
     });
+    // A program that did not start has no id; the error below says why.
+    const processId = child.pid;
+    if (isUrgent && processId !== undefined) {
+      raisePriority(processId);
+    }
     let output = '';
     const collect = (chunk: string): void => {
       output += chunk;
