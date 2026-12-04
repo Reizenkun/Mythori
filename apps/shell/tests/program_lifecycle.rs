@@ -1,7 +1,8 @@
 // The whole program, started as a user starts it: its backend listens, its window opens, a second
-// start gives way to it, and killing it takes down everything it started. There is one test only,
-// because a second would meet the first copy through the single instance. With the bridge feature
-// the program refuses to start without its overlay, so the file holds no test then.
+// start gives way to it, killing it takes down everything it started, and a start after the kill
+// takes the master key the first start stored. There is one test only, because a second would meet
+// the first copy through the single instance. With the bridge feature the program refuses to start
+// without its overlay, so the file holds no test then.
 #![cfg(all(debug_assertions, not(feature = "dev-bridge")))]
 
 #[path = "../src/test_folder.rs"]
@@ -23,6 +24,7 @@ use std::time::{Duration, Instant};
 use mythori_launch::job::KillOnCloseJob;
 use mythori_launch::journal::{JOURNAL_FILE, LOGS_FOLDER, SERVICE_FOLDER_VARIABLE};
 use mythori_launch::launch::LISTENS_NOTE;
+use mythori_launch::tools::master_key::{MASTER_KEY_FILE, load_or_create};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -55,7 +57,7 @@ fn the_program_starts_once_and_takes_its_tree_down_when_killed() {
     assert_eq!(count(job), 1, "the test's job holds more than the test");
 
     let mut first = start_program(&service, &webview);
-    let port = wait_for_port(&mut first, &journal);
+    let port = wait_for_port(&mut first, &journal, 1);
     let status = health_status(port, None).expect("the backend did not answer");
     assert_eq!(status, UNAUTHORIZED);
 
@@ -96,6 +98,28 @@ fn the_program_starts_once_and_takes_its_tree_down_when_killed() {
         "the backend's port still takes connections"
     );
 
+    let key_file = service.join(MASTER_KEY_FILE);
+    let stored = fs::read(&key_file).expect("the first start stored no master key");
+    let mut restarted = start_program(&service, &webview);
+    wait_for_port(&mut restarted, &journal, 2);
+    let is_unchanged = fs::read(&key_file).expect("the master key could not be read") == stored;
+    assert!(is_unchanged, "the restart changed the stored master key");
+    let key_text = load_or_create(&service)
+        .expect("the stored master key could not be opened")
+        .to_text();
+    let holds_key = read_journal(&journal).contains(&key_text);
+    assert!(!holds_key, "the journal holds the master key");
+
+    restarted
+        .kill()
+        .expect("the restarted program could not be killed");
+    let is_tree_gone = holds_within(TREE_END_LIMIT, || count(job) == 1);
+    assert!(
+        is_tree_gone,
+        "{} processes are in the test's job after the restart",
+        count(job)
+    );
+
     // The folder's removal fails the test, naming the folder, when anything still holds it.
     drop(folder);
 }
@@ -128,8 +152,10 @@ fn start_program(service: &Path, webview: &Path) -> Child {
 }
 
 // The program must run all the while: a copy that exits at once with code 0 gave way to another
-// copy of the program, which this test cannot start beside.
-fn wait_for_port(program: &mut Child, journal: &Path) -> u16 {
+// copy of the program, which this test cannot start beside. The journal keeps the lines of every
+// start, so the port is the one of the listening line of that number; a copy that gives way
+// writes none.
+fn wait_for_port(program: &mut Child, journal: &Path, listening_line: usize) -> u16 {
     let deadline = Instant::now() + LISTENS_LIMIT;
     loop {
         let exit = program.try_wait().expect("the program could not be polled");
@@ -137,7 +163,7 @@ fn wait_for_port(program: &mut Child, journal: &Path) -> u16 {
             fail_on_exit(status);
         }
         let text = read_journal_if_made(journal);
-        if let Some(port) = listening_ports(&text).first() {
+        if let Some(port) = listening_ports(&text).get(listening_line - 1) {
             return *port;
         }
         assert!(

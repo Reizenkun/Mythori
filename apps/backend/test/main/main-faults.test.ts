@@ -3,7 +3,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { exitWithin, startEntry, stopEntries } from '../start-entry.ts';
 
 const TOKEN = 'd'.repeat(64);
-const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost' })}\n`;
+const MASTER_KEY = 'c'.repeat(64);
+const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost', masterKey: MASTER_KEY })}\n`;
 const PRELOAD = fileURLToPath(new URL('./fault-preload.ts', import.meta.url));
 
 // The texts test/main/fault-preload.ts throws. It is not imported here: loading it makes the

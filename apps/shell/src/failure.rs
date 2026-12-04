@@ -10,6 +10,7 @@ pub enum FailureCode {
     Exited,
     Silent,
     PortLine,
+    MasterKey,
 }
 
 // The window shows the detail, so it holds no path and no token.
@@ -18,4 +19,16 @@ pub enum FailureCode {
 pub struct LaunchFailure {
     pub code: FailureCode,
     pub detail: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_master_key_code_reaches_the_window_as_master_key() {
+        let code = serde_json::to_string(&FailureCode::MasterKey)
+            .expect("the code could not be serialized");
+        assert_eq!(code, r#""master_key""#);
+    }
 }

@@ -4,8 +4,11 @@ const TOKEN_BYTES: usize = 32;
 pub fn launch_token() -> Result<String, getrandom::Error> {
     let mut bytes = [0u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes)?;
-    let token = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(token)
+    Ok(lower_hex(&bytes))
+}
+
+pub(crate) fn lower_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
