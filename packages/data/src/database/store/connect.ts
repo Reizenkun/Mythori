@@ -75,6 +75,16 @@ class WaitNamingPool extends pg.Pool {
   }
 }
 
+/** The connections the pool has handed out and not got back. Throws for a pool this part did not open. */
+export function takenCountOf(pool: Pool): number {
+  if (!(pool instanceof WaitNamingPool)) {
+    throw new Error(
+      'the pool keeps no count of its connections: the database part did not open it',
+    );
+  }
+  return pool.takenCount;
+}
+
 /**
  * The connection to the local database. pg takes a key over its PG* variable of the environment
  * only when the key is neither missing nor empty nor false (ssl: when it is not missing), so each

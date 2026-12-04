@@ -3,8 +3,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool, PoolClient } from 'pg';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { connect, localPoolConfig } from '../../store/connect.ts';
-import { ownConnection } from '../../store/own-connection.ts';
+import { connect, localPoolConfig, takenCountOf } from '../../store/connect.ts';
+import { ownConnection, takenConnections } from '../../store/own-connection.ts';
 import type { Database } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import { DATABASE_TEST_TIMEOUT_MS, removeTemporaryDataFolders } from '../temporary-data-folder.ts';
@@ -61,11 +61,6 @@ async function untilPool(check: () => boolean, what: string): Promise<void> {
 async function answerOf(client: PoolClient): Promise<unknown> {
   const result = await client.query('select 1 as one');
   return result.rows[0]?.one;
-}
-
-/** The pool's own count of the connections handed out and not given back. */
-function takenCountOf(pool: Pool): unknown {
-  return 'takenCount' in pool ? pool.takenCount : undefined;
 }
 
 beforeAll(async () => {
@@ -147,5 +142,27 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const client = new pg.Client(localPoolConfig(testServer.server.port, testServer.password));
     const db = drizzle({ client });
     await expect(ownConnection(db)).rejects.toThrow('not opened over a pool');
+  });
+});
+
+describe('takenConnections', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('counts the connections of the pool handed out and not given back', async () => {
+    const { db } = await pooledDatabase();
+    expect(takenConnections(db)).toBe(0);
+    const client = await ownConnection(db);
+    expect(takenConnections(db)).toBe(1);
+    client.release();
+    expect(takenConnections(db)).toBe(0);
+  });
+
+  test('refuses a pool the part did not open, which keeps no such count', async () => {
+    const pool = new pg.Pool(localPoolConfig(testServer.server.port, testServer.password));
+    pools.push(pool);
+    expect(() => takenConnections(drizzle({ client: pool }))).toThrow('keeps no count');
+  });
+
+  test('refuses a database made over a single client', () => {
+    const client = new pg.Client(localPoolConfig(testServer.server.port, testServer.password));
+    expect(() => takenConnections(drizzle({ client }))).toThrow('not opened over a pool');
   });
 });
