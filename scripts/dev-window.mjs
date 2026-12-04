@@ -10,7 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
-// The address this launcher holds, told to the program it starts.
+// A program with a development address starts only when this variable names that same address:
+// the launcher vouches here for the server it holds.
 const DEV_SERVER_VARIABLE = 'MYTHORI_DEV_SERVER';
 const HOST = '127.0.0.1';
 const CLOSE_LIMIT_MS = 5000;
