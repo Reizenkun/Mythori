@@ -1,0 +1,220 @@
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import type { Database } from '../../../../database/index.ts';
+import { jobAttempts, jobs } from '../../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { LOCK_WAIT_LIMIT_MS } from '../../../store/ownership.ts';
+import { createQueue } from '../../../store/queue.ts';
+import type { Claimed, JobBasis, JobFilter, JobWrite, Queue } from '../../../types/queue.ts';
+import type { QueueDatabase } from '../../../types/queue-database.ts';
+import {
+  attemptOf,
+  attemptRows,
+  claimOne,
+  closeQueueDatabase,
+  emptyQueue,
+  heldRow,
+  jobRow,
+  LOCK_NOT_AVAILABLE,
+  openQueueDatabase,
+} from '../../queue-database.ts';
+
+const START_MS = 1_000_000;
+// A lease the tests outlive by moving the clock past it.
+const SHORT_LEASE_MS = 1000;
+// How far the clock moves between the claims and the return: less than the usual lease.
+const RETURN_AFTER_MS = 2000;
+const EVERY_JOB: JobFilter = {};
+// Longer than the queue's wait for a row, so that the wait's own limit ends it first.
+const HELD_TEST_TIMEOUT_MS = 15_000;
+const MANY_JOBS = 200;
+// Two hundred enqueues and claims, one transaction each.
+const MANY_JOBS_TIMEOUT_MS = 60_000;
+
+let database: QueueDatabase;
+let db: Database;
+let clock: number;
+let queue: Queue;
+
+beforeAll(async () => {
+  database = await openQueueDatabase();
+  db = database.db;
+}, TEST_DATABASE_TIMEOUT_MS);
+
+afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
+
+beforeEach(async () => {
+  await emptyQueue(db);
+  clock = START_MS;
+  queue = createQueue(db, () => clock);
+});
+
+const noWrite: JobWrite = async () => {};
+
+/** A job of its own scope, taken with the usual lease by a worker that then dies with it. */
+async function runningJob(scope: string, basis?: JobBasis): Promise<Claimed> {
+  const id = await queue.enqueue(database.job('translate', scope, { basis }));
+  const claimed = await claimOne(queue);
+  expect(claimed.job.id).toBe(id);
+  return claimed;
+}
+
+/** Every job's row, the first made first. */
+async function jobRows(): Promise<(typeof jobs.$inferSelect)[]> {
+  return await db.select().from(jobs).orderBy(asc(jobs.id));
+}
+
+describe('returnAbandoned', () => {
+  test('returns running jobs to the queue, keeping what they had, and discards their attempts', async () => {
+    const first = await runningJob('a', { facts: 'v1' });
+    expect(await queue.checkpoint(first, { line: 3 }, noWrite)).toBe(true);
+    const failing = await runningJob('b');
+    const failure = { retry: true, usage: { costUsd: 0.25 } };
+    expect(await queue.fail(failing, 'transient', failure)).toBe(true);
+    const second = await claimOne(queue);
+    const before = [await jobRow(db, first.job.id), await jobRow(db, second.job.id)];
+    expect(before[0]).toMatchObject({ basis: { facts: 'v1' }, checkpoint: { line: 3 } });
+    expect(before[1]).toMatchObject({ attempts: 2, errorClass: 'transient', costUsd: 0.25 });
+    clock += RETURN_AFTER_MS;
+    expect(await queue.returnAbandoned()).toBe(2);
+    for (const row of before) {
+      const returned = { ...row, status: 'queued', attemptId: null, leaseUntil: null };
+      expect(await jobRow(db, row.id)).toEqual(returned);
+    }
+    for (const claimed of [first, second]) {
+      expect(await attemptOf(db, claimed.attemptId)).toMatchObject({
+        status: 'discarded',
+        endedAt: new Date(clock),
+      });
+    }
+  });
+
+  test('returns a job whose lease is still live, as it does one whose lease ran out', async () => {
+    const live = await runningJob('live');
+    const outId = await queue.enqueue(database.job('translate', 'out'));
+    expect((await queue.claim('w', EVERY_JOB, SHORT_LEASE_MS))?.job.id).toBe(outId);
+    clock += SHORT_LEASE_MS + 1;
+    expect(live.job.leaseUntil?.getTime()).toBeGreaterThan(clock);
+    expect(await queue.returnAbandoned()).toBe(2);
+    expect((await jobRow(db, live.job.id)).status).toBe('queued');
+    expect((await jobRow(db, outId)).status).toBe('queued');
+  });
+
+  test('leaves the jobs that are not running and the attempts that have ended as they are', async () => {
+    // Taken first: a job handed back below waits, and a claim would take it before a later one.
+    const running = await runningJob('running');
+    const done = await runningJob('done');
+    expect(await queue.complete(done, noWrite)).toBe('done');
+    const failed = await runningJob('failed');
+    expect(await queue.fail(failed, 'refusal', { retry: false })).toBe(true);
+    const handedBack = await runningJob('handed back');
+    expect(await queue.handBack(handedBack)).toBe(true);
+    const cancelled = await queue.enqueue(database.job('translate', 'cancelled'));
+    await queue.cancel(cancelled);
+    const othersBefore = (await jobRows()).filter((row) => row.id !== running.job.id);
+    const endedBefore = (await attemptRows(db)).filter((row) => row.status !== 'running');
+    expect(await queue.returnAbandoned()).toBe(1);
+    const othersAfter = (await jobRows()).filter((row) => row.id !== running.job.id);
+    const endedAfter = (await attemptRows(db)).filter((row) => row.attemptId !== running.attemptId);
+    expect(othersAfter).toEqual(othersBefore);
+    expect(endedAfter).toEqual(endedBefore);
+  });
+
+  test('starts over a running job that was asked to run again, from the basis that request gave', async () => {
+    const claimed = await runningJob('s', { facts: 'v1' });
+    expect(await queue.checkpoint(claimed, { line: 3 }, noWrite)).toBe(true);
+    await queue.requeue(database.job('translate', 's', { basis: { facts: 'v2' } }));
+    expect((await jobRow(db, claimed.job.id)).runAgain).toBe(true);
+    expect(await queue.returnAbandoned()).toBe(1);
+    expect(await jobRow(db, claimed.job.id)).toMatchObject({
+      status: 'queued',
+      basis: { facts: 'v2' },
+      runAgain: false,
+      runAgainBasis: null,
+      checkpoint: null,
+      attempts: 0,
+      attemptId: null,
+      leaseUntil: null,
+    });
+    expect((await attemptOf(db, claimed.attemptId)).status).toBe('discarded');
+  });
+
+  test('a late word of an abandoned attempt is lost, and what it spent is kept once', async () => {
+    const abandoned = await runningJob('s');
+    expect(await queue.returnAbandoned()).toBe(1);
+    let writes = 0;
+    const write: JobWrite = async () => {
+      writes += 1;
+    };
+    expect(await queue.complete(abandoned, write, { costUsd: 0.25 })).toBe('lost');
+    const lateFailure = { retry: true, usage: { costUsd: 0.25 } };
+    expect(await queue.fail(abandoned, 'aborted', lateFailure)).toBe(false);
+    expect(writes).toBe(0);
+    expect(await jobRow(db, abandoned.job.id)).toMatchObject({ status: 'queued', costUsd: 0.25 });
+    expect(await attemptOf(db, abandoned.attemptId)).toMatchObject({
+      status: 'discarded',
+      costUsd: 0.25,
+    });
+  });
+
+  test('a returned job is taken again and done once', async () => {
+    const abandoned = await runningJob('s');
+    expect(await queue.returnAbandoned()).toBe(1);
+    let writes = 0;
+    const write: JobWrite = async () => {
+      writes += 1;
+    };
+    const again = await claimOne(queue, 'w2');
+    expect(again.job).toMatchObject({ id: abandoned.job.id, attempts: 2 });
+    expect(await queue.complete(abandoned, write)).toBe('lost');
+    expect(await queue.complete(again, write)).toBe('done');
+    expect(writes).toBe(1);
+  });
+
+  test('returns nothing when nothing runs', async () => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    const before = await jobRow(db, id);
+    expect(await queue.returnAbandoned()).toBe(0);
+    expect(await jobRow(db, id)).toEqual(before);
+  });
+
+  test('gives up after five seconds when another transaction holds one of the running rows', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    await runningJob('a');
+    const second = await runningJob('b');
+    const jobsBefore = await jobRows();
+    const attemptsBefore = await attemptRows(db);
+    const held = heldRow(db, second.job.id);
+    try {
+      await held.locked;
+      const startedMs = performance.now();
+      const returning = queue.returnAbandoned();
+      await expect(returning).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+      expect(performance.now() - startedMs).toBeGreaterThanOrEqual(LOCK_WAIT_LIMIT_MS);
+      expect(await jobRows()).toEqual(jobsBefore);
+      expect(await attemptRows(db)).toEqual(attemptsBefore);
+    } finally {
+      held.release();
+      await held.done;
+    }
+  });
+
+  test('returns two hundred running jobs in one call', {
+    timeout: MANY_JOBS_TIMEOUT_MS,
+  }, async () => {
+    for (let index = 0; index < MANY_JOBS; index += 1) {
+      await queue.enqueue(database.job('translate', `s${index}`));
+    }
+    for (let index = 0; index < MANY_JOBS; index += 1) {
+      await claimOne(queue);
+    }
+    expect(await queue.returnAbandoned()).toBe(MANY_JOBS);
+    expect(await queue.counts(EVERY_JOB)).toMatchObject({ queued: MANY_JOBS, running: 0 });
+    const stillRunning = await db
+      .select()
+      .from(jobAttempts)
+      .where(eq(jobAttempts.status, 'running'));
+    expect(stillRunning).toEqual([]);
+  });
+});
