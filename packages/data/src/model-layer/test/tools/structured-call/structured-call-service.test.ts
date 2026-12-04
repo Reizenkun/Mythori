@@ -56,8 +56,14 @@ async function serviceThatPlays(
   const stub = await startServiceStub({
     apiKey: KEY,
     models: [{ id: MODEL_ID }],
-    // The index never passes the last answer: `first` only tells the type so.
-    chat: () => answers[Math.min(asked++, later.length)] ?? first,
+    chat: () => {
+      const index = Math.min(asked, later.length);
+      asked++;
+      const answer = answers[index];
+      // The index stops at the last answer: the check only tells the type so.
+      if (answer === undefined) throw new Error(`no answer at ${index}`);
+      return answer;
+    },
   });
   started.push(stub);
   return stub;
