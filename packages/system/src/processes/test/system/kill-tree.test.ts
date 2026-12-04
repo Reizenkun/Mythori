@@ -8,8 +8,8 @@ import {
   isProcessAlive,
   KILL_DEADLINE_MS,
   killTree,
-} from '../../tools/kill-tree.ts';
-import type { ProcessRow, TreeRoot } from '../../types/database.ts';
+} from '../../system/kill-tree.ts';
+import type { ProcessRow, TreeRoot } from '../../types/kill-tree.ts';
 import type { StartedRoot } from '../../types/kill-tree-rounds.ts';
 import {
   CLEANUP_LIMIT_MS,
@@ -23,10 +23,10 @@ import {
   withCleanup,
 } from '../kill-tree-rounds.ts';
 import {
-  DATABASE_TEST_TIMEOUT_MS,
-  removeTemporaryDataFolders,
-  temporaryDataFolder,
-} from '../temporary-data-folder.ts';
+  PROCESS_TEST_TIMEOUT_MS,
+  removeTemporaryFolders,
+  temporaryFolder,
+} from '../temporary-folder.ts';
 
 const ROUNDS = 5;
 // Each round's kill and its reading of what survived may each take the kill's deadline, then the
@@ -72,8 +72,8 @@ const SLOW_READ_MS = 3_500;
 // Lets a test make the next readings of the process table fail, or one of them slow, as a
 // PowerShell on a loaded machine would, see the limit each taskkill was given and whether it and
 // each reading were urgent, and make a taskkill fail or never end.
-vi.mock('../../tools/run-program.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
+vi.mock('../../system/run-program.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../system/run-program.ts')>();
   const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
   return {
     ...actual,
@@ -143,7 +143,7 @@ function rootOf(child: ChildProcess, spawnedAtMs: number): TreeRoot {
   };
 }
 
-afterEach(removeTemporaryDataFolders);
+afterEach(removeTemporaryFolders);
 
 const ROOT = 100;
 const CHILD = 200;
@@ -270,11 +270,11 @@ describe('descendantsIn', () => {
   });
 });
 
-describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+describe('killTree', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
   test('ends every child of a process that starts children while it is killed', {
     timeout: FIVE_ROUNDS_TIMEOUT_MS,
   }, async () => {
-    const folder = await temporaryDataFolder();
+    const folder = await temporaryFolder();
     const rounds: StartedRoot[] = [];
     const survivors: string[] = [];
     let children = 0;
@@ -319,7 +319,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   ])(
     'kills the root and its children when the moment noted for the root is %i ms off (%s)',
     async (skewMs) => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
@@ -394,7 +394,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     ])(
       "leaves alone the children of a later owner of the root's id: %s",
       async (_name, hasOwnerEnded) => {
-        const folder = await temporaryDataFolder();
+        const folder = await temporaryFolder();
         const file = join(folder, 'children');
         const mark = String(randomInt(MARK_FROM, MARK_TO));
         // The later owner of the id: a process that starts children of its own.
@@ -501,7 +501,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test.runIf(process.platform === 'win32')(
     'finishes the kill when every reading of the process table is slow',
     async () => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
@@ -533,7 +533,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test.runIf(process.platform === 'win32')(
     'names the processes last read alive and why taskkill failed, when taskkill never ends',
     async () => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
@@ -568,7 +568,7 @@ describe('killTree', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test.runIf(process.platform === 'win32')(
     'goes on after a taskkill that failed, and finishes the kill',
     async () => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);

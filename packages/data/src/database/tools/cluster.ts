@@ -1,9 +1,9 @@
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { runProgram } from '@mythori/system/processes/index.ts';
 import type { DatabasePlaces, PostgresPrograms } from '../types/database.ts';
 import { makeOwnerOnly } from './access/owner-only.ts';
 import { createPassword, renameWhenFree } from './data-folder.ts';
-import { runProgram } from './run-program.ts';
 
 export const DATABASE_USER = 'postgres';
 const OWNER_ONLY_FOLDER_MODE = 0o700;

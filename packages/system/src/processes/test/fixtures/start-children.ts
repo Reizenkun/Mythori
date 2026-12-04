@@ -6,7 +6,7 @@
 // its id.
 import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { windowsSystemProgram } from '../../tools/run-program.ts';
+import { windowsSystemProgram } from '../../system/run-program.ts';
 
 const CHILD_EVERY_MS = 10;
 const CHILD_LIFE_SECONDS = '20';

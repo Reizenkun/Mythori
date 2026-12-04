@@ -2,9 +2,9 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { KILL_DEADLINE_MS, readProcessTable } from '../tools/kill-tree.ts';
-import { reasonText, runProgram, windowsSystemProgram } from '../tools/run-program.ts';
-import type { ProcessRow } from '../types/database.ts';
+import { KILL_DEADLINE_MS, readProcessTable } from '../system/kill-tree.ts';
+import { reasonText, runProgram, windowsSystemProgram } from '../system/run-program.ts';
+import type { ProcessRow } from '../types/kill-tree.ts';
 import type { RoundLimits, StartedRoot } from '../types/kill-tree-rounds.ts';
 
 const START_CHILDREN = fileURLToPath(new URL('./fixtures/start-children.ts', import.meta.url));

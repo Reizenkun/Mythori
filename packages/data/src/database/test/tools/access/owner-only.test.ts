@@ -1,12 +1,12 @@
 import { chmod, mkdir, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { runProgram, windowsSystemProgram } from '@mythori/system/processes/index.ts';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   isOwnerOnlyDescriptor,
   makeOwnerOnly,
   readAccessDescriptor,
 } from '../../../tools/access/owner-only.ts';
-import { runProgram, windowsSystemProgram } from '../../../tools/run-program.ts';
 import {
   removeTemporaryDataFolders,
   temporaryDataFolder,

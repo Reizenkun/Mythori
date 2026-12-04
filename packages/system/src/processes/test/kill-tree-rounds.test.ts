@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { ProcessRow, TreeRoot } from '../types/database.ts';
+import type { ProcessRow, TreeRoot } from '../types/kill-tree.ts';
 import type { StartedRoot } from '../types/kill-tree-rounds.ts';
 import {
   childrenOfRounds,
@@ -17,10 +17,10 @@ import {
   withCleanup,
 } from './kill-tree-rounds.ts';
 import {
-  DATABASE_TEST_TIMEOUT_MS,
-  removeTemporaryDataFolders,
-  temporaryDataFolder,
-} from './temporary-data-folder.ts';
+  PROCESS_TEST_TIMEOUT_MS,
+  removeTemporaryFolders,
+  temporaryFolder,
+} from './temporary-folder.ts';
 
 // Fourteen digits, put into a child's command line, so its survival is told by who started it:
 // no other process is likely to carry the same number in its own.
@@ -69,8 +69,8 @@ const standIn = vi.hoisted(() => ({
 
 // Lets a test make the next readings of the process table fail, as a PowerShell on a loaded
 // machine would, and a taskkill never end, so that the limit it was given cuts it off.
-vi.mock('../tools/run-program.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../tools/run-program.ts')>();
+vi.mock('../system/run-program.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../system/run-program.ts')>();
   const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
   return {
     ...actual,
@@ -180,12 +180,12 @@ function rootOf(child: ChildProcess, spawnedAtMs: number): TreeRoot {
   };
 }
 
-afterEach(removeTemporaryDataFolders);
+afterEach(removeTemporaryFolders);
 
 test('the fixture stops at the most children it is given', {
-  timeout: DATABASE_TEST_TIMEOUT_MS,
+  timeout: PROCESS_TEST_TIMEOUT_MS,
 }, async () => {
-  const folder = await temporaryDataFolder();
+  const folder = await temporaryFolder();
   const file = join(folder, 'children');
   const mark = String(randomInt(MARK_FROM, MARK_TO));
   const started = startChildren(file, mark, { mostChildren: 5, lifeMs: 60_000 });
@@ -204,9 +204,9 @@ test('the fixture stops at the most children it is given', {
 });
 
 test('the fixture ends by itself when its life is over', {
-  timeout: DATABASE_TEST_TIMEOUT_MS,
+  timeout: PROCESS_TEST_TIMEOUT_MS,
 }, async () => {
-  const folder = await temporaryDataFolder();
+  const folder = await temporaryFolder();
   const file = join(folder, 'children');
   const mark = String(randomInt(MARK_FROM, MARK_TO));
   const started = startChildren(file, mark, { mostChildren: 1, lifeMs: 300 });
@@ -222,9 +222,9 @@ test('the fixture ends by itself when its life is over', {
   );
 });
 
-describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+describe('endRounds, the cleanup of the rounds', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
   test("the cleanup ends a round's root and what it started", async () => {
-    const folder = await temporaryDataFolder();
+    const folder = await temporaryFolder();
     const file = join(folder, 'children');
     const mark = String(randomInt(MARK_FROM, MARK_TO));
     const started = startChildren(file, mark);
@@ -248,7 +248,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
   });
 
   test('the cleanup sweeps the rounds whose roots ended when another root does not end', async () => {
-    const folder = await temporaryDataFolder();
+    const folder = await temporaryFolder();
     const file = join(folder, 'children');
     const mark = String(randomInt(MARK_FROM, MARK_TO));
     const started = startChildren(file, mark);
@@ -307,7 +307,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
   test.runIf(process.platform === 'win32')(
     'the cleanup names what its last reading found alive when it cannot kill it',
     async () => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const started = startChildren(file, String(randomInt(MARK_FROM, MARK_TO)));
       await withCleanup(
@@ -332,7 +332,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
   test.runIf(process.platform !== 'win32')(
     'the cleanup says so when its time is up before the children are proven gone',
     async () => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const started = startChildren(file, String(randomInt(MARK_FROM, MARK_TO)));
       await withCleanup(
@@ -351,7 +351,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
   test.runIf(process.platform === 'win32')(
     'the cleanup goes on after a reading of the process table that failed',
     async () => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const mark = String(randomInt(MARK_FROM, MARK_TO));
       const started = startChildren(file, mark);
@@ -382,7 +382,7 @@ describe('endRounds, the cleanup of the rounds', { timeout: DATABASE_TEST_TIMEOU
   test.runIf(process.platform === 'win32')(
     'the cleanup says so when no reading succeeds in its time',
     async () => {
-      const folder = await temporaryDataFolder();
+      const folder = await temporaryFolder();
       const file = join(folder, 'children');
       const started = startChildren(file, String(randomInt(MARK_FROM, MARK_TO)));
       await withCleanup(

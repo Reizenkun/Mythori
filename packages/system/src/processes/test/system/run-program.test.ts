@@ -1,7 +1,7 @@
 import { constants } from 'node:os';
 import { basename } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { lastLines, runProgram } from '../../tools/run-program.ts';
+import { lastLines, runProgram } from '../../system/run-program.ts';
 
 // An urgent child is raised only once spawn has returned, and the child already runs by then, so
 // it reads its priority again every 10 ms until it is high. Measured with the raise 500 ms late:

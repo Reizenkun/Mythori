@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ProcessRow, TreeRoot } from '../types/database.ts';
+import type { ProcessRow, TreeRoot } from '../types/kill-tree.ts';
 import { reasonText, runProgram, windowsSystemProgram } from './run-program.ts';
 
 const KILL_POLL_MS = 20;

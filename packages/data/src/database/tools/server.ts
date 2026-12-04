@@ -3,6 +3,15 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import {
+  exitError,
+  KILL_DEADLINE_MS,
+  killTree,
+  plainWholeNumber,
+  reasonText,
+  runProgram,
+  startError,
+} from '@mythori/system/processes/index.ts';
 import type {
   PostgresPrograms,
   PostmasterFile,
@@ -11,8 +20,6 @@ import type {
   ServerStart,
 } from '../types/database.ts';
 import { findFreePort } from './free-port.ts';
-import { KILL_DEADLINE_MS, killTree, plainWholeNumber } from './kill-tree.ts';
-import { exitError, reasonText, runProgram, startError } from './run-program.ts';
 
 /** How much of PostgreSQL's last output a failed start keeps for its error. */
 const LOG_TAIL_CHARS = 8_000;

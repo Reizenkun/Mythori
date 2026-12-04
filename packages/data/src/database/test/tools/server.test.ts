@@ -3,11 +3,11 @@ import { appendFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isProcessAlive, killTree } from '@mythori/system/processes/index.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createCluster } from '../../tools/cluster.ts';
 import { databasePlaces } from '../../tools/data-folder.ts';
 import { findFreePort } from '../../tools/free-port.ts';
-import { isProcessAlive, killTree } from '../../tools/kill-tree.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
 import {
   isReady,
@@ -62,8 +62,8 @@ const pgCtl = vi.hoisted(() => ({ isNeverEnding: false, stops: [] as PgCtlStop[]
 // Lets a test make pg_ctl's stop a program that never ends. Given no limit the stop then waits
 // for ever, as it would with a real pg_ctl that hangs; given one, a sleeping stand-in runs under
 // a short limit instead, so the test does not wait a minute for the cut-off.
-vi.mock('../../tools/run-program.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../tools/run-program.ts')>();
+vi.mock('@mythori/system/processes/index.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@mythori/system/processes/index.ts')>();
   const NEVER_ENDING_SCRIPT = 'setInterval(() => {}, 1000)';
   const SHORT_LIMIT_MS = 300;
   return {
