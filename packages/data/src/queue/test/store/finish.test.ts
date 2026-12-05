@@ -349,7 +349,7 @@ test.each(['', '  '])(
     const id = await queue.enqueue(database.job('translate', 's'));
     const claimed = await claimOne(queue);
     const failure = { retry: true, reason };
-    expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+    expect(await queue.fail(claimed, 'truncated', failure)).toBe('queued');
     expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
   },
 );
