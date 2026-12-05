@@ -1,8 +1,23 @@
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { describe, expect, test } from 'vitest';
 import { reasonOf, UNREADABLE_REASON } from '../../tools/reason.ts';
 
 /** Far above the few milliseconds the reading takes, so a loaded machine does not fail it. */
 const READING_LIMIT_MS = 1000;
+/**
+ * Far above the few milliseconds a hundred messages of ten million characters take when each is
+ * cut before they are joined; joined whole, they would be a text of a billion characters.
+ */
+const HUGE_READING_LIMIT_MS = 2000;
+const HUGE_MESSAGE_LENGTH = 10_000_000;
+/** The longest reason, and the mark that ends a cut one. */
+const REASON_LIMIT = 2000;
+const CUT_MARK = '... (cut)';
+const NO_MESSAGE = 'an error with no message';
+const THROWN_OBJECT = 'a thrown object';
+const LOCK_TIMEOUT = 'canceling statement due to lock timeout';
+const GIVEN_TEXT = 'a line of the translation';
+const GIVEN_NUMBER = 90417;
 
 /** An aggregate with an empty message that holds itself as each of its inner reasons. */
 function holdingItself(times: number): AggregateError {
@@ -20,13 +35,40 @@ function nested(levels: number, reason: unknown): unknown {
   return value;
 }
 
+/** A proxy that throws on every touch, its kind included. */
+function revokedProxy(): object {
+  const revocable = Proxy.revocable({}, {});
+  revocable.revoke();
+  return revocable.proxy;
+}
+
+/** The database's failure, as the driver throws it. */
+function lockTimeout(): Error {
+  return Object.assign(new Error(LOCK_TIMEOUT), { code: '55P03' });
+}
+
+/** A failed query as drizzle throws it: its own message holds the statement and the values. */
+function failedQuery(cause?: Error): DrizzleQueryError {
+  return new DrizzleQueryError(
+    'update "jobs" set "closed_reason" = $1 where "id" = $2',
+    [GIVEN_TEXT, GIVEN_NUMBER],
+    cause,
+  );
+}
+
+/** Ninety-nine errors named e0 to e98, then the given value. */
+function ninetyNineThen(last: unknown): AggregateError {
+  const first = Array.from({ length: 99 }, (_, index) => new Error(`e${index}`));
+  return new AggregateError([...first, last], '');
+}
+
 describe('reasonOf', () => {
   test('an error gives its message', () => {
     expect(reasonOf(new Error('the disk is full'))).toBe('the disk is full');
   });
 
   test('a thrown value that is not an error gives its text', () => {
-    const values: unknown[] = ['a string', 42, null, undefined, { key: 'value' }];
+    const values: unknown[] = ['a string', 42, null, undefined];
     for (const value of values) {
       expect(reasonOf(value)).toBe(String(value));
     }
@@ -60,22 +102,66 @@ describe('reasonOf', () => {
     }
   });
 
-  test('a value whose text cannot be read gives the stand-in', () => {
-    const revocable = Proxy.revocable({}, {});
-    revocable.revoke();
+  test('an error with no message, or one of spaces, says so', () => {
+    expect(reasonOf(new Error())).toBe(NO_MESSAGE);
+    expect(reasonOf(new Error('   '))).toBe(NO_MESSAGE);
+  });
+
+  test('a thrown string with no text says so', () => {
+    expect(reasonOf('')).toBe('a thrown string with no text');
+    expect(reasonOf('  ')).toBe('a thrown string with no text');
+  });
+
+  test('an empty aggregate with no message says so, with its name', () => {
+    expect(reasonOf(new AggregateError([], ''))).toBe(`${NO_MESSAGE} (AggregateError)`);
+  });
+
+  test('an aggregate of errors with no message says so for each', () => {
+    expect(reasonOf(new AggregateError([new Error()], ''))).toBe(NO_MESSAGE);
+    const two = new AggregateError([new Error(), new Error()], '');
+    expect(reasonOf(two)).toBe(`${NO_MESSAGE}; ${NO_MESSAGE}`);
+  });
+
+  test('an error with no message gives the reason of its cause', () => {
+    expect(reasonOf(new Error('', { cause: new Error('real') }))).toBe('real');
+  });
+
+  test('an abort with no message says so, with its name', () => {
+    expect(reasonOf(new DOMException('', 'AbortError'))).toBe(`${NO_MESSAGE} (AbortError)`);
+  });
+
+  test('an error with no message that is its own cause says so', () => {
+    const error = new Error('');
+    error.cause = error;
+    expect(reasonOf(error)).toBe(NO_MESSAGE);
+  });
+
+  test('a thrown object gives its message', () => {
+    expect(reasonOf({ message: 'rate limited' })).toBe('rate limited');
+  });
+
+  test('a thrown object without a message of text gives its kind, and never its text', () => {
     const values: unknown[] = [
+      {},
+      { key: 'value' },
+      { message: '  ' },
+      { message: 42 },
       Object.create(null),
+      ['a'],
       {
         toString() {
           throw new Error('no text');
         },
       },
       { toString: () => ({}), valueOf: () => ({}) },
-      revocable.proxy,
     ];
     for (const value of values) {
-      expect(reasonOf(value)).toBe(UNREADABLE_REASON);
+      expect(reasonOf(value)).toBe(THROWN_OBJECT);
     }
+  });
+
+  test('a value whose text cannot be read gives the stand-in', () => {
+    expect(reasonOf(revokedProxy())).toBe(UNREADABLE_REASON);
   });
 
   test('an error whose message cannot be read gives the stand-in', () => {
@@ -94,6 +180,61 @@ describe('reasonOf', () => {
     expect(reasonOf(error)).toBe('42');
   });
 
+  test('a failed query gives the database reason it wraps', () => {
+    expect(reasonOf(failedQuery(lockTimeout()))).toBe(LOCK_TIMEOUT);
+  });
+
+  test('a failed query with no cause says a query failed', () => {
+    expect(reasonOf(failedQuery())).toBe('a database query failed');
+  });
+
+  test('a failed query inside a failed query, an aggregate or an empty error gives the database reason', () => {
+    const values: unknown[] = [
+      new DrizzleQueryError('select 1', [], failedQuery(lockTimeout())),
+      new AggregateError([failedQuery(lockTimeout())], ''),
+      new Error('', { cause: failedQuery(lockTimeout()) }),
+    ];
+    for (const value of values) {
+      expect(reasonOf(value)).toBe(LOCK_TIMEOUT);
+    }
+  });
+
+  test('a failed query gives none of the values given to it', () => {
+    for (const value of [failedQuery(lockTimeout()), failedQuery()]) {
+      const reason = reasonOf(value);
+      expect(reason).not.toContain('params');
+      expect(reason).not.toContain(GIVEN_TEXT);
+      expect(reason).not.toContain(String(GIVEN_NUMBER));
+    }
+  });
+
+  test('a null character and a lone surrogate become the replacement character', () => {
+    expect(reasonOf(new Error('a\u0000b'))).toBe('a\uFFFDb');
+    expect(reasonOf(new Error('a\ud800b'))).toBe('a\uFFFDb');
+  });
+
+  test('a message of 3,000 characters gives its first 2,000 and the mark', () => {
+    const message = 'abc'.repeat(1000);
+    expect(reasonOf(new Error(message))).toBe(`${message.slice(0, REASON_LIMIT)}${CUT_MARK}`);
+  });
+
+  test('a cut through a pair of surrogates leaves no lone half', () => {
+    const message = `${'x'.repeat(REASON_LIMIT - 1)}\u{1f600}more`;
+    expect(reasonOf(new Error(message))).toBe(`${'x'.repeat(REASON_LIMIT - 1)}\uFFFD${CUT_MARK}`);
+  });
+
+  test('a hundred messages of ten million characters give 2,000 characters and the mark', () => {
+    const huge = 'x'.repeat(HUGE_MESSAGE_LENGTH);
+    const error = new AggregateError(
+      Array.from({ length: 100 }, () => new Error(huge)),
+      '',
+    );
+    const started = performance.now();
+    const reason = reasonOf(error);
+    expect(performance.now() - started).toBeLessThan(HUGE_READING_LIMIT_MS);
+    expect(reason).toBe(`${'x'.repeat(REASON_LIMIT)}${CUT_MARK}`);
+  });
+
   test('an aggregate whose inner reasons are not a list gives the stand-in', () => {
     const error = new AggregateError([], '');
     Object.defineProperty(error, 'errors', { value: 7 });
@@ -104,19 +245,20 @@ describe('reasonOf', () => {
     expect(reasonOf(holdingItself(1))).toBe(UNREADABLE_REASON);
   });
 
-  test('an aggregate that holds itself a hundred times gives a text cut at a hundred parts', () => {
+  test('an aggregate that holds itself a hundred times gives a text cut at 2,000 characters', () => {
     const error = holdingItself(100);
     const started = performance.now();
     const reason = reasonOf(error);
     expect(performance.now() - started).toBeLessThan(READING_LIMIT_MS);
-    expect(reason.endsWith('; and more')).toBe(true);
-    const parts = reason.split('; ').slice(0, -1);
-    expect(parts.length).toBeGreaterThan(0);
-    expect(parts.length).toBeLessThanOrEqual(100);
+    // A hundred stand-ins are longer than a reason may be.
+    expect(reason.length).toBe(REASON_LIMIT + CUT_MARK.length);
+    expect(reason.endsWith(CUT_MARK)).toBe(true);
+    const whole = reason.slice(0, REASON_LIMIT).split('; ').slice(0, -1);
+    expect(whole.every((part) => part === UNREADABLE_REASON)).toBe(true);
   });
 
   test('an aggregate of an error and an unreadable value gives both', () => {
-    const error = new AggregateError([new Error('first'), Object.create(null)], '');
+    const error = new AggregateError([new Error('first'), revokedProxy()], '');
     expect(reasonOf(error)).toBe(`first; ${UNREADABLE_REASON}`);
   });
 
@@ -138,5 +280,19 @@ describe('reasonOf', () => {
       '',
     );
     expect(reasonOf(more)).toBe(`${first.join('; ')}; and more`);
+  });
+
+  test('an aggregate left out when the count ran out gives no part', () => {
+    const read = Array.from({ length: 99 }, (_, index) => `e${index}`).join('; ');
+    const lastTwo = (): AggregateError =>
+      new AggregateError([new Error('in1'), new Error('in2')], '');
+    const values: unknown[] = [
+      ninetyNineThen(lastTwo()),
+      ninetyNineThen(new Error('', { cause: lastTwo() })),
+      ninetyNineThen(new DrizzleQueryError('select 1', [], lastTwo())),
+    ];
+    for (const value of values) {
+      expect(reasonOf(value)).toBe(`${read}; and more`);
+    }
   });
 });
