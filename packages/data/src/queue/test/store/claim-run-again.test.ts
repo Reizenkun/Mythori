@@ -47,7 +47,7 @@ const noWrite: JobWrite = async () => {};
 async function deadWorkersJob(): Promise<Claimed> {
   await queue.enqueue(database.job('translate', 's', { basis: { facts: 'v1' } }));
   const first = await claimOne(queue, 'w1');
-  expect(await queue.fail(first, 'transient', { retry: true })).toBe(true);
+  expect(await queue.fail(first, 'transient', { retry: true })).toBe('queued');
   const dead = await queue.claim('w2', EVERY_JOB, SHORT_LEASE_MS);
   if (dead === null) {
     throw new Error('w2 took no job');

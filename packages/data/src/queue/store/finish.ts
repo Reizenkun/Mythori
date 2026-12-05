@@ -6,6 +6,7 @@ import type {
   AttemptEnd,
   AttemptUsage,
   Claimed,
+  FailEnd,
   FailOptions,
   JobCheckpoint,
   JobWrite,
@@ -145,22 +146,23 @@ function givenUpReason(reason: string | undefined): string | null {
  * Ends the attempt with the error, while it owns the job: the job waits for another attempt when
  * the options allow a retry, and is closed as failed otherwise, with their give-up write in the
  * same transaction. A job asked to run again while it ran starts over instead, and the give-up
- * write is not made. False when the attempt no longer owns the job: only what the attempt spent,
- * and its error, are kept.
+ * write is not made. 'failed' when the job stands as failed, 'queued' when it waits or starts
+ * over. 'lost' when the attempt no longer owns the job: only what the attempt spent, and its
+ * error, are kept.
  */
 export function fail(
   store: QueueStore,
   claimed: Claimed,
   errorClass: string,
   options: FailOptions,
-): Promise<boolean> {
+): Promise<FailEnd> {
   return store.db.transaction(async (transaction) => {
     const row = await lockJob(transaction, claimed.job.id);
     // Read once the row is locked, as in complete.
     const end: AttemptEnd = { at: new Date(store.now()), errorClass, usage: options.usage };
     if (!owns(row, claimed)) {
       await recordLost(transaction, claimed, end);
-      return false;
+      return 'lost';
     }
     // A job asked to run again goes on from its start: it is not given up.
     const isGivenUp = !options.retry && !row.runAgain;
@@ -182,6 +184,6 @@ export function fail(
     if (isGivenUp) {
       await options.onGiveUp?.(transaction);
     }
-    return true;
+    return isGivenUp ? 'failed' : 'queued';
   });
 }

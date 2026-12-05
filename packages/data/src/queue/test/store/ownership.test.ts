@@ -102,7 +102,7 @@ test('an attempt that lost its job keeps what it spent, once', async () => {
   const { stale, fresh } = await staleAndFresh();
   expect(await queue.complete(stale, noWrite, { costUsd: 0.25 })).toBe('lost');
   const lateFailure = { retry: true, usage: { costUsd: 0.25 } };
-  expect(await queue.fail(stale, 'aborted', lateFailure)).toBe(false);
+  expect(await queue.fail(stale, 'aborted', lateFailure)).toBe('lost');
   expect(await queue.complete(fresh, noWrite, { costUsd: 0.5 })).toBe('done');
   expect(await attemptOf(db, stale.attemptId)).toMatchObject({
     costUsd: 0.25,
@@ -114,7 +114,7 @@ test('an attempt that lost its job keeps what it spent, once', async () => {
 test('a later fail with no usage keeps what a lost attempt spent without a known price', async () => {
   const stale = await lostWithUsageButNoCost();
   const before = await jobRow(db, stale.job.id);
-  expect(await queue.fail(stale, 'aborted', { retry: true })).toBe(false);
+  expect(await queue.fail(stale, 'aborted', { retry: true })).toBe('lost');
   expect(await attemptOf(db, stale.attemptId)).toMatchObject({ ...NO_COST_USAGE, costUsd: null });
   expect((await jobRow(db, stale.job.id)).costUsd).toBe(before.costUsd);
 });
@@ -133,7 +133,7 @@ test('a lost attempt keeps the error a later word names after its cost is record
   expect(await queue.complete(stale, noWrite, PRICED_USAGE)).toBe('lost');
   clock += LATE_MS;
   const lateFailure = { retry: true, usage: { costUsd: 0.5, inputTokens: 999 } };
-  expect(await queue.fail(stale, 'aborted', lateFailure)).toBe(false);
+  expect(await queue.fail(stale, 'aborted', lateFailure)).toBe('lost');
   expect(await attemptOf(db, stale.attemptId)).toMatchObject({
     ...PRICED_USAGE,
     status: 'discarded',
@@ -230,7 +230,7 @@ test('an attempt that fails after a cancel keeps what it spent, with its error',
   await queue.cancel(id);
   clock += LATE_MS;
   const failure = { retry: true, usage: { costUsd: 0.125 } };
-  expect(await queue.fail(failing, 'provider.timeout', failure)).toBe(false);
+  expect(await queue.fail(failing, 'provider.timeout', failure)).toBe('lost');
   expect(await attemptOf(db, failing.attemptId)).toMatchObject({
     status: 'discarded',
     costUsd: 0.125,
@@ -248,9 +248,9 @@ test('a job asked for again while it runs is queued again by a fail that would g
   const onGiveUp: JobWrite = async () => {
     givenUp += 1;
   };
-  expect(await queue.fail(given, 'internal', { retry: false, onGiveUp })).toBe(true);
+  expect(await queue.fail(given, 'internal', { retry: false, onGiveUp })).toBe('queued');
   expect(givenUp).toBe(0);
-  expect(await jobRow(db, id)).toMatchObject({ status: 'queued', errorClass: null });
+  expect(await jobRow(db, id)).toMatchObject({ status: 'queued', attempts: 0, errorClass: null });
 });
 
 test('a job reopened after a cancel refuses its old attempt', async () => {
@@ -267,7 +267,7 @@ test('a job reopened after a cancel refuses its old attempt', async () => {
   expect(await queue.complete(old, mustNotRun)).toBe('lost');
   expect(await queue.handBack(old)).toBe(false);
   const failure = { retry: true, onGiveUp: mustNotRun };
-  expect(await queue.fail(old, 'aborted', failure)).toBe(false);
+  expect(await queue.fail(old, 'aborted', failure)).toBe('lost');
   expect(await jobRow(db, id)).toEqual(before);
   expect(await queue.heartbeat(fresh, LEASE_MS)).toBe(true);
   expect((await attemptOf(db, fresh.attemptId)).status).toBe('running');
@@ -317,7 +317,7 @@ test('a fail waits for the job’s row five seconds at most, its give-up write i
   const claimed = await claimOne(queue);
   const reader = lockWaitReader();
   const failure = { retry: false, onGiveUp: reader.write };
-  expect(await queue.fail(claimed, 'internal', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'internal', failure)).toBe('failed');
   expect(reader.shown()).toBe('5s');
 });
 

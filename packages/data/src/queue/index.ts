@@ -8,6 +8,7 @@ export type {
   AttemptUsage,
   Claimed,
   Clock,
+  FailEnd,
   FailOptions,
   HalfScopes,
   Job,

@@ -71,7 +71,7 @@ describe('returnAbandoned', () => {
     expect(await queue.checkpoint(first, { line: 3 }, noWrite)).toBe(true);
     const failing = await runningJob('b');
     const failure = { retry: true, usage: { costUsd: 0.25 } };
-    expect(await queue.fail(failing, 'transient', failure)).toBe(true);
+    expect(await queue.fail(failing, 'transient', failure)).toBe('queued');
     const second = await claimOne(queue);
     const before = [await jobRow(db, first.job.id), await jobRow(db, second.job.id)];
     expect(before[0]).toMatchObject({ basis: { facts: 'v1' }, checkpoint: { line: 3 } });
@@ -107,7 +107,7 @@ describe('returnAbandoned', () => {
     const done = await runningJob('done');
     expect(await queue.complete(done, noWrite)).toBe('done');
     const failed = await runningJob('failed');
-    expect(await queue.fail(failed, 'refusal', { retry: false })).toBe(true);
+    expect(await queue.fail(failed, 'refusal', { retry: false })).toBe('failed');
     const handedBack = await runningJob('handed back');
     expect(await queue.handBack(handedBack)).toBe(true);
     const cancelled = await queue.enqueue(database.job('translate', 'cancelled'));
@@ -164,7 +164,7 @@ describe('returnAbandoned', () => {
     };
     expect(await queue.complete(abandoned, write, { costUsd: 0.25 })).toBe('lost');
     const lateFailure = { retry: true, usage: { costUsd: 0.25 } };
-    expect(await queue.fail(abandoned, 'aborted', lateFailure)).toBe(false);
+    expect(await queue.fail(abandoned, 'aborted', lateFailure)).toBe('lost');
     expect(writes).toBe(0);
     expect(await jobRow(db, abandoned.job.id)).toMatchObject({ status: 'queued', costUsd: 0.25 });
     expect(await attemptOf(db, abandoned.attemptId)).toMatchObject({

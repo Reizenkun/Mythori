@@ -11,7 +11,7 @@ import { MAX_ATTEMPTS, NOWHERE_TO_SPLIT, runJob } from '../../../tools/dispatche
 import { SPLIT_REASON } from '../../../tools/split-reason.ts';
 import { StaleBasisError } from '../../../tools/stale-basis.ts';
 import type { Fault, JobRunner } from '../../../types/dispatcher.ts';
-import type { JobKind } from '../../../types/kinds.ts';
+import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { AttemptUsage, Claimed, JobWrite, Queue } from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
 import {
@@ -284,6 +284,60 @@ describe('the work returns', () => {
     expect(stored).toEqual([storedEvent('job.failed', failed)]);
     expect(faults).toEqual([]);
   });
+});
+
+/** A write that throws: the job's end cannot be recorded. */
+const failingWrite: JobWrite = async () => {
+  throw new Error('disk full');
+};
+
+// Ends that would give a job up, and the class its failure is announced with.
+const GIVING_UP: { case: string; attempt: number; outcome: JobOutcome; code: string }[] = [
+  {
+    case: 'a failure at the last attempt',
+    attempt: MAX_ATTEMPTS,
+    outcome: { kind: 'failed', errorClass: 'model_error' },
+    code: 'model_error',
+  },
+  {
+    case: 'a cut-off answer with nowhere to split',
+    attempt: 1,
+    outcome: { kind: 'failed', errorClass: 'truncated' },
+    code: 'truncated',
+  },
+  {
+    case: 'an end that cannot be recorded at the last attempt',
+    attempt: MAX_ATTEMPTS,
+    outcome: { kind: 'done', write: failingWrite },
+    code: 'internal',
+  },
+];
+
+describe('a job asked to run again while it works', () => {
+  test.each(GIVING_UP)(
+    '$case starts over, announced as not final',
+    async ({ attempt, outcome, code }) => {
+      const claimed = await claimedJob(attempt);
+      const held = gate();
+      const kind = kindOf(KIND, async () => {
+        await held.pass();
+        return outcome;
+      });
+
+      const running = runJob(runner(), runOf(claimed, kind));
+      try {
+        await until(held.isEntered, 'the work to start');
+        await queue.requeue(database.job(KIND, SCOPE));
+      } finally {
+        held.open();
+        await running;
+      }
+
+      expect(await jobRow(db, claimed.job.id)).toMatchObject({ status: 'queued', attempts: 0 });
+      const failed = { ...identityOf(claimed), code, isFinal: false };
+      expect(stored).toEqual([storedEvent('job.failed', failed)]);
+    },
+  );
 });
 
 describe('the context', () => {

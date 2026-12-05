@@ -172,10 +172,14 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
   }
 }
 
-/** Fails the job and announces the failure when the attempt still owned it. */
+/**
+ * Fails the job and announces the failure when the attempt still owned it: as final only when the
+ * job stands as failed.
+ */
 async function failed(attempt: Attempt, errorClass: string, options: FailOptions): Promise<void> {
-  if (await attempt.queue.fail(attempt.claimed, errorClass, options)) {
-    const isFinal = !options.retry;
+  const end = await attempt.queue.fail(attempt.claimed, errorClass, options);
+  if (end !== 'lost') {
+    const isFinal = end === 'failed';
     await publish(attempt, 'job.failed', { ...attempt.identity, code: errorClass, isFinal });
   }
 }
