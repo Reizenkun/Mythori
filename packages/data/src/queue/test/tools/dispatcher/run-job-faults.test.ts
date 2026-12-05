@@ -8,7 +8,12 @@ import { UNREADABLE_REASON } from '../../../../errors/index.ts';
 import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { createQueue } from '../../../store/queue.ts';
-import { MAX_ATTEMPTS, runJob, SPLIT_FAILED } from '../../../tools/dispatcher/run-job.ts';
+import {
+  ABORT_LIMIT_MS,
+  MAX_ATTEMPTS,
+  runJob,
+  SPLIT_FAILED,
+} from '../../../tools/dispatcher/run-job.ts';
 import type { Fault, FaultSink, JobRunner } from '../../../types/dispatcher.ts';
 import type { JobKind } from '../../../types/kinds.ts';
 import type { AttemptUsage, Claimed, Job, JobWrite, Queue } from '../../../types/queue.ts';
@@ -97,7 +102,7 @@ async function claimedJob(attempt = 1, leaseMs = LEASE_MS): Promise<Claimed> {
 }
 
 function runner(more: Partial<JobRunner> = {}): JobRunner {
-  return { queue, hub, leaseMs: LEASE_MS, onFault, ...more };
+  return { queue, hub, leaseMs: LEASE_MS, abortLimitMs: ABORT_LIMIT_MS, onFault, ...more };
 }
 
 function failedEvent(claimed: Claimed, code: string, isFinal: boolean): NewEvent {

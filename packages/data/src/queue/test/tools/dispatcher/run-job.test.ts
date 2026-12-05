@@ -7,11 +7,16 @@ import { jobs } from '../../../../database/index.ts';
 import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { createQueue } from '../../../store/queue.ts';
-import { MAX_ATTEMPTS, NOWHERE_TO_SPLIT, runJob } from '../../../tools/dispatcher/run-job.ts';
+import {
+  ABORT_LIMIT_MS,
+  MAX_ATTEMPTS,
+  NOWHERE_TO_SPLIT,
+  runJob,
+} from '../../../tools/dispatcher/run-job.ts';
 import { SPLIT_REASON } from '../../../tools/split-reason.ts';
 import { StaleBasisError } from '../../../tools/stale-basis.ts';
 import type { Fault, JobRunner } from '../../../types/dispatcher.ts';
-import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
+import type { JobContext, JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { AttemptUsage, Claimed, JobWrite, Queue } from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
 import {
@@ -37,6 +42,9 @@ const USAGE: AttemptUsage = {
   calls: 3,
 };
 const STALE_REASON = 'card 1 is now 2';
+// A short limit on the work after the stop. The row waits for the run's end through until, with
+// no bound of its own: the timer, the fault and the hand-back's transaction run after the limit.
+const SHORT_ABORT_LIMIT_MS = 50;
 
 let database: QueueDatabase;
 let db: Database;
@@ -88,8 +96,8 @@ async function claimedJob(attempt = 1): Promise<Claimed> {
   return await claimOne(queue);
 }
 
-function runner(): JobRunner {
-  return { queue, hub, leaseMs: LEASE_MS, onFault };
+function runner(more: Partial<JobRunner> = {}): JobRunner {
+  return { queue, hub, leaseMs: LEASE_MS, abortLimitMs: ABORT_LIMIT_MS, onFault, ...more };
 }
 
 /** A kind whose work returns what the function gives, with the split given. */
@@ -338,6 +346,46 @@ describe('a job asked to run again while it works', () => {
       expect(stored).toEqual([storedEvent('job.failed', failed)]);
     },
   );
+});
+
+describe('a work that ignores its stop', () => {
+  test('is given up after the limit, and its job is claimed again', async () => {
+    const claimed = await claimedJob();
+    const stop = new AbortController();
+    const held = gate();
+    let context: JobContext | undefined;
+    const kind = kindOf(KIND, async (given) => {
+      context = given;
+      await held.pass();
+      return { kind: 'done', write: writeOtherJob };
+    });
+
+    let isSettled = false;
+    const running = runJob(
+      runner({ abortLimitMs: SHORT_ABORT_LIMIT_MS }),
+      runOf(claimed, kind, { signal: stop.signal }),
+    ).then(() => {
+      isSettled = true;
+    });
+    try {
+      await until(held.isEntered, 'the work to start');
+      stop.abort();
+      await until(() => isSettled, 'the job to be given up');
+
+      expect(await jobRow(db, claimed.job.id)).toMatchObject({
+        status: 'queued',
+        attempts: 0,
+        attemptId: null,
+        leaseUntil: null,
+      });
+      const next = await claimOne(queue);
+      expect(next.job.id).toBe(claimed.job.id);
+      expect(await context?.checkpoint({ line: 1 }, noWrite)).toBe(false);
+    } finally {
+      held.open();
+      await running;
+    }
+  });
 });
 
 describe('the context', () => {

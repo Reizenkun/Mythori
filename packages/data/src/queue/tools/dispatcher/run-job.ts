@@ -15,6 +15,9 @@ export const NOWHERE_TO_SPLIT = 'nowhere_to_split';
 /** Why a job whose answer was cut off stands when its division could not be made. */
 export const SPLIT_FAILED = 'split_failed';
 
+/** The abort limit the loop gives its jobs. */
+export const ABORT_LIMIT_MS = 10_000;
+
 // The class of a failure the work did not name: it threw, or its end could not be recorded.
 const INTERNAL = 'internal';
 
@@ -25,13 +28,26 @@ const TRUNCATED = 'truncated';
 interface Fallback {
   errorClass: string;
   reason?: string;
+  /**
+   * Tried again whatever the attempt's number: the fallback of a hand-back never gives the job
+   * up.
+   */
+  isAlwaysRetried?: boolean;
 }
 
 const INTERNAL_FALLBACK: Fallback = { errorClass: INTERNAL };
+const HAND_BACK_FALLBACK: Fallback = { errorClass: INTERNAL, isAlwaysRetried: true };
 const SPLIT_FALLBACK: Fallback = { errorClass: TRUNCATED, reason: SPLIT_FAILED };
 
-/** How the work ended: what it returned, copied, or what it threw; and whether it was aborted. */
-type WorkEnd = ({ outcome: JobOutcome } | { thrown: unknown }) & { isAborted: boolean };
+/**
+ * How the work ended: what it returned, copied, or what it threw, and whether it was aborted;
+ * given up, when it did not end within the runner's limit after its abort; or not started, when
+ * the job's signal was aborted before it.
+ */
+type WorkEnd =
+  | (({ outcome: JobOutcome } | { thrown: unknown }) & { isAborted: boolean })
+  | { isGivenUp: true }
+  | { isNotStarted: true };
 
 /**
  * One attempt at a job as the run holds it, copied from its caller at the call: a caller or a kind
@@ -41,6 +57,7 @@ interface Attempt {
   queue: Queue;
   hub: EventHub;
   leaseMs: number;
+  abortLimitMs: number;
   onFault: FaultSink;
   kind: JobKind;
   /** The run's own claim, which no caller and no kind holds: the queue's operations use it. */
@@ -73,6 +90,7 @@ function attemptOf(runner: JobRunner, run: JobRun): Attempt {
     queue: runner.queue,
     hub: runner.hub,
     leaseMs: runner.leaseMs,
+    abortLimitMs: runner.abortLimitMs,
     onFault: unthrowing(runner.onFault),
     kind: run.kind,
     claimed: { job, attemptId: run.claimed.attemptId },
@@ -163,7 +181,48 @@ function copied(outcome: JobOutcome): JobOutcome {
   return { ...outcome, usage };
 }
 
+/** What the work returned, copied, or what it threw: it never rejects. */
+async function workEnd(attempt: Attempt, context: JobContext): Promise<WorkEnd> {
+  try {
+    const outcome = copied(await attempt.kind.work(context));
+    return { outcome, isAborted: attempt.signal.aborted };
+  } catch (error) {
+    return { thrown: error, isAborted: attempt.signal.aborted };
+  }
+}
+
+/**
+ * The limit on the work after its abort: a timer of the runner's limit starts when the job's
+ * signal aborts, or at once when it already has. reached resolves when the timer runs out; disarm
+ * removes the listener and clears the timer.
+ */
+function abortLimit(attempt: Attempt): { reached: Promise<WorkEnd>; disarm: () => void } {
+  const { signal } = attempt;
+  const reached = Promise.withResolvers<WorkEnd>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = (): void => {
+    timer = setTimeout(() => reached.resolve({ isGivenUp: true }), attempt.abortLimitMs);
+  };
+  if (signal.aborted) {
+    arm();
+  } else {
+    signal.addEventListener('abort', arm, { once: true });
+  }
+  return {
+    reached: reached.promise,
+    disarm: () => {
+      signal.removeEventListener('abort', arm);
+      clearTimeout(timer);
+    },
+  };
+}
+
 async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<WorkEnd> {
+  // A job stopped before its work began is not begun. No wait comes between this look and the
+  // limit's arming below: an abort after it is heard there.
+  if (attempt.signal.aborted) {
+    return { isNotStarted: true };
+  }
   const { queue, claimed } = attempt;
   const context: JobContext = {
     claimed: { job: { ...claimed.job }, attemptId: claimed.attemptId },
@@ -173,12 +232,15 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
     checkpoint: (where, write) => queue.checkpoint(claimed, { ...where }, write),
   };
   const stopBeating = beatWhileWorking(attempt);
+  const working = workEnd(attempt, context);
+  const limit = abortLimit(attempt);
   try {
-    const outcome = copied(await attempt.kind.work(context));
-    return { outcome, isAborted: attempt.signal.aborted };
-  } catch (error) {
-    return { thrown: error, isAborted: attempt.signal.aborted };
+    // Whichever ends first decides. A work given up goes on unheard: its end never rejects, and
+    // what it gives later is dropped.
+    return await Promise.race([working, limit.reached]);
   } finally {
+    // The timer is read here, after the wait: an abort during the wait may have started it.
+    limit.disarm();
     stopBeating();
   }
 }
@@ -196,9 +258,9 @@ async function failed(attempt: Attempt, errorClass: string, options: FailOptions
 }
 
 /**
- * After an operation that could not record the job's end: the fault, then one failure by the
- * attempts rule. When that throws too, a second fault: the job stays running until its lease runs
- * out, and a claim takes it again.
+ * After an operation that could not record the job's end: the fault, then one failure, tried again
+ * by the attempts rule, or always when the fallback says so. When that throws too, a second fault:
+ * the job stays running until its lease runs out, and a claim takes it again.
  */
 async function fallBack(
   attempt: Attempt,
@@ -207,7 +269,8 @@ async function fallBack(
   usage: AttemptUsage | undefined,
 ): Promise<void> {
   fault(attempt, 'job', 'its end could not be recorded', error);
-  const options = { retry: attempt.canRetry, reason: fallback.reason, usage };
+  const retry = fallback.isAlwaysRetried === true || attempt.canRetry;
+  const options = { retry, reason: fallback.reason, usage };
   try {
     await failed(attempt, fallback.errorClass, options);
   } catch (fallbackError) {
@@ -255,13 +318,35 @@ async function divided(attempt: Attempt, usage: AttemptUsage | undefined): Promi
   );
 }
 
+/**
+ * A job whose work did not end within the runner's limit after its abort: a fault with who aborted
+ * it as its error, and the job handed back to wait for the next claim.
+ */
+async function givenUp(attempt: Attempt): Promise<void> {
+  const { queue, claimed } = attempt;
+  const what =
+    `its work did not end within ${attempt.abortLimitMs} ms of its abort; the job waits for ` +
+    'the next claim, and what its work answers or spends later is dropped';
+  fault(attempt, 'job', what, attempt.signal.reason);
+  await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
+}
+
 /** Records the job's end by what the work gave. */
 async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
   const { queue, claimed } = attempt;
+  // A job stopped before its work began waits for the next claim, with nothing spent.
+  if ('isNotStarted' in end) {
+    await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
+    return;
+  }
+  if ('isGivenUp' in end) {
+    await givenUp(attempt);
+    return;
+  }
   if ('thrown' in end) {
     // An aborted job is not a failure: it waits for the next claim.
     if (end.isAborted) {
-      await guarded(attempt, () => queue.handBack(claimed), INTERNAL_FALLBACK, undefined);
+      await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
       return;
     }
     fault(attempt, 'job', 'its work threw', end.thrown);
@@ -277,7 +362,7 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
     return;
   }
   if (outcome.kind === 'handBack' || end.isAborted) {
-    await guarded(attempt, () => queue.handBack(claimed, usage), INTERNAL_FALLBACK, usage);
+    await guarded(attempt, () => queue.handBack(claimed, usage), HAND_BACK_FALLBACK, usage);
     return;
   }
   if (outcome.errorClass === TRUNCATED) {

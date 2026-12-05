@@ -4,7 +4,12 @@ import type { AttemptUsage, Claimed, HalfScopes, Job, JobCheckpoint, JobWrite } 
 /** What the work of a kind gets for one attempt at one job. */
 export interface JobContext {
   claimed: Claimed;
-  /** Aborted when the run is stopped, the program stops leading, or the attempt lost the job. */
+  /**
+   * Aborted when the run is stopped, the program stops leading, or the attempt lost the job. A
+   * work that was aborted returns `handBack` or `failed` with what it spent: both are recorded as
+   * a hand-back that keeps it. A work that throws loses what it spent. A work that does not end
+   * within the runner's limit after the abort is given up, and what it says later is dropped.
+   */
   signal: AbortSignal;
   /** True once the run is paused or stopping: a long job stops between two calls and hands itself back. */
   shouldHandBack(): boolean;
