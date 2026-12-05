@@ -1,1 +1,1 @@
-export { reasonOf } from './tools/reason.ts';
+export { reasonOf, UNREADABLE_REASON } from './tools/reason.ts';
