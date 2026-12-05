@@ -39,7 +39,11 @@ export interface FailOptions {
   retry: boolean;
   onGiveUp?: JobWrite;
   usage?: AttemptUsage;
-  /** Why the job stands, written when it is given up. */
+  /**
+   * Why the job stands, written when it is given up. There, a blank reason or one holding a null
+   * character is refused with a TypeError and nothing is written; a job not given up never reads
+   * it.
+   */
   reason?: string;
 }
 

@@ -133,11 +133,16 @@ export function handBack(
 /**
  * The reason a job given up is written with, null when there is none. A reason holding a null
  * character is refused with a TypeError, before the write: the database would refuse it only as
- * an error of the query.
+ * an error of the query. A blank reason is refused the same way: the job would stand with a
+ * reason that tells nothing.
  */
 function givenUpReason(reason: string | undefined): string | null {
   if (reason?.includes('\u0000')) {
     throw new TypeError('the reason of a job given up holds a null character the database refuses');
+  }
+  const isBlank = reason?.trim() === '';
+  if (isBlank) {
+    throw new TypeError('the reason of a job given up is blank');
   }
   return reason ?? null;
 }
