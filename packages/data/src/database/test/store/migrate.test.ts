@@ -126,10 +126,18 @@ describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     expect(await appliedMoments(pool)).toEqual([1000, 2000]);
   });
 
-  test('a step that fails rolls the whole run back, and names its reason', async () => {
+  test('a step that fails rolls the whole run back, and names its reason and statement', async () => {
     const pool = await newDatabase();
-    // The database's own words: drizzle's message names the failed statement, and so the table.
-    await expect(apply(pool, BROKEN_SECOND)).rejects.toThrow('relation "nowhere" does not exist');
+    const applying = apply(pool, BROKEN_SECOND);
+    // The database's own words, then the failed statement, which names the table; the values
+    // drizzle gave to it stay out of the text.
+    await expect(applying).rejects.toThrow('relation "nowhere" does not exist');
+    await expect(applying).rejects.toThrow('INSERT INTO "nowhere" VALUES (2);');
+    await expect(applying).rejects.toHaveProperty(
+      'message',
+      expect.not.stringContaining('params:'),
+    );
+    await expect(applying).rejects.toThrow('does not exist; the statement: ');
     expect(await tableExists(pool, 'notes')).toBe(false);
     expect(await appliedMoments(pool)).toEqual([]);
     await apply(pool, TWO_STEPS);

@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -71,7 +72,15 @@ async function migrateOn(client: PoolClient, migrationsFolder: string): Promise<
       migrationsTable: MIGRATIONS_TABLE,
     });
   } catch (error) {
-    // drizzle names the failed statement; the database's reason is in the cause.
+    if (error instanceof DrizzleQueryError) {
+      // The database's reason, and the statement that names the failed step; the values drizzle
+      // gave to it stay in the cause.
+      throw new Error(
+        `could not bring the database's tables up to date: ${reasonOf(error)}; the statement: ${error.query}`,
+        { cause: error },
+      );
+    }
+    // Another error may hold more of its reason in its cause.
     const cause = error instanceof Error && error.cause !== undefined ? error.cause : null;
     const reason = cause === null ? '' : `: ${reasonOf(cause)}`;
     throw new Error(
