@@ -15,6 +15,7 @@ const REASON_LIMIT = 2000;
 const CUT_MARK = '... (cut)';
 const NO_MESSAGE = 'an error with no message';
 const THROWN_OBJECT = 'a thrown object';
+const THROWN_FUNCTION = 'a thrown function';
 const LOCK_TIMEOUT = 'canceling statement due to lock timeout';
 const GIVEN_TEXT = 'a line of the translation';
 const GIVEN_NUMBER = 90417;
@@ -62,6 +63,21 @@ function ninetyNineThen(last: unknown): AggregateError {
   return new AggregateError([...first, last], '');
 }
 
+/** The given error, its message replaced by the given value, as code that sets it by hand can. */
+function withMessage<Thrown extends Error>(error: Thrown, message: unknown): Thrown {
+  Object.defineProperty(error, 'message', { value: message });
+  return error;
+}
+
+/** An error of a service as some libraries write it: its message set from options without one. */
+class ServiceError extends Error {
+  constructor(options: { message?: string; cause?: unknown }) {
+    super(options.message, { cause: options.cause });
+    this.name = 'ServiceError';
+    Object.assign(this, { message: options.message });
+  }
+}
+
 describe('reasonOf', () => {
   test('an error gives its message', () => {
     expect(reasonOf(new Error('the disk is full'))).toBe('the disk is full');
@@ -95,11 +111,46 @@ describe('reasonOf', () => {
     expect(reasonOf(error)).toBe('a string; 42; null');
   });
 
-  test('a bigint, a boolean, a symbol and a function give their text', () => {
-    const values: unknown[] = [10n, false, Symbol('a symbol'), function work() {}];
+  test('a bigint, a boolean and a symbol give their text', () => {
+    const values: unknown[] = [10n, false, Symbol('a symbol')];
     for (const value of values) {
       expect(reasonOf(value)).toBe(String(value));
     }
+  });
+
+  test('a number, a bigint, a boolean, a symbol, null and undefined never give a blank text', () => {
+    const values: unknown[] = [0, 0n, false, Symbol(), Symbol(''), Symbol('  '), null, undefined];
+    for (const value of values) {
+      const reason = reasonOf(value);
+      expect(reason).toBe(String(value));
+      expect(reason.trim()).not.toBe('');
+    }
+  });
+
+  test('a thrown function gives its kind, not its text', () => {
+    expect(reasonOf(function work() {})).toBe(THROWN_FUNCTION);
+  });
+
+  test('a thrown function whose text is blank gives its kind', () => {
+    const value = Object.assign(() => {}, { toString: () => '   ' });
+    expect(reasonOf(value)).toBe(THROWN_FUNCTION);
+  });
+
+  test('a thrown function whose text cannot be read gives its kind', () => {
+    const value = Object.assign(() => {}, {
+      toString() {
+        throw new Error('no text');
+      },
+    });
+    expect(reasonOf(value)).toBe(THROWN_FUNCTION);
+  });
+
+  test('a thrown function with a message of text gives its message', () => {
+    expect(reasonOf(Object.assign(() => {}, { message: 'rate limited' }))).toBe('rate limited');
+  });
+
+  test('a class thrown without new gives the kind of a function', () => {
+    expect(reasonOf(TypeError)).toBe(THROWN_FUNCTION);
   });
 
   test('an error with no message, or one of spaces, says so', () => {
@@ -174,10 +225,48 @@ describe('reasonOf', () => {
     expect(reasonOf(error)).toBe(UNREADABLE_REASON);
   });
 
-  test('an error whose message is not a string gives the text of its message', () => {
-    const error = new Error('replaced');
-    Object.defineProperty(error, 'message', { value: 42 });
-    expect(reasonOf(error)).toBe('42');
+  test('an error whose message is a number has no message', () => {
+    expect(reasonOf(withMessage(new Error('replaced'), 42))).toBe(NO_MESSAGE);
+  });
+
+  test('an error whose message is set to undefined gives the reason of its cause', () => {
+    const error = new ServiceError({ cause: new Error('the real reason') });
+    expect(reasonOf(error)).toBe('the real reason');
+  });
+
+  test('an error whose message is set to undefined, with no cause, says so with its name', () => {
+    expect(reasonOf(new ServiceError({}))).toBe(`${NO_MESSAGE} (ServiceError)`);
+  });
+
+  test('an error whose message is a function has no message, and none of its source', () => {
+    const reason = reasonOf(
+      withMessage(new Error('replaced'), function secretSource() {
+        return 'a line of the translation';
+      }),
+    );
+    expect(reason).toBe(NO_MESSAGE);
+    expect(reason).not.toContain('secretSource');
+  });
+
+  test('an error whose message is an object, null or a symbol has no message', () => {
+    const messages: unknown[] = [{ key: 'value' }, null, Symbol('a symbol')];
+    for (const message of messages) {
+      expect(reasonOf(withMessage(new Error('replaced'), message))).toBe(NO_MESSAGE);
+    }
+  });
+
+  test('an error whose message is an object with a throwing toString has no message', () => {
+    const message = {
+      toString() {
+        throw new Error('no text');
+      },
+    };
+    expect(reasonOf(withMessage(new Error('replaced'), message))).toBe(NO_MESSAGE);
+  });
+
+  test('an aggregate whose message is undefined gives its inner reasons', () => {
+    const error = new AggregateError([new Error('first'), new Error('second')], '');
+    expect(reasonOf(withMessage(error, undefined))).toBe('first; second');
   });
 
   test('a failed query gives the database reason it wraps', () => {
