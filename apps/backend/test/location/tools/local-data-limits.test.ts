@@ -202,9 +202,12 @@ const GIVEN_UP: GivenUp[] = [
   {
     what: 'a write of the record',
     givenUpLine: `backend: ${WRITE_CALL} gave no answer within 5 s and is no longer waited for\n`,
-    nextChoice: { kind: 'not_recorded', cause: 'an earlier write of the record has not ended' },
+    nextChoice: {
+      kind: 'refused',
+      problem: { code: 'not_checked', cause: 'an earlier write of the record has not ended' },
+    },
     nextChoiceLine:
-      `backend: the choice of ${JSON.stringify(OTHER_FOLDER)} is not recorded: ` +
+      `backend: the chosen folder ${JSON.stringify(OTHER_FOLDER)} is refused: not_checked: ` +
       'an earlier write of the record has not ended\n',
     answeredLine: endLine(WRITE_CALL, 'the record now names that folder'),
     rejectedLine: endLine(WRITE_CALL, `it failed: ${LATE_ERROR}`),
