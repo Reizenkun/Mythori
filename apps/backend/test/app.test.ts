@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../src/app.ts';
 import { listenLoopback } from '../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
+import { readyBacking } from './location/fake-data.ts';
 
 const TOKEN = 'c'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
@@ -41,9 +42,9 @@ function connectTo(port: number): Promise<void> {
 
 async function startApp(): Promise<{ local: LocalAddress; server: ListeningServer }> {
   const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
-  // The app has no route with a schema of its own yet; the probe stands for a part's routes. Its
-  // schema names the key: Elysia's own answer leaves out a field the schema does not name.
-  const app = buildApp(local).post('/api/probe', () => ({ status: 'ok' }), {
+  // The probe stands for a part's routes, which here have no database behind them. Its schema
+  // names the key: Elysia's own answer leaves out a field the schema does not name.
+  const app = buildApp(local, readyBacking()).post('/api/probe', () => ({ status: 'ok' }), {
     body: t.Object({ key: t.String(), name: t.String() }),
   });
   const server = await listenLoopback(app, escapedErrorAnswer(local));
