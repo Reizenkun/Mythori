@@ -20,6 +20,11 @@ const WAIT_RAN_OUT = 'timeout exceeded when trying to connect';
 /** The callback of the pool's callback form of taking a connection. */
 type Taken = Parameters<Pool['connect']>[0];
 
+/** The connections being opened: pg's totalCount counts them beside the idle and taken ones. */
+function openingCount(pool: Pool, taken: number): number {
+  return pool.totalCount - pool.idleCount - taken;
+}
+
 /**
  * The error a caller's wait for a connection ended with. pg's words for a wait that ran out
  * become what the pool held at that moment; every other error stays as it came.
@@ -30,8 +35,7 @@ function waitRanOut(pool: WaitNamingPool, error: Error): Error {
   }
   const taken = pool.takenCount;
   const idle = pool.idleCount;
-  // pg's totalCount also counts the connections it is still opening.
-  const opening = pool.totalCount - idle - taken;
+  const opening = openingCount(pool, taken);
   const counts = `${taken} of ${pool.options.max} taken, ${idle} idle, ${opening} being opened`;
   const held = `${counts}, ${pool.waitingCount} more waiting`;
   const closing = pool.ending ? ', the pool is closing' : '';
@@ -136,4 +140,40 @@ export async function connect(config: PoolConfig, onLog: LogSink): Promise<Pool>
     throw new Error(`the database did not answer: ${reasonOf(error)}`, { cause: error });
   }
   return pool;
+}
+
+/** The error a pool's end ends with when its wait ran out: what kept the end at that moment. */
+function endRanOut(pool: Pool, waitMs: number): Error {
+  const taken = takenCountOf(pool);
+  const opening = openingCount(pool, taken);
+  const counts = `${taken} still taken, ${opening} being opened`;
+  // pg counts a connection given back during the end nowhere, and ends the pool only when the
+  // connection's own closing has finished.
+  const isGivenBackClosing = taken === 0 && opening === 0;
+  const closing = isGivenBackClosing ? '; a connection given back was still being closed' : '';
+  return new Error(
+    `the database's connections were not all closed in ${waitMs} ms: ${counts}${closing}`,
+  );
+}
+
+/**
+ * Ends the pool, waiting at most `waitMs` for what keeps a pool's end pending: a connection still
+ * taken, one being opened, or one given back whose closing has not finished. Resolves when the
+ * pool has ended. Rejects, when the wait ran out, with what kept it; the pool then stays closing
+ * and pg's own end goes on. Every other rejection of pg's end stays as it came.
+ */
+export async function endPool(pool: Pool, waitMs: number): Promise<void> {
+  // A pool this part did not open is refused before anything is ended.
+  takenCountOf(pool);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const ranOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(endRanOut(pool, waitMs));
+    }, waitMs);
+  });
+  try {
+    await Promise.race([pool.end(), ranOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
