@@ -15,7 +15,7 @@ use mythori_launch::system::launch::{
 };
 use mythori_launch::system::master_key::load_or_create;
 use mythori_launch::tools::failure::{FailureCode, LaunchFailure};
-use mythori_launch::tools::program::BackendProgram;
+use mythori_launch::tools::program::{BackendProgram, folder_text, plain_folder};
 use mythori_launch::tools::service_folder::default_service_folder;
 use tauri::{AppHandle, Manager, Url};
 
@@ -175,9 +175,13 @@ fn run_backend(app: AppHandle) {
             return;
         }
     };
-    // The key is read from its file at every launch and kept nowhere after it.
-    let master_key = service_folder(&app).and_then(|folder| load_or_create(&folder));
-    let launched = master_key.and_then(|master_key| {
+    let launched = service_folder(&app).and_then(|service| {
+        // The key is read from its file at every launch and kept nowhere after it.
+        let master_key = load_or_create(&service)?;
+        // Both texts exist before the launch: a folder the line cannot name starts no backend.
+        let service_text = folder_text(&service, "service folder", FailureCode::Journal)?;
+        let installed = program_folder(&app)?;
+        let program_text = folder_text(&installed, "program's folder", FailureCode::Program)?;
         let program = backend_program(&app)?;
         let dev_url = app.config().build.dev_url.as_ref();
         let origin = window_origin(tauri::is_dev(), dev_url);
@@ -187,6 +191,8 @@ fn run_backend(app: AppHandle) {
             journal,
             window_origin: &origin,
             master_key: &master_key,
+            service_folder: &service_text,
+            program_folder: &program_text,
             port_deadline: PORT_DEADLINE,
         })
     });
@@ -257,6 +263,16 @@ fn chosen_service_folder() -> Option<PathBuf> {
     None
 }
 
+// The folder the program is installed in, in its plain form. A debug build's is the folder of its
+// executable.
+fn program_folder(app: &AppHandle) -> Result<PathBuf, LaunchFailure> {
+    let folder = app.path().resource_dir().map_err(|error| {
+        let detail = format!("the program's folder is unknown: {error}");
+        launch_failure(FailureCode::Program, detail)
+    })?;
+    plain_folder(&folder)
+}
+
 #[cfg(debug_assertions)]
 fn backend_program(_app: &AppHandle) -> Result<BackendProgram, LaunchFailure> {
     Ok(mythori_launch::tools::program::development_program())
@@ -264,11 +280,7 @@ fn backend_program(_app: &AppHandle) -> Result<BackendProgram, LaunchFailure> {
 
 #[cfg(not(debug_assertions))]
 fn backend_program(app: &AppHandle) -> Result<BackendProgram, LaunchFailure> {
-    let folder = app.path().resource_dir().map_err(|error| {
-        let detail = format!("the program's folder is unknown: {error}");
-        launch_failure(FailureCode::Program, detail)
-    })?;
-    mythori_launch::tools::program::installed_program(&folder)
+    mythori_launch::tools::program::installed_program(&program_folder(app)?)
 }
 
 // Only one launch runs, and it settles the slot once, so a second value never comes.

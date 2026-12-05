@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { type MasterKey, masterKeyFromText } from '@mythori/data/keys/index.ts';
 import type { LaunchLine } from '../types/launch.ts';
 
@@ -13,6 +14,8 @@ const NOT_OBJECT = 'the launch line is not a JSON object';
 const NO_TOKEN = 'the launch line holds no token of 64 lower-case hexadecimal characters';
 const NO_WINDOW_ORIGIN = 'the launch line holds no window origin';
 const NO_MASTER_KEY = 'the launch line holds no master key of 64 hexadecimal characters';
+const NO_SERVICE_FOLDER = 'the launch line holds no service folder as a full path';
+const NO_PROGRAM_FOLDER = 'the launch line holds no program folder as a full path';
 const ENDED_EARLY = 'standard input ended before the launch line';
 const TOO_LONG = `the launch line is longer than ${MAX_LAUNCH_LINE_LENGTH} characters`;
 
@@ -28,14 +31,30 @@ export function parseLaunchLine(text: string): LaunchLine {
   if (!isObject) {
     throw new Error(NOT_OBJECT);
   }
-  const { token, windowOrigin, masterKey } = value as Record<string, unknown>;
+  const fields = value as Record<string, unknown>;
+  const { token, windowOrigin, masterKey, serviceFolder, programFolder } = fields;
   if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) {
     throw new Error(NO_TOKEN);
   }
   if (typeof windowOrigin !== 'string' || !isOrigin(windowOrigin)) {
     throw new Error(NO_WINDOW_ORIGIN);
   }
-  return { token, windowOrigin, masterKey: masterKeyOf(masterKey) };
+  return {
+    token,
+    windowOrigin,
+    masterKey: masterKeyOf(masterKey),
+    serviceFolder: fullPathOf(serviceFolder, NO_SERVICE_FOLDER),
+    programFolder: fullPathOf(programFolder, NO_PROGRAM_FOLDER),
+  };
+}
+
+// A folder is taken only as a full path of the system the backend runs on. A null character would
+// cut the path short in the system's own calls.
+function fullPathOf(value: unknown, refusal: string): string {
+  if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0')) {
+    throw new Error(refusal);
+  }
+  return value;
 }
 
 // The key's own error is not passed on: the line's messages say in one way what is wrong.
