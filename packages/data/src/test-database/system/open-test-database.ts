@@ -60,7 +60,7 @@ export async function openTestDatabase(): Promise<TestDatabase> {
     } catch (error) {
       const reason = reasonOf(error);
       throw new Error(
-        `the test database did not stop, so its folder ${dataFolder} is left: ${reason}`,
+        `the test database was not closed in order, so its folder ${dataFolder} is left: ${reason}`,
         {
           cause: error,
         },

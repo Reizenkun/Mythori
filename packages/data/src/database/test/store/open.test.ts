@@ -1,13 +1,15 @@
 import type { ChildProcess } from 'node:child_process';
 import { readFile, rename, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
-import { killTree, type TreeRoot } from '@mythori/system/processes/index.ts';
+import { isProcessAlive, killTree, type TreeRoot } from '@mythori/system/processes/index.ts';
 import { sql } from 'drizzle-orm';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { CONNECTION_WAIT_MS, connect } from '../../store/connect.ts';
 import { MIGRATIONS_RECORD } from '../../store/migrate.ts';
-import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
+import { CLOSE_WAIT_MS, openLocalDatabase, openServerDatabase } from '../../store/open.ts';
+import { ownConnection } from '../../store/own-connection.ts';
 import { hasCluster } from '../../system/cluster.ts';
 import { databasePlaces } from '../../system/data-folder.ts';
 import { readPostmasterFile } from '../../system/server.ts';
@@ -87,6 +89,11 @@ const RECOVERY_LINE = 'automatic recovery in progress';
 const SHUT_DOWN_LINE = 'database system was shut down at';
 const SECRET = 'sEcReT-Pa55-w0rd';
 const ASCII_DATABASE = 'ascii_text';
+/** A Node timer makes the close's wait, and it can fire this much early by Date.now(). */
+const EARLY_TIMER_MS = 5;
+/** How long a test waits for a session to leave the server, and how often it looks. */
+const SESSION_LEAVES_MS = 10_000;
+const SESSION_POLL_MS = 20;
 
 let programs: PostgresPrograms;
 let places: DatabasePlaces;
@@ -235,6 +242,49 @@ describe('openLocalDatabase, as one story in one data folder', {
       await rename(aside, places.passwordFile);
     }
   });
+
+  test('a close with a connection still taken ends by its limit, and stops the server in order', async () => {
+    const database = await open();
+    const server = lastServer();
+    const held = await ownConnection(database.db);
+    try {
+      const before = Date.now();
+      const closing = database.close();
+      await expect(closing).rejects.toThrow(/: 1 still taken, 0 being opened$/);
+      expect(Date.now() - before).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - EARLY_TIMER_MS);
+      expect(server.isRunning()).toBe(false);
+      expect(isProcessAlive(server.processId)).toBe(false);
+      expect(await readPostmasterFile(places.clusterFolder)).toBeNull();
+      expect(database.close()).toBe(closing);
+    } finally {
+      held.release(true);
+    }
+    const logs: string[] = [];
+    const again = await open(logs);
+    const log = logs.join('');
+    expect(log).toContain(SHUT_DOWN_LINE);
+    expect(log).not.toContain(RECOVERY_LINE);
+    await again.close();
+  });
+
+  // The last of the story: the killed server leaves the cluster to recover at its next start.
+  test('a close past its limit whose server had already exited names both reasons', async () => {
+    const database = await open();
+    const held = await ownConnection(database.db);
+    try {
+      await killTree(lastServer());
+      const closing = database.close();
+      await expect(closing).rejects.toThrow(
+        /: 1 still taken, 0 being opened; and the database server \(process \d+\) had already exited$/,
+      );
+      await expect(closing).rejects.toHaveProperty(
+        'cause.message',
+        `the database's connections were not all closed in ${CLOSE_WAIT_MS} ms: 1 still taken, 0 being opened`,
+      );
+    } finally {
+      held.release(true);
+    }
+  });
 });
 
 describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
@@ -265,6 +315,32 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
       return result.rows[0].found !== null;
     } finally {
       await pool.end();
+    }
+  }
+
+  async function sessionOf(client: PoolClient): Promise<number> {
+    const result = await client.query('select pg_backend_pid() as pid');
+    return Number(result.rows[0].pid);
+  }
+
+  async function isSessionListed(watcher: Pool, session: number): Promise<boolean> {
+    const result = await watcher.query(
+      'select count(*)::int as sessions from pg_stat_activity where pid = $1',
+      [session],
+    );
+    return result.rows[0].sessions > 0;
+  }
+
+  /** Waits until the server lists no session with this process id, and fails past its own limit. */
+  async function untilSessionLeaves(watcher: Pool, session: number): Promise<void> {
+    const deadline = Date.now() + SESSION_LEAVES_MS;
+    while (await isSessionListed(watcher, session)) {
+      if (Date.now() > deadline) {
+        throw new Error(
+          `waited ${SESSION_LEAVES_MS} ms for the session ${session} to leave the server, and it is still listed`,
+        );
+      }
+      await delay(SESSION_POLL_MS);
     }
   }
 
@@ -318,5 +394,29 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     );
     expect(error).toBeInstanceOf(Error);
     expect(inspect(error, { depth: Number.POSITIVE_INFINITY })).not.toContain(SECRET);
+  });
+
+  test('a close with a connection still taken ends by its limit, and the connection stays with its holder', async () => {
+    const database = await openServerDatabase(await testServer.newDatabase(), () => {});
+    const watcher = await connect({ connectionString: testServer.connectionString() }, () => {});
+    const held = await ownConnection(database.db);
+    let isGivenBack = false;
+    try {
+      const session = await sessionOf(held);
+      const before = Date.now();
+      await expect(database.close()).rejects.toThrow(/: 1 still taken, 0 being opened$/);
+      expect(Date.now() - before).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - EARLY_TIMER_MS);
+      expect(testServer.server.isRunning()).toBe(true);
+      const answer = await held.query('select 1 as one');
+      expect(answer.rows[0].one).toBe(1);
+      held.release();
+      isGivenBack = true;
+      await untilSessionLeaves(watcher, session);
+    } finally {
+      if (!isGivenBack) {
+        held.release();
+      }
+      await watcher.end();
+    }
   });
 });

@@ -20,7 +20,8 @@ const LEAD_TEST_TIMEOUT_MS = 20_000;
 const SESSION_END_LIMIT_MS = 5000;
 const SESSION_POLL_MS = 5;
 // How long a database whose lead was lost may take to close: one that waits for the lead's
-// connection never closes, and one that does not wait is done in seconds.
+// connection ends with the close's own reason after its limit, and one that does not wait is done
+// in seconds.
 const CLOSE_LIMIT_MS = 30_000;
 // A database of the test's own is opened, closed, and closed again when the first close hung.
 const CLOSE_TEST_TIMEOUT_MS = 2 * TEST_DATABASE_TIMEOUT_MS + CLOSE_LIMIT_MS;
@@ -187,8 +188,9 @@ describe('takeLead', { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
       await within(closing, CLOSE_LIMIT_MS, 'the close of the database');
       isClosed = true;
     } finally {
-      // A close that waits for the lead's connection ends once the lead is released; on the
-      // path that closed, the database is closed once.
+      // A close that waits for the lead's connection ends by its limit with its own reason, and
+      // the release gives the connection back; on the path that closed, the database is closed
+      // once.
       if (!isClosed) {
         await lead?.release();
         await (closing ?? database.close());

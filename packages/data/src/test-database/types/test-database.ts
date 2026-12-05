@@ -6,6 +6,6 @@ export interface TestDatabase {
   userId: string;
   workspaceId: string;
   dataFolder: string;
-  /** Stops the server and removes the data folder. */
+  /** Closes the database and removes the data folder; a close that rejects leaves the folder. */
   close(): Promise<void>;
 }
