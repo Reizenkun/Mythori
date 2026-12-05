@@ -1,5 +1,5 @@
+import { ensureUtf8Manifests } from '../system/utf8-manifests.ts';
 import type { PostgresPrograms } from '../types/database.ts';
-import { ensureUtf8Manifests } from './utf8-manifests.ts';
 
 // Typed as string, not as its literal: on a system without the package, tsc would try to
 // resolve a literal import and fail.

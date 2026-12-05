@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { checkPageImports } from '../../src/checks/page-imports.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 const MESSAGE =
   "A page does not import another page's files: what two pages need lives in src/lib.";

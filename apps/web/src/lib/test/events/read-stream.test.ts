@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CONNECT_DEADLINE_MS, readStream, SILENCE_MS } from '../../tools/events/read-stream.ts';
 import type { StreamBreak, StreamRequest } from '../../types/events.ts';

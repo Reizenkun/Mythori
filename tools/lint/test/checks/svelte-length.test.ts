@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { checkSvelteLength } from '../../src/checks/svelte-length.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 function scriptMessage(count: number): string {
   return `A <script> block is at most 100 lines: this one has ${count}. Move state and logic into a .svelte.ts module.`;

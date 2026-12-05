@@ -18,10 +18,10 @@ import { invalidRequestAnswer } from '../../invalid-request/index.ts';
 import { decryptServiceKey, encryptServiceKey, randomMasterKey } from '../../keys/index.ts';
 import type { ModelInfo } from '../../model-layer/index.ts';
 import { MODEL_LIST_VERSION } from '../../model-layer/index.ts';
-import type { ServiceStub } from '../../service-stub/index.ts';
-import { startServiceStub } from '../../service-stub/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import type { ServiceStub } from '../../test-service/index.ts';
+import { startServiceStub } from '../../test-service/index.ts';
 import { modelServicesRoutes } from '../routes.ts';
 import { addService, findService } from '../store/services.ts';
 

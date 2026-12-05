@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { ANSWER_DEADLINE_MS, request } from '../../tools/api/request.ts';

@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { readConnection } from '../../tools/connection/index.ts';
 import type { ConnectionAnswer } from '../../types/connection.ts';

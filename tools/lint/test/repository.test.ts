@@ -4,14 +4,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { checkRepository, readRepository } from '../src/repository.ts';
-import { repositoryOf } from './checks/repository-of.ts';
+import { repositoryOf } from './repository-of.ts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-// The module boundary reads the name of each module from its manifest.
+// The module boundary and the import bans read the name of each package from its manifest.
 const MODULE_MANIFESTS = {
   'packages/data/package.json': '{ "name": "@mythori/data" }',
   'packages/machine/package.json': '{ "name": "@mythori/machine" }',
+  'packages/system/package.json': '{ "name": "@mythori/system" }',
 };
 
 function inTree<T>(files: Record<string, string>, use: (root: string) => T): T {
@@ -113,6 +114,7 @@ test('the repository check runs every check', () => {
     'apps/web/src/lib/index.ts': '',
     'apps/web/src/routes/work/+page.ts': "import '../settings/+page.ts';\n",
     'packages/data/src/queue/index.ts': "import '@mythori/machine';\n",
+    'packages/data/src/queue/tools/claim.ts': "import 'node:fs';\n",
     'apps/web/src/lib/tools/api.ts': "import '@tauri-apps/api';\n",
     'apps/web/src/lib/components/long.svelte': '<p>long</p>\n'.repeat(301),
     'apps/web/src/lib/tools/label.ts': "export const label = 'a · b';\n",
@@ -123,10 +125,27 @@ test('the repository check runs every check', () => {
     'apps/web/src/lib/index.ts',
     'apps/web/src/routes/work/+page.ts',
     'packages/data/src/queue/index.ts',
+    'packages/data/src/queue/tools/claim.ts',
     'apps/web/src/lib/tools/api.ts',
     'apps/web/src/lib/components/long.svelte',
     'apps/web/src/lib/tools/label.ts',
   ]);
+});
+
+// The top of every src/ the layout names is checked, a package of parts too.
+test('the repository check reports a stray file at the top of each src/', () => {
+  const strays = [
+    'apps/backend/src/stray',
+    'apps/shell/src/stray',
+    'packages/data/src/stray',
+    'packages/machine/src/stray',
+    'packages/shared/src/stray',
+    'packages/system/src/stray',
+    'tools/lint/src/stray',
+  ];
+  const files = { ...Object.fromEntries(strays.map((path) => [path, ''])), ...MODULE_MANIFESTS };
+  const violations = checkRepository(repositoryOf(files));
+  expect(violations.map((violation) => violation.path).sort()).toEqual(strays);
 });
 
 test('the repository meets its own checks', () => {

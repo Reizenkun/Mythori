@@ -1,23 +1,22 @@
 import type { ChildProcess } from 'node:child_process';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { inspect } from 'node:util';
+import { killTree, type TreeRoot } from '@mythori/system/processes/index.ts';
 import { sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { CONNECTION_WAIT_MS, connect } from '../../store/connect.ts';
 import { MIGRATIONS_RECORD } from '../../store/migrate.ts';
 import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
-import { hasCluster } from '../../tools/cluster.ts';
-import { databasePlaces } from '../../tools/data-folder.ts';
-import { killTree } from '../../tools/kill-tree.ts';
+import { hasCluster } from '../../system/cluster.ts';
+import { databasePlaces } from '../../system/data-folder.ts';
+import { readPostmasterFile } from '../../system/server.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
-import { readPostmasterFile } from '../../tools/server.ts';
 import type {
   Database,
   DatabasePlaces,
   OpenDatabase,
   PostgresPrograms,
-  TreeRoot,
 } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import {

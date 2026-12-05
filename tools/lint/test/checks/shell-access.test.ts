@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { checkShellAccess } from '../../src/checks/shell-access.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 const IMPORT =
   'Only src/lib/tools/shell imports a @tauri-apps package; a test may import @tauri-apps/api/mocks.';

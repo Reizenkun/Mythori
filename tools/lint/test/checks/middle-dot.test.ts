@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { checkMiddleDot } from '../../src/checks/middle-dot.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 const MESSAGE =
   'The interface does not join parts with "·" or "•": use a line break, separate elements or a comma.';

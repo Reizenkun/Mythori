@@ -8,14 +8,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::thread;
 
-use mythori_launch::failure::{FailureCode, LaunchFailure};
-use mythori_launch::job::KillOnCloseJob;
-use mythori_launch::journal::{Journal, LOGS_FOLDER};
-use mythori_launch::launch::{
+use mythori_launch::system::job::KillOnCloseJob;
+use mythori_launch::system::journal::{Journal, LOGS_FOLDER};
+use mythori_launch::system::launch::{
     BackendAddress, LaunchPlan, PORT_DEADLINE, RunningBackend, exit_detail, launch,
 };
-use mythori_launch::program::BackendProgram;
-use mythori_launch::tools::master_key::load_or_create;
+use mythori_launch::system::master_key::load_or_create;
+use mythori_launch::tools::failure::{FailureCode, LaunchFailure};
+use mythori_launch::tools::program::BackendProgram;
 use mythori_launch::tools::service_folder::default_service_folder;
 use tauri::{AppHandle, Manager, Url};
 
@@ -249,7 +249,7 @@ fn service_folder(app: &AppHandle) -> Result<PathBuf, LaunchFailure> {
 
 #[cfg(debug_assertions)]
 fn chosen_service_folder() -> Option<PathBuf> {
-    std::env::var_os(mythori_launch::journal::SERVICE_FOLDER_VARIABLE).map(PathBuf::from)
+    std::env::var_os(mythori_launch::system::journal::SERVICE_FOLDER_VARIABLE).map(PathBuf::from)
 }
 
 #[cfg(not(debug_assertions))]
@@ -259,7 +259,7 @@ fn chosen_service_folder() -> Option<PathBuf> {
 
 #[cfg(debug_assertions)]
 fn backend_program(_app: &AppHandle) -> Result<BackendProgram, LaunchFailure> {
-    Ok(mythori_launch::program::development_program())
+    Ok(mythori_launch::tools::program::development_program())
 }
 
 #[cfg(not(debug_assertions))]
@@ -268,7 +268,7 @@ fn backend_program(app: &AppHandle) -> Result<BackendProgram, LaunchFailure> {
         let detail = format!("the program's folder is unknown: {error}");
         launch_failure(FailureCode::Program, detail)
     })?;
-    mythori_launch::program::installed_program(&folder)
+    mythori_launch::tools::program::installed_program(&folder)
 }
 
 // Only one launch runs, and it settles the slot once, so a second value never comes.

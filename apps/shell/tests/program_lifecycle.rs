@@ -5,11 +5,11 @@
 // without its overlay, so the file holds no test then.
 #![cfg(all(debug_assertions, not(feature = "dev-bridge")))]
 
-#[path = "../src/test_folder.rs"]
+#[path = "../src/test/test_folder.rs"]
 mod test_folder;
-#[path = "../src/test_http.rs"]
+#[path = "../src/test/test_http.rs"]
 mod test_http;
-#[path = "../src/test_wait.rs"]
+#[path = "../src/test/test_wait.rs"]
 mod test_wait;
 
 use std::fs;
@@ -21,10 +21,10 @@ use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mythori_launch::job::KillOnCloseJob;
-use mythori_launch::journal::{JOURNAL_FILE, LOGS_FOLDER, SERVICE_FOLDER_VARIABLE};
-use mythori_launch::launch::LISTENS_NOTE;
-use mythori_launch::tools::master_key::{MASTER_KEY_FILE, load_or_create};
+use mythori_launch::system::job::KillOnCloseJob;
+use mythori_launch::system::journal::{JOURNAL_FILE, LOGS_FOLDER, SERVICE_FOLDER_VARIABLE};
+use mythori_launch::system::launch::LISTENS_NOTE;
+use mythori_launch::system::master_key::{MASTER_KEY_FILE, load_or_create};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{

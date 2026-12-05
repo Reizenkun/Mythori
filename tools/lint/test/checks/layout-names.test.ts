@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { checkLayoutNames } from '../../src/checks/layout-names.ts';
 import type { Violation } from '../../src/types/repository.ts';
-import { repositoryOf } from './repository-of.ts';
+import { repositoryOf } from '../repository-of.ts';
 
 const PART_MESSAGE =
   "A part's folder holds only index.ts, routes.ts, store/, system/, clients/, tools/, types/ and test/.";
@@ -12,10 +12,33 @@ const CHILD_PAGE_MESSAGE =
   'A folder inside a page is components/, tools/, types/, test/ or a child page with a +page, +layout or +error file.';
 const ROUTE_FILE_PLACE_MESSAGE =
   'A route file does not lie inside components/, tools/, types/ or test/: SvelteKit would serve that folder as a page.';
+const BACKEND_TOP_MESSAGE =
+  'apps/backend/src holds at its top only folders and main.ts, app.ts: any other file goes into a folder named after its role.';
+const LINT_TOP_MESSAGE =
+  'tools/lint/src holds at its top only folders and repository.ts: any other file goes into a folder named after its role.';
+const SHELL_TOP_MESSAGE =
+  'apps/shell/src holds at its top only folders and main.rs, lib.rs: any other file goes into a folder named after its role.';
+const SHARED_TOP_MESSAGE =
+  'packages/shared/src holds at its top only folders: any other file goes into a folder named after its role.';
+const DATA_TOP_MESSAGE =
+  'packages/data/src holds at its top only folders: any other file goes into a folder named after its role.';
+const MACHINE_TOP_MESSAGE =
+  'packages/machine/src holds at its top only folders: any other file goes into a folder named after its role.';
+const SYSTEM_TOP_MESSAGE =
+  'packages/system/src holds at its top only folders: any other file goes into a folder named after its role.';
 
 const CAUGHT: Violation[] = [
+  { path: 'apps/backend/src/journal.ts', message: BACKEND_TOP_MESSAGE },
+  { path: 'apps/backend/src/.gitkeep', message: BACKEND_TOP_MESSAGE },
+  { path: 'packages/shared/src/app.ts', message: SHARED_TOP_MESSAGE },
+  { path: 'tools/lint/src/main.ts', message: LINT_TOP_MESSAGE },
+  { path: 'apps/shell/src/job.rs', message: SHELL_TOP_MESSAGE },
+  { path: 'packages/system/src/start.ts', message: SYSTEM_TOP_MESSAGE },
+  { path: 'packages/data/src/index.ts', message: DATA_TOP_MESSAGE },
+  { path: 'packages/machine/src/start.ts', message: MACHINE_TOP_MESSAGE },
   { path: 'packages/data/src/queue/helpers.ts', message: PART_MESSAGE },
   { path: 'packages/machine/src/spawn/lib', message: PART_MESSAGE },
+  { path: 'packages/system/src/processes/helpers.ts', message: PART_MESSAGE },
   { path: 'packages/data/src/queue/client', message: PART_MESSAGE },
   { path: 'apps/web/src/lib/index.ts', message: SHARED_MESSAGE },
   { path: 'apps/web/src/lib/assets', message: SHARED_MESSAGE },
@@ -48,6 +71,17 @@ const CAUGHT: Violation[] = [
 // The files behind CAUGHT. A folder is reported once, whatever it holds, and is not descended;
 // only a route file inside one of a page's own folders is reported on its own.
 const BREAKING = [
+  // A top of src/ holds only its package's top files: a name allowed at another top is not.
+  'apps/backend/src/journal.ts',
+  // A dot file counts as any other file.
+  'apps/backend/src/.gitkeep',
+  'packages/shared/src/app.ts',
+  'tools/lint/src/main.ts',
+  'apps/shell/src/job.rs',
+  // A package of parts holds parts only, not even an index.ts.
+  'packages/system/src/start.ts',
+  'packages/data/src/index.ts',
+  'packages/machine/src/start.ts',
   'apps/web/src/routes/work/components/+page.svelte',
   'apps/web/src/routes/work/test/+page.svelte',
   'apps/web/src/routes/tools/+page.svelte',
@@ -60,6 +94,7 @@ const BREAKING = [
   'apps/web/src/routes/work/+server.ts',
   'packages/machine/src/spawn/lib/x.ts',
   'packages/machine/src/spawn/lib/y.ts',
+  'packages/system/src/processes/helpers.ts',
   // Only the names of the shape pass, not a name close to one of them.
   'packages/data/src/queue/client/x.ts',
   'apps/web/src/lib/assets/x.svg',
@@ -84,8 +119,19 @@ const BREAKING = [
 ];
 
 const PASSES = [
-  'packages/data/src/index.ts',
-  'packages/machine/src/start.ts',
+  'apps/backend/src/main.ts',
+  'apps/backend/src/app.ts',
+  // The folders at a top are not judged, nor a file outside src/.
+  'apps/backend/src/system/listen.ts',
+  'apps/backend/src/tools/main.ts',
+  'apps/backend/test/start-entry.ts',
+  'tools/lint/src/repository.ts',
+  'apps/shell/src/lib.rs',
+  'apps/shell/src/system/mod.rs',
+  'apps/shell/build.rs',
+  'packages/shared/src/tools/x.ts',
+  // The interface has no top of its own to check.
+  'apps/web/src/app.html',
   'packages/data/src/queue/index.ts',
   'packages/data/src/queue/routes.ts',
   'packages/data/src/queue/store/claim.ts',
@@ -95,6 +141,8 @@ const PASSES = [
   'packages/data/src/database/system/server.ts',
   'packages/data/src/model-layer/clients/model-list.ts',
   'packages/machine/src/spawn/index.ts',
+  'packages/system/src/processes/system/x.ts',
+  'packages/system/src/processes/clients/x.ts',
   'apps/web/src/lib/components/button.svelte',
   'apps/web/src/lib/tools/api/client.ts',
   'apps/web/src/lib/types/api.ts',
@@ -136,7 +184,7 @@ function byPath(left: Violation, right: Violation): number {
 
 // An exact comparison proves both halves: every entry outside the shape is reported once, and
 // no entry the layout allows is.
-test('the check reports exactly the entries outside the shape of a part, a page or src/lib', () => {
+test('the check reports exactly the entries outside a top of src/ or the shape of a part, a page or src/lib', () => {
   const files = Object.fromEntries([...BREAKING, ...PASSES].map((path) => [path, '']));
   const violations = checkLayoutNames(repositoryOf(files));
   expect(violations.sort(byPath)).toEqual([...CAUGHT].sort(byPath));

@@ -1,6 +1,6 @@
 import { type ChildProcessWithoutNullStreams, type StdioOptions, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { PORT_LINE_PREFIX } from '../src/port-line.ts';
+import { PORT_LINE_PREFIX } from '../src/tools/port-line.ts';
 
 const ENTRY_PATH = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 

@@ -58,6 +58,7 @@ The repository holds npm workspaces and the shell's Rust crate:
 | `packages/shared` | code the other packages share |
 | `packages/data` | projects, the queue, the logs; can live on a server |
 | `packages/machine` | the game's files, tools, running the game; always stays on the user's machine |
+| `packages/system` | code of the operating system that both modules need: starting a program and stopping its process tree |
 | `apps/backend` | the backend |
 | `apps/web` | the interface |
 | `apps/shell` | the desktop shell, a Rust crate |
@@ -73,7 +74,7 @@ Mythori is not usable yet. There is no translation and no product screen.
 
 Done, in `main`:
 
-- the repository scaffold with its checks: the TypeScript typecheck, Biome lint and format with the project's own lint rules, vitest, cargo checks of the shell, and a Linux check in WSL that runs the typecheck and the tests of the five packages other than the interface;
+- the repository scaffold with its checks: the TypeScript typecheck, Biome lint and format with the project's own lint rules, vitest, cargo checks of the shell, and a Linux check in WSL that runs the typecheck and the tests of the six packages other than the interface;
 - finding the bundled PostgreSQL programs, creating the local database cluster in the data folder, and starting and stopping its server.
 
 In review:

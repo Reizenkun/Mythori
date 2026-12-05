@@ -1,7 +1,7 @@
 import { buildApp, escapedErrorAnswer } from './app.ts';
-import { readLaunchLine } from './launch-line.ts';
-import { LOOPBACK_HOST, listenLoopback } from './listen.ts';
-import { portLine } from './port-line.ts';
+import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
+import { readLaunchLine } from './tools/launch-line.ts';
+import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
 import type { LocalAddress } from './types/launch.ts';
 

@@ -1,10 +1,13 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { databasePlaces } from '../tools/data-folder.ts';
-import { isProcessAlive } from '../tools/kill-tree.ts';
-import { runProgram, windowsSystemProgram } from '../tools/run-program.ts';
-import { readPostmasterFile, SERVER_PATIENCE_MS } from '../tools/server.ts';
+import {
+  isProcessAlive,
+  runProgram,
+  windowsSystemProgram,
+} from '@mythori/system/processes/index.ts';
+import { databasePlaces } from '../system/data-folder.ts';
+import { readPostmasterFile, SERVER_PATIENCE_MS } from '../system/server.ts';
 
 // Longer than a start or a stop can wait by itself: a hung start or stop in a test must end
 // with the tool's own reason, not as a test that timed out.

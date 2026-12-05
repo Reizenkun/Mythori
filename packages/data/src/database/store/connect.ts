@@ -1,7 +1,7 @@
 import type { Pool, PoolClient, PoolConfig } from 'pg';
 import pg from 'pg';
 import { reasonOf } from '../../errors/index.ts';
-import { DATABASE_USER } from '../tools/cluster.ts';
+import { DATABASE_USER } from '../system/cluster.ts';
 import type { LogSink } from '../types/database.ts';
 
 export const DATABASE_NAME = 'postgres';

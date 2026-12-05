@@ -4,11 +4,11 @@ import {
   MACHINE_EVENTS_PATH,
   MACHINE_HELLO_PATH,
 } from '@mythori/shared/contract/machine-link.ts';
-import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/launch-token.ts';
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { t } from 'elysia';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../src/app.ts';
-import { listenLoopback } from '../src/listen.ts';
+import { listenLoopback } from '../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
 
 const TOKEN = 'c'.repeat(64);

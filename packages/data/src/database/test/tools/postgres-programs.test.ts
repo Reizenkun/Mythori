@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { runProgram } from '@mythori/system/processes/index.ts';
 import { describe, expect, test } from 'vitest';
+import { manifestPath, UTF8_MANIFEST_TEXT } from '../../system/utf8-manifests.ts';
 import { postgresPrograms } from '../../tools/postgres-programs.ts';
-import { runProgram } from '../../tools/run-program.ts';
-import { manifestPath, UTF8_MANIFEST_TEXT } from '../../tools/utf8-manifests.ts';
 
 describe('postgresPrograms', () => {
   test('gives three programs that run and name themselves PostgreSQL', async () => {

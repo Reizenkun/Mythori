@@ -5,6 +5,7 @@ import { checkLayoutNames } from './checks/layout-names.ts';
 import { checkMiddleDot } from './checks/middle-dot.ts';
 import { checkModuleBoundary } from './checks/module-boundary.ts';
 import { checkPageImports } from './checks/page-imports.ts';
+import { checkRoleImports } from './checks/role-imports.ts';
 import { checkShellAccess } from './checks/shell-access.ts';
 import { checkSvelteLength } from './checks/svelte-length.ts';
 import type { Repository, Violation } from './types/repository.ts';
@@ -27,6 +28,7 @@ const CHECKS: ReadonlyArray<(repository: Repository) => Violation[]> = [
   checkLayoutNames,
   checkPageImports,
   checkModuleBoundary,
+  checkRoleImports,
   checkShellAccess,
   checkSvelteLength,
   checkMiddleDot,
