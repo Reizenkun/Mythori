@@ -1,15 +1,17 @@
+import { setImmediate as turn } from 'node:timers/promises';
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
 import { jobs } from '../../../../database/index.ts';
+import { UNREADABLE_REASON } from '../../../../errors/index.ts';
 import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { createQueue } from '../../../store/queue.ts';
 import { MAX_ATTEMPTS, runJob, SPLIT_FAILED } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault, JobRunner } from '../../../types/dispatcher.ts';
+import type { Fault, FaultSink, JobRunner } from '../../../types/dispatcher.ts';
 import type { JobKind } from '../../../types/kinds.ts';
-import type { AttemptUsage, Claimed, JobWrite, Queue } from '../../../types/queue.ts';
+import type { AttemptUsage, Claimed, Job, JobWrite, Queue } from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
 import {
   attemptOf,
@@ -136,6 +138,70 @@ test('the work throws: the job is queued again as internal, and the error is a f
   expect(stored).toEqual([failedEvent(claimed, 'internal', false)]);
   expect(heardTypes()).toEqual(['job.started', 'job.failed', 'job.ended']);
 });
+
+// What the reason of a thrown object with no message of text reads.
+const THROWN_OBJECT = 'a thrown object';
+
+/** A proxy that throws on every touch, its kind included. */
+function revokedProxy(): object {
+  const revocable = Proxy.revocable({}, {});
+  revocable.revoke();
+  return revocable.proxy;
+}
+
+/** An Error whose message throws when it is read. */
+function unreadableMessage(): Error {
+  const error = new Error('hidden');
+  Object.defineProperty(error, 'message', {
+    get() {
+      throw new Error('no message');
+    },
+  });
+  return error;
+}
+
+/** An aggregate with an empty message that holds itself as its inner reason. */
+function holdingItself(): AggregateError {
+  const error = new AggregateError([], '');
+  error.errors = [error];
+  return error;
+}
+
+test.each<{ case: string; thrown: () => unknown; reason: string }>([
+  { case: 'an object with no prototype', thrown: () => Object.create(null), reason: THROWN_OBJECT },
+  {
+    case: 'an object whose toString throws',
+    thrown: () => ({
+      toString() {
+        throw new Error('no text');
+      },
+    }),
+    reason: THROWN_OBJECT,
+  },
+  { case: 'a revoked proxy', thrown: revokedProxy, reason: UNREADABLE_REASON },
+  { case: 'an error whose message throws', thrown: unreadableMessage, reason: UNREADABLE_REASON },
+  { case: 'an aggregate that holds itself', thrown: holdingItself, reason: UNREADABLE_REASON },
+])(
+  'the work throws $case: the job is queued again as internal, with one fault',
+  async ({ thrown, reason }) => {
+    const claimed = await claimedJob();
+    const value = thrown();
+    const kind = kindOf(KIND, async () => {
+      throw value;
+    });
+
+    await expect(runJob(runner(), runOf(claimed, kind))).resolves.toBeUndefined();
+
+    expect(await jobRow(db, claimed.job.id)).toMatchObject({
+      status: 'queued',
+      attempts: 1,
+      errorClass: 'internal',
+    });
+    expect(faults).toHaveLength(1);
+    expect(faults[0]?.cause).toBe(value);
+    expect(faults[0]?.message.slice(-reason.length)).toBe(reason);
+  },
+);
 
 test.each<{ case: string; work: (stop: AbortController) => JobKind['work'] }>([
   {
@@ -284,6 +350,79 @@ test('a beat that throws is a fault, and the job ends in order', async () => {
     expect(fault).toEqual(jobFault(claimed, beatError));
   }
   expect(heardTypes()).toEqual(['job.started', 'job.ended']);
+});
+
+/** The sink of a journal that cannot be written: it keeps each fault, then throws. */
+const throwingSink: FaultSink = (fault) => {
+  faults.push(fault);
+  throw new Error('the journal could not be written');
+};
+
+const failingWrite: JobWrite = async () => {
+  throw new Error('the write broke');
+};
+
+/** A job worked through beats that throw, with the throwing sink, until a beat has failed. */
+async function workThroughFailingBeats(claimed: Claimed): Promise<void> {
+  const beatError = new Error('the beat could not reach the database');
+  const failingBeats: Queue = { ...queue, heartbeat: () => Promise.reject(beatError) };
+  const held = gate();
+  const kind = kindOf(KIND, async () => {
+    await held.pass();
+    return { kind: 'done', write: noWrite };
+  });
+
+  const running = runJob(
+    runner({ queue: failingBeats, leaseMs: SHORT_LEASE_MS, onFault: throwingSink }),
+    runOf(claimed, kind),
+  );
+  try {
+    await until(held.isEntered, 'the work to start');
+    await until(() => faults.length > 0, 'a beat to fail');
+  } finally {
+    held.open();
+    await running;
+  }
+}
+
+test.each<{ case: string; run: (claimed: Claimed) => Promise<void>; row: Partial<Job> }>([
+  {
+    case: 'the work threw',
+    run: (claimed) => {
+      const kind = kindOf(KIND, async () => {
+        throw new Error('the work broke');
+      });
+      return runJob(runner({ onFault: throwingSink }), runOf(claimed, kind));
+    },
+    row: { status: 'queued', attempts: 1, errorClass: 'internal' },
+  },
+  {
+    case: 'the end could not be recorded',
+    run: (claimed) => {
+      const kind = kindOf(KIND, async () => ({ kind: 'done', write: failingWrite }));
+      return runJob(runner({ onFault: throwingSink }), runOf(claimed, kind));
+    },
+    row: { status: 'queued', attempts: 1, errorClass: 'internal' },
+  },
+  { case: 'a beat failed', run: workThroughFailingBeats, row: { status: 'done' } },
+])('a sink that throws when $case: the run ends, and its end is recorded', async ({ run, row }) => {
+  const claimed = await claimedJob();
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown): void => {
+    rejections.push(reason);
+  };
+  process.on('unhandledRejection', onRejection);
+  try {
+    await expect(run(claimed)).resolves.toBeUndefined();
+    // A rejection nobody handles is told after the turn it was made in.
+    await turn();
+    await turn();
+  } finally {
+    process.off('unhandledRejection', onRejection);
+  }
+
+  expect(await jobRow(db, claimed.job.id)).toMatchObject(row);
+  expect(rejections).toEqual([]);
 });
 
 test.each([

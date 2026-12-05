@@ -13,6 +13,10 @@ export interface Fault {
   jobId?: number;
 }
 
+/**
+ * Takes a fault for the program's journal. Never throws: whoever makes the sink catches what its
+ * own writing throws. A caller drops a throw and goes on, so that fault is lost.
+ */
 export type FaultSink = (fault: Fault) => void;
 
 /** What runs the jobs: the queue they are recorded in, the hub they are announced on, the lease. */

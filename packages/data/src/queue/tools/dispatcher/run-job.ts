@@ -55,6 +55,17 @@ interface Attempt {
   signal: AbortSignal;
 }
 
+/** The sink that drops what the given sink throws. */
+export function unthrowing(sink: FaultSink): FaultSink {
+  return (fault) => {
+    try {
+      sink(fault);
+    } catch {
+      // The sink broke its word: this fault is lost, and the run goes on to record the job's end.
+    }
+  };
+}
+
 function attemptOf(runner: JobRunner, run: JobRun): Attempt {
   const job = { ...run.claimed.job };
   const lost = new AbortController();
@@ -62,7 +73,7 @@ function attemptOf(runner: JobRunner, run: JobRun): Attempt {
     queue: runner.queue,
     hub: runner.hub,
     leaseMs: runner.leaseMs,
-    onFault: runner.onFault,
+    onFault: unthrowing(runner.onFault),
     kind: run.kind,
     claimed: { job, attemptId: run.claimed.attemptId },
     identity: { id: job.id, kind: job.kind, scope: job.scope },
@@ -278,7 +289,9 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
   await guarded(attempt, () => failed(attempt, errorClass, options), INTERNAL_FALLBACK, usage);
 }
 
-/** Runs one claimed job and records its end. Never rejects. */
+/**
+ * Runs one claimed job and records its end. Never rejects, for a runner and a run of their types.
+ */
 export async function runJob(runner: JobRunner, run: JobRun): Promise<void> {
   const attempt = attemptOf(runner, run);
   const shouldHandBack = run.shouldHandBack.bind(run);
