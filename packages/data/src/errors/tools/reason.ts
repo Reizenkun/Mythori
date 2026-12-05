@@ -80,8 +80,8 @@ function readFailedQuery(error: DrizzleQueryError, depth: number, reading: Readi
 }
 
 function readError(error: Error, depth: number, reading: Reading): Part {
-  const message = String(error.message);
-  if (!isBlank(message)) {
+  const message = textMessageOf(error);
+  if (message !== null) {
     return kept(message, reading);
   }
   // A name with several addresses, such as localhost, fails as an AggregateError whose own
@@ -133,9 +133,18 @@ function readBlankError(error: Error, depth: number, reading: Reading): Part {
  * blanks: only a message of text is read, and otherwise the given kind.
  */
 function readObject(value: object, kind: string, reading: Reading): string {
+  const message = textMessageOf(value);
+  return message === null ? kind : kept(message, reading);
+}
+
+/**
+ * The value's message when it is text that is not blank, else null. A message of another kind is
+ * no message: its text would come from its own code, as an object's does.
+ */
+function textMessageOf(value: object): string | null {
   const message: unknown = Reflect.get(value, 'message');
-  const hasMessage = typeof message === 'string' && !isBlank(message);
-  return hasMessage ? kept(message, reading) : kind;
+  const isText = typeof message === 'string' && !isBlank(message);
+  return isText ? message : null;
 }
 
 function isBlank(text: string): boolean {
