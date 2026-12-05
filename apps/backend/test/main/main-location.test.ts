@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   MAX_DATA_FOLDER_LENGTH,
@@ -108,23 +108,30 @@ describe('the data folder in the backend entry', { timeout: TEST_LIMIT_MS }, () 
     await expectAnswer(await ask(base, LOCATION_PATH), 200, needed);
   });
 
-  test('refuses the program folder, its runtime and a path too long, and records none', async () => {
+  test('refuses the program folder, its runtime, a path too long and broken Unicode, and keeps nothing', async () => {
     const folders = await entryFolders();
     const runtime = join(folders.programFolder, RUNTIME_FOLDER);
     await mkdir(runtime);
     const root = dirname(folders.programFolder);
     const tooLong = join(root, 'x'.repeat(MAX_DATA_FOLDER_LENGTH - root.length));
     expect(tooLong).toHaveLength(MAX_DATA_FOLDER_LENGTH + 1);
+    // A lone high unit, which the request's JSON carries as an escape: Node would make the folder
+    // under another name.
+    const notWellFormed = `${join(root, 'chosen')}${String.fromCharCode(0xd800)}x`;
     const base = await startEntryWithin(folders);
+    const listed = await readdir(root);
 
     const programRefusal = { error: { code: 'location.program_folder' } };
     await expectAnswer(await ask(base, LOCATION_PATH, folders.programFolder), 422, programRefusal);
     await expectAnswer(await ask(base, LOCATION_PATH, runtime), 422, programRefusal);
     const tooLongRefusal = { error: { code: 'location.too_long', limit: MAX_DATA_FOLDER_LENGTH } };
     await expectAnswer(await ask(base, LOCATION_PATH, tooLong), 422, tooLongRefusal);
+    const badNameRefusal = { error: { code: 'location.bad_name' } };
+    await expectAnswer(await ask(base, LOCATION_PATH, notWellFormed), 422, badNameRefusal);
 
     const needed = { state: 'needed', suggested: suggestedOf(folders), earlier: null };
     await expectAnswer(await ask(base, LOCATION_PATH), 200, needed);
     expect(await readRecord(folders.serviceFolder)).toEqual({ kind: 'none' });
+    expect(await readdir(root)).toEqual(listed);
   });
 });
