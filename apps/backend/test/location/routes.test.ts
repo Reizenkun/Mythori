@@ -50,8 +50,9 @@ const MARKER = 'folder-marker-7c1e';
 // A request on the real port that never gets its answer would hold the test until vitest's own
 // timeout, with no word on why.
 const ANSWER_LIMIT_MS = 5_000;
-// The longest test asks one request after another for each of four states.
-const TEST_LIMIT_MS = 6 * ANSWER_LIMIT_MS;
+// The longest test gives each refusal a code of the shared list: it asks once for each refusal,
+// one request after another. One more limit is left for the rest of the test.
+const TEST_LIMIT_MS = (FOLDER_REFUSALS.length + 1) * ANSWER_LIMIT_MS;
 
 const GATE_ROWS = [
   {
