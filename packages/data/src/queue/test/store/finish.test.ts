@@ -332,6 +332,26 @@ test('a failed attempt that may retry is not refused for a reason that is not wr
   expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
 });
 
+test.each(['', '  '])('a blank reason %j is refused before anything is written', async (reason) => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const failure = { retry: false, reason };
+  await expect(queue.fail(claimed, 'truncated', failure)).rejects.toThrow(TypeError);
+  expect(await jobRow(db, id)).toMatchObject({ status: 'running', closedReason: null });
+  expect((await attemptOf(db, claimed.attemptId)).status).toBe('running');
+});
+
+test.each(['', '  '])(
+  'a failed attempt that may retry is not refused for a blank reason %j',
+  async (reason) => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    const claimed = await claimOne(queue);
+    const failure = { retry: true, reason };
+    expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+    expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
+  },
+);
+
 test('a job asked to run again is not refused for a reason that is not written', async () => {
   const id = await queue.enqueue(database.job('translate', 's', { basis: FIRST_BASIS }));
   const claimed = await claimOne(queue);
