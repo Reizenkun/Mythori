@@ -26,7 +26,8 @@ type Timed<T> = Ended<T> | Silent<T>;
 // What the start finds at the recorded folder.
 type RecordedFolder = { kind: 'folder' } | { kind: 'absent' } | { kind: 'failed'; reason: string };
 
-// A call of a choice that was given up on, by the folder text the choice was asked with.
+// A call of a choice that was given up on, by the folder it was called with: the text typed for a
+// check, the folder the check gave for a write.
 type Unended = { step: 'check' | 'record'; folder: string };
 
 interface Holder {
@@ -40,8 +41,8 @@ interface Holder {
   opening: Promise<LocalDatabase | null> | null;
   /** Set by the first close(): nothing is chosen or shown as ready after it. */
   closing: Promise<void> | null;
-  /** A choice is being checked or recorded, within its limits. */
-  isChoosing: boolean;
+  /** The choice in flight, from its first look until it returns; it never rejects. */
+  choosing: Promise<void> | null;
   /** A call given up on that still runs: a new choice is refused until it ends. */
   unended: Unended | null;
 }
@@ -72,7 +73,7 @@ function newHolder(setup: LocalDataSetup): Holder {
     database: null,
     opening: null,
     closing: null,
-    isChoosing: false,
+    choosing: null,
     unended: null,
   };
 }
@@ -141,25 +142,30 @@ function notLookedAt(cause: string): RecordedFolder {
 
 /**
  * Checks the folder, records it and begins to open its database. Asked only while no database
- * opens or runs, no other choice is under way and close() is not asked; close() is looked at
- * again after each wait. Each answer but `not_asked` is told in the journal.
+ * opens or runs, no other choice is under way and close() is not asked. After each wait the
+ * choice passes, a check that accepted and a write that answered, close() is looked at again,
+ * and once it is asked the choice goes no further; a refusal or a failed write is answered as it
+ * is. Each answer but `not_asked` is told in the journal, and so is a record written while
+ * close() was asked.
  */
 async function choose(holder: Holder, folder: string): Promise<ChooseOutcome> {
   const { state } = holder.answer;
   const isAsked = state === 'needed' || state === 'failed';
-  if (!isAsked || holder.isChoosing || holder.closing !== null) {
+  if (!isAsked || holder.choosing !== null || holder.closing !== null) {
     return NOT_ASKED;
   }
   const { unended } = holder;
   if (unended !== null) {
     return told(holder, folder, refusalWhileUnended(unended));
   }
-  holder.isChoosing = true;
+  const returned = Promise.withResolvers<void>();
+  holder.choosing = returned.promise;
   try {
     const outcome = await checkAndRecord(holder, folder);
     return told(holder, folder, outcome);
   } finally {
-    holder.isChoosing = false;
+    holder.choosing = null;
+    returned.resolve();
   }
 }
 
@@ -186,12 +192,16 @@ async function checkAndRecord(holder: Holder, folder: string): Promise<ChooseOut
   }
   const recorded = await within(() => recordChoice(setup.serviceFolder, chosen), RECORD_LIMIT_MS);
   if (recorded.kind === 'silent') {
-    giveUp(holder, { step: 'record', folder }, recorded.ended.then(writeEnd));
+    giveUp(holder, { step: 'record', folder: chosen }, recorded.ended.then(writeEnd));
   }
   if (recorded.kind !== 'answered') {
     return { kind: 'not_recorded', cause: missReason(recorded, RECORD_LIMIT_MS) };
   }
   if (holder.closing !== null) {
+    setup.journal(
+      `backend: the choice of ${JSON.stringify(chosen)} was recorded while the backend was ` +
+        'closing: the next start opens it\n',
+    );
     return NOT_ASKED;
   }
   beginOpening(holder, chosen);
@@ -311,16 +321,20 @@ function close(holder: Holder): Promise<void> {
   return holder.closing;
 }
 
-// No limit of its own: it ends when the opening and the database's close end, by the limits of
-// the database's own code. Giving up earlier would leave its server running. Two waits of the
-// opening have no limit there, the cluster's creation and the wait for the migrations' lock:
-// while one of them hangs, so does close().
+// No limit of its own. It first waits for a choice in flight to return: the choice sees the close
+// at its next look and takes nothing more, and its own limits bound it, the check's and the
+// write's together (25 s). A call that choice gave up on is not waited for. Then it ends when the
+// opening and the database's close end, by the limits of the database's own code. Giving up
+// earlier would leave its server running. Two waits of the opening have no limit there, the
+// cluster's creation and the wait for the migrations' lock: while one of them hangs, so does
+// close().
 async function closeOnce(holder: Holder): Promise<void> {
   holder.database = null;
   const { answer } = holder;
   if (answer.state !== 'needed') {
     holder.answer = { state: 'failed', folder: answer.folder, reason: CLOSED };
   }
+  await holder.choosing;
   const database = await holder.opening;
   if (database !== null) {
     await database.close();
