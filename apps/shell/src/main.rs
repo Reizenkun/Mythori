@@ -239,18 +239,27 @@ fn open_journal(app: &AppHandle) -> Result<Journal, LaunchFailure> {
     })
 }
 
+// The journal, the key file and the launch line all take the service folder from here.
 fn service_folder(app: &AppHandle) -> Result<PathBuf, LaunchFailure> {
     if let Some(folder) = chosen_service_folder() {
-        return Ok(folder);
+        return nameable_service_folder(folder);
     }
     let installed = app.path().app_local_data_dir().map_err(|error| {
         let detail = format!("the shell's service folder is unknown: {error}");
         launch_failure(FailureCode::Journal, detail)
     })?;
-    default_service_folder(installed, cfg!(debug_assertions)).ok_or_else(|| {
+    let folder = default_service_folder(installed, cfg!(debug_assertions)).ok_or_else(|| {
         let detail = "the shell's service folder has no name".to_owned();
         launch_failure(FailureCode::Journal, detail)
-    })
+    })?;
+    nameable_service_folder(folder)
+}
+
+// The launch line names the service folder as text: a folder it cannot name is refused before the
+// journal or the key file is made in it.
+fn nameable_service_folder(folder: PathBuf) -> Result<PathBuf, LaunchFailure> {
+    folder_text(&folder, "service folder", FailureCode::Journal)?;
+    Ok(folder)
 }
 
 #[cfg(debug_assertions)]
