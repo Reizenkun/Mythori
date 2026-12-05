@@ -3,7 +3,7 @@ import { reasonOf } from '@mythori/data/errors/index.ts';
 import type { FolderProblem, FolderVerdict } from '@mythori/machine/src/data-folder/index.ts';
 import { defaultDataFolder } from '@mythori/machine/src/data-folder/index.ts';
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
-import type { ChooseOutcome, LocalData, LocalDataSetup } from '../../types/location.ts';
+import type { ChooseOutcome, LocalData, LocalDataSetup } from '../types/location.ts';
 
 /** How long the record of the chosen folder may take to be read or written. */
 export const RECORD_LIMIT_MS = 5_000;

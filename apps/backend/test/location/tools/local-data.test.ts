@@ -7,7 +7,7 @@ import type {
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { describe, expect, test } from 'vitest';
 import { startLocalData } from '../../../src/location/tools/local-data.ts';
-import type { LocalData, LocalDataSetup } from '../../../src/types/location.ts';
+import type { LocalData, LocalDataSetup } from '../../../src/location/types/location.ts';
 import {
   FOLDER,
   failed,

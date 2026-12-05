@@ -4,7 +4,7 @@ import type { LocalDatabase } from '@mythori/data/database/index.ts';
 import type { RecordRead } from '@mythori/machine/src/data-folder/index.ts';
 import type { EarlierChoice, LocationAnswer } from '@mythori/shared/types/location.ts';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
-import type { LocalDataSetup } from '../../../src/types/location.ts';
+import type { LocalDataSetup } from '../../../src/location/types/location.ts';
 
 // Taken when the module loads, before any test fakes the timers: the wait for the holder to
 // reach a fake runs on the real clock.

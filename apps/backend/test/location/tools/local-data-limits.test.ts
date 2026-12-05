@@ -10,7 +10,7 @@ import {
   RECORD_LIMIT_MS,
   startLocalData,
 } from '../../../src/location/tools/local-data.ts';
-import type { ChooseOutcome, LocalData } from '../../../src/types/location.ts';
+import type { ChooseOutcome, LocalData } from '../../../src/location/types/location.ts';
 import {
   FOLDER,
   failed,
