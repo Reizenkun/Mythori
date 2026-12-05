@@ -14,6 +14,7 @@ const INNER_LIMIT = 100;
 const NO_MESSAGE = 'an error with no message';
 const NO_TEXT = 'a thrown string with no text';
 const THROWN_OBJECT = 'a thrown object';
+const THROWN_FUNCTION = 'a thrown function';
 const QUERY_FAILED = 'a database query failed';
 
 /** What a reading has used up and dropped so far. */
@@ -57,8 +58,12 @@ function readReason(value: unknown, depth: number, reading: Reading): Part {
       return isBlank(value) ? NO_TEXT : kept(value, reading);
     }
     if (typeof value === 'object' && value !== null) {
-      return readObject(value, reading);
+      return readObject(value, THROWN_OBJECT, reading);
     }
+    if (typeof value === 'function') {
+      return readObject(value, THROWN_FUNCTION, reading);
+    }
+    // A number, a bigint, a boolean, a symbol, null or undefined: a text of its own, never blank.
     return kept(String(value), reading);
   } catch {
     return UNREADABLE_REASON;
@@ -123,11 +128,14 @@ function readBlankError(error: Error, depth: number, reading: Reading): Part {
   return isNamed ? `${NO_MESSAGE} (${kept(name, reading)})` : NO_MESSAGE;
 }
 
-/** An object's own text can run code that throws or lies: only a message of text is read. */
-function readObject(value: object, reading: Reading): string {
+/**
+ * The text of an object or a function comes from its own code, which can throw, lie or give
+ * blanks: only a message of text is read, and otherwise the given kind.
+ */
+function readObject(value: object, kind: string, reading: Reading): string {
   const message: unknown = Reflect.get(value, 'message');
   const hasMessage = typeof message === 'string' && !isBlank(message);
-  return hasMessage ? kept(message, reading) : THROWN_OBJECT;
+  return hasMessage ? kept(message, reading) : kind;
 }
 
 function isBlank(text: string): boolean {
