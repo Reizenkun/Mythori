@@ -75,7 +75,8 @@ function endless(): Promise<JobOutcome> {
 /** The fault of a job given up: the limit and what is dropped, and who aborted it as its cause. */
 function givenUpFault(jobId: number, cause: unknown): Fault {
   const message = expect.stringContaining(
-    `its work did not end within ${LIMIT_MS} ms of its abort; the job waits for the next claim, ` +
+    `its work did not end within ${LIMIT_MS} ms of its abort; ` +
+      "the job is to be handed back if it is still this attempt's, " +
       'and what its work answers or spends later is dropped',
   );
   return { where: 'job', message, cause, jobId };
@@ -120,7 +121,7 @@ test('a work that ignores its stop is given up after the limit, and its beats st
 
   expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
   expect(faults).toEqual([givenUpFault(claimed.job.id, stopReason)]);
-  expect(faults[0]?.message).toContain(stopReason.message);
+  expect(faults[0]?.message.endsWith(stopReason.message)).toBe(true);
   expect(heardTypes()).toEqual(['job.started', 'job.ended']);
   expect(stored).toEqual([]);
   expect(vi.getTimerCount()).toBe(0);
@@ -247,6 +248,32 @@ test('an attempt that lost its job, whose work goes on, is given up after the li
 
   expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
   expect(faults).toEqual([givenUpFault(claimed.job.id, signal?.reason)]);
+  expect(faults[0]?.message.endsWith('no longer belongs to this attempt')).toBe(true);
+  expect(faults[0]?.message).not.toContain('waits for the next claim');
+  expect(stored).toEqual([]);
+  expect(heardTypes()).toEqual(['job.started', 'job.ended']);
+});
+
+test('a stopped job that was taken from its attempt meanwhile, whose work goes on', async () => {
+  const { queue, calls } = standInQueue({
+    heartbeat: async () => true,
+    handBack: async () => false,
+  });
+  const claimed = standInClaimed();
+  const stop = new AbortController();
+  const stopReason = new Error('the run was stopped');
+  const run = started(
+    runner(queue),
+    runOf(claimed, kindOf('stand-in', endless), { signal: stop.signal }),
+  );
+
+  stop.abort(stopReason);
+  await advance(LIMIT_MS);
+  expect(run.isSettled()).toBe(true);
+
+  expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
+  expect(faults).toEqual([givenUpFault(claimed.job.id, stopReason)]);
+  expect(callsOf(calls, 'fail')).toEqual([]);
   expect(stored).toEqual([]);
   expect(heardTypes()).toEqual(['job.started', 'job.ended']);
 });

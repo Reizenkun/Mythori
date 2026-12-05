@@ -320,13 +320,16 @@ async function divided(attempt: Attempt, usage: AttemptUsage | undefined): Promi
 
 /**
  * A job whose work did not end within the runner's limit after its abort: a fault with who aborted
- * it as its error, and the job handed back to wait for the next claim.
+ * it as its error, then the job handed back if it is still this attempt's. The fault comes first,
+ * as the hand-back may wait for a lock or a connection, so it says what is to be done, not what
+ * was: when the hand-back throws, the fallback's own lines follow it.
  */
 async function givenUp(attempt: Attempt): Promise<void> {
   const { queue, claimed } = attempt;
   const what =
-    `its work did not end within ${attempt.abortLimitMs} ms of its abort; the job waits for ` +
-    'the next claim, and what its work answers or spends later is dropped';
+    `its work did not end within ${attempt.abortLimitMs} ms of its abort; ` +
+    "the job is to be handed back if it is still this attempt's, " +
+    'and what its work answers or spends later is dropped';
   fault(attempt, 'job', what, attempt.signal.reason);
   await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
 }
