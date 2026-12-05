@@ -215,12 +215,14 @@ function giveUp(holder: Holder, unended: Unended, endText: Promise<string>): voi
   });
 }
 
+// The new choice is neither checked nor written: it is refused as not checked, whichever call it
+// waits for.
 function refusalWhileUnended(unended: Unended): ChooseOutcome {
-  if (unended.step === 'record') {
-    return { kind: 'not_recorded', cause: 'an earlier write of the record has not ended' };
-  }
-  const cause = `an earlier check of ${JSON.stringify(unended.folder)} has not ended`;
-  return { kind: 'refused', problem: { code: 'not_checked', cause } };
+  const earlier =
+    unended.step === 'record'
+      ? 'an earlier write of the record'
+      : `an earlier check of ${JSON.stringify(unended.folder)}`;
+  return { kind: 'refused', problem: { code: 'not_checked', cause: `${earlier} has not ended` } };
 }
 
 // The folder comes from the request: JSON keeps a line break in it from starting a new line of
