@@ -22,9 +22,9 @@ import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { afterAll, expect, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { startLocalData } from '../../src/location/tools/local-data.ts';
+import type { LocalData } from '../../src/location/types/location.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
-import type { LocalData } from '../../src/types/location.ts';
 
 const TOKEN = 'f'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';

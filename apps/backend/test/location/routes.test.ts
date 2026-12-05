@@ -20,9 +20,9 @@ import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
+import type { AppBacking, ChooseOutcome } from '../../src/location/types/location.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
-import type { AppBacking, ChooseOutcome } from '../../src/types/location.ts';
 import { fakeData, readyBacking } from './fake-data.ts';
 
 const TOKEN = 'b'.repeat(64);

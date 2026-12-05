@@ -1,4 +1,3 @@
-import { isAbsolute } from 'node:path';
 import { type MasterKey, masterKeyFromText } from '@mythori/data/keys/index.ts';
 import type { LaunchLine } from '../types/launch.ts';
 
@@ -14,8 +13,8 @@ const NOT_OBJECT = 'the launch line is not a JSON object';
 const NO_TOKEN = 'the launch line holds no token of 64 lower-case hexadecimal characters';
 const NO_WINDOW_ORIGIN = 'the launch line holds no window origin';
 const NO_MASTER_KEY = 'the launch line holds no master key of 64 hexadecimal characters';
-const NO_SERVICE_FOLDER = 'the launch line holds no service folder as a full path';
-const NO_PROGRAM_FOLDER = 'the launch line holds no program folder as a full path';
+const NO_SERVICE_FOLDER = 'the launch line holds no service folder';
+const NO_PROGRAM_FOLDER = 'the launch line holds no program folder';
 const ENDED_EARLY = 'standard input ended before the launch line';
 const TOO_LONG = `the launch line is longer than ${MAX_LAUNCH_LINE_LENGTH} characters`;
 
@@ -43,15 +42,17 @@ export function parseLaunchLine(text: string): LaunchLine {
     token,
     windowOrigin,
     masterKey: masterKeyOf(masterKey),
-    serviceFolder: fullPathOf(serviceFolder, NO_SERVICE_FOLDER),
-    programFolder: fullPathOf(programFolder, NO_PROGRAM_FOLDER),
+    serviceFolder: folderOf(serviceFolder, NO_SERVICE_FOLDER),
+    programFolder: folderOf(programFolder, NO_PROGRAM_FOLDER),
   };
 }
 
-// A folder is taken only as a full path of the system the backend runs on. A null character would
-// cut the path short in the system's own calls.
-function fullPathOf(value: unknown, refusal: string): string {
-  if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0')) {
+// A folder is taken as the shell wrote it. The shell checks its folders before it writes the
+// line, each as Unicode text and a full path (`folder_text` in the shell's src/tools/program.rs,
+// with its tests), so a full path is read in one place. A null character would cut the path short
+// in the system's own calls.
+function folderOf(value: unknown, refusal: string): string {
+  if (typeof value !== 'string' || value === '' || value.includes('\0')) {
     throw new Error(refusal);
   }
   return value;

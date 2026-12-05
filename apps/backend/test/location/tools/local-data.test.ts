@@ -7,7 +7,7 @@ import type {
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { describe, expect, test } from 'vitest';
 import { startLocalData } from '../../../src/location/tools/local-data.ts';
-import type { LocalData, LocalDataSetup } from '../../../src/types/location.ts';
+import type { LocalData, LocalDataSetup } from '../../../src/location/types/location.ts';
 import {
   FOLDER,
   failed,
@@ -153,6 +153,17 @@ describe('a choice', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
     not_writable: { code: 'not_writable', cause: 'EPERM' },
     not_checked: { code: 'not_checked', cause: 'EIO' },
   };
+  // How the journal names each problem above: its code, then its cause or its limit.
+  const PROBLEM_TEXTS: Record<FolderProblem['code'], string> = {
+    not_absolute: 'not_absolute',
+    bad_name: 'bad_name',
+    too_long: 'too_long: over 180 characters',
+    program_folder: 'program_folder',
+    service_folder: 'service_folder',
+    not_a_folder: 'not_a_folder',
+    not_writable: 'not_writable: EPERM',
+    not_checked: 'not_checked: EIO',
+  };
 
   test('an accepted folder is recorded before its database opens, by the folder the check gave', async () => {
     const fake = fakeSetup();
@@ -216,9 +227,10 @@ describe('a choice', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
     await settle();
     expect(data.location()).toEqual(failed('initdb ended with code 1'));
     expect(data.database()).toBeNull();
-    expect(fake.lines).toHaveLength(2);
-    expect(fake.lines[1]).toMatch(JOURNAL_LINE);
-    expect(fake.lines[1]).toContain(': initdb ended with code 1\n');
+    // The start's line, the choice's opening line, then the line of the failure.
+    expect(fake.lines).toHaveLength(3);
+    expect(fake.lines[2]).toMatch(JOURNAL_LINE);
+    expect(fake.lines[2]).toContain(': initdb ended with code 1\n');
   });
 
   test.each([
@@ -290,6 +302,49 @@ describe('a choice', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
     await settle();
     expect(data.location()).toEqual(failed('spawn EPERM'));
     await expectNoUnhandledRejection();
+  });
+
+  test.each(Object.values(PROBLEMS))(
+    'a refusal with $code is told in one journal line',
+    async (problem) => {
+      const fake = fakeSetup();
+      fake.checkDataFolder.mockResolvedValue({ ok: false, problem });
+      const data = await startLocalData(fake.setup);
+      const linesBefore = fake.lines.length;
+      await data.choose(TYPED);
+      const line = `backend: the chosen folder ${JSON.stringify(TYPED)} is refused: ${PROBLEM_TEXTS[problem.code]}\n`;
+      expect(fake.lines.slice(linesBefore)).toEqual([line]);
+    },
+  );
+
+  test('a folder text holding a newline is refused in one journal line', async () => {
+    const fake = fakeSetup();
+    fake.checkDataFolder.mockResolvedValue({ ok: false, problem: { code: 'bad_name' } });
+    const data = await startLocalData(fake.setup);
+    const linesBefore = fake.lines.length;
+    await data.choose(`${FOLDER}\nbackend: a line the journal must not get`);
+    const added = fake.lines.slice(linesBefore);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatch(JOURNAL_LINE);
+  });
+
+  test('a record that cannot be written is told in one journal line', async () => {
+    const fake = fakeSetup();
+    fake.recordChoice.mockRejectedValue(new Error('ENOSPC: no space left on device'));
+    const data = await startLocalData(fake.setup);
+    const linesBefore = fake.lines.length;
+    await data.choose(TYPED);
+    const line = `backend: the choice of ${JSON.stringify(TYPED)} is not recorded: ENOSPC: no space left on device\n`;
+    expect(fake.lines.slice(linesBefore)).toEqual([line]);
+  });
+
+  test('a choice taken is told in one journal line, by the folder the check gave', async () => {
+    const fake = fakeSetup();
+    const data = await startLocalData(fake.setup);
+    const linesBefore = fake.lines.length;
+    await data.choose(TYPED);
+    await settle();
+    expect(fake.lines.slice(linesBefore)).toEqual([`backend: opening the database in ${FOLDER}\n`]);
   });
 
   test('a verdict changed while the record is written is not read again', async () => {

@@ -10,7 +10,7 @@ import {
   RECORD_LIMIT_MS,
   startLocalData,
 } from '../../../src/location/tools/local-data.ts';
-import type { LocalData } from '../../../src/types/location.ts';
+import type { ChooseOutcome, LocalData } from '../../../src/location/types/location.ts';
 import {
   FOLDER,
   failed,
@@ -20,6 +20,7 @@ import {
   NAMED,
   NOT_ASKED,
   needed,
+  OTHER_FOLDER,
   REACHING_TEST_TIMEOUT_MS,
   reached,
   settle,
@@ -31,6 +32,9 @@ import {
 // holder's call into a fake and promise reactions run: no real clock, file or process.
 
 const LATE_ERROR = 'EIO: an answer after the limit';
+const ACCEPTED: FolderVerdict = { ok: true, folder: FOLDER };
+const CHECK_CALL = `the check of ${JSON.stringify(TYPED)}`;
+const WRITE_CALL = `the write of the record for ${JSON.stringify(TYPED)}`;
 
 type FakeSetup = ReturnType<typeof fakeSetup>;
 
@@ -45,6 +49,20 @@ interface Silence {
 interface LimitCase {
   what: string;
   result: unknown;
+  /** The journal lines the call's late end writes: a call a choice gave up on tells its end. */
+  endLines: number;
+  reach(fake: FakeSetup): Promise<Silence>;
+}
+
+/** A call a choice of TYPED gave up on, with the journal lines and the refusal it brings. */
+interface GivenUp {
+  what: string;
+  givenUpLine: string;
+  /** What a choice of OTHER_FOLDER gets while the call still runs, and its journal line. */
+  nextChoice: ChooseOutcome;
+  nextChoiceLine: string;
+  answeredLine: string;
+  rejectedLine: string;
   reach(fake: FakeSetup): Promise<Silence>;
 }
 
@@ -88,10 +106,44 @@ function silence<T>(
   };
 }
 
+// The calls every fake got, without the journal: a call given up on tells its end there.
+function calls(fake: FakeSetup): number[] {
+  return traces(fake).slice(0, -1);
+}
+
+function endLine(call: string, end: string): string {
+  return `backend: ${call} that was given up on has ended: ${end}\n`;
+}
+
+/** A choice of TYPED whose check answers only when the test says so, met at its limit. */
+async function giveUpCheck(fake: FakeSetup) {
+  const check = heldCall<FolderVerdict>();
+  fake.checkDataFolder.mockImplementationOnce(check.fake);
+  const data = await startLocalData(fake.setup);
+  const outcome = data.choose(TYPED);
+  await reached(check.called, 'the check of the folder');
+  return { data, check, outcome: await crossLimit(outcome, CHECK_LIMIT_MS) };
+}
+
+async function reachSilentCheck(fake: FakeSetup): Promise<Silence> {
+  const { data, check, outcome } = await giveUpCheck(fake);
+  return silence(data, outcome, check, ACCEPTED);
+}
+
+async function reachSilentWrite(fake: FakeSetup): Promise<Silence> {
+  const write = heldCall<void>();
+  fake.recordChoice.mockImplementationOnce(write.fake);
+  const data = await startLocalData(fake.setup);
+  const outcome = data.choose(TYPED);
+  await reached(write.called, "the record's write");
+  return silence(data, await crossLimit(outcome, RECORD_LIMIT_MS), write, undefined);
+}
+
 const LIMIT_CASES: LimitCase[] = [
   {
     what: "the record's read",
     result: needed({ problem: 'record_unreadable', reason: 'no answer within 5 s' }),
+    endLines: 0,
     async reach(fake) {
       const read = heldCall<RecordRead>();
       fake.readRecord.mockImplementation(read.fake);
@@ -104,6 +156,7 @@ const LIMIT_CASES: LimitCase[] = [
   {
     what: 'the look at the recorded folder',
     result: failed('the data folder gave no answer within 10 s'),
+    endLines: 0,
     async reach(fake) {
       fake.state.record = NAMED;
       const look = heldCall<FolderLook>();
@@ -117,27 +170,45 @@ const LIMIT_CASES: LimitCase[] = [
   {
     what: 'the check of the folder',
     result: { kind: 'refused', problem: { code: 'not_checked', cause: 'no answer within 20 s' } },
-    async reach(fake) {
-      const check = heldCall<FolderVerdict>();
-      fake.checkDataFolder.mockImplementation(check.fake);
-      const data = await startLocalData(fake.setup);
-      const outcome = data.choose(TYPED);
-      await reached(check.called, 'the check of the folder');
-      const late = { ok: true, folder: FOLDER } as const;
-      return silence(data, await crossLimit(outcome, CHECK_LIMIT_MS), check, late);
-    },
+    endLines: 1,
+    reach: reachSilentCheck,
   },
   {
     what: "the record's write",
     result: { kind: 'not_recorded', cause: 'no answer within 5 s' },
-    async reach(fake) {
-      const write = heldCall<void>();
-      fake.recordChoice.mockImplementation(write.fake);
-      const data = await startLocalData(fake.setup);
-      const outcome = data.choose(TYPED);
-      await reached(write.called, "the record's write");
-      return silence(data, await crossLimit(outcome, RECORD_LIMIT_MS), write, undefined);
+    endLines: 1,
+    reach: reachSilentWrite,
+  },
+];
+
+const GIVEN_UP: GivenUp[] = [
+  {
+    what: 'a check',
+    givenUpLine: `backend: ${CHECK_CALL} gave no answer within 20 s and is no longer waited for\n`,
+    nextChoice: {
+      kind: 'refused',
+      problem: {
+        code: 'not_checked',
+        cause: `an earlier check of ${JSON.stringify(TYPED)} has not ended`,
+      },
     },
+    nextChoiceLine:
+      `backend: the chosen folder ${JSON.stringify(OTHER_FOLDER)} is refused: not_checked: ` +
+      `an earlier check of ${JSON.stringify(TYPED)} has not ended\n`,
+    answeredLine: endLine(CHECK_CALL, 'it accepted the folder'),
+    rejectedLine: endLine(CHECK_CALL, `it failed: ${LATE_ERROR}`),
+    reach: reachSilentCheck,
+  },
+  {
+    what: 'a write of the record',
+    givenUpLine: `backend: ${WRITE_CALL} gave no answer within 5 s and is no longer waited for\n`,
+    nextChoice: { kind: 'not_recorded', cause: 'an earlier write of the record has not ended' },
+    nextChoiceLine:
+      `backend: the choice of ${JSON.stringify(OTHER_FOLDER)} is not recorded: ` +
+      'an earlier write of the record has not ended\n',
+    answeredLine: endLine(WRITE_CALL, 'the record now names that folder'),
+    rejectedLine: endLine(WRITE_CALL, `it failed: ${LATE_ERROR}`),
+    reach: reachSilentWrite,
   },
 ];
 
@@ -155,11 +226,13 @@ describe('the limits of the calls into the file system', {
     const fake = fakeSetup();
     const silent = await row.reach(fake);
     const answer = silent.data.location();
-    const before = traces(fake);
+    const before = calls(fake);
+    const linesBefore = fake.lines.length;
     silent.answerLate();
     await settle();
     expect(silent.data.location()).toEqual(answer);
-    expect(traces(fake)).toEqual(before);
+    expect(calls(fake)).toEqual(before);
+    expect(fake.lines).toHaveLength(linesBefore + row.endLines);
   });
 
   test.each(LIMIT_CASES)(
@@ -171,22 +244,6 @@ describe('the limits of the calls into the file system', {
       await expectNoUnhandledRejection();
     },
   );
-
-  test('after a check given up on, a choice is not asked until that check ends', async () => {
-    const fake = fakeSetup();
-    const check = heldCall<FolderVerdict>();
-    fake.checkDataFolder.mockImplementationOnce(check.fake);
-    const data = await startLocalData(fake.setup);
-    const first = data.choose(TYPED);
-    await reached(check.called, 'the check of the folder');
-    await vi.advanceTimersByTimeAsync(CHECK_LIMIT_MS);
-    expect((await first).kind).toBe('refused');
-    expect(await data.choose(TYPED)).toEqual(NOT_ASKED);
-    check.answer.resolve({ ok: true, folder: FOLDER });
-    await settle();
-    expect(await data.choose(TYPED)).toEqual({ kind: 'opening', folder: FOLDER });
-    expect(fake.checkDataFolder).toHaveBeenCalledTimes(2);
-  });
 
   test('a start whose calls answer before their limits leaves no timer', async () => {
     const fake = fakeSetup();
@@ -209,4 +266,91 @@ describe('the limits of the calls into the file system', {
     expect((await data.choose(TYPED)).kind).toBe('opening');
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+describe('a call a choice gave up on', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
+  test.each(GIVEN_UP)(
+    '$what given up on is told in the journal once, at its limit',
+    async (row) => {
+      const fake = fakeSetup();
+      await row.reach(fake);
+      expect(fake.lines.filter((line) => line === row.givenUpLine)).toHaveLength(1);
+    },
+  );
+
+  test.each(GIVEN_UP)(
+    'while $what given up on runs, a new choice is refused with that reason and calls nothing',
+    async (row) => {
+      const fake = fakeSetup();
+      const silent = await row.reach(fake);
+      const answer = silent.data.location();
+      const before = calls(fake);
+      expect(await silent.data.choose(OTHER_FOLDER)).toEqual(row.nextChoice);
+      expect(calls(fake)).toEqual(before);
+      expect(silent.data.location()).toEqual(answer);
+      expect(fake.lines.at(-1)).toBe(row.nextChoiceLine);
+    },
+  );
+
+  test.each(GIVEN_UP)(
+    '$what given up on that then answers: its end is told, and a choice is taken again',
+    async (row) => {
+      const fake = fakeSetup();
+      const silent = await row.reach(fake);
+      const answer = silent.data.location();
+      silent.answerLate();
+      await settle();
+      expect(fake.lines.at(-1)).toBe(row.answeredLine);
+      expect(silent.data.location()).toEqual(answer);
+      expect(fake.open).not.toHaveBeenCalled();
+      expect(await silent.data.choose(TYPED)).toEqual({ kind: 'opening', folder: FOLDER });
+    },
+  );
+
+  test.each(GIVEN_UP)(
+    '$what given up on that then rejects: its reason is told, and a choice is taken again',
+    async (row) => {
+      const fake = fakeSetup();
+      const silent = await row.reach(fake);
+      silent.rejectLate();
+      await settle();
+      expect(fake.lines.at(-1)).toBe(row.rejectedLine);
+      await expectNoUnhandledRejection();
+      expect(await silent.data.choose(TYPED)).toEqual({ kind: 'opening', folder: FOLDER });
+    },
+  );
+
+  test('a check given up on that then refuses the folder: its end names the code', async () => {
+    const fake = fakeSetup();
+    const { data, check } = await giveUpCheck(fake);
+    check.answer.resolve({ ok: false, problem: { code: 'not_writable', cause: 'EPERM' } });
+    await settle();
+    expect(fake.lines.at(-1)).toBe(
+      endLine(CHECK_CALL, 'it refused the folder: not_writable: EPERM'),
+    );
+    expect(data.location()).toEqual(needed(null));
+    expect(fake.open).not.toHaveBeenCalled();
+  });
+
+  test.each(GIVEN_UP)(
+    'close() while $what given up on runs does not wait; its late end only writes its line',
+    async (row) => {
+      const fake = fakeSetup();
+      const silent = await row.reach(fake);
+      let isClosed = false;
+      void silent.data.close().then(() => {
+        isClosed = true;
+      });
+      await settle();
+      expect(isClosed).toBe(true);
+      const answer = silent.data.location();
+      const before = calls(fake);
+      silent.answerLate();
+      await settle();
+      expect(fake.lines.at(-1)).toBe(row.answeredLine);
+      expect(silent.data.location()).toEqual(answer);
+      expect(calls(fake)).toEqual(before);
+      expect(await silent.data.choose(TYPED)).toEqual(NOT_ASKED);
+    },
+  );
 });

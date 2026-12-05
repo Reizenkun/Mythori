@@ -25,8 +25,8 @@ const LAUNCH = {
 };
 const LINE = JSON.stringify(LAUNCH);
 const NO_MASTER_KEY = 'the launch line holds no master key of 64 hexadecimal characters';
-const NO_SERVICE_FOLDER = 'the launch line holds no service folder as a full path';
-const NO_PROGRAM_FOLDER = 'the launch line holds no program folder as a full path';
+const NO_SERVICE_FOLDER = 'the launch line holds no service folder';
+const NO_PROGRAM_FOLDER = 'the launch line holds no program folder';
 
 // A folder that is not given is left out of the line: JSON.stringify drops a field of undefined.
 const BAD_FOLDERS: ReadonlyArray<[string, unknown]> = [
@@ -35,7 +35,6 @@ const BAD_FOLDERS: ReadonlyArray<[string, unknown]> = [
   ['is a number', 42],
   ['is an object', { path: resolve('folder') }],
   ['is an empty string', ''],
-  ['is a relative path', 'folder'],
   ['holds a null character', resolve('fol\0der')],
 ];
 

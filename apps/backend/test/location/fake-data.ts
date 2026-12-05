@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
-import type { AppBacking, ChooseOutcome, LocalData } from '../../src/types/location.ts';
+import type { AppBacking, ChooseOutcome, LocalData } from '../../src/location/types/location.ts';
 
 const MASTER_KEY = 'a'.repeat(64);
 

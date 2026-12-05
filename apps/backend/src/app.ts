@@ -14,10 +14,10 @@ import {
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
 import { locationGate, locationRoutes } from './location/routes.ts';
+import type { AppBacking } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
 import { judgeRequest } from './tools/local-guard.ts';
 import type { EscapedErrorAnswer, LocalAddress, RequestFacts } from './types/launch.ts';
-import type { AppBacking } from './types/location.ts';
 
 // How long the window may reuse a preflight's answer; 7200 is the most Chromium keeps.
 const PREFLIGHT_MAX_AGE_SECONDS = 7200;

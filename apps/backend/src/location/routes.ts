@@ -11,7 +11,7 @@ import {
 } from '@mythori/shared/contract/location.ts';
 import { MACHINE_EVENTS_PATH, MACHINE_HELLO_PATH } from '@mythori/shared/contract/machine-link.ts';
 import { Elysia, status } from 'elysia';
-import type { ChooseOutcome, LocalData } from '../types/location.ts';
+import type { ChooseOutcome, LocalData } from './types/location.ts';
 
 // The paths that answer before the database is ready: the app's health, the choice of the data
 // folder and the machine's link, which needs no database. Compared as written, so that no other
