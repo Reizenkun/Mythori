@@ -24,6 +24,9 @@ export const ABORT_LIMIT_MS = 10_000;
  */
 export const EVENT_WAIT_MS = 15_000;
 
+/** What a fault says of a beat that has not answered when the next is due. */
+export const HEARTBEAT_SILENT = 'its heartbeat has not answered';
+
 // The class of a failure the work did not name: it threw, or its end could not be recorded.
 const INTERNAL = 'internal';
 
@@ -202,7 +205,7 @@ function beatWhileWorking(attempt: Attempt): () => void {
       isSilenceTold = true;
       attempt.onFault({
         where: 'job',
-        message: `${named(attempt)}: its heartbeat has not answered for ${beatMs} ms`,
+        message: `${named(attempt)}: ${HEARTBEAT_SILENT} for ${Math.round(beatMs)} ms`,
         jobId: attempt.identity.id,
       });
     }

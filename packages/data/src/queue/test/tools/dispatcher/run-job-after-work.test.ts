@@ -264,3 +264,56 @@ test('an event stored in time ends the run with no fault and no timer left', asy
   expect(faults).toEqual([]);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test.each<{ case: string; isStopped: boolean; work: JobKind['work'] }>([
+  { case: 'a work heard to its end', isStopped: false, work: async () => ({ kind: 'handBack' }) },
+  { case: 'a job not begun', isStopped: true, work: endless },
+])('$case leaves nothing unheard', async ({ isStopped, work }) => {
+  const { queue } = standInQueue();
+  const stop = new AbortController();
+  if (isStopped) {
+    stop.abort(new Error('the run was stopped'));
+  }
+  const run = started(
+    runner(queue, hub, onFault),
+    runOf(standInClaimed(), kindOf('stand-in', work), { signal: stop.signal }),
+  );
+
+  await advance(0);
+  expect(run.isSettled()).toBe(true);
+  expect(run.ended()).toEqual({ unheard: null });
+});
+
+test.each<{ case: string; late: (end: PromiseWithResolvers<JobOutcome>) => void }>([
+  { case: 'resolves', late: (end) => end.resolve({ kind: 'handBack' }) },
+  { case: 'rejects', late: (end) => end.reject(new Error('the late work broke')) },
+])('a work given up that later $case is unheard until it ends', async ({ late }) => {
+  const { queue } = standInQueue();
+  const stop = new AbortController();
+  const end = Promise.withResolvers<JobOutcome>();
+  const kind = kindOf('stand-in', () => end.promise);
+  let isEnded = false;
+
+  const rejections = await unhandledDuring(async () => {
+    const run = started(
+      runner(queue, hub, onFault),
+      runOf(standInClaimed(), kind, { signal: stop.signal }),
+    );
+    stop.abort(new Error('the run was stopped'));
+    await advance(LIMIT_MS);
+    expect(run.isSettled()).toBe(true);
+    const unheard = run.ended()?.unheard;
+    expect(unheard).toBeInstanceOf(Promise);
+    void unheard?.then(() => {
+      isEnded = true;
+    });
+    await advance(0);
+    expect(isEnded).toBe(false);
+
+    late(end);
+    await advance(0);
+  });
+
+  expect(isEnded).toBe(true);
+  expect(rejections).toEqual([]);
+});

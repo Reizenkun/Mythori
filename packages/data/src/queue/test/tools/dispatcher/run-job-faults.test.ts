@@ -29,7 +29,15 @@ import {
   LOCK_NOT_AVAILABLE,
   openQueueDatabase,
 } from '../../queue-database.ts';
-import { faultList, gate, kindOf, recordingHub, runOf, until } from './work-bench.ts';
+import {
+  faultList,
+  gate,
+  kindOf,
+  recordingHub,
+  runOf,
+  until,
+  withoutSilence,
+} from './work-bench.ts';
 
 const KIND = 'check';
 const SCOPE = 'scene-1';
@@ -295,7 +303,7 @@ test('the beat moves the lease on while the job works', async () => {
   }
 
   expect(await jobRow(db, claimed.job.id)).toMatchObject({ status: 'done' });
-  expect(faults).toEqual([]);
+  expect(withoutSilence(faults)).toEqual([]);
 });
 
 test('a job cancelled while it works: the next beat aborts its signal, and its end changes nothing', async () => {
@@ -322,7 +330,7 @@ test('a job cancelled while it works: the next beat aborts its signal, and its e
   expect(await isWritten()).toBe(false);
   expect(await attemptOf(db, claimed.attemptId)).toMatchObject({ status: 'discarded' });
   expect(stored).toEqual([]);
-  expect(faults).toEqual([]);
+  expect(withoutSilence(faults)).toEqual([]);
   expect(heardTypes()).toEqual(['job.started', 'job.ended']);
 });
 

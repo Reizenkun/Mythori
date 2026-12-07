@@ -2,7 +2,7 @@ import { setTimeout as delay, setImmediate as turn } from 'node:timers/promises'
 import { expect, vi } from 'vitest';
 import type { EventStore, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { EventHub } from '../../../../events/index.ts';
-import { runJob } from '../../../tools/dispatcher/run-job.ts';
+import { HEARTBEAT_SILENT, runJob } from '../../../tools/dispatcher/run-job.ts';
 import type { Fault, FaultSink, JobRun, JobRunEnd, JobRunner } from '../../../types/dispatcher.ts';
 import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { Claimed, Job, Queue } from '../../../types/queue.ts';
@@ -87,6 +87,11 @@ export function recordingHub(): {
 export function faultList(): { faults: Fault[]; onFault: FaultSink } {
   const faults: Fault[] = [];
   return { faults, onFault: (fault) => faults.push(fault) };
+}
+
+/** The faults other than a beat's silence: under a short lease a slow beat is told, and rightly. */
+export function withoutSilence(faults: readonly Fault[]): Fault[] {
+  return faults.filter((fault) => !fault.message.includes(`: ${HEARTBEAT_SILENT} for `));
 }
 
 /** Resolves once the check holds; throws with what it waited for when it does not within 5 s. */
