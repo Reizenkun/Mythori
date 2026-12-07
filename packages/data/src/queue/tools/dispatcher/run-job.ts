@@ -84,7 +84,7 @@ export function unthrowing(sink: FaultSink): FaultSink {
 }
 
 function attemptOf(runner: JobRunner, run: JobRun): Attempt {
-  const job = { ...run.claimed.job };
+  const job = structuredClone(run.claimed.job);
   const lost = new AbortController();
   return {
     queue: runner.queue,
@@ -225,7 +225,7 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
   }
   const { queue, claimed } = attempt;
   const context: JobContext = {
-    claimed: { job: { ...claimed.job }, attemptId: claimed.attemptId },
+    claimed: { job: structuredClone(claimed.job), attemptId: claimed.attemptId },
     signal: attempt.signal,
     shouldHandBack,
     // The place is copied before the queue waits for the row: the kind may change it meanwhile.
@@ -295,7 +295,7 @@ async function guarded(
 async function divided(attempt: Attempt, usage: AttemptUsage | undefined): Promise<void> {
   let scopes: HalfScopes | null;
   try {
-    scopes = attempt.kind.split?.({ ...attempt.claimed.job }) ?? null;
+    scopes = attempt.kind.split?.(structuredClone(attempt.claimed.job)) ?? null;
   } catch (error) {
     await fallBack(attempt, error, SPLIT_FALLBACK, usage);
     return;

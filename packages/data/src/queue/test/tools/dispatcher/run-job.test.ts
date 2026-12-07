@@ -17,7 +17,14 @@ import { SPLIT_REASON } from '../../../tools/split-reason.ts';
 import { StaleBasisError } from '../../../tools/stale-basis.ts';
 import type { Fault, JobRunner } from '../../../types/dispatcher.ts';
 import type { JobContext, JobKind, JobOutcome } from '../../../types/kinds.ts';
-import type { AttemptUsage, Claimed, JobWrite, Queue } from '../../../types/queue.ts';
+import type {
+  AttemptUsage,
+  Claimed,
+  JobBasis,
+  JobCheckpoint,
+  JobWrite,
+  Queue,
+} from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
 import {
   attemptOf,
@@ -466,6 +473,47 @@ describe('what the run takes from others is kept as it was given', () => {
     const failed = { ...identity, code: 'model_error', isFinal: false };
     expect(stored).toEqual([storedEvent('job.failed', failed)]);
     expect(heard.at(-1)?.payload).toEqual(identity);
+  });
+
+  test('a basis and a checkpoint changed by the caller and by the work reach the split as claimed', async () => {
+    const basis: JobBasis = { card: '1', term: '1' };
+    const checkpoint: JobCheckpoint = { line: 40, part: 1 };
+    await queue.enqueue(database.job(KIND, SCOPE, { basis }));
+    const first = await claimOne(queue);
+    expect(await queue.checkpoint(first, checkpoint, noWrite)).toBe(true);
+    expect(await queue.handBack(first)).toBe(true);
+    const claimed = await claimOne(queue);
+    expect(claimed.job).toMatchObject({ basis, checkpoint });
+    const held = gate();
+    let given: unknown;
+    const kind = kindOf(
+      KIND,
+      async (context) => {
+        (context.claimed.job.basis as JobBasis).term = 'changed by the work';
+        (context.claimed.job.checkpoint as JobCheckpoint).part = 2;
+        await held.pass();
+        return { kind: 'failed', errorClass: 'truncated' };
+      },
+      {
+        split: (job) => {
+          given = structuredClone({ basis: job.basis, checkpoint: job.checkpoint });
+          return [`${job.scope}/1`, `${job.scope}/2`];
+        },
+      },
+    );
+
+    const running = runJob(runner(), runOf(claimed, kind));
+    try {
+      await until(held.isEntered, 'the work to start');
+      (claimed.job.basis as JobBasis).card = 'changed by the caller';
+      (claimed.job.checkpoint as JobCheckpoint).line = 80;
+    } finally {
+      held.open();
+      await running;
+    }
+
+    expect(given).toEqual({ basis, checkpoint });
+    expect(faults).toEqual([]);
   });
 
   test('what the work spent is recorded as it returned it, though the kind changes it after', async () => {
