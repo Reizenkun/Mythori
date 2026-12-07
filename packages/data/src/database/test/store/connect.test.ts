@@ -1,4 +1,4 @@
-import { type AddressInfo, createConnection, createServer, type Socket } from 'node:net';
+import { type AddressInfo, createServer, type Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import { sql } from 'drizzle-orm';
@@ -8,6 +8,7 @@ import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { CONNECTION_WAIT_MS, connect, endPool, localPoolConfig } from '../../store/connect.ts';
 import type { TestServer } from '../../types/test-server.ts';
+import { openGate } from '../gate.ts';
 import { shortenWait } from '../pool-wait.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
@@ -31,22 +32,6 @@ const POOL_POLL_MS = 10;
 const CUT_LEAVES_MS = 5_000;
 /** A limit of a pool's end that no test reaches; no other timer of the file is this long. */
 const UNREACHED_END_MS = 61_000;
-
-/**
- * A gate before the file's server. While open it passes each connection both ways to the server;
- * once silenced it keeps every new connection and never answers it.
- */
-interface Gate {
-  port: number;
-  /** Every connection accepted from now on is kept and never answered. */
-  silence(): void;
-  /** Destroys both ends of every connection already passing through. */
-  cut(): void;
-  /** Every connection already passing stays open and carries nothing more, in either direction. */
-  stall(): void;
-  /** Destroys every connection and closes the gate. */
-  close(): Promise<void>;
-}
 
 let testServer: TestServer;
 const pools: Pool[] = [];
@@ -94,56 +79,6 @@ async function limitedPool(max: number, port?: number): Promise<Pool> {
   const pool = await connectLimited(max, port);
   pools.push(pool);
   return pool;
-}
-
-async function openGate(): Promise<Gate> {
-  const sockets: Socket[] = [];
-  const passing: Socket[] = [];
-  let isSilent = false;
-  const keep = (socket: Socket): Socket => {
-    // A cut or a close reaches the other end as a reset.
-    socket.on('error', () => {});
-    sockets.push(socket);
-    return socket;
-  };
-  const server = createServer((socket) => {
-    keep(socket);
-    if (isSilent) {
-      return;
-    }
-    const upstream = keep(createConnection(testServer.server.port, '127.0.0.1'));
-    socket.pipe(upstream);
-    upstream.pipe(socket);
-    passing.push(socket, upstream);
-  });
-  await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  return {
-    port: (server.address() as AddressInfo).port,
-    silence: () => {
-      isSilent = true;
-    },
-    cut: () => {
-      for (const socket of passing) {
-        socket.destroy();
-      }
-    },
-    stall: () => {
-      for (const socket of passing) {
-        socket.unpipe();
-        socket.pause();
-      }
-    },
-    close: async () => {
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error === undefined ? resolve() : reject(error)));
-      });
-    },
-  };
 }
 
 /** Waits until the pool holds no connection, and fails the test past its own deadline. */
@@ -402,7 +337,7 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
   });
 
   test('that ran out in an outage counts the connections being opened, not taken', async () => {
-    const gate = await openGate();
+    const gate = await openGate(testServer.server.port);
     try {
       const pool = await limitedPool(2, gate.port);
       gate.silence();
@@ -423,7 +358,7 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
   });
 
   test('that ran out tells a connection being opened from one taken', async () => {
-    const gate = await openGate();
+    const gate = await openGate(testServer.server.port);
     const held: PoolClient[] = [];
     try {
       const pool = await limitedPool(2, gate.port);
@@ -553,7 +488,7 @@ describe('endPool', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   });
 
   test('counts a connection still being opened behind a silent gate', async () => {
-    const gate = await openGate();
+    const gate = await openGate(testServer.server.port);
     let refusedAtClose: Promise<void> | undefined;
     try {
       const pool = await connectLimited(2, gate.port);
@@ -571,7 +506,7 @@ describe('endPool', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   });
 
   test('says when a connection given back is still being closed', async () => {
-    const gate = await openGate();
+    const gate = await openGate(testServer.server.port);
     try {
       const pool = await connectLimited(2, gate.port);
       const taken = await pool.connect();
