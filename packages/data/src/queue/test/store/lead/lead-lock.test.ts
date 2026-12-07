@@ -23,7 +23,8 @@ const SESSION_POLL_MS = 5;
 // connection ends with the close's own reason after its limit, and one that does not wait is done
 // in seconds.
 const CLOSE_LIMIT_MS = 30_000;
-// A database of the test's own is opened, closed, and closed again when the first close hung.
+// A database of the test's own is opened and closed once: the finally awaits the close the test
+// started, or starts it when the test did not get there.
 const CLOSE_TEST_TIMEOUT_MS = 2 * TEST_DATABASE_TIMEOUT_MS + CLOSE_LIMIT_MS;
 /** What PostgreSQL says to a session that pg_terminate_backend ends. */
 const SERVER_ENDED = 'terminating connection due to administrator command';
