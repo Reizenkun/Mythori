@@ -1,23 +1,27 @@
 import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
-import { MAX_ATTEMPTS, runJob } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault, JobRun, JobRunner } from '../../../types/dispatcher.ts';
+import { MAX_ATTEMPTS } from '../../../tools/dispatcher/run-job.ts';
+import type { Fault } from '../../../types/dispatcher.ts';
 import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
-import type { AttemptUsage, Queue } from '../../../types/queue.ts';
+import type { AttemptUsage } from '../../../types/queue.ts';
 import {
+  advance,
+  callsOf,
+  endless,
   faultList,
+  givenUpFault,
   kindOf,
+  LEASE_MS,
+  LIMIT_MS,
   recordingHub,
+  runner,
   runOf,
   standInClaimed,
   standInQueue,
+  started,
 } from './work-bench.ts';
 
-// A lease whose beats, a third of it apart, come every 100 ms of fake time.
-const LEASE_MS = 300;
-// How long a work may go on after its abort, in fake time.
-const LIMIT_MS = 1000;
 const USAGE: AttemptUsage = { modelId: 'model-a', outputTokens: 450, costUsd: 0.125 };
 
 let hub: EventHub;
@@ -36,50 +40,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function runner(queue: Queue): JobRunner {
-  return { queue, hub, leaseMs: LEASE_MS, abortLimitMs: LIMIT_MS, onFault };
-}
-
-/** Starts the run; isSettled tells whether runJob has resolved. */
-function started(jobRunner: JobRunner, run: JobRun): { isSettled: () => boolean } {
-  let isSettled = false;
-  void runJob(jobRunner, run).then(() => {
-    isSettled = true;
-  });
-  return { isSettled: () => isSettled };
-}
-
-/** Moves fake time on, then lets every step that waits for no timer be taken. */
-async function advance(ms: number): Promise<void> {
-  await vi.advanceTimersByTimeAsync(ms);
-  // The queue's answers and the run's steps after them wait for no timer: one turn takes them all.
-  await turn();
-}
-
-// The calls the stand-in queue kept.
-type QueueCalls = ReturnType<typeof standInQueue>['calls'];
-
-function callsOf(calls: QueueCalls, operation: keyof Queue): QueueCalls {
-  return calls.filter((call) => call.operation === operation);
-}
-
 function heardTypes(): string[] {
   return heard.map((event) => event.type);
-}
-
-/** A work that never ends: it does not hear its signal. */
-function endless(): Promise<JobOutcome> {
-  return new Promise<JobOutcome>(() => {});
-}
-
-/** The fault of a job given up: the limit and what is dropped, and who aborted it as its cause. */
-function givenUpFault(jobId: number, cause: unknown): Fault {
-  const message = expect.stringContaining(
-    `its work did not end within ${LIMIT_MS} ms of its abort; ` +
-      "the job is to be handed back if it is still this attempt's, " +
-      'and what its work answers or spends later is dropped',
-  );
-  return { where: 'job', message, cause, jobId };
 }
 
 /** Every rejection nobody handled while the test's function ran, heard after two turns. */
@@ -106,7 +68,7 @@ test('a work that ignores its stop is given up after the limit, and its beats st
   const stop = new AbortController();
   const stopReason = new Error('the run was stopped');
   const run = started(
-    runner(queue),
+    runner(queue, hub, onFault),
     runOf(claimed, kindOf('stand-in', endless), { signal: stop.signal }),
   );
 
@@ -134,7 +96,7 @@ test('a limit the caller changes after the call does not move the give-up', asyn
   const { queue, calls } = standInQueue();
   const claimed = standInClaimed();
   const stop = new AbortController();
-  const jobRunner = runner(queue);
+  const jobRunner = runner(queue, hub, onFault);
   const run = started(
     jobRunner,
     runOf(claimed, kindOf('stand-in', endless), { signal: stop.signal }),
@@ -157,7 +119,7 @@ test('a work that aborts in its first step is given up at the limit from its abo
     vi.advanceTimersByTime(600);
     return endless();
   });
-  const run = started(runner(queue), runOf(claimed, kind, { signal: stop.signal }));
+  const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
 
   await advance(LIMIT_MS - 600 - 1);
   expect(run.isSettled()).toBe(false);
@@ -175,7 +137,7 @@ test('a work that ends within the limit after its abort is handed back with what
   const stop = new AbortController();
   const end = Promise.withResolvers<JobOutcome>();
   const run = started(
-    runner(queue),
+    runner(queue, hub, onFault),
     runOf(
       claimed,
       kindOf('stand-in', () => end.promise),
@@ -206,7 +168,7 @@ test('a work whose signal was aborted before it started is not called: the job i
     isCalled = true;
     return endless();
   });
-  const run = started(runner(queue), runOf(claimed, kind, { signal: stop.signal }));
+  const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
 
   await advance(0);
   expect(run.isSettled()).toBe(true);
@@ -231,7 +193,7 @@ test.each<{ case: string; late: (end: PromiseWithResolvers<JobOutcome>) => void 
   const kind = kindOf('stand-in', () => end.promise);
 
   const rejections = await unhandledDuring(async () => {
-    const run = started(runner(queue), runOf(claimed, kind, { signal: stop.signal }));
+    const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
     stop.abort(new Error('the run was stopped'));
     await advance(LIMIT_MS);
     expect(run.isSettled()).toBe(true);
@@ -259,7 +221,7 @@ test('an attempt that lost its job, whose work goes on, is given up after the li
     signal = context.signal;
     return endless();
   });
-  const run = started(runner(queue), runOf(claimed, kind));
+  const run = started(runner(queue, hub, onFault), runOf(claimed, kind));
 
   await advance(LEASE_MS / 3);
   expect(signal?.aborted).toBe(true);
@@ -285,7 +247,7 @@ test('a stopped job that was taken from its attempt meanwhile, whose work goes o
   const stop = new AbortController();
   const stopReason = new Error('the run was stopped');
   const run = started(
-    runner(queue),
+    runner(queue, hub, onFault),
     runOf(claimed, kindOf('stand-in', endless), { signal: stop.signal }),
   );
 
@@ -335,7 +297,7 @@ test.each<{ case: string; work: (stop: AbortController) => JobKind['work'] }>([
     const claimed = standInClaimed(MAX_ATTEMPTS);
     const stop = new AbortController();
     const run = started(
-      runner(queue),
+      runner(queue, hub, onFault),
       runOf(claimed, kindOf('stand-in', work(stop)), { signal: stop.signal }),
     );
 

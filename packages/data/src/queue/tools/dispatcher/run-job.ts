@@ -181,27 +181,38 @@ function copied(outcome: JobOutcome): JobOutcome {
   return { ...outcome, usage };
 }
 
-/** What the work returned, copied, or what it threw: it never rejects. */
-async function workEnd(attempt: Attempt, context: JobContext): Promise<WorkEnd> {
+/**
+ * What the work returned, copied, or what it threw: it never rejects. onEnd is called as the end
+ * is taken, before any other step.
+ */
+async function workEnd(attempt: Attempt, context: JobContext, onEnd: () => void): Promise<WorkEnd> {
   try {
     const outcome = copied(await attempt.kind.work(context));
     return { outcome, isAborted: attempt.signal.aborted };
   } catch (error) {
     return { thrown: error, isAborted: attempt.signal.aborted };
+  } finally {
+    onEnd();
   }
 }
 
 /**
  * The limit on the work after its abort: a timer of the runner's limit starts when the job's
- * signal aborts, or at once when it already has. reached resolves when the timer runs out; disarm
- * removes the listener and clears the timer.
+ * signal aborts, or at once when it already has. When the timer runs out, onReached is called and
+ * reached resolves; disarm removes the listener and clears the timer.
  */
-function abortLimit(attempt: Attempt): { reached: Promise<WorkEnd>; disarm: () => void } {
+function abortLimit(
+  attempt: Attempt,
+  onReached: () => void,
+): { reached: Promise<WorkEnd>; disarm: () => void } {
   const { signal } = attempt;
   const reached = Promise.withResolvers<WorkEnd>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const arm = (): void => {
-    timer = setTimeout(() => reached.resolve({ isGivenUp: true }), attempt.abortLimitMs);
+    timer = setTimeout(() => {
+      onReached();
+      reached.resolve({ isGivenUp: true });
+    }, attempt.abortLimitMs);
   };
   if (signal.aborted) {
     arm();
@@ -224,20 +235,27 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
     return { isNotStarted: true };
   }
   const { queue, claimed } = attempt;
+  // The work's checkpoints reach the queue only while the run waits for it: from the moment its
+  // end is taken, or the limit's timer gives it up, each answers false without asking the queue.
+  let isWaiting = true;
+  const stopWaiting = (): void => {
+    isWaiting = false;
+  };
   const context: JobContext = {
     claimed: { job: structuredClone(claimed.job), attemptId: claimed.attemptId },
     signal: attempt.signal,
     shouldHandBack,
     // The place is copied before the queue waits for the row: the kind may change it meanwhile.
-    checkpoint: (where, write) => queue.checkpoint(claimed, { ...where }, write),
+    checkpoint: (where, write) =>
+      isWaiting ? queue.checkpoint(claimed, { ...where }, write) : Promise.resolve(false),
   };
   // Armed before the work is called: an abort in the work's first step starts the limit then.
   const stopBeating = beatWhileWorking(attempt);
-  const limit = abortLimit(attempt);
+  const limit = abortLimit(attempt, stopWaiting);
   try {
     // Whichever ends first decides. A work given up goes on unheard: its end never rejects, and
     // what it gives later is dropped.
-    return await Promise.race([workEnd(attempt, context), limit.reached]);
+    return await Promise.race([workEnd(attempt, context, stopWaiting), limit.reached]);
   } finally {
     // The timer is read here, after the wait: an abort during the wait may have started it.
     limit.disarm();

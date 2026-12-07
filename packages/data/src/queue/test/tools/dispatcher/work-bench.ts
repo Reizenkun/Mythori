@@ -1,8 +1,10 @@
-import { setTimeout as delay } from 'node:timers/promises';
+import { setTimeout as delay, setImmediate as turn } from 'node:timers/promises';
+import { expect, vi } from 'vitest';
 import type { EventStore, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { EventHub } from '../../../../events/index.ts';
-import type { Fault, FaultSink, JobRun } from '../../../types/dispatcher.ts';
-import type { JobKind } from '../../../types/kinds.ts';
+import { runJob } from '../../../tools/dispatcher/run-job.ts';
+import type { Fault, FaultSink, JobRun, JobRunner } from '../../../types/dispatcher.ts';
+import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { Claimed, Job, Queue } from '../../../types/queue.ts';
 
 // How often until looks, and how long it looks before it gives up.
@@ -187,4 +189,54 @@ export function runOf(claimed: Claimed, kind: JobKind, more: Partial<JobRun> = {
     shouldHandBack: () => false,
     ...more,
   };
+}
+
+/** The stand-in runner's lease: its beats, a third of it apart, come every 100 ms of fake time. */
+export const LEASE_MS = 300;
+
+/** How long a work of the stand-in runner may go on after its abort, in fake time. */
+export const LIMIT_MS = 1000;
+
+/** The stand-in runner: the queue, the hub and the sink given, with its lease and its limit. */
+export function runner(queue: Queue, hub: EventHub, onFault: FaultSink): JobRunner {
+  return { queue, hub, leaseMs: LEASE_MS, abortLimitMs: LIMIT_MS, onFault };
+}
+
+/** Starts the run; isSettled tells whether runJob has resolved. */
+export function started(jobRunner: JobRunner, run: JobRun): { isSettled: () => boolean } {
+  let isSettled = false;
+  void runJob(jobRunner, run).then(() => {
+    isSettled = true;
+  });
+  return { isSettled: () => isSettled };
+}
+
+/** Moves fake time on, then lets every step that waits for no timer be taken. */
+export async function advance(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  // The queue's answers and the run's steps after them wait for no timer: one turn takes them all.
+  await turn();
+}
+
+// The calls the stand-in queue kept.
+type QueueCalls = ReturnType<typeof standInQueue>['calls'];
+
+/** The calls of the operation the stand-in queue kept, in order. */
+export function callsOf(calls: QueueCalls, operation: keyof Queue): QueueCalls {
+  return calls.filter((call) => call.operation === operation);
+}
+
+/** A work that never ends: it does not hear its signal. */
+export function endless(): Promise<JobOutcome> {
+  return new Promise<JobOutcome>(() => {});
+}
+
+/** The fault of a job given up: the limit and what is dropped, and who aborted it as its cause. */
+export function givenUpFault(jobId: number, cause: unknown): Fault {
+  const message = expect.stringContaining(
+    `its work did not end within ${LIMIT_MS} ms of its abort; ` +
+      "the job is to be handed back if it is still this attempt's, " +
+      'and what its work answers or spends later is dropped',
+  );
+  return { where: 'job', message, cause, jobId };
 }
