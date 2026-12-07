@@ -147,6 +147,28 @@ test('a limit the caller changes after the call does not move the give-up', asyn
   expect(callsOf(calls, 'handBack')).toHaveLength(1);
 });
 
+test('a work that aborts in its first step is given up at the limit from its abort, not from its return', async () => {
+  const { queue, calls } = standInQueue();
+  const claimed = standInClaimed();
+  const stop = new AbortController();
+  const stopReason = new Error('the run was stopped');
+  const kind = kindOf('stand-in', () => {
+    stop.abort(stopReason);
+    vi.advanceTimersByTime(600);
+    return endless();
+  });
+  const run = started(runner(queue), runOf(claimed, kind, { signal: stop.signal }));
+
+  await advance(LIMIT_MS - 600 - 1);
+  expect(run.isSettled()).toBe(false);
+  await advance(1);
+  expect(run.isSettled()).toBe(true);
+
+  expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
+  expect(faults).toEqual([givenUpFault(claimed.job.id, stopReason)]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 test('a work that ends within the limit after its abort is handed back with what it spent', async () => {
   const { queue, calls } = standInQueue();
   const claimed = standInClaimed();

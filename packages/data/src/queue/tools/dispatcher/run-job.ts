@@ -231,13 +231,13 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
     // The place is copied before the queue waits for the row: the kind may change it meanwhile.
     checkpoint: (where, write) => queue.checkpoint(claimed, { ...where }, write),
   };
+  // Armed before the work is called: an abort in the work's first step starts the limit then.
   const stopBeating = beatWhileWorking(attempt);
-  const working = workEnd(attempt, context);
   const limit = abortLimit(attempt);
   try {
     // Whichever ends first decides. A work given up goes on unheard: its end never rejects, and
     // what it gives later is dropped.
-    return await Promise.race([working, limit.reached]);
+    return await Promise.race([workEnd(attempt, context), limit.reached]);
   } finally {
     // The timer is read here, after the wait: an abort during the wait may have started it.
     limit.disarm();
