@@ -13,7 +13,10 @@ export interface JobContext {
   signal: AbortSignal;
   /** True once the run is paused or stopping: a long job stops between two calls and hands itself back. */
   shouldHandBack(): boolean;
-  /** queue.checkpoint for this attempt: false when it no longer owns the job. */
+  /**
+   * queue.checkpoint for this attempt: false when the attempt no longer owns the job, and once the
+   * work has ended or was given up.
+   */
   checkpoint(where: JobCheckpoint, write: JobWrite): Promise<boolean>;
 }
 
