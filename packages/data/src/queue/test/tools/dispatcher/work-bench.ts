@@ -1,9 +1,27 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { eq, sql } from 'drizzle-orm';
+import type { Database } from '../../../../database/index.ts';
+import { jobs, runs, workspaces } from '../../../../database/index.ts';
 import type { EventStore, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { EventHub } from '../../../../events/index.ts';
-import type { Fault, FaultSink, JobRun } from '../../../types/dispatcher.ts';
+import type { Run } from '../../../../runs/index.ts';
+import { createRunControl } from '../../../../runs/index.ts';
+import { createQueue } from '../../../store/queue.ts';
+import { newTerm, pass } from '../../../tools/dispatcher/pass/pass.ts';
+import { unthrowing } from '../../../tools/dispatcher/run-job.ts';
+import { DEFAULT_TIMING } from '../../../tools/dispatcher/timing.ts';
+import { createRegistry } from '../../../tools/registry.ts';
+import type {
+  DispatcherTiming,
+  Fault,
+  FaultSink,
+  JobRun,
+  PassSetup,
+} from '../../../types/dispatcher.ts';
 import type { JobKind } from '../../../types/kinds.ts';
 import type { Claimed, Job, Queue } from '../../../types/queue.ts';
+import type { QueueDatabase } from '../../../types/queue-database.ts';
+import { LEASE_MS } from '../../queue-database.ts';
 
 // How often until looks, and how long it looks before it gives up.
 const UNTIL_POLL_MS = 5;
@@ -73,12 +91,19 @@ export function faultList(): { faults: Fault[]; onFault: FaultSink } {
   return { faults, onFault: (fault) => faults.push(fault) };
 }
 
-/** Resolves once the check holds; throws with what it waited for when it does not within 5 s. */
-export async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  const deadline = performance.now() + UNTIL_LIMIT_MS;
+/**
+ * Resolves once the check holds; throws with what it waited for when it does not within the limit
+ * given, 5 s when none is.
+ */
+export async function until(
+  check: () => boolean | Promise<boolean>,
+  what: string,
+  limitMs = UNTIL_LIMIT_MS,
+): Promise<void> {
+  const deadline = performance.now() + limitMs;
   while (!(await check())) {
     if (performance.now() >= deadline) {
-      throw new Error(`waited ${UNTIL_LIMIT_MS} ms for ${what}`);
+      throw new Error(`waited ${limitMs} ms for ${what}`);
     }
     await delay(UNTIL_POLL_MS);
   }
@@ -186,5 +211,134 @@ export function runOf(claimed: Claimed, kind: JobKind, more: Partial<JobRun> = {
     signal: new AbortController().signal,
     shouldHandBack: () => false,
     ...more,
+  };
+}
+
+/** The longest a test of the pass waits for a state: long, so that a loaded machine passes. */
+export const PASS_WAIT_MS = 30_000;
+
+/** The timeout of a test of the pass: past its waits, so that a wait fails with its reason. */
+export const PASS_TEST_TIMEOUT_MS = 2 * PASS_WAIT_MS + 10_000;
+
+/** For beforeEach of a test file of the pass: no run, no job and no attempt is left. */
+export async function emptyWork(db: Database): Promise<void> {
+  await db.execute(sql`truncate ${runs}, ${jobs} restart identity cascade`);
+}
+
+/** The run's row as it stands. */
+export async function runRow(db: Database, id: number): Promise<Run> {
+  const [row] = await db.select().from(runs).where(eq(runs.id, id));
+  if (row === undefined) {
+    throw new Error(`there is no run ${id}`);
+  }
+  return row;
+}
+
+/**
+ * A kind whose work passes the gate when one is given and is then done with a write that counts
+ * its job in `written`: a job done twice counts 2.
+ */
+export function countingKind(
+  name: string,
+  held?: { pass: () => Promise<void> },
+  more: Pick<JobKind, 'role'> = {},
+): { kind: JobKind; written: Map<number, number> } {
+  const written = new Map<number, number>();
+  const kind = kindOf(
+    name,
+    async (context) => {
+      await held?.pass();
+      const { id } = context.claimed.job;
+      return {
+        kind: 'done',
+        write: async () => {
+          written.set(id, (written.get(id) ?? 0) + 1);
+        },
+      };
+    },
+    more,
+  );
+  return { kind, written };
+}
+
+/**
+ * A pass's setup and term over the test database: the real queue on a clock the test moves, the
+ * real run control, a recording hub and the registry of the kinds given. Every claim's answer, the
+ * job's id or null, is kept in `claims`; setup.isLeading reads `lead`. A test scripts a part by
+ * replacing its field of setup.
+ */
+export function passBench(
+  database: QueueDatabase,
+  kinds: readonly JobKind[],
+  timing: Partial<Pick<DispatcherTiming, 'abortLimitMs' | 'limitsWaitMs'>> = {},
+) {
+  const { db } = database;
+  let movedMs = 0;
+  const now = (): number => Date.now() + movedMs;
+  const queue = createQueue(db, now);
+  const { hub, stored, heard } = recordingHub();
+  const { faults, onFault } = faultList();
+  const control = createRunControl({ db, hub, now });
+  const registry = createRegistry(kinds);
+  const claims: (number | null)[] = [];
+  const lead = { isLeading: true };
+  const claim: Queue['claim'] = async (...args) => {
+    const claimed = await queue.claim(...args);
+    claims.push(claimed?.job.id ?? null);
+    return claimed;
+  };
+  const abortLimitMs = timing.abortLimitMs ?? DEFAULT_TIMING.abortLimitMs;
+  const setup: PassSetup = {
+    queue: { ...queue, claim },
+    control,
+    registry,
+    runner: { queue, hub, leaseMs: LEASE_MS, abortLimitMs, onFault: unthrowing(onFault) },
+    limits: async () => ({}),
+    limitsWaitMs: timing.limitsWaitMs ?? DEFAULT_TIMING.limitsWaitMs,
+    worker: 'loop',
+    busy: new Set(),
+    isLeading: () => lead.isLeading,
+    nudge: () => {},
+  };
+  const term = newTerm(registry);
+  return {
+    setup,
+    term,
+    queue,
+    control,
+    stored,
+    heard,
+    faults,
+    claims,
+    lead,
+    moveClock: (ms: number): void => {
+      movedMs += ms;
+    },
+    /** Starts a run of the workspace, by its owner. */
+    startRun: async (workspaceId: string): Promise<Run> => {
+      const [workspace] = await db
+        .select({ ownerId: workspaces.ownerId })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId));
+      if (workspace === undefined) {
+        throw new Error(`there is no workspace ${workspaceId}`);
+      }
+      return await control.start({ workspaceId, startedBy: workspace.ownerId });
+    },
+    /** Passes, one after the other, until the check holds. */
+    passUntil: (check: () => boolean | Promise<boolean>, what: string): Promise<void> =>
+      until(
+        async () => {
+          await pass(setup, term);
+          return await check();
+        },
+        what,
+        PASS_WAIT_MS,
+      ),
+    /** Waits until every job's run has resolved and every work given up has ended. */
+    settle: async (): Promise<void> => {
+      await Promise.all(term.inHand.values());
+      await until(() => setup.busy.size === 0, 'every work given up to end', PASS_WAIT_MS);
+    },
   };
 }
