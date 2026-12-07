@@ -1,6 +1,7 @@
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { EventHub } from '../../events/index.ts';
 import type { JobKind } from './kinds.ts';
-import type { Claimed, Queue } from './queue.ts';
+import type { Claimed, Job, Queue } from './queue.ts';
 
 /**
  * Something that went wrong beside the jobs' own ends, for the program's journal: where it
@@ -41,4 +42,42 @@ export interface JobRun {
   kind: JobKind;
   signal: AbortSignal;
   shouldHandBack(): boolean;
+}
+
+/** How long the loop leases, rests, waits and drains, in milliseconds. */
+export interface DispatcherTiming {
+  /** A claimed job's lease; its heartbeat comes every third of it. */
+  leaseMs: number;
+  /** How long the loop rests between two passes when nothing nudges it. */
+  lookAgainMs: number;
+  /** How long the loop rests before it tries again to take the lead. */
+  leadRetryMs: number;
+  /** Given to every job's run as its abort limit; 0 is allowed. */
+  abortLimitMs: number;
+  /** How long a pass waits for the limits of one workspace. */
+  limitsWaitMs: number;
+  /** How long a stop waits for the jobs in hand to end; longer than the abort limit. */
+  drainLimitMs: number;
+}
+
+/** The calls at once each role may make in a workspace; a role left out has the default. */
+export type RoleLimits = Partial<Record<ModelField, number>>;
+
+/**
+ * The places of the jobs in hand. A place is counted per workspace and per role; a kind with no
+ * role has places of its own, as many as the default.
+ */
+export interface Slots {
+  /** Takes a place for the claimed job of the kind, in the job's workspace and run. */
+  take(job: Job, kind: JobKind): void;
+  /** Frees the job's place; nothing when it holds none. */
+  leave(jobId: number): void;
+  /** The registered kinds that still have a place in the workspace under the limits. */
+  freeKinds(workspaceId: string, limits: RoleLimits): string[];
+  /** How many jobs of the run are in hand. */
+  countOf(runId: number): number;
+  /** The ids of the run's jobs in hand. */
+  jobsOf(runId: number): number[];
+  /** How many jobs are in hand in all. */
+  size(): number;
 }
