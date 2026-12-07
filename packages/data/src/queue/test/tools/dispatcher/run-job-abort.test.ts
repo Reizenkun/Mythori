@@ -3,7 +3,7 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { MAX_ATTEMPTS, runJob } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault, JobRun, JobRunner } from '../../../types/dispatcher.ts';
+import type { Fault, JobRun, JobRunEnd, JobRunner } from '../../../types/dispatcher.ts';
 import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { AttemptUsage, Queue } from '../../../types/queue.ts';
 import {
@@ -41,13 +41,21 @@ function runner(queue: Queue): JobRunner {
   return { queue, hub, leaseMs: LEASE_MS, abortLimitMs: LIMIT_MS, onFault };
 }
 
-/** Starts the run; isSettled tells whether runJob has resolved. */
-function started(jobRunner: JobRunner, run: JobRun): { isSettled: () => boolean } {
+/**
+ * Starts the run; isSettled tells whether runJob has resolved, and ended what it resolved to,
+ * undefined until then.
+ */
+function started(
+  jobRunner: JobRunner,
+  run: JobRun,
+): { isSettled: () => boolean; ended: () => JobRunEnd | undefined } {
   let isSettled = false;
-  void runJob(jobRunner, run).then(() => {
+  let ended: JobRunEnd | undefined;
+  void runJob(jobRunner, run).then((end) => {
     isSettled = true;
+    ended = end;
   });
-  return { isSettled: () => isSettled };
+  return { isSettled: () => isSettled, ended: () => ended };
 }
 
 /** Moves fake time on, then lets every step that waits for no timer be taken. */
@@ -500,4 +508,54 @@ test('a cut-off answer returned after a stop is handed back with what it spent, 
   expect(callsOf(calls, 'split')).toEqual([]);
   expect(callsOf(calls, 'fail')).toEqual([]);
   expect(splits).toBe(0);
+});
+
+test.each<{ case: string; isStopped: boolean; work: JobKind['work'] }>([
+  { case: 'a work heard to its end', isStopped: false, work: async () => ({ kind: 'handBack' }) },
+  { case: 'a job not begun', isStopped: true, work: endless },
+])('$case leaves nothing unheard', async ({ isStopped, work }) => {
+  const { queue } = standInQueue();
+  const stop = new AbortController();
+  if (isStopped) {
+    stop.abort(new Error('the run was stopped'));
+  }
+  const run = started(
+    runner(queue),
+    runOf(standInClaimed(), kindOf('stand-in', work), { signal: stop.signal }),
+  );
+
+  await advance(0);
+  expect(run.isSettled()).toBe(true);
+  expect(run.ended()).toEqual({ unheard: null });
+});
+
+test.each<{ case: string; late: (end: PromiseWithResolvers<JobOutcome>) => void }>([
+  { case: 'resolves', late: (end) => end.resolve({ kind: 'handBack' }) },
+  { case: 'rejects', late: (end) => end.reject(new Error('the late work broke')) },
+])('a work given up that later $case is unheard until it ends', async ({ late }) => {
+  const { queue } = standInQueue();
+  const stop = new AbortController();
+  const end = Promise.withResolvers<JobOutcome>();
+  const kind = kindOf('stand-in', () => end.promise);
+  let isEnded = false;
+
+  const rejections = await unhandledDuring(async () => {
+    const run = started(runner(queue), runOf(standInClaimed(), kind, { signal: stop.signal }));
+    stop.abort(new Error('the run was stopped'));
+    await advance(LIMIT_MS);
+    expect(run.isSettled()).toBe(true);
+    const unheard = run.ended()?.unheard;
+    expect(unheard).toBeInstanceOf(Promise);
+    void unheard?.then(() => {
+      isEnded = true;
+    });
+    await advance(0);
+    expect(isEnded).toBe(false);
+
+    late(end);
+    await advance(0);
+  });
+
+  expect(isEnded).toBe(true);
+  expect(rejections).toEqual([]);
 });

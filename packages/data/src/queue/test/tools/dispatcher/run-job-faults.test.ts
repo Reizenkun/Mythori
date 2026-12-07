@@ -14,7 +14,7 @@ import {
   runJob,
   SPLIT_FAILED,
 } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault, FaultSink, JobRunner } from '../../../types/dispatcher.ts';
+import type { Fault, FaultSink, JobRunEnd, JobRunner } from '../../../types/dispatcher.ts';
 import type { JobKind } from '../../../types/kinds.ts';
 import type { AttemptUsage, Claimed, Job, JobWrite, Queue } from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
@@ -195,7 +195,7 @@ test.each<{ case: string; thrown: () => unknown; reason: string }>([
       throw value;
     });
 
-    await expect(runJob(runner(), runOf(claimed, kind))).resolves.toBeUndefined();
+    await expect(runJob(runner(), runOf(claimed, kind))).resolves.toEqual({ unheard: null });
 
     expect(await jobRow(db, claimed.job.id)).toMatchObject({
       status: 'queued',
@@ -368,7 +368,7 @@ const failingWrite: JobWrite = async () => {
 };
 
 /** A job worked through beats that throw, with the throwing sink, until a beat has failed. */
-async function workThroughFailingBeats(claimed: Claimed): Promise<void> {
+async function workThroughFailingBeats(claimed: Claimed): Promise<JobRunEnd> {
   const beatError = new Error('the beat could not reach the database');
   const failingBeats: Queue = { ...queue, heartbeat: () => Promise.reject(beatError) };
   const held = gate();
@@ -388,9 +388,10 @@ async function workThroughFailingBeats(claimed: Claimed): Promise<void> {
     held.open();
     await running;
   }
+  return running;
 }
 
-test.each<{ case: string; run: (claimed: Claimed) => Promise<void>; row: Partial<Job> }>([
+test.each<{ case: string; run: (claimed: Claimed) => Promise<JobRunEnd>; row: Partial<Job> }>([
   {
     case: 'the work threw',
     run: (claimed) => {
@@ -418,7 +419,7 @@ test.each<{ case: string; run: (claimed: Claimed) => Promise<void>; row: Partial
   };
   process.on('unhandledRejection', onRejection);
   try {
-    await expect(run(claimed)).resolves.toBeUndefined();
+    await expect(run(claimed)).resolves.toEqual({ unheard: null });
     // A rejection nobody handles is told after the turn it was made in.
     await turn();
     await turn();

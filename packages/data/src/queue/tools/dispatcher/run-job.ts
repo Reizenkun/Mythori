@@ -2,7 +2,7 @@ import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import type { EventPayload, StoredEventType } from '@mythori/shared/types/events.ts';
 import { reasonOf } from '../../../errors/index.ts';
 import type { EventHub } from '../../../events/index.ts';
-import type { Fault, FaultSink, JobRun, JobRunner } from '../../types/dispatcher.ts';
+import type { Fault, FaultSink, JobRun, JobRunEnd, JobRunner } from '../../types/dispatcher.ts';
 import type { JobContext, JobKind, JobOutcome } from '../../types/kinds.ts';
 import type { AttemptUsage, Claimed, FailOptions, HalfScopes, Queue } from '../../types/queue.ts';
 
@@ -41,12 +41,12 @@ const SPLIT_FALLBACK: Fallback = { errorClass: TRUNCATED, reason: SPLIT_FAILED }
 
 /**
  * How the work ended: what it returned, copied, or what it threw, and whether it was aborted;
- * given up, when it did not end within the runner's limit after its abort; or not started, when
- * the job's signal was aborted before it.
+ * given up, when it did not end within the runner's limit after its abort, with what resolves when
+ * it ends; or not started, when the job's signal was aborted before it.
  */
 type WorkEnd =
   | (({ outcome: JobOutcome } | { thrown: unknown }) & { isAborted: boolean })
-  | { isGivenUp: true }
+  | { isGivenUp: true; unheard: Promise<void> }
   | { isNotStarted: true };
 
 /**
@@ -212,12 +212,12 @@ async function workEnd(attempt: Attempt, context: JobContext): Promise<WorkEnd> 
  * signal aborts, or at once when it already has. reached resolves when the timer runs out; disarm
  * removes the listener and clears the timer.
  */
-function abortLimit(attempt: Attempt): { reached: Promise<WorkEnd>; disarm: () => void } {
+function abortLimit(attempt: Attempt): { reached: Promise<void>; disarm: () => void } {
   const { signal } = attempt;
-  const reached = Promise.withResolvers<WorkEnd>();
+  const reached = Promise.withResolvers<void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const arm = (): void => {
-    timer = setTimeout(() => reached.resolve({ isGivenUp: true }), attempt.abortLimitMs);
+    timer = setTimeout(() => reached.resolve(), attempt.abortLimitMs);
   };
   if (signal.aborted) {
     arm();
@@ -251,9 +251,12 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
   const working = workEnd(attempt, context);
   const limit = abortLimit(attempt);
   try {
-    // Whichever ends first decides. A work given up goes on unheard: its end never rejects, and
-    // what it gives later is dropped.
-    return await Promise.race([working, limit.reached]);
+    // Whichever ends first decides. A work given up goes on unheard: its end never rejects, what
+    // it gives later is dropped, and only that it ended is told.
+    const givenUp = limit.reached.then(
+      (): WorkEnd => ({ isGivenUp: true, unheard: working.then(() => undefined) }),
+    );
+    return await Promise.race([working, givenUp]);
   } finally {
     // The timer is read here, after the wait: an abort during the wait may have started it.
     limit.disarm();
@@ -411,14 +414,17 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
 }
 
 /**
- * Runs one claimed job and records its end. Never rejects, for a runner and a run of their types.
+ * Runs one claimed job and records its end; tells the loop when a work it gave up has ended.
+ * Never rejects, for a runner and a run of their types.
  */
-export async function runJob(runner: JobRunner, run: JobRun): Promise<void> {
+export async function runJob(runner: JobRunner, run: JobRun): Promise<JobRunEnd> {
   const attempt = attemptOf(runner, run);
   const shouldHandBack = run.shouldHandBack.bind(run);
   announce(attempt, 'job.started');
   try {
-    await recordEnd(attempt, await work(attempt, shouldHandBack));
+    const end = await work(attempt, shouldHandBack);
+    await recordEnd(attempt, end);
+    return { unheard: 'isGivenUp' in end ? end.unheard : null };
   } finally {
     announce(attempt, 'job.ended');
   }

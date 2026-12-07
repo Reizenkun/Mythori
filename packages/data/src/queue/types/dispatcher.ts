@@ -44,6 +44,15 @@ export interface JobRun {
   shouldHandBack(): boolean;
 }
 
+/** How a job's run ended, for the loop. */
+export interface JobRunEnd {
+  /**
+   * Resolves when a work that was given up has ended, however it ended, and never rejects; null
+   * when the work was heard to its end or never begun.
+   */
+  unheard: Promise<void> | null;
+}
+
 /** How long the loop leases, rests, waits and drains, in milliseconds. */
 export interface DispatcherTiming {
   /** A claimed job's lease; its heartbeat comes every third of it. */
