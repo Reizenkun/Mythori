@@ -29,6 +29,9 @@ import {
 
 const CLOSED = 'the database is closed';
 const JOURNAL_LINE = /^backend: [^\n]*\n$/;
+// The line of a choice whose record was written while close() was asked.
+const CLOSING_NOTE = 'was recorded while the backend was closing';
+const RECORDED_WHILE_CLOSING = `backend: the choice of ${JSON.stringify(FOLDER)} ${CLOSING_NOTE}: the next start opens it\n`;
 
 type Folders = LocalDataSetup['folders'];
 
@@ -37,6 +40,10 @@ const expectNoUnhandledRejection = gatherUnhandledRejections();
 function expectOneJournalLine(lines: string[]): void {
   expect(lines).toHaveLength(1);
   expect(lines[0]).toMatch(JOURNAL_LINE);
+}
+
+function closingNotes(lines: string[]): string[] {
+  return lines.filter((line) => line.includes(CLOSING_NOTE));
 }
 
 /** A holder whose database is open, from a choice of FOLDER. */
@@ -435,7 +442,52 @@ describe('close()', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
     await expectNoUnhandledRejection();
   });
 
-  test('during the check: the folder is neither recorded nor opened, not asked', async () => {
+  test('during the check: close() waits for it; the folder is neither recorded nor opened', async () => {
+    const fake = fakeSetup();
+    const check = heldCall<FolderVerdict>();
+    fake.checkDataFolder.mockImplementation(check.fake);
+    const data = await startLocalData(fake.setup);
+    const outcome = data.choose(TYPED);
+    await reached(check.called, 'the check of the folder');
+    let isClosed = false;
+    const closed = data.close().then(() => {
+      isClosed = true;
+    });
+    await settle();
+    expect(isClosed).toBe(false);
+    check.answer.resolve({ ok: true, folder: FOLDER });
+    expect(await outcome).toEqual(NOT_ASKED);
+    await closed;
+    expect(fake.recordChoice).not.toHaveBeenCalled();
+    expect(fake.open).not.toHaveBeenCalled();
+    expect(closingNotes(fake.lines)).toEqual([]);
+  });
+
+  test("during the record's write: close() waits for it; the record is told, nothing opens", async () => {
+    const fake = fakeSetup();
+    const verdict: FolderVerdict = { ok: true, folder: FOLDER };
+    fake.checkDataFolder.mockResolvedValue(verdict);
+    const write = heldCall<void>();
+    fake.recordChoice.mockImplementation(write.fake);
+    const data = await startLocalData(fake.setup);
+    const outcome = data.choose(TYPED);
+    await reached(write.called, "the record's write");
+    let isClosed = false;
+    const closed = data.close().then(() => {
+      isClosed = true;
+    });
+    await settle();
+    expect(isClosed).toBe(false);
+    // The line names the folder the check gave, not the verdict as it is after the write.
+    Object.assign(verdict, { folder: OTHER_FOLDER });
+    write.answer.resolve();
+    expect(await outcome).toEqual(NOT_ASKED);
+    expect(fake.open).not.toHaveBeenCalled();
+    expect(closingNotes(fake.lines)).toEqual([RECORDED_WHILE_CLOSING]);
+    await closed;
+  });
+
+  test('during a check that then refuses: the refusal is the answer and is told', async () => {
     const fake = fakeSetup();
     const check = heldCall<FolderVerdict>();
     fake.checkDataFolder.mockImplementation(check.fake);
@@ -443,14 +495,17 @@ describe('close()', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
     const outcome = data.choose(TYPED);
     await reached(check.called, 'the check of the folder');
     const closed = data.close();
-    check.answer.resolve({ ok: true, folder: FOLDER });
-    expect(await outcome).toEqual(NOT_ASKED);
+    const problem: FolderProblem = { code: 'not_writable', cause: 'EPERM' };
+    check.answer.resolve({ ok: false, problem });
+    expect(await outcome).toEqual({ kind: 'refused', problem });
+    const refusal = `backend: the chosen folder ${JSON.stringify(TYPED)} is refused: not_writable: EPERM\n`;
+    expect(fake.lines.at(-1)).toBe(refusal);
+    expect(closingNotes(fake.lines)).toEqual([]);
     await closed;
     expect(fake.recordChoice).not.toHaveBeenCalled();
-    expect(fake.open).not.toHaveBeenCalled();
   });
 
-  test("during the record's write: the database is not opened, not asked", async () => {
+  test("during a record's write that then fails: not recorded, with the reason", async () => {
     const fake = fakeSetup();
     const write = heldCall<void>();
     fake.recordChoice.mockImplementation(write.fake);
@@ -458,8 +513,10 @@ describe('close()', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
     const outcome = data.choose(TYPED);
     await reached(write.called, "the record's write");
     const closed = data.close();
-    write.answer.resolve();
-    expect(await outcome).toEqual(NOT_ASKED);
+    const cause = 'ENOSPC: no space left on device';
+    write.answer.reject(new Error(cause));
+    expect(await outcome).toEqual({ kind: 'not_recorded', cause });
+    expect(closingNotes(fake.lines)).toEqual([]);
     await closed;
     expect(fake.open).not.toHaveBeenCalled();
   });

@@ -33,8 +33,10 @@ import {
 
 const LATE_ERROR = 'EIO: an answer after the limit';
 const ACCEPTED: FolderVerdict = { ok: true, folder: FOLDER };
+// A check is named by the text typed; a write, by the folder the check gave.
 const CHECK_CALL = `the check of ${JSON.stringify(TYPED)}`;
-const WRITE_CALL = `the write of the record for ${JSON.stringify(TYPED)}`;
+const WRITE_CALL = `the write of the record for ${JSON.stringify(FOLDER)}`;
+const CLOSING_NOTE = 'was recorded while the backend was closing';
 
 type FakeSetup = ReturnType<typeof fakeSetup>;
 
@@ -356,4 +358,45 @@ describe('a call a choice gave up on', { timeout: REACHING_TEST_TIMEOUT_MS }, ()
       expect(await silent.data.choose(TYPED)).toEqual(NOT_ASKED);
     },
   );
+
+  test('a write given up on is named by the folder the check gave, not by the text typed', async () => {
+    const fake = fakeSetup();
+    const verdict: FolderVerdict = { ok: true, folder: FOLDER };
+    fake.checkDataFolder.mockResolvedValueOnce(verdict);
+    const write = heldCall<void>();
+    fake.recordChoice.mockImplementationOnce(write.fake);
+    const data = await startLocalData(fake.setup);
+    const outcome = data.choose(TYPED);
+    await reached(write.called, "the record's write");
+    Object.assign(verdict, { folder: OTHER_FOLDER });
+    await crossLimit(outcome, RECORD_LIMIT_MS);
+    write.answer.resolve();
+    await settle();
+    expect(fake.lines.filter((line) => line.includes('the write of the record for'))).toEqual([
+      `backend: ${WRITE_CALL} gave no answer within 5 s and is no longer waited for\n`,
+      endLine(WRITE_CALL, 'the record now names that folder'),
+    ]);
+  });
+
+  test('close() during a write that falls silent: not recorded at its limit, close() does not wait for the write', async () => {
+    const fake = fakeSetup();
+    const write = heldCall<void>();
+    fake.recordChoice.mockImplementationOnce(write.fake);
+    const data = await startLocalData(fake.setup);
+    const outcome = data.choose(TYPED);
+    await reached(write.called, "the record's write");
+    let isClosed = false;
+    void data.close().then(() => {
+      isClosed = true;
+    });
+    const missed = { kind: 'not_recorded', cause: 'no answer within 5 s' };
+    expect(await crossLimit(outcome, RECORD_LIMIT_MS)).toEqual(missed);
+    await settle();
+    expect(isClosed).toBe(true);
+    write.answer.resolve();
+    await settle();
+    expect(fake.lines.at(-1)).toBe(endLine(WRITE_CALL, 'the record now names that folder'));
+    expect(fake.lines.filter((line) => line.includes(CLOSING_NOTE))).toEqual([]);
+    expect(fake.open).not.toHaveBeenCalled();
+  });
 });
