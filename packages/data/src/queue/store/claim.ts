@@ -133,6 +133,7 @@ export function heartbeat(store: QueueStore, claimed: Claimed, leaseMs: number):
   // so that a beat that waited for one longer than the lease does not write a lease already run
   // out, while the job could be taken from the worker still at work on it.
   return store.db.transaction(async (transaction) => {
+    await limitLockWait(transaction);
     const leaseUntil = new Date(store.now() + leaseMs);
     // Two beats of one attempt can overlap, and the one with the later lease can be written
     // first: the other, which waited for the row, keeps the later lease rather than writing

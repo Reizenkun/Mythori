@@ -102,14 +102,18 @@ function attemptOf(runner: JobRunner, run: JobRun): Attempt {
   };
 }
 
-function fault(attempt: Attempt, where: Fault['where'], what: string, error: unknown): void {
+/** The job as a fault names it. */
+function named(attempt: Attempt): string {
   const { id, kind, scope } = attempt.identity;
-  const job = `job ${id} of kind ${kind}, scope ${JSON.stringify(scope)}`;
+  return `job ${id} of kind ${kind}, scope ${JSON.stringify(scope)}`;
+}
+
+function fault(attempt: Attempt, where: Fault['where'], what: string, error: unknown): void {
   attempt.onFault({
     where,
-    message: `${job}: ${what}: ${reasonOf(error)}`,
+    message: `${named(attempt)}: ${what}: ${reasonOf(error)}`,
     cause: error,
-    jobId: id,
+    jobId: attempt.identity.id,
   });
 }
 
@@ -149,12 +153,17 @@ async function publish<T extends StoredEventType>(
  * Moves the lease on every third of it while the job works. A beat that finds the job no longer
  * the attempt's aborts the lost signal; one that throws is a fault, and the job goes on. No beat
  * starts while the last one waits, so a database that does not answer is not asked again and
- * again. Gives the function that stops the beats.
+ * again; a beat due meanwhile is a fault, once for the beat that waits. Gives the function that
+ * stops the beats.
  */
 function beatWhileWorking(attempt: Attempt): () => void {
+  const beatMs = attempt.leaseMs / 3;
   let isBeating = false;
+  // Whether the beat that waits was told as one that has not answered.
+  let isSilenceTold = false;
   const beat = async (): Promise<void> => {
     isBeating = true;
+    isSilenceTold = false;
     try {
       const owns = await attempt.queue.heartbeat(attempt.claimed, attempt.leaseMs);
       if (!owns) {
@@ -170,8 +179,15 @@ function beatWhileWorking(attempt: Attempt): () => void {
   const timer = setInterval(() => {
     if (!isBeating) {
       void beat();
+    } else if (!isSilenceTold) {
+      isSilenceTold = true;
+      attempt.onFault({
+        where: 'job',
+        message: `${named(attempt)}: its heartbeat has not answered for ${beatMs} ms`,
+        jobId: attempt.identity.id,
+      });
     }
-  }, attempt.leaseMs / 3);
+  }, beatMs);
   return () => clearInterval(timer);
 }
 
@@ -334,6 +350,19 @@ async function givenUp(attempt: Attempt): Promise<void> {
   await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
 }
 
+/**
+ * Whether what the work threw after its abort is the abort itself: the signal's reason, as
+ * throwIfAborted and fetch throw it, or an Error named AbortError, as Node's own functions throw
+ * it. A value that throws when it is read is not.
+ */
+function isAbortOf(thrown: unknown, signal: AbortSignal): boolean {
+  try {
+    return thrown === signal.reason || (thrown instanceof Error && thrown.name === 'AbortError');
+  } catch {
+    return false;
+  }
+}
+
 /** Records the job's end by what the work gave. */
 async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
   const { queue, claimed } = attempt;
@@ -347,8 +376,12 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
     return;
   }
   if ('thrown' in end) {
-    // An aborted job is not a failure: it waits for the next claim.
+    // An aborted job is not a failure: it waits for the next claim. A throw that is not the abort
+    // itself is told, as it may hide a fault of the work's own.
     if (end.isAborted) {
+      if (!isAbortOf(end.thrown, attempt.signal)) {
+        fault(attempt, 'job', 'its work threw after it was aborted', end.thrown);
+      }
       await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
       return;
     }

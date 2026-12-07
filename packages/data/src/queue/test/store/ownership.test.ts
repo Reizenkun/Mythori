@@ -339,3 +339,25 @@ test('a hand-back that waits for a row another transaction holds gives up after 
     await held.done;
   }
 });
+
+test('a heartbeat that waits for a row another transaction holds gives up after five seconds', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const before = await jobRow(db, id);
+  const held = heldRow(db, id);
+  try {
+    await held.locked;
+    const startedMs = performance.now();
+    await expect(queue.heartbeat(claimed, LEASE_MS)).rejects.toHaveProperty(
+      'cause.code',
+      LOCK_NOT_AVAILABLE,
+    );
+    expect(performance.now() - startedMs).toBeGreaterThanOrEqual(LOCK_WAIT_LIMIT_MS);
+    expect(await jobRow(db, id)).toEqual(before);
+  } finally {
+    held.release();
+    await held.done;
+  }
+});

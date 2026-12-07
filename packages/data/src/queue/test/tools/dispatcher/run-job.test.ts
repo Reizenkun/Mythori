@@ -489,6 +489,21 @@ describe('what the run takes from others is kept as it was given', () => {
     expect(await attemptOf(db, claimed.attemptId)).toMatchObject(USAGE);
   });
 
+  test("a checkpoint after the work changed its claim's attempt is written under the run's own", async () => {
+    const claimed = await claimedJob();
+    const answers: boolean[] = [];
+    const kind = kindOf(KIND, async (context) => {
+      context.claimed.attemptId = randomUUID();
+      answers.push(await context.checkpoint({ line: 40 }, noWrite));
+      return { kind: 'handBack' };
+    });
+
+    await runJob(runner(), runOf(claimed, kind));
+
+    expect(answers).toEqual([true]);
+    expect(await jobRow(db, claimed.job.id)).toMatchObject({ checkpoint: { line: 40 } });
+  });
+
   test('a checkpoint changed after the call is written as it was given', async () => {
     const claimed = await claimedJob();
     const kind = kindOf(KIND, async (context) => {
@@ -503,4 +518,27 @@ describe('what the run takes from others is kept as it was given', () => {
 
     expect(await jobRow(db, claimed.job.id)).toMatchObject({ checkpoint: { line: 40 } });
   });
+});
+
+test('a hub listener that throws on the start is an event fault, and the job is done', async () => {
+  const claimed = await claimedJob();
+  const listenerError = new Error('the listener broke');
+  hub.subscribe((event) => {
+    if (event.type === 'job.started') {
+      throw listenerError;
+    }
+  });
+
+  await runJob(
+    runner(),
+    runOf(
+      claimed,
+      kindReturning(async () => ({ kind: 'done', write: noWrite })),
+    ),
+  );
+
+  expect(await jobRow(db, claimed.job.id)).toMatchObject({ status: 'done' });
+  expect(faults).toEqual([
+    expect.objectContaining({ where: 'event', cause: listenerError, jobId: claimed.job.id }),
+  ]);
 });
