@@ -8,7 +8,11 @@ export interface Gate {
   silence(): void;
   /** Destroys both ends of every connection already passing through. */
   cut(): void;
-  /** Every connection already passing stays open and carries nothing more, in either direction. */
+  /**
+   * Every connection already passing carries nothing more, in either direction. One that holds
+   * unread bytes stays open: a paused socket does not see the other side's end behind them, and
+   * pg writes its goodbye before it ends.
+   */
   stall(): void;
   /** Destroys every connection and closes the gate. */
   close(): Promise<void>;

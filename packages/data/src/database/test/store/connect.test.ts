@@ -534,11 +534,21 @@ describe('endPool', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     }
   });
 
-  test("keeps pg's reason for a second end", async () => {
+  test("keeps pg's reason for a second end, and clears its timer", async () => {
     const pool = await connectLimited(1);
     await expect(endPool(pool, UNREACHED_END_MS)).resolves.toBeUndefined();
-    await expect(endPool(pool, UNREACHED_END_MS)).rejects.toThrow(
-      /^Called end on pool more than once$/,
-    );
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      await expect(endPool(pool, UNREACHED_END_MS)).rejects.toThrow(
+        /^Called end on pool more than once$/,
+      );
+      const limitAt = setTimer.mock.calls.findIndex((call) => call[1] === UNREACHED_END_MS);
+      expect(limitAt).not.toBe(-1);
+      expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[limitAt]?.value);
+    } finally {
+      setTimer.mockRestore();
+      clearTimer.mockRestore();
+    }
   });
 });
