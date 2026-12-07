@@ -105,3 +105,38 @@ describe('anyActive', () => {
     expect(await asking).toBe(false);
   });
 });
+
+describe('jobs left out by id', () => {
+  test('a claim takes the next job, and none when every job is left out', async () => {
+    const oldest = await queue.enqueue(database.job('translate', 'a'));
+    const next = await queue.enqueue(database.job('translate', 'b'));
+    const taken = await queue.claim('w', { exceptIds: [oldest] }, LEASE_MS);
+    expect(taken?.job.id).toBe(next);
+    expect(await queue.claim('w', { exceptIds: [oldest, next] }, LEASE_MS)).toBeNull();
+  });
+
+  test('an empty list leaves none out', async () => {
+    const oldest = await queue.enqueue(database.job('translate', 'a'));
+    await queue.enqueue(database.job('translate', 'b'));
+    expect((await queue.claim('w', { exceptIds: [] }, LEASE_MS))?.job.id).toBe(oldest);
+  });
+
+  test('counts and anyActive do not count them', async () => {
+    const queued = await queue.enqueue(database.job('translate', 'a'));
+    await queue.enqueue(database.job('translate', 'b'));
+    const running = await queue.claim('w', { exceptIds: [queued] }, LEASE_MS);
+    const both = [queued, running?.job.id ?? Number.NaN];
+    expect(await queue.counts({ exceptIds: [queued] })).toEqual({ ...NO_JOBS, running: 1 });
+    expect(await queue.counts({ exceptIds: both })).toEqual(NO_JOBS);
+    expect(await queue.anyActive({ exceptIds: [queued] })).toBe(true);
+    expect(await queue.anyActive({ exceptIds: both })).toBe(false);
+  });
+
+  test('anyActive answers for the ids given at the call, though the caller changes its list meanwhile', async () => {
+    const id = await queue.enqueue(database.job('translate', 'a'));
+    const exceptIds = [id];
+    const asking = queue.anyActive({ exceptIds });
+    exceptIds.pop();
+    expect(await asking).toBe(false);
+  });
+});
