@@ -18,6 +18,12 @@ export const SPLIT_FAILED = 'split_failed';
 /** The abort limit the loop gives its jobs. */
 export const ABORT_LIMIT_MS = 10_000;
 
+/**
+ * How long a job's run waits for its stored event to be written: the pool's own 10 s wait for a
+ * connection, and room for the insert.
+ */
+export const EVENT_WAIT_MS = 15_000;
+
 // The class of a failure the work did not name: it threw, or its end could not be recorded.
 const INTERNAL = 'internal';
 
@@ -127,21 +133,34 @@ function announce(attempt: Attempt, type: 'job.started' | 'job.ended'): void {
   }
 }
 
-/** Publishes the stored event; one that is refused is a fault, and what was recorded stays. */
+/**
+ * Publishes the stored event; one that is refused is a fault, and what was recorded stays. The run
+ * waits for it EVENT_WAIT_MS at most: then a fault, and the event's later end is not heard.
+ */
 async function publish<T extends StoredEventType>(
   attempt: Attempt,
   type: T,
   payload: EventPayload<T>,
 ): Promise<void> {
+  const late = Promise.withResolvers<'late'>();
+  const timer = setTimeout(() => late.resolve('late'), EVENT_WAIT_MS);
   try {
-    await attempt.hub.publish({
+    const published = attempt.hub.publish({
       workspaceId: attempt.workspaceId,
       channel: WORK_CHANNEL,
       type,
       payload,
     });
+    // The race handles a rejection that comes after the limit: nothing else hears it.
+    const end = await Promise.race([published.then(() => 'stored' as const), late.promise]);
+    if (end === 'late') {
+      const error = new Error('the store did not answer; the event may still be stored later');
+      fault(attempt, 'event', `${type} was not stored within ${EVENT_WAIT_MS} ms`, error);
+    }
   } catch (error) {
     fault(attempt, 'event', `${type} was not stored`, error);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

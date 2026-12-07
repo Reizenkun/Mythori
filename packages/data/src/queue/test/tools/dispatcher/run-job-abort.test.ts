@@ -1,4 +1,3 @@
-import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { MAX_ATTEMPTS } from '../../../tools/dispatcher/run-job.ts';
@@ -20,6 +19,7 @@ import {
   standInClaimed,
   standInQueue,
   started,
+  unhandledDuring,
 } from './work-bench.ts';
 
 const USAGE: AttemptUsage = { modelId: 'model-a', outputTokens: 450, costUsd: 0.125 };
@@ -42,24 +42,6 @@ afterEach(() => {
 
 function heardTypes(): string[] {
   return heard.map((event) => event.type);
-}
-
-/** Every rejection nobody handled while the test's function ran, heard after two turns. */
-async function unhandledDuring(run: () => Promise<void>): Promise<unknown[]> {
-  const rejections: unknown[] = [];
-  const onRejection = (reason: unknown): void => {
-    rejections.push(reason);
-  };
-  process.on('unhandledRejection', onRejection);
-  try {
-    await run();
-    // A rejection nobody handles is told after the turn it was made in.
-    await turn();
-    await turn();
-  } finally {
-    process.off('unhandledRejection', onRejection);
-  }
-  return rejections;
 }
 
 test('a work that ignores its stop is given up after the limit, and its beats stop', async () => {

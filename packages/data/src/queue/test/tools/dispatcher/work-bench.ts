@@ -33,19 +33,25 @@ function readNothing(): never {
 /**
  * A hub whose store keeps every stored event, in order, in `stored`, and whose listener keeps
  * every event sent, fleeting ones included, in `heard`. After refuse(error) the store refuses
- * each event with the error.
+ * each event with the error. After hold() each insert waits until the function hold gave is
+ * called, then goes on as the store answers at that time.
  */
 export function recordingHub(): {
   hub: EventHub;
   stored: NewEvent[];
   heard: HubEvent[];
   refuse: (error: Error) => void;
+  hold: () => () => void;
 } {
   const stored: NewEvent[] = [];
   const heard: HubEvent[] = [];
   let refusal: Error | null = null;
+  let held: Promise<void> | null = null;
   const store: EventStore = {
     insert: async (event) => {
+      if (held !== null) {
+        await held;
+      }
       if (refusal !== null) {
         throw refusal;
       }
@@ -63,7 +69,15 @@ export function recordingHub(): {
   const refuse = (error: Error): void => {
     refusal = error;
   };
-  return { hub, stored, heard, refuse };
+  const hold = (): (() => void) => {
+    const released = Promise.withResolvers<void>();
+    held = released.promise;
+    return () => {
+      held = null;
+      released.resolve();
+    };
+  };
+  return { hub, stored, heard, refuse, hold };
 }
 
 /**
@@ -239,4 +253,22 @@ export function givenUpFault(jobId: number, cause: unknown): Fault {
       'and what its work answers or spends later is dropped',
   );
   return { where: 'job', message, cause, jobId };
+}
+
+/** Every rejection nobody handled while the test's function ran, heard after two turns. */
+export async function unhandledDuring(run: () => Promise<void>): Promise<unknown[]> {
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown): void => {
+    rejections.push(reason);
+  };
+  process.on('unhandledRejection', onRejection);
+  try {
+    await run();
+    // A rejection nobody handles is told after the turn it was made in.
+    await turn();
+    await turn();
+  } finally {
+    process.off('unhandledRejection', onRejection);
+  }
+  return rejections;
 }

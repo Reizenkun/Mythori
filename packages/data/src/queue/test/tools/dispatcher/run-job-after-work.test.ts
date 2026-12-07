@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { EventHub } from '../../../../events/index.ts';
+import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
+import { EVENT_WAIT_MS } from '../../../tools/dispatcher/run-job.ts';
 import type { Fault } from '../../../types/dispatcher.ts';
 import type { JobContext, JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { JobWrite, Queue } from '../../../types/queue.ts';
@@ -17,19 +18,27 @@ import {
   standInClaimed,
   standInQueue,
   started,
+  unhandledDuring,
 } from './work-bench.ts';
 
 const WHERE = { line: 40 };
 
 const noWrite: JobWrite = async () => {};
 
+// A work that fails at its first attempt: the run records the failure and stores its event.
+const failing = kindOf('stand-in', async () => ({ kind: 'failed', errorClass: 'model_error' }));
+
 let hub: EventHub;
+let stored: NewEvent[];
+let heard: HubEvent[];
+let refuse: (error: Error) => void;
+let hold: () => () => void;
 let faults: Fault[];
 let onFault: (fault: Fault) => void;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-  ({ hub } = recordingHub());
+  ({ hub, stored, heard, refuse, hold } = recordingHub());
   ({ faults, onFault } = faultList());
 });
 
@@ -184,4 +193,74 @@ test('a checkpoint while the work works reaches the queue, after its abort too',
     { operation: 'checkpoint', args: [claimed, { line: 40 }, noWrite] },
     { operation: 'checkpoint', args: [claimed, { line: 80 }, noWrite] },
   ]);
+});
+
+/** The fault of a stored event the run stopped waiting for: its type and the limit. */
+function lateEventFault(jobId: number, type: string): Fault {
+  const message = expect.stringContaining(`${type} was not stored within ${EVENT_WAIT_MS} ms`);
+  return { where: 'event', message, cause: expect.any(Error), jobId };
+}
+
+test('a failure whose event is not stored within the limit ends with a fault', async () => {
+  const { queue, calls } = standInQueue();
+  const claimed = standInClaimed();
+  hold();
+  const run = started(runner(queue, hub, onFault), runOf(claimed, failing));
+
+  await advance(0);
+  expect(callsOf(calls, 'fail')).toHaveLength(1);
+  await advance(EVENT_WAIT_MS - 1);
+  expect(run.isSettled()).toBe(false);
+  await advance(1);
+  expect(run.isSettled()).toBe(true);
+
+  expect(faults).toEqual([lateEventFault(claimed.job.id, 'job.failed')]);
+  expect(heard.map((event) => event.type)).toEqual(['job.started', 'job.ended']);
+  expect(stored).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test.each<{ case: string; late: (release: () => void) => void; storedCount: number }>([
+  { case: 'is stored', late: (release) => release(), storedCount: 1 },
+  {
+    case: 'is refused',
+    late: (release) => {
+      refuse(new Error('the event store broke'));
+      release();
+    },
+    storedCount: 0,
+  },
+])('an event that $case after the limit is not heard', async ({ late, storedCount }) => {
+  const { queue } = standInQueue();
+  const claimed = standInClaimed();
+  const release = hold();
+
+  const rejections = await unhandledDuring(async () => {
+    const run = started(runner(queue, hub, onFault), runOf(claimed, failing));
+    await advance(0);
+    await advance(EVENT_WAIT_MS);
+    expect(run.isSettled()).toBe(true);
+    expect(faults).toEqual([lateEventFault(claimed.job.id, 'job.failed')]);
+
+    late(release);
+    await advance(0);
+
+    expect(stored).toHaveLength(storedCount);
+    expect(faults).toHaveLength(1);
+  });
+
+  expect(rejections).toEqual([]);
+});
+
+test('an event stored in time ends the run with no fault and no timer left', async () => {
+  const { queue } = standInQueue();
+  const claimed = standInClaimed();
+  const run = started(runner(queue, hub, onFault), runOf(claimed, failing));
+
+  await advance(0);
+
+  expect(run.isSettled()).toBe(true);
+  expect(stored.map((event) => event.type)).toEqual(['job.failed']);
+  expect(faults).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
 });
