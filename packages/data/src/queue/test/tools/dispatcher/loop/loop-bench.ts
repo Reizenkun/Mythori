@@ -84,13 +84,15 @@ export function gatedKind(
 export const BROKEN_LEAD = 'the test broke the lock of the lead';
 
 /**
- * The lock, but its isHeld() throws BROKEN_LEAD once the test has broken it, and its return waits
- * at the gate the test holds it at, if any, before it calls the lock's.
+ * The lock, but its isHeld() throws BROKEN_LEAD once the test has broken it; its return waits at
+ * the gate the test holds it at, if any, before it calls the lock's, and is counted once the lock
+ * answers it; its release waits at the gate the test holds it at, if any, before the lock's.
  */
 function breakable(
   lock: LeadLock,
   given: { isBroken: boolean },
-  holds: { returning?: Gate },
+  holds: { returning?: Gate; release?: Gate },
+  counted: { returns: number },
 ): LeadLock {
   return {
     isHeld: () => {
@@ -103,20 +105,26 @@ function breakable(
       // Copied before the gate: a caller that changes its list meanwhile does not change it.
       const leftOut = [...(exceptIds ?? [])];
       await holds.returning?.pass();
-      return await lock.returnAbandoned(leftOut);
+      const returned = await lock.returnAbandoned(leftOut);
+      counted.returns += 1;
+      return returned;
     },
-    release: () => lock.release(),
+    release: async () => {
+      await holds.release?.pass();
+      await lock.release();
+    },
   };
 }
 
 /**
  * Loops over the test database: the real queue and run control, a recording hub, a fault list and
  * the registry of the kinds given. Its wrappers count the passes, as calls of control.live, the
- * passes whose read of the live runs was answered, and the tries at the lead; they keep the ids of
- * the jobs claimed and handed back, in order, and the last try's onLost, and can hold control.live,
- * queue.handBack and the lock's return at a gate, which stopAll opens. The locks of the lead they
- * give can be broken.
- * Each loop started is a worker of its own, loop-1 the first. Call stopAll in afterEach.
+ * passes whose read of the live runs was answered, the claims that found no job, the tries at the
+ * lead and the returns of the jobs left running that were answered; they keep the ids of the jobs
+ * claimed and handed back, in order, and the last try's onLost, and can hold control.live,
+ * queue.handBack, the lock's return and the release of the lead at a gate, which stopAll opens.
+ * The locks of the lead they give can be broken. Each loop started is a worker of its own, loop-1
+ * the first. Call stopAll in afterEach.
  */
 export function loopBench(
   database: QueueDatabase,
@@ -129,10 +137,10 @@ export function loopBench(
   const { faults, onFault } = faultList();
   const control = createRunControl({ db, hub });
   const registry = createRegistry(kinds);
-  const counted = { passes: 0, reads: 0, takes: 0 };
+  const counted = { passes: 0, reads: 0, nones: 0, takes: 0, returns: 0 };
   const claims: number[] = [];
   const handBacks: number[] = [];
-  const holds: { live?: Gate; handBack?: Gate; returning?: Gate } = {};
+  const holds: { live?: Gate; handBack?: Gate; returning?: Gate; release?: Gate } = {};
   const gates: Gate[] = [];
   const loops: Loop[] = [];
   const setups: LoopSetup[] = [];
@@ -154,11 +162,13 @@ export function loopBench(
       const given = { isBroken: isNextBroken };
       isNextBroken = false;
       locks.push(given);
-      return breakable(lock, given, holds);
+      return breakable(lock, given, holds, counted);
     },
     claim: async (...args) => {
       const claimed = await queue.claim(...args);
-      if (claimed !== null) {
+      if (claimed === null) {
+        counted.nones += 1;
+      } else {
         claims.push(claimed.job.id);
       }
       return claimed;
@@ -204,8 +214,12 @@ export function loopBench(
     passes: (): number => counted.passes,
     /** How many passes had their read of the live runs answered, in every loop of the bench. */
     reads: (): number => counted.reads,
+    /** How many claims found no job, in every loop of the bench. */
+    nones: (): number => counted.nones,
     /** How many tries at the lead were made, in every loop of the bench. */
     takes: (): number => counted.takes,
+    /** How many returns of the jobs left running were answered, in every loop of the bench. */
+    returns: (): number => counted.returns,
     /**
      * Tells the loop that made the last try at the lead that its lead was lost, as the lock tells
      * the end of its session. The lock itself stays held until the loop releases it.
@@ -245,6 +259,11 @@ export function loopBench(
     holdReturn: (): Gate => {
       holds.returning = held();
       return holds.returning;
+    },
+    /** Holds every release of a lock of the lead the bench gave at a gate from now on. */
+    holdRelease: (): Gate => {
+      holds.release = held();
+      return holds.release;
     },
     /** Starts a run of the workspace, by its owner. */
     startRun: async (workspaceId: string): Promise<Run> => {

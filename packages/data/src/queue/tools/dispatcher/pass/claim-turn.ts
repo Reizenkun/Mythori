@@ -7,6 +7,9 @@ import { runJob } from '../run-job.ts';
 /** Marks limits that did not come within the wait: no answer of a provider can be it. */
 const LATE = Symbol('late');
 
+// The class of the failure a job falls back to when it cannot be handed back, as a run's does.
+const INTERNAL = 'internal';
+
 /** The word for the kind of a value, for a message that does not show the value itself. */
 function typeWord(value: unknown): string {
   if (value === null) {
@@ -91,7 +94,12 @@ function start(setup: PassSetup, term: Term, claimed: Claimed, runId: number): v
   term.inHand.set(job.id, ended);
 }
 
-/** Hands back a claimed job whose run was not started; a hand-back that fails is a fault. */
+/**
+ * Hands back a claimed job whose run was not started. A hand-back that fails is a fault, and the
+ * job is then failed to be tried again, whatever its attempts, as a run's hand-back falls back; a
+ * failure that fails too is a second fault, and the job stays running until its lease runs out.
+ * Never throws.
+ */
 async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<void> {
   const { id } = claimed.job;
   try {
@@ -103,6 +111,16 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
       cause: error,
       jobId: id,
     });
+    try {
+      await setup.queue.fail(claimed, INTERNAL, { retry: true });
+    } catch (failError) {
+      setup.runner.onFault({
+        where: 'pass',
+        message: `job ${id}: its failure could not be recorded either: ${reasonOf(failError)}`,
+        cause: failError,
+        jobId: id,
+      });
+    }
   }
 }
 
