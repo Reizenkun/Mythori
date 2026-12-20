@@ -4,6 +4,7 @@ import type { PassSetup, Term } from '../../../types/dispatcher.ts';
 import type { KindRegistry } from '../../../types/kinds.ts';
 import { createSlots } from '../slots.ts';
 import { aloneTurn } from './alone-turn.ts';
+import { toldOf } from './call-limit.ts';
 import { claimTurn } from './claim-turn.ts';
 import { endIfOver } from './run-ends.ts';
 
@@ -40,7 +41,10 @@ function runFault(setup: PassSetup, run: Run, what: string, error: unknown): voi
 /** The live runs, copied as they were read, or null after the fault when they could not be read. */
 async function liveRuns(setup: PassSetup): Promise<Run[] | null> {
   try {
-    const live = await setup.control.live();
+    const live = await toldOf(setup, {
+      what: 'the read of the live runs',
+      ask: () => setup.control.live(),
+    });
     // Copied: a control that changes the rows it gave does not change what this pass works on.
     return live.map((run) => ({ ...run }));
   } catch (error) {

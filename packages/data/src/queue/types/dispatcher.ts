@@ -68,6 +68,11 @@ export interface DispatcherTiming {
   /** How long a pass waits for the limits of one workspace. */
   limitsWaitMs: number;
   /**
+   * How long a call of the pass to the database may take before it is told as a fault; the pass
+   * waits on.
+   */
+  callLimitMs: number;
+  /**
    * How long a stop waits for the jobs in hand to end; longer than the abort limit, and at most
    * 2,147,473,647 ms: the stop waits for it and STOP_MARGIN_MS more, and no timer waits longer.
    */
@@ -122,6 +127,8 @@ export interface PassSetup {
   limits: (workspaceId: string) => Promise<RoleLimits>;
   /** How long a pass waits for the limits of one workspace. */
   limitsWaitMs: number;
+  /** How long a call of the pass may take before it is told as a fault. */
+  callLimitMs: number;
   /** The worker the jobs are claimed for. */
   worker: string;
   /** Every job this process still has a work for: a claim leaves them out. */

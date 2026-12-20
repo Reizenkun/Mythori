@@ -2,6 +2,7 @@ import type { Run } from '../../../../runs/index.ts';
 import type { PassSetup, Term } from '../../../types/dispatcher.ts';
 import type { JobFilter } from '../../../types/queue.ts';
 import { ALONE_FROM_WORKER_DEATHS } from '../run-job.ts';
+import { toldOf } from './call-limit.ts';
 import { claimOne } from './claim-turn.ts';
 
 /** What the pass's part asks with: whether the pass goes on, and where a failure is told. */
@@ -32,7 +33,13 @@ async function firstWithAlone(
       minWorkerDeaths: ALONE_FROM_WORKER_DEATHS,
     };
     try {
-      if (await setup.queue.anyClaimable(filter)) {
+      const isFound = await toldOf(setup, {
+        what:
+          'the look for a job that must run alone of ' +
+          `run ${run.id} of workspace ${run.workspaceId}`,
+        ask: () => setup.queue.anyClaimable(filter),
+      });
+      if (isFound) {
         return { run, filter };
       }
     } catch (error) {

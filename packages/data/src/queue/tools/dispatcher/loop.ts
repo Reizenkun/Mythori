@@ -320,7 +320,7 @@ export function startLoop(setup: LoopSetup): Loop {
   const timing = timingOf(setup.timing);
   const { queue, control, registry, hub, limits, worker } = setup;
   const onFault = unthrowing(setup.onFault);
-  const { leaseMs, abortLimitMs, limitsWaitMs } = timing;
+  const { leaseMs, abortLimitMs, limitsWaitMs, callLimitMs } = timing;
   const runner: JobRunner = { queue, hub, leaseMs, abortLimitMs, onFault };
   const passRest = createRest();
   const busy = new Set<number>();
@@ -336,6 +336,7 @@ export function startLoop(setup: LoopSetup): Loop {
       runner,
       limits,
       limitsWaitMs,
+      callLimitMs,
       worker,
       busy,
       nudge: passRest.nudge,

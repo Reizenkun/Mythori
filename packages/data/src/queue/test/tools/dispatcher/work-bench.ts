@@ -378,7 +378,7 @@ export function countingKind(
 export function passBench(
   database: QueueDatabase,
   kinds: readonly JobKind[],
-  timing: Partial<Pick<DispatcherTiming, 'abortLimitMs' | 'limitsWaitMs'>> = {},
+  timing: Partial<Pick<DispatcherTiming, 'abortLimitMs' | 'limitsWaitMs' | 'callLimitMs'>> = {},
 ) {
   const { db } = database;
   let movedMs = 0;
@@ -403,6 +403,7 @@ export function passBench(
     runner: { queue, hub, leaseMs: DATABASE_LEASE_MS, abortLimitMs, onFault: unthrowing(onFault) },
     limits: async () => ({}),
     limitsWaitMs: timing.limitsWaitMs ?? DEFAULT_TIMING.limitsWaitMs,
+    callLimitMs: timing.callLimitMs ?? DEFAULT_TIMING.callLimitMs,
     worker: 'loop',
     busy: new Set(),
     isLeading: () => lead.isLeading,
