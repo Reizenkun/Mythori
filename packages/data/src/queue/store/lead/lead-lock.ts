@@ -184,7 +184,8 @@ function heldBy(
     stopHolding();
     // The connection takes queries in turn: an unlock would run between two statements of the
     // return's open transaction and free the lead before the return has landed. Ending the session
-    // rolls the return back and frees the lead with it.
+    // rolls the return back, unless its commit had already reached the server; either way the lead
+    // is free only after it.
     if (returns.cut(new Error(GIVEN_UP))) {
       client.release(true);
       return;

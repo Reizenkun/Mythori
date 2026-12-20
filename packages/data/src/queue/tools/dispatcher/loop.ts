@@ -107,9 +107,9 @@ async function seek(state: LoopState, term: Term): Promise<Held | null> {
 }
 
 /**
- * Returns the jobs left running, in the lead's own session: every running job but those this
- * process still has a work for was left by a worker that died. 'lead' when the term may lead after
- * it, 'drain' when it may not, and 'released' when the return failed and the lead was given up.
+ * Returns the jobs left running, in the lead's own session, but those this process still has a
+ * work for. 'lead' when the term may lead after it, 'drain' when it may not, and 'released' when
+ * the return failed and the lead was given up.
  */
 async function returnLeft(
   state: LoopState,

@@ -18,7 +18,7 @@ export interface LeadLock {
    * its job. Its later word changes neither the job's status nor its result nor its checkpoint: it
    * ends the attempt's record as discarded, with the error class it names, and what the attempt
    * spent is recorded there and added to the job's cost once. Each job returned gets back the
-   * attempt its dead worker's claim counted; one asked to run again starts over at none.
+   * attempt its last claim counted; one asked to run again starts over at none.
    * It runs in the lead's own session, so it is done before the lead is free, or not at all. At the
    * server it waits for a job's row no longer than LOCK_WAIT_LIMIT_MS, and each of its statements,
    * and each idle wait between them, has RETURN_STATEMENT_LIMIT_MS.
