@@ -6,11 +6,17 @@ export interface LeadLock {
    */
   isHeld(): boolean;
   /**
-   * Returns every running job to the queue and ends its running attempts as discarded: the count.
-   * Every running job but those left out by id: the caller names the jobs it still has a work for.
-   * Each job returned gets back the attempt its dead worker's claim counted; one asked to run again
-   * starts over at none. It runs in the lead's own session, so it is done before the lead is free,
-   * or not at all.
+   * Returns every job that is running when it reads them, but those left out by id, to the queue,
+   * and ends their running attempts as discarded: the count. It does not tell whose attempt a job
+   * has, nor whether its lease has run out: the caller, which has just taken the lead, calls it
+   * before it claims and names the jobs it still has a work for. An attempt that still runs loses
+   * its job. Its later word changes neither the job's status nor its result nor its checkpoint: it
+   * ends the attempt's record as discarded, with the error class it names, and what the attempt
+   * spent is recorded there and added to the job's cost once. Each job returned gets back the
+   * attempt its dead worker's claim counted; one asked to run again starts over at none.
+   * It runs in the lead's own session, so it is done before the lead is free, or not at all. At the
+   * server it waits for a job's row no longer than LOCK_WAIT_LIMIT_MS, and each of its statements,
+   * and each idle wait between them, has RETURN_STATEMENT_LIMIT_MS.
    * Rejects, with nothing begun, when the lead is not held or a return is already under way.
    * Rejects when it is not done within RETURN_LIMIT_MS, when the lead is given up meanwhile, and
    * when the session ends meanwhile: after each of these the lead is no longer held.

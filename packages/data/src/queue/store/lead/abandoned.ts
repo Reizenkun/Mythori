@@ -20,12 +20,18 @@ export async function limitReturn(transaction: Transaction): Promise<void> {
 }
 
 /**
- * Returns every running job but those left out by id to the queue and ends its running attempts
- * as discarded: the count. For the program that has just taken the lead, which leaves out the jobs
- * it still has a work for: every other running job was left by a worker that died, whatever its
- * lease says. A job asked to run again starts over from the basis that request gave; any other
- * gets back the attempt its dead worker's claim counted, and keeps the attempts counted before,
- * its basis, checkpoint, error and cost.
+ * Returns every job that is running when it reads them, but those left out by id, to the queue,
+ * and ends their running attempts as discarded: the count. It does not tell whose attempt a job
+ * has, nor whether its lease has run out. Meant for the program that has just taken the lead,
+ * before it claims, which leaves out the jobs it still has a work for: every other running job was
+ * left by a worker that died. An attempt that still runs loses its job. Its later word changes
+ * neither the job's status nor its result nor its checkpoint: it ends the attempt's record as
+ * discarded, with the error class it names, and what the attempt spent is recorded there and added
+ * to the job's cost once. A job asked to run again starts over from the basis that request gave;
+ * any other gets back the attempt its dead worker's claim counted, and keeps the attempts counted
+ * before, its basis, checkpoint, error and cost. Its transaction waits for a job's row no longer
+ * than LOCK_WAIT_LIMIT_MS, and each of its statements, and each idle wait between them, has
+ * RETURN_STATEMENT_LIMIT_MS at the server.
  */
 export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]): Promise<number> {
   // Copied at the call: a caller that changes its list while the return waits does not change it.

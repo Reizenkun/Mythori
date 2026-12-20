@@ -80,12 +80,30 @@ export function gatedKind(
   return { kind, entered: () => entered, written };
 }
 
+/** What isHeld() of a lock of the lead that the test broke throws. */
+export const BROKEN_LEAD = 'the test broke the lock of the lead';
+
+/** The lock, but its isHeld() throws BROKEN_LEAD once the test has broken it. */
+function breakable(lock: LeadLock, given: { isBroken: boolean }): LeadLock {
+  return {
+    isHeld: () => {
+      if (given.isBroken) {
+        throw new Error(BROKEN_LEAD);
+      }
+      return lock.isHeld();
+    },
+    returnAbandoned: (exceptIds) => lock.returnAbandoned(exceptIds),
+    release: () => lock.release(),
+  };
+}
+
 /**
  * Loops over the test database: the real queue and run control, a recording hub, a fault list and
  * the registry of the kinds given. Its wrappers count the passes, as calls of control.live, and the
  * tries at the lead; they keep the ids of the jobs claimed and handed back, in order, and the last
- * try's onLost, and can hold control.live and queue.handBack at a gate, which stopAll opens. Each
- * loop started is a worker of its own, loop-1 the first. Call stopAll in afterEach.
+ * try's onLost, and can hold control.live and queue.handBack at a gate, which stopAll opens. The
+ * locks of the lead they give can be broken. Each loop started is a worker of its own, loop-1 the
+ * first. Call stopAll in afterEach.
  */
 export function loopBench(
   database: QueueDatabase,
@@ -107,12 +125,23 @@ export function loopBench(
   const setups: LoopSetup[] = [];
   // What the last try at the lead was given to hear the lead's loss with.
   let lastOnLost: ((reason: string) => void) | null = null;
+  // Whether each lock of the lead given is broken, the last given last; and whether the next is.
+  const locks: { isBroken: boolean }[] = [];
+  let isNextBroken = false;
   const benchQueue: Queue = {
     ...queue,
-    takeLead: (onLost) => {
+    takeLead: async (onLost) => {
       counted.takes += 1;
       lastOnLost = onLost;
-      return queue.takeLead(onLost);
+      const lock = await queue.takeLead(onLost);
+      if (lock === null) {
+        return null;
+      }
+      // Read once the lock is given: breakNextLead breaks the first lock given after it.
+      const given = { isBroken: isNextBroken };
+      isNextBroken = false;
+      locks.push(given);
+      return breakable(lock, given);
     },
     claim: async (...args) => {
       const claimed = await queue.claim(...args);
@@ -169,6 +198,18 @@ export function loopBench(
         throw new Error('no loop has tried to take the lead');
       }
       lastOnLost(reason);
+    },
+    /** Makes isHeld() of the last lock of the lead given throw from now on; release still works. */
+    breakLead: (): void => {
+      const last = locks.at(-1);
+      if (last === undefined) {
+        throw new Error('no lock of the lead was given');
+      }
+      last.isBroken = true;
+    },
+    /** Makes isHeld() of the next lock of the lead given throw from the start. */
+    breakNextLead: (): void => {
+      isNextBroken = true;
     },
     /** Holds every call of control.live at a gate from now on, until it is opened. */
     holdLive: (): Gate => {
