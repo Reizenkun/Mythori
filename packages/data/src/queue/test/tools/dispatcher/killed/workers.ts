@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { Database } from '../../../../../database/index.ts';
+import { reasonOf } from '../../../../../errors/index.ts';
 import type { WorkerSetup } from '../../../../types/loop-worker.ts';
 
 /** The workers the kill test starts, one after the other: the first, and one after each kill. */
@@ -79,10 +80,15 @@ function stderrOf(run: WorkerRun): string {
   return hidden(run, run.stderr).slice(-KEPT_CHARS);
 }
 
-/** What a message about the worker shows of its output and errors. */
+/**
+ * What a message about the worker shows: its errors, its faults, which name the cause of most
+ * failures, and its stderr. The faults are hidden first, then cut to their end, as the stderr.
+ */
 function told(run: WorkerRun): string {
   const errors = run.errors.map((error) => `\nerror: ${hidden(run, error.message)}`).join('');
-  return `${errors}\nstderr:\n${stderrOf(run)}`;
+  const faults = faultsOf(run).join('\n').slice(-KEPT_CHARS);
+  const faultsTold = faults === '' ? '' : `\nfaults:\n${faults}`;
+  return `${errors}${faultsTold}\nstderr:\n${stderrOf(run)}`;
 }
 
 /** How the worker ended, in words. */
@@ -179,16 +185,33 @@ function listen(run: WorkerRun): void {
 }
 
 /**
+ * The environment of this process without a PG* variable: pg fills a key the address leaves out
+ * from its variable, and the test's own pool sets each such key so that it reads none of them.
+ * Windows reads the names in any case.
+ */
+function withoutPostgresVariables(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('PG')),
+  );
+}
+
+/**
  * Starts a worker with the setup, which reaches it on stdin alone. Kill it, stop it, or leave it
  * to killWorkers.
  */
 export function startWorker(setup: WorkerSetup) {
-  const child = spawn(process.execPath, [PROGRAM_PATH], { stdio: 'pipe', windowsHide: true });
+  // Before the spawn: a worker is never left running untracked by a throw here.
+  const secrets = secretsOf(setup);
+  const child = spawn(process.execPath, [PROGRAM_PATH], {
+    stdio: 'pipe',
+    windowsHide: true,
+    env: withoutPostgresVariables(),
+  });
   const ended = Promise.withResolvers<Closed>();
   const run: WorkerRun = {
     name: setup.worker,
     child,
-    secrets: secretsOf(setup),
+    secrets,
     lines: [],
     stderr: '',
     errors: [],
@@ -269,7 +292,8 @@ export async function polled<T>(more: {
 
 /**
  * The wait, with a signal that aborts when the worker closes meanwhile; the wait then rejects
- * with the worker's end. A worker already closed rejects at once.
+ * with the worker's end. A worker already closed rejects at once. A wait that fails by itself, at
+ * its limit or by a reading, rejects with what the worker has told so far added to its message.
  */
 export async function whileAlive<T>(
   run: WorkerRun,
@@ -283,18 +307,25 @@ export async function whileAlive<T>(
   }
   const abort = new AbortController();
   let isWaiting = true;
+  let endedError: Error | null = null;
   const closedMeanwhile = new Promise<never>((_resolve, reject) => {
     void run.closed.then((closed) => {
       if (!isWaiting) {
         return;
       }
-      const error = new Error(endedText(closed));
-      abort.abort(error);
-      reject(error);
+      endedError = new Error(endedText(closed));
+      abort.abort(endedError);
+      reject(endedError);
     });
   });
   try {
     return await Promise.race([wait(abort.signal), closedMeanwhile]);
+  } catch (error) {
+    // The worker's end already tells it.
+    if (error === endedError) {
+      throw error;
+    }
+    throw new Error(`${reasonOf(error)}${told(run)}`, { cause: error });
   } finally {
     isWaiting = false;
   }
@@ -306,7 +337,8 @@ export function leading(run: WorkerRun): Promise<void> {
     const outcome = await raced(run.led.promise, WORKER_LEAD_WAIT_MS, signal);
     if (outcome === LATE) {
       const late = `worker ${run.name} did not lead within ${WORKER_LEAD_WAIT_MS} ms`;
-      throw new Error(`${late}${told(run)}`);
+      // whileAlive adds what the worker has told.
+      throw new Error(late);
     }
   });
 }

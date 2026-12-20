@@ -16,10 +16,13 @@ import { stubKind } from './write-stub.ts';
 // A worker of the kill test, run by Node from its source: it reads its setup from the first line
 // of stdin, leads the queue with the stand-in kind, and stops when it reads `stop`. Its stdout
 // holds only the lines the test reads: `leading`, `stopped` and `fault <json>`; what went wrong
-// goes to stderr. A parent that dies closes its stdin, and it exits.
+// goes to stderr. A parent that dies closes its stdin, and the worker exits at once, unless it
+// has read a stop: then it goes on stopping, for up to STOP_HARD_LIMIT_MS.
 
-// How often the worker looks whether it leads, and how long it looks: shorter than the test's own
-// wait for the lead, so that the worker's reason comes first.
+// How often the worker looks whether it leads, and how long it looks, counted from when its
+// database is open and its loop started. The test's own wait for the lead, 60 s, counts from the
+// spawn: the worker's reason comes first only when Node's start and the database's opening took
+// less than the other 30 s.
 const LEAD_POLL_MS = 20;
 const LEAD_POLL_LIMIT_MS = 30_000;
 

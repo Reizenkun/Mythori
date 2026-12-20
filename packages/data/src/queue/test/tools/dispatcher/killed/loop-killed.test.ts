@@ -177,6 +177,10 @@ test('a worker killed mid-work three times leaves no job running without a live 
   const [firstName] = WORKERS;
   let current = await startedWorker(firstName);
   const started = [current];
+  // Judged before each reading of the database: a worker's fault names the cause of a wrong one.
+  const expectNoFault = (): void => {
+    expect(started.flatMap((run) => faultsOf(run))).toEqual([]);
+  };
   const premises: number[] = [];
   let doneAtLastKill = 0;
   for (const [index, point] of KILL_POINTS.entries()) {
@@ -191,11 +195,13 @@ test('a worker killed mid-work three times leaves no job running without a live 
     await kill(current);
     // No other worker lives during this wait; after it nothing of the dead one can write.
     await sessionsGone(db, dead);
+    expectNoFault();
     const premise = await runningOf(dead);
     expect(premise, 'the kill found no job running').toBeGreaterThan(0);
     premises.push(premise);
     current = await startedWorker(next);
     started.push(current);
+    expectNoFault();
     expect(await runningNotOf(next)).toBe(0);
     expect(await attemptsRunningNotOf(next)).toBe(0);
   }
@@ -217,10 +223,20 @@ test('a worker killed mid-work three times leaves no job running without a live 
     }),
   );
   const code = await stopped(current);
+  expectNoFault();
   const output = outputOf(current);
   expect(code, output.stderr).toBe(0);
   expect(output.lines).toContain('stopped');
 
+  const totals = await db.execute<{ deaths: number; most: number }>(
+    sql`select coalesce(sum(worker_deaths), 0)::int as deaths,
+        coalesce(max(worker_deaths), 0)::int as most from jobs`,
+  );
+  const most = totals.rows[0]?.most;
+  // Told before the database's readings are judged, so that a failed reading shows them too.
+  await annotate(
+    `the kills found ${premises.join(', ')} jobs running; most deaths of a job: ${most}`,
+  );
   const deaths = premises.reduce((sum, premise) => sum + premise, 0);
   // A full join: a job with no row of the stand-in, or a row with no job, is a group of its own.
   const groups = await db.execute(sql`select j.status, s.version, s.writes, j.closed_reason,
@@ -251,15 +267,5 @@ test('a worker killed mid-work three times leaves no job running without a live 
         where status = 'discarded' group by job_id) d on d.job_id = j.id
       where j.worker_deaths <> coalesce(d.discarded, 0)`);
   expect(differing).toBe(0);
-  const totals = await db.execute<{ deaths: number; most: number }>(
-    sql`select coalesce(sum(worker_deaths), 0)::int as deaths,
-        coalesce(max(worker_deaths), 0)::int as most from jobs`,
-  );
-  // Told before the readings are judged, so that a failed run shows them too.
-  const most = totals.rows[0]?.most;
-  await annotate(
-    `the kills found ${premises.join(', ')} jobs running; most deaths of a job: ${most}`,
-  );
   expect(totals.rows[0]?.deaths).toBe(deaths);
-  expect(started.flatMap((run) => faultsOf(run))).toEqual([]);
 });
