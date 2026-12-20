@@ -13,14 +13,8 @@ import type { LeadLock } from '../../types/lead.ts';
 import type { Queue } from '../../types/queue.ts';
 import { newTerm, pass } from './pass/pass.ts';
 import { unthrowing } from './run-job.ts';
-import { createRest, timingOf } from './timing.ts';
+import { createRest, STOP_MARGIN_MS, timingOf } from './timing.ts';
 import { aborted, within } from './waits.ts';
-
-/**
- * A stop waits this much longer than the drain limit for the loop's end: the lead's release may
- * take LEAD_QUERY_LIMIT_MS.
- */
-export const STOP_MARGIN_MS = 10_000;
 
 /** What the loop does: a cycle takes the lead, returns the jobs left running, leads and drains. */
 type Phase = 'seeking' | 'returning' | 'leading' | 'draining' | 'stopped';

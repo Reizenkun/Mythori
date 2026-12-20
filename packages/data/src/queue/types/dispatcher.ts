@@ -63,11 +63,14 @@ export interface DispatcherTiming {
   lookAgainMs: number;
   /** How long the loop rests before it tries again to take the lead. */
   leadRetryMs: number;
-  /** Given to every job's run as its abort limit; 0 is allowed. */
+  /** Given to every job's run as its abort limit; 0 is allowed. Shorter than the drain limit. */
   abortLimitMs: number;
   /** How long a pass waits for the limits of one workspace. */
   limitsWaitMs: number;
-  /** How long a stop waits for the jobs in hand to end; longer than the abort limit. */
+  /**
+   * How long a stop waits for the jobs in hand to end; longer than the abort limit, and at most
+   * 2,147,473,647 ms: the stop waits for it and STOP_MARGIN_MS more, and no timer waits longer.
+   */
   drainLimitMs: number;
 }
 

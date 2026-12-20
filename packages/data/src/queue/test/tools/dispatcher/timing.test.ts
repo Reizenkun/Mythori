@@ -7,6 +7,9 @@ import type { DispatcherTiming } from '../../../types/dispatcher.ts';
 // The longest wait a Node timer takes.
 const MAX_MS = 2_147_483_647;
 
+// The longest drain limit: a stop waits for it and 10 s more, which no timer may pass.
+const MAX_DRAIN_MS = 2_147_473_647;
+
 const NAMES = [
   'leaseMs',
   'lookAgainMs',
@@ -72,12 +75,12 @@ test.each<Partial<DispatcherTiming>>([
   { leadRetryMs: 1 },
   { leadRetryMs: MAX_MS },
   { abortLimitMs: 1 },
-  // No drain is longer than the longest abort limit, so the abort limit's highest is one less.
-  { abortLimitMs: MAX_MS - 1, drainLimitMs: MAX_MS },
+  // The abort limit is shorter than the drain limit, so its highest is one under the drain's.
+  { abortLimitMs: MAX_DRAIN_MS - 1, drainLimitMs: MAX_DRAIN_MS },
   { limitsWaitMs: 1 },
   { limitsWaitMs: MAX_MS },
   { drainLimitMs: 1, abortLimitMs: 0 },
-  { drainLimitMs: MAX_MS },
+  { drainLimitMs: MAX_DRAIN_MS },
 ])('%o: taken over the defaults', (timings) => {
   expect(timingOf(timings)).toEqual({ ...DEFAULT_TIMING, ...timings });
 });
@@ -94,11 +97,24 @@ test.each<[string, Partial<DispatcherTiming>]>([
   ['under the abort limit', { abortLimitMs: 5_000, drainLimitMs: 4_999 }],
   ['the default, under an abort limit given', { abortLimitMs: 45_000 }],
   ['any, under the longest abort limit', { abortLimitMs: MAX_MS, drainLimitMs: MAX_MS }],
+  [
+    'the longest a stop can wait for, under the longest abort limit',
+    { abortLimitMs: MAX_MS, drainLimitMs: MAX_DRAIN_MS },
+  ],
 ])('a drain limit %s: a TypeError that names both', (_case, timings) => {
   const make = (): DispatcherTiming => timingOf(timings);
   expect(make).toThrow(TypeError);
   expect(make).toThrow(/drainLimitMs.*abortLimitMs/);
 });
+
+test.each([MAX_DRAIN_MS + 1, MAX_MS])(
+  'a drain limit of %i ms, which a stop cannot wait for: a TypeError that names it and its highest',
+  (drainLimitMs) => {
+    const make = (): DispatcherTiming => timingOf({ drainLimitMs });
+    expect(make).toThrow(TypeError);
+    expect(make).toThrow(/drainLimitMs.*2147473647/);
+  },
+);
 
 /** Starts the rest; isOver tells whether it has ended, ends counts its ends. */
 function resting(rest: Promise<void>): { isOver: () => boolean; ends: () => number } {
