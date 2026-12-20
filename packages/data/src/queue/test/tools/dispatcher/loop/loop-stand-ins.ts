@@ -16,9 +16,14 @@ export const STAND_IN_TIMING = {
   abortLimitMs: 100,
 } satisfies Partial<DispatcherTiming>;
 
+// Why a return under way fails when the lead's release cuts it: the real lock's text.
+const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
+
 /**
  * What a stand-in lock does in place of the defaults: a return that answers 0, a release that
- * answers, held until lost or released.
+ * answers, held until lost or released. A release, scripted or not, first ends a return under way
+ * as the real lock's release does, with "the lead was given up before the jobs left running were
+ * returned".
  */
 interface LockScript {
   returnAbandoned?: () => Promise<number>;
@@ -100,6 +105,8 @@ export function standInLock(script: LockScript = {}): StandInLock {
     },
     release: () => {
       released += 1;
+      // Cut before the release's own answer, as the real lock's release does.
+      cutInFlight?.(new Error(GIVEN_UP));
       return script.release?.() ?? Promise.resolve();
     },
   };

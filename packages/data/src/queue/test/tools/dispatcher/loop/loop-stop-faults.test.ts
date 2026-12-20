@@ -12,6 +12,16 @@ const { drainLimitMs } = STAND_IN_TIMING;
 /** The longest a stop waits for the loop's end. */
 const STOP_LIMIT = drainLimitMs + STOP_MARGIN_MS;
 
+// Why a return under way failed when the lead's release cut it.
+const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
+
+/** The loop's fault for a return that the lead's release cut. */
+const CUT: Fault = {
+  where: 'lead',
+  message: `the jobs left running could not be returned to the queue: ${GIVEN_UP}`,
+  cause: new Error(GIVEN_UP),
+};
+
 /** A running run of the stand-in job's workspace. */
 const RUN: Run = {
   id: 7,
@@ -109,7 +119,7 @@ test('a release that never answers holds the stop to its limit, and no later fau
   expect(made.held.releases()).toBe(1);
 });
 
-test('a stop past its limit during the return gives the lead up itself and tells its failure', async () => {
+test("a stop past its limit during the return gives the lead up itself: the return is cut and told, and the release's failure is told", async () => {
   const failure = new Error('the connection broke');
   const made = await returning(() => Promise.reject(failure));
 
@@ -123,6 +133,7 @@ test('a stop past its limit during the return gives the lead up itself and tells
   await advance(1);
   expect(made.faults).toEqual([
     notEnded('returning the jobs left running'),
+    CUT,
     {
       where: 'stop',
       message: 'the lead could not be given up: the connection broke',
@@ -135,7 +146,7 @@ test('a stop past its limit during the return gives the lead up itself and tells
   await advance(0);
   expect(made.lives()).toBe(0);
   expect(made.held.releases()).toBe(1);
-  expect(made.faults).toHaveLength(2);
+  expect(made.faults).toHaveLength(3);
 });
 
 test("a release the stop waits for past its margin is told late, and its failure after the stop's end", async () => {
@@ -150,22 +161,23 @@ test("a release the stop waits for past its margin is told late, and its failure
   await advance(STOP_LIMIT - 1);
   expect(made.faults).toEqual([]);
   await advance(1);
-  expect(made.faults).toEqual([ended]);
+  expect(made.faults).toEqual([ended, CUT]);
   expect(made.held.releases()).toBe(1);
   expect(isStopped()).toBe(false);
 
   await advance(STOP_MARGIN_MS - 1);
   expect(isStopped()).toBe(false);
-  expect(made.faults).toEqual([ended]);
+  expect(made.faults).toEqual([ended, CUT]);
   await advance(1);
   const late = `the lead had not been given up ${STOP_MARGIN_MS} ms after the stop's limit`;
-  expect(made.faults).toEqual([ended, { where: 'stop', message: late }]);
+  expect(made.faults).toEqual([ended, CUT, { where: 'stop', message: late }]);
   expect(isStopped()).toBe(true);
 
   releasing.reject(failure);
   await advance(0);
   expect(made.faults).toEqual([
     ended,
+    CUT,
     { where: 'stop', message: late },
     {
       where: 'stop',
