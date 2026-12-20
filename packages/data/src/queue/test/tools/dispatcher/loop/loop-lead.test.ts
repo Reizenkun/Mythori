@@ -299,6 +299,9 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
       // claim is its first, and no death of its worker is counted.
       await untilDone(id, 'the job to be done');
       expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 1, workerDeaths: 0 });
+      // The return did not end the first attempt as discarded: its hand-back ended it.
+      const attempts = (await attemptRows(db)).filter((attempt) => attempt.jobId === id);
+      expect(attempts.map((attempt) => attempt.status)).toEqual(['ok', 'ok']);
     } finally {
       handBack.open();
       held.open();

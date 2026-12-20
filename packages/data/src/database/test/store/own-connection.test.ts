@@ -182,8 +182,8 @@ describe('databaseOn', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const session = await client.query('select pg_backend_pid() as pid');
     const pid: unknown = session.rows[0]?.pid;
     expect(pid).toEqual(expect.any(Number));
-    const inTransaction = await own.transaction(async (tx) => {
-      const result = await tx.execute(sql`select pg_backend_pid() as pid`);
+    const inTransaction = await own.transaction(async (transaction) => {
+      const result = await transaction.execute(sql`select pg_backend_pid() as pid`);
       return result.rows[0]?.pid;
     });
     expect(inTransaction).toBe(pid);
@@ -191,8 +191,8 @@ describe('databaseOn', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
 
   test('after a transaction the connection is still taken by its holder', async () => {
     const { db, own } = await ownSession();
-    await own.transaction(async (tx) => {
-      await tx.execute(sql`select 1`);
+    await own.transaction(async (transaction) => {
+      await transaction.execute(sql`select 1`);
     });
     expect(takenConnections(db)).toBe(1);
   });
@@ -201,9 +201,9 @@ describe('databaseOn', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const { own } = await ownSession();
     // A table of the session alone: a query in another session would not find it.
     await own.execute(sql`create temporary table marks (mark integer)`);
-    const failing = own.transaction(async (tx) => {
-      await tx.execute(sql`insert into marks values (1)`);
-      await tx.execute(sql`select 1 / 0`);
+    const failing = own.transaction(async (transaction) => {
+      await transaction.execute(sql`insert into marks values (1)`);
+      await transaction.execute(sql`select 1 / 0`);
     });
     expect(await sqlState(failing)).toBe(DIVISION_BY_ZERO);
     const marks = await own.execute(sql`select count(*)::int as count from marks`);

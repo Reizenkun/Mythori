@@ -1,7 +1,7 @@
 import type { PoolClient, QueryConfig } from 'pg';
 import { databaseOn, ownConnection } from '../../../database/index.ts';
 import { reasonOf } from '../../../errors/index.ts';
-import type { LeadLock } from '../../types/lead.ts';
+import type { LeadLock, Returning } from '../../types/lead.ts';
 import type { QueueStore } from '../../types/queue.ts';
 import { returnAbandoned } from './abandoned.ts';
 
@@ -16,9 +16,6 @@ export const RETURN_LIMIT_MS = 60_000;
 
 const CONNECTION_ENDED = 'the connection ended';
 const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
-
-/** The return of the jobs left running, on the lead's own connection: the count returned. */
-type Returning = (client: PoolClient, exceptIds: readonly number[]) => Promise<number>;
 
 /** A return under way. It ends once: by its answer, by its limit, or cut. */
 interface ReturnUnderWay {
@@ -137,6 +134,53 @@ function returnsOn(
   return { returnAbandoned: returnLeft, cut };
 }
 
+/** What the lead's session has said, as its connection tells it, until stop() is called. */
+interface Heard {
+  /** The message of the first error the connection raised; null while it raised none. */
+  firstError: string | null;
+  /**
+   * The last error the server sent and did not follow with its readiness: the server says it is
+   * ready after every error but one that ends the session. Null while there is none.
+   */
+  lastWord: string | null;
+  /** Stops listening to the connection. */
+  stop(): void;
+}
+
+/** Listens to what the connection's session says, until stop() is called. */
+function heardOn(client: PoolClient): Heard {
+  const onError = (error: Error): void => {
+    heard.firstError ??= error.message;
+  };
+  const onErrorMessage = (message: unknown): void => {
+    heard.lastWord = reasonOf(message);
+  };
+  const onReady = (): void => {
+    heard.lastWord = null;
+  };
+  const heard: Heard = {
+    firstError: null,
+    lastWord: null,
+    stop: () => {
+      client.off('error', onError);
+      client.connection.off('errorMessage', onErrorMessage);
+      client.connection.off('readyForQuery', onReady);
+    },
+  };
+  client.on('error', onError);
+  client.connection.on('errorMessage', onErrorMessage);
+  client.connection.on('readyForQuery', onReady);
+  return heard;
+}
+
+/** The failure of a return that the end of the lead's session cut short, with its reason. */
+function sessionEnded(reason: string, cause?: unknown): Error {
+  return new Error(
+    `the lead's session ended before the jobs left running were returned: ${reason}`,
+    { cause },
+  );
+}
+
 /** The lead held by the connection's session: lost when the session ends, given up on release. */
 function heldBy(
   client: PoolClient,
@@ -144,21 +188,42 @@ function heldBy(
   returning: Returning,
 ): LeadLock {
   let isHeld = true;
-  let firstError: string | null = null;
-  const onError = (error: Error): void => {
-    firstError ??= error.message;
-  };
+  const heard = heardOn(client);
   // The lead is no longer held, and nothing more of its session is heard: a session that ends
   // after this is not a loss.
   const stopHolding = (): void => {
     isHeld = false;
-    client.off('error', onError);
+    heard.stop();
     client.off('end', onEnd);
+  };
+  const lose = (reason: string, cause?: unknown): void => {
+    if (!isHeld) {
+      return;
+    }
+    stopHolding();
+    // Back in the pool before the loss is heard: whoever hears it may close the database, and the
+    // close waits for every connection taken.
+    client.release(true);
+    returns.cut(sessionEnded(reason, cause));
+    onLost(reason);
+  };
+  // A return that fails after the connection raised an error failed because the session ended.
+  const told: Returning = async (connection, exceptIds) => {
+    try {
+      return await returning(connection, exceptIds);
+    } catch (error) {
+      if (!isHeld || heard.firstError === null) {
+        throw error;
+      }
+      const reason = heard.lastWord ?? heard.firstError;
+      lose(reason, error);
+      throw sessionEnded(reason, error);
+    }
   };
   // A return past its limit: the session is ended with no unlock, and the lead with it.
   const returns = returnsOn(
     client,
-    returning,
+    told,
     () => isHeld,
     () => {
       stopHolding();
@@ -166,17 +231,8 @@ function heldBy(
     },
   );
   const onEnd = (): void => {
-    stopHolding();
-    // Back in the pool before the loss is heard: whoever hears it may close the database, and the
-    // close waits for every connection taken.
-    client.release(true);
-    const reason = firstError ?? CONNECTION_ENDED;
-    returns.cut(
-      new Error(`the lead's session ended before the jobs left running were returned: ${reason}`),
-    );
-    onLost(reason);
+    lose(heard.lastWord ?? heard.firstError ?? CONNECTION_ENDED);
   };
-  client.on('error', onError);
   client.once('end', onEnd);
   const giveUp = async (): Promise<void> => {
     if (!isHeld) {
@@ -187,7 +243,8 @@ function heldBy(
     stopHolding();
     // The connection takes queries in turn: an unlock would run between two statements of the
     // return's open transaction and free the lead before the return has landed. Ending the session
-    // rolls the return back and frees the lead with it.
+    // rolls the return back, unless its commit had already reached the server; either way the lead
+    // is free only after it.
     if (returns.cut(new Error(GIVEN_UP))) {
       client.release(true);
       return;
@@ -226,9 +283,11 @@ export async function leadOn(
 
 /**
  * Takes the lead of the queue on a connection of its own, or null when another session holds it.
- * onLost is called once, with the driver's first reason, when the session ends before release and
- * before a return past its limit ends it. onLost must not throw; when it is called the connection
- * is already back in the pool. The lock's return runs in the lead's own session.
+ * onLost is called once, with the reason of the session's end: the last error the server sent and
+ * did not follow with its readiness, else the driver's first error. It is called when the session
+ * ends before release and before a return past its limit ends it. onLost must not throw; when it
+ * is called the connection is already back in the pool. The lock's return runs in the lead's own
+ * session.
  */
 export async function takeLead(
   store: QueueStore,

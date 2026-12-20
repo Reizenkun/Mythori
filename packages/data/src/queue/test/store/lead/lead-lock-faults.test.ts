@@ -1,125 +1,24 @@
-import { EventEmitter } from 'node:events';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import type { PoolClient, QueryConfig } from 'pg';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { LEAD_QUERY_LIMIT_MS, leadOn, RETURN_LIMIT_MS } from '../../../store/lead/lead-lock.ts';
-import type { LeadLock } from '../../../types/lead.ts';
+import { LEAD_QUERY_LIMIT_MS, RETURN_LIMIT_MS } from '../../../store/lead/lead-lock.ts';
+import type { LeadLock, Returning } from '../../../types/lead.ts';
 import { unhandledDuring } from '../../tools/dispatcher/work-bench.ts';
-
-/** What a query of the stand-in connection gets back: an answer, a failure, or a wait. */
-type Answer = () => Promise<unknown>;
-
-/** A query as the lead sends it, with the time its answer may take. */
-type SentQuery = QueryConfig & { query_timeout?: number };
-
-/** The return of the jobs left running the lead is given. */
-type Returning = Parameters<typeof leadOn>[2];
-
-/** What a call of a held return got: the connection, and the ids left out. */
-interface ReturnCall {
-  client: PoolClient;
-  exceptIds: readonly number[];
-}
+import {
+  failed,
+  heldAnswer,
+  heldOn,
+  heldReturning,
+  leadOnStandIn,
+  lockGiven,
+  lockNotGiven,
+  noLoss,
+  StandInConnection,
+  unlocked,
+} from './stand-in-connection.ts';
 
 const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
 const PAST_LIMIT = `the jobs left running were not returned within ${RETURN_LIMIT_MS} ms`;
 const SESSION_ENDED = "the lead's session ended before the jobs left running were returned";
-
-const lockGiven: Answer = async () => ({ rows: [{ held: true }] });
-const lockNotGiven: Answer = async () => ({ rows: [{ held: false }] });
-const unlocked: Answer = async () => ({ rows: [{ unlocked: true }] });
-
-function failed(error: Error): Answer {
-  return async () => {
-    throw error;
-  };
-}
-
-/** The answer to a query, held until the test opens the gate. */
-function heldAnswer(): { answer: Answer; open: () => void; fail: (error: Error) => void } {
-  const gate = Promise.withResolvers<unknown>();
-  return {
-    answer: () => gate.promise,
-    open: () => gate.resolve({ rows: [] }),
-    fail: (error) => gate.reject(error),
-  };
-}
-
-/**
- * A connection out of the pool, played by the test: each query takes the next answer in turn,
- * each release is recorded, and the session's errors and end are events the test emits.
- */
-class StandInConnection extends EventEmitter {
-  /** The queries the lead sent, in order. */
-  readonly sent: SentQuery[] = [];
-  /** One entry for each release: whether it destroyed the connection. */
-  readonly releases: boolean[] = [];
-  readonly #answers: Answer[];
-
-  constructor(answers: Answer[]) {
-    super();
-    this.#answers = answers;
-  }
-
-  query(query: SentQuery): Promise<unknown> {
-    this.sent.push(query);
-    const answer = this.#answers.shift();
-    if (answer === undefined) {
-      return Promise.reject(new Error(`the test gave no answer to ${query.text}`));
-    }
-    return answer();
-  }
-
-  release(destroy?: boolean): void {
-    this.releases.push(destroy === true);
-  }
-}
-
-function noLoss(): void {}
-
-const returnsNone: Returning = async () => 0;
-
-function leadOnStandIn(
-  connection: StandInConnection,
-  onLost: (reason: string) => void = noLoss,
-  returning: Returning = returnsNone,
-): Promise<LeadLock | null> {
-  // The lead uses a connection's query, release and events alone, and the stand-in has them.
-  return leadOn(connection as unknown as PoolClient, onLost, returning);
-}
-
-/** A lead the test counts on having on the stand-in: no lead taken is an error. */
-async function heldOn(
-  connection: StandInConnection,
-  onLost: (reason: string) => void = noLoss,
-  returning: Returning = returnsNone,
-): Promise<LeadLock> {
-  const lead = await leadOnStandIn(connection, onLost, returning);
-  if (lead === null) {
-    throw new Error('the lead was not taken');
-  }
-  return lead;
-}
-
-/** A return held until the test answers or fails it; each call is kept. */
-function heldReturning(): {
-  returning: Returning;
-  calls: ReturnCall[];
-  answer: (count: number) => void;
-  fail: (error: Error) => void;
-} {
-  const held = Promise.withResolvers<number>();
-  const calls: ReturnCall[] = [];
-  return {
-    returning: (client, exceptIds) => {
-      calls.push({ client, exceptIds });
-      return held.promise;
-    },
-    calls,
-    answer: (count) => held.resolve(count),
-    fail: (error) => held.reject(error),
-  };
-}
 
 /** Reads whether the promise has settled; the reading handles its rejection. */
 function stateOf(promise: Promise<unknown>): () => 'pending' | 'fulfilled' | 'rejected' {
