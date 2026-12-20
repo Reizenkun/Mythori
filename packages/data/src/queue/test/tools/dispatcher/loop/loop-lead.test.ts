@@ -295,10 +295,10 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
 
       expect(made.claims).toEqual([id, id]);
       expect(written.get(id)).toBe(1);
-      // Left out of the next term's return: its own hand-back lands when the gate opens, and the
-      // next claim is its first.
+      // Left out of the next term's return: its own hand-back lands when the gate opens, the next
+      // claim is its first, and no death of its worker is counted.
       await untilDone(id, 'the job to be done');
-      expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 1 });
+      expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 1, workerDeaths: 0 });
     } finally {
       handBack.open();
       held.open();

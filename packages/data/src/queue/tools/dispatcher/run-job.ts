@@ -9,6 +9,15 @@ import type { AttemptUsage, Claimed, FailOptions, HalfScopes, Queue } from '../.
 /** How many attempts a job is given before its failure stands. */
 export const MAX_ATTEMPTS = 3;
 
+/** At how many deaths in a row of its worker a claimed job is failed instead of begun. */
+export const MAX_WORKER_DEATHS = 4;
+
+/** From how many deaths in a row of its worker a job must run alone. */
+export const ALONE_FROM_WORKER_DEATHS = 2;
+
+// The class of a job failed for the deaths of its worker.
+const WORKER_DIED = 'worker_died';
+
 /** Why a job whose answer was cut off stands when its kind has nowhere to divide it. */
 export const NOWHERE_TO_SPLIT = 'nowhere_to_split';
 
@@ -51,12 +60,14 @@ const SPLIT_FALLBACK: Fallback = { errorClass: TRUNCATED, reason: SPLIT_FAILED }
 /**
  * How the work ended: what it returned, copied, or what it threw, and whether it was aborted;
  * given up, when it did not end within the runner's limit after its abort, with what resolves when
- * it ends; or not started, when the job's signal was aborted before it.
+ * it ends; not started, when the job's signal was aborted before it; or not begun for its worker
+ * deaths, when they reached MAX_WORKER_DEATHS, with their count.
  */
 type WorkEnd =
   | (({ outcome: JobOutcome } | { thrown: unknown }) & { isAborted: boolean })
   | { isGivenUp: true; unheard: Promise<void> }
-  | { isNotStarted: true };
+  | { isNotStarted: true }
+  | { workerDeaths: number };
 
 /**
  * One attempt at a job as the run holds it, copied from its caller at the call: a caller or a kind
@@ -272,6 +283,12 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
   if (attempt.signal.aborted) {
     return { isNotStarted: true };
   }
+  // A job whose worker died again and again while it ran is not begun: it would likely kill this
+  // worker too. Read from the run's own copy of the claim.
+  const { workerDeaths } = attempt.claimed.job;
+  if (workerDeaths >= MAX_WORKER_DEATHS) {
+    return { workerDeaths };
+  }
   const { queue, claimed } = attempt;
   // The work's checkpoints reach the queue only while the run waits for it: from the moment its
   // end is taken, or the limit's timer gives it up, each answers false without asking the queue.
@@ -413,6 +430,18 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
   // A job stopped before its work began waits for the next claim, with nothing spent.
   if ('isNotStarted' in end) {
     await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
+    return;
+  }
+  // A job not begun for the deaths of its worker stands as failed, with their count.
+  if ('workerDeaths' in end) {
+    const reason = `its worker died ${end.workerDeaths} times in a row while it ran`;
+    const options = { retry: false, reason };
+    await guarded(
+      attempt,
+      () => failed(attempt, WORKER_DIED, options),
+      INTERNAL_FALLBACK,
+      undefined,
+    );
     return;
   }
   if ('isGivenUp' in end) {

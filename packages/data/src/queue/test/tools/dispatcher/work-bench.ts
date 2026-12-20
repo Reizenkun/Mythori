@@ -210,6 +210,7 @@ export function standInClaimed(attempts = 1): Claimed {
     attemptId: STAND_IN_ATTEMPT,
     leaseUntil: new Date(0),
     attempts,
+    workerDeaths: 0,
     errorClass: null,
     closedReason: null,
     basis: null,

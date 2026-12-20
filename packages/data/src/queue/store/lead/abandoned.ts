@@ -27,8 +27,9 @@ export async function limitReturn(transaction: Transaction): Promise<void> {
  * left by a worker that died. An attempt that still runs loses its job. Its later word changes
  * neither the job's status nor its result nor its checkpoint: it ends the attempt's record as
  * discarded, with the error class it names, and what the attempt spent is recorded there and added
- * to the job's cost once. A job asked to run again starts over from the basis that request gave;
- * any other gets back the attempt its dead worker's claim counted, and keeps the attempts counted
+ * to the job's cost once. A job asked to run again starts over from the basis that request gave,
+ * its count of worker deaths at 0; any other gets back the attempt its dead worker's claim
+ * counted, has one more death of its worker in a row counted, and keeps the attempts counted
  * before, its basis, checkpoint, error and cost. Its transaction waits for a job's row no longer
  * than LOCK_WAIT_LIMIT_MS, and each of its statements, and each idle wait between them, has
  * RETURN_STATEMENT_LIMIT_MS at the server.
@@ -62,12 +63,14 @@ export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]
     const keptIds = running.filter((row) => !row.runAgain).map((row) => row.id);
     if (keptIds.length > 0) {
       // The dead worker's attempt was counted at its claim and is given back: a worker's death is
-      // not the job's failure. The failures counted before stay.
+      // not the job's failure. The failures counted before stay. The death is counted instead, as
+      // one more in a row: a job that kills every worker it runs on is closed by that count.
       await transaction
         .update(jobs)
         .set({
           status: 'queued',
           attempts: sql`greatest(${jobs.attempts} - 1, 0)`,
+          workerDeaths: sql`${jobs.workerDeaths} + 1`,
           attemptId: null,
           leaseUntil: null,
         })

@@ -172,7 +172,9 @@ export function fail(
     // A job asked to run again goes on from its start: it is not given up.
     const isGivenUp = !options.retry && !row.runAgain;
     // The count of attempts goes on from here, and a failed job has no finish time. A job that is
-    // not given up does not stand: it keeps no reason, and the reason is not read.
+    // not given up does not stand: it keeps no reason, and the reason is not read. Its worker
+    // lived to record this failure, so a job that waits again starts its count of worker deaths
+    // over; a job closed as failed keeps the count, which may be what closed it.
     await transaction
       .update(jobs)
       .set({
@@ -182,6 +184,7 @@ export function fail(
         attemptId: null,
         leaseUntil: null,
         costUsd: costAdded(options.usage),
+        ...(options.retry ? { workerDeaths: 0 } : {}),
       })
       .where(eq(jobs.id, row.id));
     await endAttempt(transaction, claimed, 'error', end);
