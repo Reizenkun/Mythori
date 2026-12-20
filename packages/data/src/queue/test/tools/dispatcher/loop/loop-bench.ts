@@ -20,10 +20,12 @@ const BENCH_TIMING: Partial<DispatcherTiming> = {
 };
 
 /**
- * The timeout of a test of the loop and of its afterEach: eight waits of PASS_WAIT_MS and 10 s
- * more, so that a wait that runs out fails with its own reason, not with the timeout. stopAll
- * alone can take 70 s: a stop of up to 40 s, the drain limit and the stop's margin, then a wait
- * of 30 s for the jobs begun. A row that waits more than seven times passes a timeout of its own.
+ * The timeout of a test of the loop and of its afterEach: 240 s, eight waits of PASS_WAIT_MS, and
+ * 10 s more, so that a wait that runs out fails with its own reason, not with the timeout. A row's
+ * limits are summed: each until up to PASS_WAIT_MS, each stop up to the drain limit and
+ * STOP_MARGIN_MS. A row whose sum passes 240 s passes a timeout of its own. The afterEach hook has
+ * the same timeout for stopAll, which takes up to 70 s: a stop of up to 40 s, then a wait of 30 s
+ * for the jobs begun.
  */
 export const LOOP_TEST_TIMEOUT_MS = 8 * PASS_WAIT_MS + 10_000;
 
