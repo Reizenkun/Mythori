@@ -72,6 +72,17 @@ print_each() {
   done <<< "$lines"
 }
 
+# One line for each path; nothing for none. It reads its arguments, so unlike print_each it
+# needs no temporary file however long the list is.
+print_paths() {
+  local label=$1
+  local path
+  shift
+  for path in "$@"; do
+    printf 'check-linux: %s: %s\n' "$label" "$path"
+  done
+}
+
 home_names() {
   find "$REAL_HOME" -mindepth 1 -maxdepth 1 ! -name mythori-check -printf '%f\n' | LC_ALL=C sort
 }
@@ -505,16 +516,19 @@ prove_home_unchanged() {
   # a line break inside a name is shown as `?`, so one name cannot pass for several paths.
   changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" -print0 | tr '\n\0' '?\n') ||
     scan_status=$?
-  while IFS= read -r line; do
-    if [[ -z $line ]]; then
-      continue
-    fi
+  # Split in memory, by line breaks alone and with no globbing, so a space, a tab or a `*` in
+  # a name stays as it is, and no empty word comes out. A here-string of a list this long
+  # would be a temporary file, and one that cannot be written would leave the paths unread.
+  local -
+  set -f
+  local IFS=$'\n'
+  for line in $changed; do
     if is_runner_log "$line"; then
       not_counted+=("$line")
     else
       counted+=("$line")
     fi
-  done <<< "$changed"
+  done
   if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && ${#counted[@]} -eq 0 ]]; then
     if [[ ${#not_counted[@]} -eq 0 ]]; then
       echo 'check-linux: home folder unchanged: yes'
@@ -522,7 +536,7 @@ prove_home_unchanged() {
     fi
     echo 'check-linux: home folder unchanged: yes, apart from the logs of GitHub Actions' \
       'runners, which are not counted'
-    print_each "$not_counted_label" "$(printf '%s\n' "${not_counted[@]}")"
+    print_paths "$not_counted_label" "${not_counted[@]}"
     return 0
   fi
   echo 'check-linux: home folder unchanged: NO'
@@ -530,8 +544,8 @@ prove_home_unchanged() {
     echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
   fi
   print_each 'gone from the home folder' "$gone"
-  print_each 'changed in the home folder' "$(printf '%s\n' "${counted[@]}")"
-  print_each "$not_counted_label" "$(printf '%s\n' "${not_counted[@]}")"
+  print_paths 'changed in the home folder' "${counted[@]}"
+  print_paths "$not_counted_label" "${not_counted[@]}"
   return 1
 }
 

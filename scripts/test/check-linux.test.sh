@@ -93,6 +93,8 @@ match_case() {
       echo 'is_runner_log is not defined'
       exit 3
     fi
+    # The run's cleanup calls it with HOME in the run's folder, not in the home it scans.
+    HOME=$home/elsewhere
     rc=0
     is_runner_log "$path" || rc=$?
     if [[ $rc -eq 0 ]]; then
@@ -147,12 +149,15 @@ make_common_files() {
 }
 
 # One file row. In a subshell whose HOME is a new folder: source the script, make what every
-# row starts with and what this row adds, take the start as `main` does, wait until the clock
-# has passed it, make the row's change and run the scan. The scan's output and status go to
-# files `expect` reads, its errors to a file shown when the row fails, all outside the home.
+# row starts with and what this row adds, take the start as `main` does, move HOME and TMPDIR
+# into a run's folder that no longer exists, as they are when the cleanup scans, wait until
+# the clock has passed the start, make the row's change and run the scan, the script's own
+# unless the row names another. The scan's output and status go to files `expect` reads, its
+# errors to a file shown when the row fails, all outside the home.
 run_case() {
   local before=$2
   local change=$3
+  local scan=${4:-prove_home_unchanged}
   case_name=$1
   case_count=$((case_count + 1))
   case_dir=$root/case-$case_count
@@ -174,10 +179,11 @@ run_case() {
     "$before"
     start_time="@$(date +%s.%N)"
     home_names_before=$(home_names)
+    export HOME="$case_dir/run/home" TMPDIR="$case_dir/run/tmp"
     wait_for_clock
     "$change"
     status=0
-    prove_home_unchanged > "$case_dir/out" || status=$?
+    "$scan" > "$case_dir/out" || status=$?
     echo "$status" > "$case_dir/status"
   ) 2> "$case_dir/err"
   case_ran=$?
@@ -221,8 +227,26 @@ expect() {
   fi
 }
 
+# The scan with no room for a file of any size: a list it kept in a temporary file would be
+# lost. The limit lies on the scan alone; cat, started outside it, writes the row's output.
+# The scan's errors join its output, so an error line of bash fails the row.
+scan_without_temp_files() {
+  (
+    trap '' XFSZ
+    ulimit -f 0
+    prove_home_unchanged 2>&1
+  ) | cat
+  return "${PIPESTATUS[0]}"
+}
+
+# The many files' row: 700 names of 108 bytes make a list of changed paths longer than a pipe
+# holds (65,536 bytes), so a here-string of it would be a temporary file.
+readonly many_files=700
+readonly many_name_format='changed-%0100d'
+
 # What the file rows add before the start and change after it. Each change only appends to,
-# creates or removes the files its row names; their folders exist before the start.
+# creates, removes or changes the rights of the files its row names; their folders exist
+# before the start.
 nothing() {
   :
 }
@@ -233,6 +257,18 @@ create_new_file() {
 
 append_old_file() {
   echo more >> "$case_home/work/old.txt"
+}
+
+change_old_file_rights() {
+  chmod 600 "$case_home/work/old.txt"
+}
+
+create_many_files() {
+  local number name
+  for ((number = 1; number <= many_files; number++)); do
+    printf -v name "$many_name_format" "$number"
+    echo new > "$case_home/work/$name"
+  done
 }
 
 make_gone_file() {
@@ -343,6 +379,9 @@ expect 1 "$line_no" "$label_changed: $case_home/work" "$label_changed: $case_hom
 run_case 'an old file written' nothing append_old_file
 expect 1 "$line_no" "$label_changed: $case_home/work/old.txt"
 
+run_case "an old file's rights changed" nothing change_old_file_rights
+expect 1 "$line_no" "$label_changed: $case_home/work/old.txt"
+
 run_case 'a name gone' make_gone_file remove_gone_file
 expect 1 "$line_no" "$label_gone: gone.txt"
 
@@ -384,6 +423,15 @@ expect 1 "$line_no" \
 run_case 'a failed scan beside a log' make_closed_folder append_log_one
 expect 1 "$line_no" "$line_scan_failed" \
   "$label_not_counted: $case_home/actions-runner-one/_diag/Runner_1.log"
+
+run_case 'many changed paths and no room for a temporary file' nothing create_many_files \
+  scan_without_temp_files
+many_lines=("$label_changed: $case_home/work")
+for ((number = 1; number <= many_files; number++)); do
+  printf -v name "$many_name_format" "$number"
+  many_lines+=("$label_changed: $case_home/work/$name")
+done
+expect 1 "$line_no" "${many_lines[@]}"
 
 if ((failed_rows > 0)); then
   echo "check-linux test: FAILED ($failed_rows rows)"
