@@ -6,7 +6,7 @@ import {
   MAX_AT_ONCE,
 } from '../../../tools/dispatcher/slots.ts';
 import { createRegistry } from '../../../tools/registry.ts';
-import type { Slots } from '../../../types/dispatcher.ts';
+import type { RoleLimits, Slots } from '../../../types/dispatcher.ts';
 import type { JobKind } from '../../../types/kinds.ts';
 import type { Job } from '../../../types/queue.ts';
 import { kindOf, standInClaimed } from './work-bench.ts';
@@ -64,6 +64,45 @@ test('nothing in hand: every registered kind has a place', () => {
   const places = slots();
   expect(places.freeKinds(HERE, {})).toEqual(ALL);
   expect(places.size()).toBe(0);
+});
+
+test.each<{ given: string; limit: unknown }>([
+  { given: '0', limit: 0 },
+  { given: '-3', limit: -3 },
+  { given: 'NaN', limit: Number.NaN },
+  { given: 'a string', limit: 'abc' },
+])('nothing in hand: every registered kind has a place under limits of $given', ({ limit }) => {
+  const places = slots();
+  const limits = { junior: limit, strong: limit } as RoleLimits;
+  expect(places.freeKinds(HERE, limits)).toEqual(ALL);
+});
+
+test('nothing in hand: every registered kind has a place when the limits leave its role out', () => {
+  expect(slots().freeKinds(HERE, { middle: 3 })).toEqual(ALL);
+});
+
+test.each<{ deaths: number; isAlone: boolean }>([
+  { deaths: 1, isAlone: false },
+  { deaths: 2, isAlone: true },
+  { deaths: 3, isAlone: true },
+])(
+  'a job in hand whose worker died $deaths times must run alone: $isAlone',
+  ({ deaths, isAlone }) => {
+    const places = slots();
+    places.take({ ...jobOf(1, DRAFT), workerDeaths: deaths }, DRAFT);
+    places.take(jobOf(2, REVIEW), REVIEW);
+    expect(places.hasAlone()).toBe(isAlone);
+    places.leave(1);
+    expect(places.hasAlone()).toBe(false);
+  },
+);
+
+test('a job is counted as one that must run alone as it was taken, whatever its object says later', () => {
+  const places = slots();
+  const job = { ...jobOf(1, DRAFT), workerDeaths: 2 };
+  places.take(job, DRAFT);
+  job.workerDeaths = 0;
+  expect(places.hasAlone()).toBe(true);
 });
 
 test('two kinds of one role share its places', () => {

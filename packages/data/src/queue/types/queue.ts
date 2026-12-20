@@ -89,6 +89,10 @@ export interface JobFilter {
   kinds?: readonly string[];
   /** Jobs left out by id; an empty list leaves none out. */
   exceptIds?: readonly number[];
+  /** Only jobs whose worker died at least this many times in a row. */
+  minWorkerDeaths?: number;
+  /** Only jobs whose worker died fewer than this many times in a row. */
+  belowWorkerDeaths?: number;
 }
 
 /** Who takes a job: the worker of the attempt, and the run the job is taken for, when there is one. */
@@ -195,6 +199,12 @@ export interface Queue {
   counts(filter: JobFilter): Promise<Record<JobStatus, number>>;
   /** Whether any job the filter names waits or runs. */
   anyActive(filter: JobFilter): Promise<boolean>;
+  /**
+   * Whether a claim of the filter would find a job now: one waiting, or running with a lease that
+   * ran out, whose row no other write holds. It locks the row it finds as the claim's pick does,
+   * for its own statement only.
+   */
+  anyClaimable(filter: JobFilter): Promise<boolean>;
   /**
    * Takes the lead of the queue for this program, or null when another session holds it.
    * onLost is called once, with the reason, when the lead's session ends before release and

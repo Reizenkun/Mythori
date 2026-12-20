@@ -1,8 +1,8 @@
 import { reasonOf } from '../../../../errors/index.ts';
 import type { Run } from '../../../../runs/index.ts';
 import type { PassSetup, RoleLimits, Term } from '../../../types/dispatcher.ts';
-import type { Claimed } from '../../../types/queue.ts';
-import { runJob } from '../run-job.ts';
+import type { Claimed, JobFilter } from '../../../types/queue.ts';
+import { ALONE_FROM_WORKER_DEATHS, runJob } from '../run-job.ts';
 
 /** Marks limits that did not come within the wait: no answer of a provider can be it. */
 const LATE = Symbol('late');
@@ -107,12 +107,44 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
 }
 
 /**
+ * One claim for the run with the filter, and the start of the job it gave. 'none': the claim found
+ * no job. 'over': the pass was over when the claim answered; a job it gave is handed back without a
+ * run. 'started' otherwise. Throws when the claim fails, and when the job's run cannot be started,
+ * which hands the job back first.
+ */
+export async function claimOne(
+  setup: PassSetup,
+  term: Term,
+  run: Run,
+  ask: { filter: JobFilter; goesOn: () => boolean },
+): Promise<'started' | 'none' | 'over'> {
+  const { filter, goesOn } = ask;
+  const claimed = await setup.queue.claim(setup.worker, filter, setup.runner.leaseMs, run.id);
+  if (claimed === null) {
+    return 'none';
+  }
+  // Not started once the pass is over: a later term may have claimed the job again after a
+  // return, and a run of this term would take it out of busy when it ends.
+  if (!goesOn()) {
+    await handBackUnstarted(setup, claimed);
+    return 'over';
+  }
+  try {
+    start(setup, term, claimed, run.id);
+  } catch (error) {
+    await handBackUnstarted(setup, claimed);
+    throw error;
+  }
+  return 'started';
+}
+
+/**
  * One running run's claims in a pass: the jobs of its workspace, of the kinds that still have a
- * place under the workspace's limits, until a claim finds none or the pass is over. A job the
- * claim gave when the pass turns out to be over is handed back with no run: it takes no place and
- * is not put into busy. Throws when the limits fail, are not an object or do not come in time,
- * when a claim fails, and when a job's run cannot be started, which hands the job back first
- * rather than leave it running.
+ * place under the workspace's limits, until a claim finds none or the pass is over. It never
+ * claims a job that must run alone. A job the claim gave when the pass turns out to be over is
+ * handed back with no run: it takes no place and is not put into busy. Throws when the limits
+ * fail, are not an object or do not come in time, when a claim fails, and when a job's run cannot
+ * be started, which hands the job back first rather than leave it running.
  */
 export async function claimTurn(
   setup: PassSetup,
@@ -120,7 +152,7 @@ export async function claimTurn(
   run: Run,
   goesOn: () => boolean,
 ): Promise<void> {
-  const { id: runId, workspaceId } = run;
+  const { workspaceId } = run;
   const { limitsWaitMs } = setup;
   const limits = await limitsWithin(setup, workspaceId, limitsWaitMs);
   if (limits === LATE) {
@@ -133,22 +165,10 @@ export async function claimTurn(
   }
   let kinds = term.slots.freeKinds(workspaceId, limits);
   while (kinds.length > 0) {
-    const filter = { workspaceId, kinds, exceptIds: [...setup.busy] };
-    const claimed = await setup.queue.claim(setup.worker, filter, setup.runner.leaseMs, runId);
-    if (claimed === null) {
+    const exceptIds = [...setup.busy];
+    const filter = { workspaceId, kinds, exceptIds, belowWorkerDeaths: ALONE_FROM_WORKER_DEATHS };
+    if ((await claimOne(setup, term, run, { filter, goesOn })) !== 'started') {
       return;
-    }
-    // Not started once the pass is over: a later term may have claimed the job again after a
-    // return, and a run of this term would take it out of busy when it ends.
-    if (!goesOn()) {
-      await handBackUnstarted(setup, claimed);
-      return;
-    }
-    try {
-      start(setup, term, claimed, runId);
-    } catch (error) {
-      await handBackUnstarted(setup, claimed);
-      throw error;
     }
     kinds = term.slots.freeKinds(workspaceId, limits);
   }
