@@ -6,6 +6,10 @@ export interface LaunchLine {
   windowOrigin: string;
   /** The key service keys are encrypted with; it reaches the backend by this line only. */
   masterKey: MasterKey;
+  /** The shell's own folder of the journal and the master key, as a full path. */
+  serviceFolder: string;
+  /** The folder the program is installed in, as a full path. */
+  programFolder: string;
 }
 
 /** What the guard of the local address checks a request against. */
