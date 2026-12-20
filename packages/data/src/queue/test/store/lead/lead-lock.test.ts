@@ -1,9 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { eq, sql } from 'drizzle-orm';
+import type { PoolClient } from 'pg';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
 import { databaseOn, jobs, ownConnection, takenConnections } from '../../../../database/index.ts';
+import { reasonOf } from '../../../../errors/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { RETURN_STATEMENT_LIMIT_MS } from '../../../store/lead/abandoned.ts';
 import { leadOn } from '../../../store/lead/lead-lock.ts';
@@ -38,6 +40,9 @@ const CLOSE_LIMIT_MS = 30_000;
 const CLOSE_TEST_TIMEOUT_MS = 2 * TEST_DATABASE_TIMEOUT_MS + CLOSE_LIMIT_MS;
 // How long a row waits for the end of a return it cut.
 const RETURN_END_LIMIT_MS = 5000;
+// How long the row of a statement the server ends waits for each step it does not control: the
+// lead's session to be seen running the statement, and the return to end after the session's end.
+const SLOW_STEP_LIMIT_MS = 30_000;
 const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
 const SESSION_ENDED = "the lead's session ended before the jobs left running were returned";
 
@@ -136,6 +141,61 @@ async function leadWith(
   }
   leads.push(lead);
   return lead;
+}
+
+/** How a return ended: its count or its error, and whether the lead was held when it was heard. */
+interface ReturnEnd {
+  count?: number;
+  error?: unknown;
+  isHeld: boolean;
+}
+
+/** A return whose one statement sleeps for ten minutes, in a transaction on the lead's connection. */
+const sleeping: Returning = (client) =>
+  databaseOn(client).transaction(async (transaction) => {
+    await transaction.execute(sql`select pg_sleep(600)`);
+    return 0;
+  });
+
+/** The process id of the connection's session. */
+async function processIdOf(client: PoolClient): Promise<number> {
+  const result = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
+  const processId = result.rows[0]?.pid;
+  if (processId === undefined) {
+    throw new Error('the session gave no process id');
+  }
+  return processId;
+}
+
+/**
+ * Resolves once the session is seen running its sleep, on the watcher's connection; throws after
+ * SLOW_STEP_LIMIT_MS, or at once with the return's own end when the return ends first.
+ */
+async function untilSleeping(
+  watcher: PoolClient,
+  processId: number,
+  ends: readonly ReturnEnd[],
+): Promise<void> {
+  const deadline = Date.now() + SLOW_STEP_LIMIT_MS;
+  while (Date.now() < deadline) {
+    const [end] = ends;
+    if (end !== undefined) {
+      const how = 'error' in end ? reasonOf(end.error) : `it answered ${end.count}`;
+      throw new Error(`the return ended before its statement was seen running: ${how}`);
+    }
+    const activity = await watcher.query<{ state: string | null; query: string }>(
+      'select state, query from pg_stat_activity where pid = $1::int',
+      [processId],
+    );
+    const row = activity.rows[0];
+    if (row?.state === 'active' && row.query.includes('pg_sleep')) {
+      return;
+    }
+    await delay(SESSION_POLL_MS);
+  }
+  throw new Error(
+    `session ${processId} was not seen running its statement within ${SLOW_STEP_LIMIT_MS} ms`,
+  );
 }
 
 /** The text of a query as pg's query takes it: a string, or a config that holds it. */
@@ -352,6 +412,49 @@ describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIME
     } finally {
       gated.open();
       await Promise.allSettled([refused, ...gated.transactions]);
+    }
+  });
+
+  test("the server's end of the lead's session during a statement of its return is told in the server's words", {
+    timeout: 2 * SLOW_STEP_LIMIT_MS + LEAD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const losses: string[] = [];
+    const watcher = await ownConnection(db);
+    const ends: ReturnEnd[] = [];
+    let processId: number | undefined;
+    let returned: Promise<void> | undefined;
+    try {
+      // Used once before the return: the row opens no connection while it watches.
+      await watcher.query('select 1');
+      const client = await ownConnection(db);
+      processId = await processIdOf(client);
+      const lead = await leadOn(client, (reason) => losses.push(reason), sleeping);
+      if (lead === null) {
+        throw new Error('the lead was not taken');
+      }
+      leads.push(lead);
+      returned = lead.returnAbandoned().then(
+        (count) => {
+          ends.push({ count, isHeld: lead.isHeld() });
+        },
+        (error: unknown) => {
+          ends.push({ error, isHeld: lead.isHeld() });
+        },
+      );
+      await untilSleeping(watcher, processId, ends);
+      await watcher.query('select pg_terminate_backend($1::int)', [processId]);
+      await within(returned, SLOW_STEP_LIMIT_MS, 'the end of the return');
+      expect(ends).toHaveLength(1);
+      expect(ends[0]?.error).toHaveProperty('message', `${SESSION_ENDED}: ${SERVER_ENDED}`);
+      expect(ends[0]?.isHeld).toBe(false);
+      expect(losses).toEqual([SERVER_ENDED]);
+      expect((await heldLead()).isHeld()).toBe(true);
+    } finally {
+      if (processId !== undefined) {
+        await watcher.query('select pg_terminate_backend($1::int)', [processId]);
+      }
+      await returned;
+      watcher.release();
     }
   });
 });
