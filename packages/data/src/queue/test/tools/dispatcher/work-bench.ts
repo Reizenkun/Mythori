@@ -1,5 +1,6 @@
-import { setTimeout as delay } from 'node:timers/promises';
+import { setTimeout as delay, setImmediate as turn } from 'node:timers/promises';
 import { eq, sql } from 'drizzle-orm';
+import { expect, vi } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
 import { jobs, runs, workspaces } from '../../../../database/index.ts';
 import type { EventStore, HubEvent, NewEvent } from '../../../../events/index.ts';
@@ -8,7 +9,7 @@ import type { Run } from '../../../../runs/index.ts';
 import { createRunControl } from '../../../../runs/index.ts';
 import { createQueue } from '../../../store/queue.ts';
 import { newTerm, pass } from '../../../tools/dispatcher/pass/pass.ts';
-import { unthrowing } from '../../../tools/dispatcher/run-job.ts';
+import { HEARTBEAT_SILENT, runJob, unthrowing } from '../../../tools/dispatcher/run-job.ts';
 import { DEFAULT_TIMING } from '../../../tools/dispatcher/timing.ts';
 import { createRegistry } from '../../../tools/registry.ts';
 import type {
@@ -16,12 +17,14 @@ import type {
   Fault,
   FaultSink,
   JobRun,
+  JobRunEnd,
+  JobRunner,
   PassSetup,
 } from '../../../types/dispatcher.ts';
-import type { JobKind } from '../../../types/kinds.ts';
+import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { Claimed, Job, Queue } from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
-import { LEASE_MS } from '../../queue-database.ts';
+import { LEASE_MS as DATABASE_LEASE_MS } from '../../queue-database.ts';
 
 // How often until looks, and how long it looks before it gives up.
 const UNTIL_POLL_MS = 5;
@@ -49,19 +52,25 @@ function readNothing(): never {
 /**
  * A hub whose store keeps every stored event, in order, in `stored`, and whose listener keeps
  * every event sent, fleeting ones included, in `heard`. After refuse(error) the store refuses
- * each event with the error.
+ * each event with the error. After hold() each insert waits until the function hold gave is
+ * called, then goes on as the store answers at that time.
  */
 export function recordingHub(): {
   hub: EventHub;
   stored: NewEvent[];
   heard: HubEvent[];
   refuse: (error: Error) => void;
+  hold: () => () => void;
 } {
   const stored: NewEvent[] = [];
   const heard: HubEvent[] = [];
   let refusal: Error | null = null;
+  let held: Promise<void> | null = null;
   const store: EventStore = {
     insert: async (event) => {
+      if (held !== null) {
+        await held;
+      }
       if (refusal !== null) {
         throw refusal;
       }
@@ -79,7 +88,15 @@ export function recordingHub(): {
   const refuse = (error: Error): void => {
     refusal = error;
   };
-  return { hub, stored, heard, refuse };
+  const hold = (): (() => void) => {
+    const released = Promise.withResolvers<void>();
+    held = released.promise;
+    return () => {
+      held = null;
+      released.resolve();
+    };
+  };
+  return { hub, stored, heard, refuse, hold };
 }
 
 /**
@@ -89,6 +106,11 @@ export function recordingHub(): {
 export function faultList(): { faults: Fault[]; onFault: FaultSink } {
   const faults: Fault[] = [];
   return { faults, onFault: (fault) => faults.push(fault) };
+}
+
+/** The faults other than a beat's silence: under a short lease a slow beat is told, and rightly. */
+export function withoutSilence(faults: readonly Fault[]): Fault[] {
+  return faults.filter((fault) => !fault.message.includes(`: ${HEARTBEAT_SILENT} for `));
 }
 
 /**
@@ -214,6 +236,82 @@ export function runOf(claimed: Claimed, kind: JobKind, more: Partial<JobRun> = {
   };
 }
 
+/** The stand-in runner's lease: its beats, a third of it apart, come every 100 ms of fake time. */
+export const LEASE_MS = 300;
+
+/** How long a work of the stand-in runner may go on after its abort, in fake time. */
+export const LIMIT_MS = 1000;
+
+/** The stand-in runner: the queue, the hub and the sink given, with its lease and its limit. */
+export function runner(queue: Queue, hub: EventHub, onFault: FaultSink): JobRunner {
+  return { queue, hub, leaseMs: LEASE_MS, abortLimitMs: LIMIT_MS, onFault };
+}
+
+/**
+ * Starts the run; isSettled tells whether runJob has resolved, and ended what it resolved to,
+ * undefined until then.
+ */
+export function started(
+  jobRunner: JobRunner,
+  run: JobRun,
+): { isSettled: () => boolean; ended: () => JobRunEnd | undefined } {
+  let isSettled = false;
+  let ended: JobRunEnd | undefined;
+  void runJob(jobRunner, run).then((end) => {
+    isSettled = true;
+    ended = end;
+  });
+  return { isSettled: () => isSettled, ended: () => ended };
+}
+
+/** Moves fake time on, then lets every step that waits for no timer be taken. */
+export async function advance(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  // The queue's answers and the run's steps after them wait for no timer: one turn takes them all.
+  await turn();
+}
+
+// The calls the stand-in queue kept.
+type QueueCalls = ReturnType<typeof standInQueue>['calls'];
+
+/** The calls of the operation the stand-in queue kept, in order. */
+export function callsOf(calls: QueueCalls, operation: keyof Queue): QueueCalls {
+  return calls.filter((call) => call.operation === operation);
+}
+
+/** A work that never ends: it does not hear its signal. */
+export function endless(): Promise<JobOutcome> {
+  return new Promise<JobOutcome>(() => {});
+}
+
+/** The fault of a job given up: the limit and what is dropped, and who aborted it as its cause. */
+export function givenUpFault(jobId: number, cause: unknown): Fault {
+  const message = expect.stringContaining(
+    `its work did not end within ${LIMIT_MS} ms of its abort; ` +
+      "the job is to be handed back if it is still this attempt's, " +
+      'and what its work answers or spends later is dropped',
+  );
+  return { where: 'job', message, cause, jobId };
+}
+
+/** Every rejection nobody handled while the test's function ran, heard after two turns. */
+export async function unhandledDuring(run: () => Promise<void>): Promise<unknown[]> {
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown): void => {
+    rejections.push(reason);
+  };
+  process.on('unhandledRejection', onRejection);
+  try {
+    await run();
+    // A rejection nobody handles is told after the turn it was made in.
+    await turn();
+    await turn();
+  } finally {
+    process.off('unhandledRejection', onRejection);
+  }
+  return rejections;
+}
+
 /** The longest a test of the pass waits for a state: long, so that a loaded machine passes. */
 export const PASS_WAIT_MS = 30_000;
 
@@ -292,7 +390,7 @@ export function passBench(
     queue: { ...queue, claim },
     control,
     registry,
-    runner: { queue, hub, leaseMs: LEASE_MS, abortLimitMs, onFault: unthrowing(onFault) },
+    runner: { queue, hub, leaseMs: DATABASE_LEASE_MS, abortLimitMs, onFault: unthrowing(onFault) },
     limits: async () => ({}),
     limitsWaitMs: timing.limitsWaitMs ?? DEFAULT_TIMING.limitsWaitMs,
     worker: 'loop',

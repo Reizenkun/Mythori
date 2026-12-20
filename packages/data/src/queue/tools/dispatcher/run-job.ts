@@ -18,6 +18,15 @@ export const SPLIT_FAILED = 'split_failed';
 /** The abort limit the loop gives its jobs. */
 export const ABORT_LIMIT_MS = 10_000;
 
+/**
+ * How long a job's run waits for its stored event to be written: the pool's own 10 s wait for a
+ * connection, and room for the insert.
+ */
+export const EVENT_WAIT_MS = 15_000;
+
+/** What a fault says of a beat that has not answered when the next is due. */
+export const HEARTBEAT_SILENT = 'its heartbeat has not answered';
+
 // The class of a failure the work did not name: it threw, or its end could not be recorded.
 const INTERNAL = 'internal';
 
@@ -84,7 +93,7 @@ export function unthrowing(sink: FaultSink): FaultSink {
 }
 
 function attemptOf(runner: JobRunner, run: JobRun): Attempt {
-  const job = { ...run.claimed.job };
+  const job = structuredClone(run.claimed.job);
   const lost = new AbortController();
   return {
     queue: runner.queue,
@@ -131,21 +140,34 @@ function announce(attempt: Attempt, type: 'job.started' | 'job.ended'): void {
   }
 }
 
-/** Publishes the stored event; one that is refused is a fault, and what was recorded stays. */
+/**
+ * Publishes the stored event; one that is refused is a fault, and what was recorded stays. The run
+ * waits for it EVENT_WAIT_MS at most: then a fault, and the event's later end is not heard.
+ */
 async function publish<T extends StoredEventType>(
   attempt: Attempt,
   type: T,
   payload: EventPayload<T>,
 ): Promise<void> {
+  const late = Promise.withResolvers<'late'>();
+  const timer = setTimeout(() => late.resolve('late'), EVENT_WAIT_MS);
   try {
-    await attempt.hub.publish({
+    const published = attempt.hub.publish({
       workspaceId: attempt.workspaceId,
       channel: WORK_CHANNEL,
       type,
       payload,
     });
+    // The race handles a rejection that comes after the limit: nothing else hears it.
+    const end = await Promise.race([published.then(() => 'stored' as const), late.promise]);
+    if (end === 'late') {
+      const error = new Error('the store did not answer; the event may still be stored later');
+      fault(attempt, 'event', `${type} was not stored within ${EVENT_WAIT_MS} ms`, error);
+    }
   } catch (error) {
     fault(attempt, 'event', `${type} was not stored`, error);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -183,7 +205,7 @@ function beatWhileWorking(attempt: Attempt): () => void {
       isSilenceTold = true;
       attempt.onFault({
         where: 'job',
-        message: `${named(attempt)}: its heartbeat has not answered for ${beatMs} ms`,
+        message: `${named(attempt)}: ${HEARTBEAT_SILENT} for ${Math.round(beatMs)} ms`,
         jobId: attempt.identity.id,
       });
     }
@@ -197,27 +219,38 @@ function copied(outcome: JobOutcome): JobOutcome {
   return { ...outcome, usage };
 }
 
-/** What the work returned, copied, or what it threw: it never rejects. */
-async function workEnd(attempt: Attempt, context: JobContext): Promise<WorkEnd> {
+/**
+ * What the work returned, copied, or what it threw: it never rejects. onEnd is called as the end
+ * is taken, before any other step.
+ */
+async function workEnd(attempt: Attempt, context: JobContext, onEnd: () => void): Promise<WorkEnd> {
   try {
     const outcome = copied(await attempt.kind.work(context));
     return { outcome, isAborted: attempt.signal.aborted };
   } catch (error) {
     return { thrown: error, isAborted: attempt.signal.aborted };
+  } finally {
+    onEnd();
   }
 }
 
 /**
  * The limit on the work after its abort: a timer of the runner's limit starts when the job's
- * signal aborts, or at once when it already has. reached resolves when the timer runs out; disarm
- * removes the listener and clears the timer.
+ * signal aborts, or at once when it already has. When the timer runs out, onReached is called and
+ * reached resolves; disarm removes the listener and clears the timer.
  */
-function abortLimit(attempt: Attempt): { reached: Promise<void>; disarm: () => void } {
+function abortLimit(
+  attempt: Attempt,
+  onReached: () => void,
+): { reached: Promise<void>; disarm: () => void } {
   const { signal } = attempt;
   const reached = Promise.withResolvers<void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const arm = (): void => {
-    timer = setTimeout(() => reached.resolve(), attempt.abortLimitMs);
+    timer = setTimeout(() => {
+      onReached();
+      reached.resolve();
+    }, attempt.abortLimitMs);
   };
   if (signal.aborted) {
     arm();
@@ -240,17 +273,25 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
     return { isNotStarted: true };
   }
   const { queue, claimed } = attempt;
+  // The work's checkpoints reach the queue only while the run waits for it: from the moment its
+  // end is taken, or the limit's timer gives it up, each answers false without asking the queue.
+  let isWaiting = true;
+  const stopWaiting = (): void => {
+    isWaiting = false;
+  };
   const context: JobContext = {
-    claimed: { job: { ...claimed.job }, attemptId: claimed.attemptId },
+    claimed: { job: structuredClone(claimed.job), attemptId: claimed.attemptId },
     signal: attempt.signal,
     shouldHandBack,
     // The place is copied before the queue waits for the row: the kind may change it meanwhile.
-    checkpoint: (where, write) => queue.checkpoint(claimed, { ...where }, write),
+    checkpoint: (where, write) =>
+      isWaiting ? queue.checkpoint(claimed, { ...where }, write) : Promise.resolve(false),
   };
+  // Armed before the work is called: an abort in the work's first step starts the limit then.
   const stopBeating = beatWhileWorking(attempt);
-  const working = workEnd(attempt, context);
-  const limit = abortLimit(attempt);
+  const limit = abortLimit(attempt, stopWaiting);
   try {
+    const working = workEnd(attempt, context, stopWaiting);
     // Whichever ends first decides. A work given up goes on unheard: its end never rejects, what
     // it gives later is dropped, and only that it ended is told.
     const givenUp = limit.reached.then(
@@ -314,7 +355,7 @@ async function guarded(
 async function divided(attempt: Attempt, usage: AttemptUsage | undefined): Promise<void> {
   let scopes: HalfScopes | null;
   try {
-    scopes = attempt.kind.split?.({ ...attempt.claimed.job }) ?? null;
+    scopes = attempt.kind.split?.(structuredClone(attempt.claimed.job)) ?? null;
   } catch (error) {
     await fallBack(attempt, error, SPLIT_FALLBACK, usage);
     return;
