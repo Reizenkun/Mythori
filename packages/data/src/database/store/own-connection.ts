@@ -16,9 +16,10 @@ function poolOf(db: Database): Pool {
  * A connection out of the database's pool for one holder alone, until released. Rejects when the
  * database was not opened over a pool; a wait for a free connection ends by the pool's own limit,
  * with the pool's reason. The holder gives it back before the database is closed: the close waits
- * for every connection taken. For a database this part opened, the connection has a listener for
- * its errors from the moment it is made, so an error while the holder does not listen is logged
- * and not thrown.
+ * for a connection taken only up to its limit, then rejects, and a local database's server is
+ * stopped under the holder all the same. For a database this part opened, the connection has a
+ * listener for its errors from the moment it is made, so an error while the holder does not
+ * listen is logged and not thrown.
  */
 export async function ownConnection(db: Database): Promise<PoolClient> {
   return poolOf(db).connect();

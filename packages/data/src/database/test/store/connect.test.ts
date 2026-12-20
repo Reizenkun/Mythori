@@ -4,8 +4,9 @@ import { inspect } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool, PoolClient, PoolConfig } from 'pg';
+import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { CONNECTION_WAIT_MS, connect, localPoolConfig } from '../../store/connect.ts';
+import { CONNECTION_WAIT_MS, connect, endPool, localPoolConfig } from '../../store/connect.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import { openGate } from '../gate.ts';
 import { shortenWait } from '../pool-wait.ts';
@@ -29,6 +30,8 @@ const OPENING_RAN_OUT = 'Connection terminated due to connection timeout';
 const POOL_POLL_MS = 10;
 /** How long a test waits for the connections it cut to leave the pool. */
 const CUT_LEAVES_MS = 5_000;
+/** A limit of a pool's end that no test reaches; no other timer of the file is this long. */
+const UNREACHED_END_MS = 61_000;
 
 let testServer: TestServer;
 const pools: Pool[] = [];
@@ -438,6 +441,114 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
       await new Promise<void>((resolve, reject) => {
         silent.close((error) => (error === undefined ? resolve() : reject(error)));
       });
+    }
+  });
+});
+
+// Each test ends its pool itself: a second end after the test would reject.
+describe('endPool', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('rejects after its wait with the count of the connections still taken', async () => {
+    const pool = await connectLimited(2);
+    const held: PoolClient[] = [];
+    try {
+      await takeAll(pool, held);
+      const startedAt = Date.now();
+      await expect(endPool(pool, SHORT_WAIT_MS)).rejects.toThrow(
+        /^the database's connections were not all closed in 300 ms: 2 still taken, 0 being opened$/,
+      );
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
+      giveBack(held);
+      expect(pool.totalCount).toBe(0);
+    } finally {
+      giveBack(held);
+    }
+  });
+
+  test('ends when the connection taken is given back during its wait', async () => {
+    const pool = await connectLimited(1);
+    const taken = await pool.connect();
+    const ending = endPool(pool, UNREACHED_END_MS);
+    taken.release();
+    await expect(ending).resolves.toBeUndefined();
+  });
+
+  test('with nothing taken ends and clears its timer', async () => {
+    const pool = await connectLimited(1);
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      await endPool(pool, UNREACHED_END_MS);
+      const limitAt = setTimer.mock.calls.findIndex((call) => call[1] === UNREACHED_END_MS);
+      expect(limitAt).not.toBe(-1);
+      expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[limitAt]?.value);
+    } finally {
+      setTimer.mockRestore();
+      clearTimer.mockRestore();
+    }
+  });
+
+  test('counts a connection still being opened behind a silent gate', async () => {
+    const gate = await openGate(testServer.server.port);
+    let refusedAtClose: Promise<void> | undefined;
+    try {
+      const pool = await connectLimited(2, gate.port);
+      (await pool.connect()).release(true);
+      gate.silence();
+      refusedAtClose = expect(pool.connect()).rejects.toThrow();
+      expect(pool.totalCount).toBe(1);
+      await expect(endPool(pool, SHORT_WAIT_MS)).rejects.toThrow(
+        /: 0 still taken, 1 being opened$/,
+      );
+    } finally {
+      await gate.close();
+    }
+    await refusedAtClose;
+  });
+
+  test('says when a connection given back is still being closed', async () => {
+    const gate = await openGate(testServer.server.port);
+    try {
+      const pool = await connectLimited(2, gate.port);
+      const taken = await pool.connect();
+      await taken.query('select 1');
+      gate.stall();
+      const ending = endPool(pool, SHORT_WAIT_MS);
+      taken.release();
+      await expect(ending).rejects.toThrow(
+        /: 0 still taken, 0 being opened; a connection given back was still being closed$/,
+      );
+    } finally {
+      await gate.close();
+    }
+  });
+
+  test('refuses a pool the database part did not open, before it ends it', async () => {
+    const pool = new pg.Pool(localPoolConfig(testServer.server.port, testServer.password));
+    try {
+      await expect(endPool(pool, UNREACHED_END_MS)).rejects.toThrow(
+        'the pool keeps no count of its connections',
+      );
+      expect(pool.ending).toBe(false);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  test("keeps pg's reason for a second end, and clears its timer", async () => {
+    const pool = await connectLimited(1);
+    await expect(endPool(pool, UNREACHED_END_MS)).resolves.toBeUndefined();
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      await expect(endPool(pool, UNREACHED_END_MS)).rejects.toThrow(
+        /^Called end on pool more than once$/,
+      );
+      const limitAt = setTimer.mock.calls.findIndex((call) => call[1] === UNREACHED_END_MS);
+      expect(limitAt).not.toBe(-1);
+      expect(clearTimer).toHaveBeenCalledWith(setTimer.mock.results[limitAt]?.value);
+    } finally {
+      setTimer.mockRestore();
+      clearTimer.mockRestore();
     }
   });
 });

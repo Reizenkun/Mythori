@@ -35,6 +35,12 @@ export async function openGate(serverPort: number): Promise<Gate> {
         socket.destroy();
       }
     },
+    stall: () => {
+      for (const socket of passing) {
+        socket.unpipe();
+        socket.pause();
+      }
+    },
     close: async () => {
       for (const socket of sockets) {
         socket.destroy();

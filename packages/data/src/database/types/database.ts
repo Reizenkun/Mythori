@@ -9,9 +9,12 @@ export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 export interface OpenDatabase {
   db: Database;
   /**
-   * Ends the connections, waiting for queries in flight; for the local database then stops
-   * the server and rejects when it was not stopped in order. A second call returns the first
-   * call's promise.
+   * Ends the connections, waiting up to its limit for those still taken (a query in flight
+   * among them), being opened or being closed; past the limit it rejects with how many are still
+   * taken and being opened. For the local database it then stops the server in either case,
+   * which ends the connections still taken under their holders, and rejects when the server was
+   * not stopped in order. A server database's connections still taken stay with their holders
+   * and are closed when given back. A second call returns the first call's promise.
    */
   close(): Promise<void>;
 }

@@ -52,8 +52,8 @@ function heldBy(client: PoolClient, onLost: (reason: string) => void): LeadLock 
   };
   const onEnd = (): void => {
     stopHolding();
-    // Back in the pool before the loss is heard: whoever hears it may close the database, and the
-    // close waits for every connection taken.
+    // Back in the pool before the loss is heard: whoever hears it may close the database, and a
+    // close waits for a connection taken only up to its limit, then rejects with the count taken.
     client.release(true);
     onLost(firstError ?? CONNECTION_ENDED);
   };
