@@ -90,7 +90,7 @@ async function limitsOf(
 }
 
 describe('returnAbandoned', () => {
-  test('returns running jobs to the queue, keeping what they had, and discards their attempts', async () => {
+  test('returns running jobs to the queue, keeping what they had but the dead attempt, and discards their attempts', async () => {
     const first = await runningJob('a', { facts: 'v1' });
     expect(await queue.checkpoint(first, { line: 3 }, noWrite)).toBe(true);
     const failing = await runningJob('b');
@@ -98,12 +98,18 @@ describe('returnAbandoned', () => {
     expect(await queue.fail(failing, 'transient', failure)).toBe('queued');
     const second = await claimOne(queue);
     const before = [await jobRow(db, first.job.id), await jobRow(db, second.job.id)];
-    expect(before[0]).toMatchObject({ basis: { facts: 'v1' }, checkpoint: { line: 3 } });
+    expect(before[0]).toMatchObject({
+      attempts: 1,
+      basis: { facts: 'v1' },
+      checkpoint: { line: 3 },
+    });
     expect(before[1]).toMatchObject({ attempts: 2, errorClass: 'transient', costUsd: 0.25 });
     clock += RETURN_AFTER_MS;
     expect(await returnedByLead(queue)).toBe(2);
+    // Each gets back the attempt its dead worker's claim counted: 1 and 2 become 0 and 1.
     for (const row of before) {
-      const returned = { ...row, status: 'queued', attemptId: null, leaseUntil: null };
+      const attempts = row.attempts - 1;
+      const returned = { ...row, status: 'queued', attempts, attemptId: null, leaseUntil: null };
       expect(await jobRow(db, row.id)).toEqual(returned);
     }
     for (const claimed of [first, second]) {
@@ -205,10 +211,30 @@ describe('returnAbandoned', () => {
       writes += 1;
     };
     const again = await claimOne(queue, 'w2');
-    expect(again.job).toMatchObject({ id: abandoned.job.id, attempts: 2 });
+    expect(again.job).toMatchObject({ id: abandoned.job.id, attempts: 1 });
     expect(await queue.complete(abandoned, write)).toBe('lost');
     expect(await queue.complete(again, write)).toBe('done');
     expect(writes).toBe(1);
+  });
+
+  test('a job whose worker died three times spends no attempt on the deaths', async () => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    for (let death = 1; death <= 3; death += 1) {
+      expect((await claimOne(queue)).job).toMatchObject({ id, attempts: 1 });
+      expect(await returnedByLead(queue)).toBe(1);
+      expect((await jobRow(db, id)).attempts).toBe(0);
+    }
+    expect((await claimOne(queue)).job).toMatchObject({ id, attempts: 1 });
+  });
+
+  test("a return gives back the dead worker's attempt alone: a failure counted before stays", async () => {
+    const failing = await runningJob('s');
+    const { id } = failing.job;
+    expect(await queue.fail(failing, 'transient', { retry: true })).toBe('queued');
+    expect((await claimOne(queue)).job).toMatchObject({ id, attempts: 2 });
+    expect(await returnedByLead(queue)).toBe(1);
+    expect((await jobRow(db, id)).attempts).toBe(1);
+    expect((await claimOne(queue)).job).toMatchObject({ id, attempts: 2 });
   });
 
   test('leaves out the running jobs named, as they are, and an empty list leaves none out', async () => {

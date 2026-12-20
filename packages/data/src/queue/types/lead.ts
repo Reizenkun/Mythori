@@ -8,7 +8,9 @@ export interface LeadLock {
   /**
    * Returns every running job to the queue and ends its running attempts as discarded: the count.
    * Every running job but those left out by id: the caller names the jobs it still has a work for.
-   * It runs in the lead's own session, so it is done before the lead is free, or not at all.
+   * Each job returned gets back the attempt its dead worker's claim counted; one asked to run again
+   * starts over at none. It runs in the lead's own session, so it is done before the lead is free,
+   * or not at all.
    * Rejects, with nothing begun, when the lead is not held or a return is already under way.
    * Rejects when it is not done within RETURN_LIMIT_MS, when the lead is given up meanwhile, and
    * when the session ends meanwhile: after each of these the lead is no longer held.

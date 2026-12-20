@@ -24,7 +24,8 @@ export async function limitReturn(transaction: Transaction): Promise<void> {
  * as discarded: the count. For the program that has just taken the lead, which leaves out the jobs
  * it still has a work for: every other running job was left by a worker that died, whatever its
  * lease says. A job asked to run again starts over from the basis that request gave; any other
- * keeps its attempts, basis, checkpoint, error and cost.
+ * gets back the attempt its dead worker's claim counted, and keeps the attempts counted before,
+ * its basis, checkpoint, error and cost.
  */
 export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]): Promise<number> {
   // Copied at the call: a caller that changes its list while the return waits does not change it.
@@ -54,10 +55,16 @@ export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]
       .where(and(inArray(jobAttempts.jobId, runningIds), eq(jobAttempts.status, 'running')));
     const keptIds = running.filter((row) => !row.runAgain).map((row) => row.id);
     if (keptIds.length > 0) {
-      // The dead executor's attempt was counted at its claim and stays counted.
+      // The dead worker's attempt was counted at its claim and is given back: a worker's death is
+      // not the job's failure. The failures counted before stay.
       await transaction
         .update(jobs)
-        .set({ status: 'queued', attemptId: null, leaseUntil: null })
+        .set({
+          status: 'queued',
+          attempts: sql`greatest(${jobs.attempts} - 1, 0)`,
+          attemptId: null,
+          leaseUntil: null,
+        })
         .where(inArray(jobs.id, keptIds));
     }
     for (const row of running) {
