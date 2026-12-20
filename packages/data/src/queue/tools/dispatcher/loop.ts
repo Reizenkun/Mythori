@@ -210,7 +210,8 @@ async function cycle(state: LoopState): Promise<void> {
 /**
  * Waits for the jobs in hand of a term whose cycle failed, no longer than the drain limit, and
  * not for its pass, which may be what failed; jobs still in hand then are a fault. A term with no
- * job in hand is not waited for: its cycle may never have led.
+ * job in hand is not waited for: its cycle may never have led. A run that rejects, which it never
+ * should, is told as a fault with its job when it does, and is no longer counted as in hand.
  */
 async function drainFailed(state: LoopState, term: Term): Promise<void> {
   if (term.inHand.size === 0) {
@@ -221,7 +222,16 @@ async function drainFailed(state: LoopState, term: Term): Promise<void> {
   // Read at that event, as in drain: a stop asked during the wait does not make the fault its own.
   const isStopping = state.isStopping;
   const { drainLimitMs } = state.timing;
-  if (!(await within(Promise.all(term.inHand.values()), drainLimitMs))) {
+  // Read once. Each handler stays after the limit, so a later rejection is still told.
+  const runs = [...term.inHand].map(([id, ended]) =>
+    ended.catch((reason: unknown) => {
+      // Taken out first: the run has ended, and the sink reads the term as it now stands.
+      term.inHand.delete(id);
+      const message = `job ${id}: its run rejected: ${reasonOf(reason)}`;
+      state.onFault({ where: 'job', message, cause: reason, jobId: id });
+    }),
+  );
+  if (!(await within(Promise.all(runs), drainLimitMs))) {
     // A failed cycle starts no pass after its failure: no pass is still out.
     const message = undrained(term, true, drainLimitMs, 'the cycle failed');
     state.onFault({ where: isStopping ? 'stop' : 'lead', message });
