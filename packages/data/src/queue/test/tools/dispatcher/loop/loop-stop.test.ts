@@ -13,12 +13,11 @@ import {
   emptyWork,
   gate,
   kindOf,
-  PASS_TEST_TIMEOUT_MS,
   PASS_WAIT_MS,
   runRow,
   until,
 } from '../work-bench.ts';
-import { loopBench } from './loop-bench.ts';
+import { LOOP_TEST_TIMEOUT_MS, loopBench } from './loop-bench.ts';
 
 const KIND = 'check';
 // A rest between passes no test outlives: a pass after the first comes only when asked for.
@@ -48,7 +47,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await bench?.stopAll();
   bench = undefined;
-}, PASS_TEST_TIMEOUT_MS);
+}, LOOP_TEST_TIMEOUT_MS);
 
 function benchOf(
   kinds: readonly JobKind[],
@@ -114,7 +113,7 @@ function gatedKind(held: ReturnType<typeof gate>): {
   return { kind, entered: () => entered, written };
 }
 
-describe('the loop stops', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
   test('with nothing in hand it gives the lead and its connection up, and a nudge makes no pass', async () => {
     const made = benchOf([countingKind(KIND).kind]);
     const loop = made.start();

@@ -17,12 +17,11 @@ import {
   emptyWork,
   gate,
   kindOf,
-  PASS_TEST_TIMEOUT_MS,
   PASS_WAIT_MS,
   runRow,
   until,
 } from '../work-bench.ts';
-import { loopBench } from './loop-bench.ts';
+import { LOOP_TEST_TIMEOUT_MS, loopBench } from './loop-bench.ts';
 
 const KIND = 'check';
 const JOBS = 20;
@@ -50,7 +49,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await bench?.stopAll();
   bench = undefined;
-}, PASS_TEST_TIMEOUT_MS);
+}, LOOP_TEST_TIMEOUT_MS);
 
 function benchOf(
   kinds: readonly JobKind[],
@@ -95,7 +94,7 @@ function heldKind(held: ReturnType<typeof gate>): { kind: JobKind; entered: () =
   return { kind, entered: () => entered };
 }
 
-describe('the loop passes', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
   test("a started run's jobs are each written once, the run ends with its report, and the loop still leads", async () => {
     const { kind, written } = countingKind(KIND);
     const made = benchOf([kind]);

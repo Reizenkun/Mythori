@@ -19,6 +19,14 @@ const BENCH_TIMING: Partial<DispatcherTiming> = {
   drainLimitMs: 30_000,
 };
 
+/**
+ * The timeout of a test of the loop and of its afterEach: eight waits of PASS_WAIT_MS and 10 s
+ * more, so that a wait that runs out fails with its own reason, not with the timeout. stopAll
+ * alone can take 70 s: a stop of up to 40 s, the drain limit and the stop's margin, then a wait
+ * of 30 s for the jobs begun. A row that waits more than seven times passes a timeout of its own.
+ */
+export const LOOP_TEST_TIMEOUT_MS = 8 * PASS_WAIT_MS + 10_000;
+
 // How many round trips to the database a test makes before it says that nothing more happened.
 const ROUND_TRIPS = 3;
 
