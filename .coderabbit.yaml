@@ -1,0 +1,472 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# How CodeRabbit reviews this repository. A value that is not here is
+# CodeRabbit's default. Each group says why it differs from the default.
+# CLAUDE.md at the root is read as a guideline file without a setting.
+
+language: en-US
+tone_instructions: >-
+  Be terse and factual. A finding names the input or state that breaks,
+  the file and line, and what the user or the caller would see. No praise,
+  no filler, no retelling of the diff.
+
+reviews:
+  profile: chill
+
+  # The pull request description is the author's text: it says what changed
+  # and which limits are left. The summary goes into the walkthrough comment.
+  high_level_summary_in_walkthrough: true
+
+  # A review says what it left out and which guideline files it used, and a
+  # review that broke is a failed check, not a neutral one.
+  review_details: true
+  fail_commit_status: true
+
+  # Findings are checked against the code by the author's own process before
+  # any fix; a ready prompt for a coding agent is never used.
+  enable_prompt_for_ai_agents: false
+
+  auto_review:
+    # A pull request that needs an unmerged one targets that one's branch.
+    # Without this only pull requests into the default branch are reviewed.
+    base_branches:
+      - ".*"
+
+  # Every change to a file comes from the author's process: CodeRabbit
+  # commits nothing to a branch here.
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+
+  # The author of a pull request cannot resolve every finding at once or
+  # approve by a top-level command. A thread is still answered and resolved
+  # one by one.
+  auto_approvals:
+    allow_author_approval: false
+
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: >-
+        A conventional commit subject in English: `type(scope): summary`.
+        The type is one of feat, fix, perf, refactor, test, docs, chore.
+        The scope is one of shared, data, machine, system, backend, web,
+        shell, lint (a package's folder), harness (instructions for coding
+        agents) or repo (configuration at the root). The summary says what
+        the change does and holds no number of a task or a ticket.
+    # There is no template for a description on the platform and no work
+    # is tracked in issues, so these two have nothing to check.
+    description:
+      mode: "off"
+    issue_assessment:
+      mode: "off"
+
+  merge_risk_instructions: |
+    Nothing runs the tests on a server: only the author's own runs, on
+    Windows and on Linux under WSL, have executed them. A change that the
+    two systems can treat differently (paths, signals, process trees, file
+    modes) is a risk of its own.
+    Higher risk:
+    - A new or changed migration in `packages/data/migrations`, or a change
+      of the schema files it is generated from. Users' local databases hold
+      their work, and a database skips without a word a migration older
+      than the newest one it has applied.
+    - The job queue and the runs (`packages/data/src/queue`,
+      `packages/data/src/runs`): a job must survive a killed process and
+      run exactly once.
+    - Starting, stopping and killing programs and their process trees
+      (`packages/system`, the local PostgreSQL server in
+      `packages/data/src/database/system`, the backend's process in
+      `apps/shell/src/system`).
+    - The keys of model services, the master key and the launch token
+      (`packages/data/src/keys`, `packages/data/src/model-services`,
+      `apps/shell/src/system/master_key.rs`), and logs or answers of the
+      API near them.
+    - The shell's release configuration and the development bridge.
+    - The contract between the data module and the user-machine module
+      (`packages/shared/src/contract`, `packages/shared/src/schemas`).
+    Lower risk: a change only in tests, in the README files or in the
+    instructions for coding agents.
+
+  security_risk_instructions: |
+    A desktop program for one user's machine. No part of it is reachable
+    from the internet today.
+    - The backend listens on the loopback address only and guards it with
+      a launch token that the shell makes for each run.
+    - A key of a model service is stored encrypted (AES-256-GCM) under a
+      master key. The shell keeps the master key in a file protected by
+      Windows DPAPI. A key must reach no log, no error message, no event
+      and no answer of the API.
+    - `packages/data` (projects, the queue, the logs) may later run on a
+      server that several people share. `packages/machine` (the game's
+      files, tools, running the game) always stays on the user's machine
+      and starts every conversation with the data module. Game files never
+      leave the user's machine.
+    - The window shows text written by language models and taken from game
+      files: it is untrusted. The webview gets only the commands it needs.
+    - Text from a model service, a game file or a request is outside text:
+      its shape is checked before it is stored or shown.
+    - The development bridge has no password and can run any command of
+      the shell. It is compiled only with the `dev-bridge` feature, listens
+      on 127.0.0.1, refuses a handshake that carries an `Origin` header,
+      and must be absent from every release build.
+
+  path_filters:
+    # Written by drizzle-kit beside each migration; the SQL itself is read.
+    - "!packages/data/migrations/meta/**"
+    # Inputs of the migration tests, some of them wrong on purpose.
+    - "!**/test/fixtures/migrations/**"
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Report wrong behaviour on an ordinary path, lost or damaged data, a
+        security hole, and a failure the user would never see: work that
+        failed, was skipped or still waits without a state and a reason.
+        - Say which input or state breaks and what the user or caller gets.
+        - Do not report formatting, taste in names or the order of imports:
+          Biome formats and lints every file before a commit.
+        - Do not ask for comments or docstrings that say what code does. A
+          comment here says why: an invariant, a measured number, the
+          incident behind a workaround. Report a comment that only repeats
+          the code, and commented-out code.
+        - In a suggested fix prefer the plain form: an early return over
+          nesting, a loop over a `reduce` of several steps, a named
+          intermediate value, a named constant with its unit (`LEASE_MS`).
+        - Do not propose a new option, layer or abstraction, or handling of
+          a case that cannot happen. Report a change that adds one it did
+          not need.
+        - Everything must work for any game, any pair of languages and any
+          model service. Report a check, a sample or a prompt that holds an
+          example in one human language, and code that branches on one game.
+        - A rare state needs several independent failures in a row, or a
+          deliberate act by hand (a file edited and put back, a run cut off
+          at one exact instruction together with a foreign setting). Report
+          it once, at the lowest severity, and say that it is rare.
+        - A limit that the pull request description names is known to the
+          author. Do not report it again, unless the description states it
+          wrongly or it loses data or opens a security hole on an ordinary
+          path.
+
+    - path: "{packages,apps/backend,tools/lint}/**/*.ts"
+      instructions: |
+        The folder of a file says what its code may touch. The repository's
+        own lint tests already hold: the names of folders, the Node and
+        database imports a `tools/` file may not have, the boundaries
+        between packages, the number of files in a folder, and where tests
+        and exported types lie. Do not repeat those. Report what they
+        cannot see:
+        - SQL, a query builder or a database connection outside a `store/`
+          folder.
+        - In a `tools/` folder, which holds logic that touches nothing: a
+          call of the global `fetch` or of `process.kill`, or a write to
+          `process.stderr`.
+        - Code that reads a request or shapes an answer outside `routes.ts`.
+        - Code that starts or signals a process, reads or writes a file, or
+          opens or listens on a port, outside a `system/` folder.
+        - A call of `fetch` or of a service's SDK outside a `clients/`
+          folder.
+        - A part that imports from inside another part's folder and not
+          from that part's `index.ts`.
+        - One notion read by two functions (two tests of "is this a test
+          file"): the second place imports the first.
+        - A difference between Windows and Linux that the code does not
+          handle: these packages run on both (signals, process groups, file
+          modes, the case of paths).
+        The lines about where code lies do not hold for a file under a
+        `test/` folder, which may reach the database, files, processes
+        and the network, or for a top file of a package (`main.ts`,
+        `app.ts`, `repository.ts`), which starts the program or assembles
+        its pieces.
+
+    - path: "packages/shared/**"
+      instructions: |
+        Schemas, the contract between the two modules and types that every
+        package reads. Look for:
+        - A schema or a contract changed without its readers. The data
+          module, the user-machine module and the interface, their tests
+          and their fakes change in the same pull request: a stricter
+          schema refuses a payload that another package's test still holds.
+        - A second name for a thing that already has one: one thing has one
+          name in the database, the server, the API and the interface.
+
+    - path: "**/src/**/store/**"
+      instructions: |
+        Every query of a part lives here. Look for:
+        - A time, a count or a state read before an `await` that waits for
+          a pool connection, a lock or a transaction, and written or
+          trusted after it. A lease or a deadline is counted inside the
+          statement (the database's clock) or read again after the wait.
+        - A change decided by a row read in an earlier statement, without a
+          lock on the row or the condition repeated in the change itself.
+        - Two writers of one row (a retry, the late answer of an attempt
+          that lost its job, two overlapping beats): the later statement
+          must not move the row back.
+        - A row that belongs to a workspace and points at another row: the
+          database itself must keep both in one workspace.
+        - Text from outside (a model service's answer, a request, a file)
+          on its way into a column. PostgreSQL refuses a null character in
+          text and in JSON, in values and in property names at any depth.
+          That is checked before the write, with a bound on depth, and the
+          refusal is the outside's bad answer, not an error of the route.
+        - A table or a column changed without one new generated migration
+          in the same pull request.
+
+    - path: "**/src/**/system/**"
+      instructions: |
+        Code here changes state outside its own memory: files, folders,
+        processes, ports. Look for:
+        - Done judged by one of several steps. A state made of several
+          steps (a file and its time stamp, a server's process and its lock
+          file) is done only when the last look found every step done. A
+          value read before an `await`, or before another writer could act,
+          is read again after it.
+        - Cleanup armed too late or too wide. The removal of a draft file,
+          a temporary folder or a started process is in place before the
+          write or the start that leaves it, and removes only what this run
+          made, never another run's or the user's.
+        - A side effect before the check that should forbid it.
+        - A setting judged by the text that was written and not by the
+          value in effect (the mode of a file that already existed, a
+          setting that a later file overrides).
+        - A refusal of foreign state that checks one sign and not the
+          others (the name and not the contents, the file and not the
+          process that uses it), or that blocks the repair of this code's
+          own cut-off run.
+        - A wait without a limit of its own: a polling loop, a child
+          process, a lock, an event. A limit that asks the other side to
+          stop is followed by a forced end after a grace period.
+        - A missing source read as "nothing found": a file that is gone, a
+          command that exited with an error, a list the system does not
+          offer.
+        - A failure named by the step that met it and not by its cause: a
+          deadline, an abort or a process that ended stays in the reason.
+
+    - path: "**/src/**/clients/**"
+      instructions: |
+        Code here sends requests to another program: a model service, the
+        other module. Look for:
+        - An answer read without a check of its shape: a list entry that is
+          `null`, a field that is missing or of another type, a body that
+          is not the promised JSON. One bad entry must not lose the list.
+        - A stream taken as complete because its text parsed, while the
+          stream's own end says that it was cut off.
+        - A request without a time limit of its own, and an abort that is
+          swallowed, so that the caller hears "refused" or "empty" and not
+          the time limit.
+        - A key or a token in a log line, an error message, a URL or a
+          thrown value, or sent to an address it does not belong to. A
+          request that carries a key must not follow a redirect to another
+          origin: `fetch` then drops `Authorization` and keeps a key sent
+          in any other header.
+        - A value sent that the service's own list does not offer: a model,
+          an effort level, a parameter.
+        - Code that names one model service where any service must work.
+
+    - path: "**/src/**/tools/**"
+      instructions: |
+        The logic of a part and the order of its steps. Look for:
+        - A stop that comes too late: an abort, a cancel or an overflow
+          checked only after the work it should stop has begun, or a limit
+          armed after the first step of the work it limits.
+        - An outcome answered while the work it names still runs: work
+          given up at a limit can still write after the answer.
+        - A fence that covers the database and not the work outside it: a
+          job taken by a new attempt while the old attempt's request to a
+          model service still runs.
+        - A value read before an `await` and trusted after it, when another
+          call could change it meanwhile.
+        - A copy one level deep (a spread) where the nested state is then
+          shared and changed in place by two owners.
+        - A sleeper that is not woken when what it waits for changes.
+        - A later source that overwrites a known value with nothing.
+        - A wait behind other work without a limit of its own.
+
+    - path: "{**/src/**/routes.ts,apps/backend/src/app.ts}"
+      instructions: |
+        A handler reads the request, calls the part's tools and store, and
+        shapes the answer. Look for:
+        - Logic, SQL or access to a file written in the handler itself.
+        - A promise about the answer kept for one kind of input only. A
+          hook or a guard over what a route returns holds for a value, a
+          generator function, a plain function that returns a generator, an
+          iterator, a `ReadableStream` and a `Response`. An answer to a
+          rejected request has one form for every schema library in use.
+        - A thrown value read as if it were an `Error`. A string, a plain
+          object, a function, `null`, `undefined`, an error whose `message`
+          is not text and a getter that throws are thrown too.
+        - A key of a model service, the master key or the launch token in
+          an answer, an event or a log line.
+        - An outcome answered while the work it names still runs.
+
+    - path: "{**/test/**,**/tests/**,**/*.test.ts}"
+      instructions: |
+        The tests run beside heavy load. Look for:
+        - A fix of a bug without a test that fails before the fix. A fix of
+          a pattern written in several places has a row for each copy.
+        - A short limit (a timeout, an abort, a pool's wait of a few
+          hundred milliseconds) that starts before the event the test
+          measures. A step the test does not control (a server starting, a
+          request arriving, a connection opening) is waited for first,
+          under a generous limit with a name.
+        - A test that leans on the order of two processes, or that passes
+          only on an idle machine.
+        - "At least N ms passed" asserted between readings that do not
+          enclose the code's own start and end.
+        - A polling loop without a deadline and a reason of its own. The
+          test's timeout is not that limit: it loses the reason.
+        - A fake that behaves unlike the real thing on a path the code
+          uses: a fake `fetch` rejects at once when its signal is already
+          aborted.
+        - A test that needs the state an earlier test left, unless the file
+          says that its tests are one story.
+        - A check that vouches without doing the thing: "writable" means
+          that data was written, and "nothing left" is said from a reading
+          that was gathered.
+        Do not report the length of a function or the number of parameters
+        in a test. Do not ask to replace the real PostgreSQL server of the
+        data tests with a mock.
+
+    - path: "tools/lint/**"
+      instructions: |
+        These checks read source text with patterns (regular expressions,
+        GritQL), not with a parser. For a new or changed pattern:
+        - Name the forms the language allows that the pattern does not
+          read: a comment between two tokens, the other kind of quotes, a
+          template string, `require()` and `import x = `, a `declare`
+          block, whitespace or a line break before a closing `>`, an
+          escape written with fewer or more digits, a longer name that
+          starts with the same letters (`<script-panel>`).
+        - Look for a pattern that retries on a long repeated input: nested
+          or neighbouring repeats without a bound.
+        - Each check has a row that must be reported and a row that must
+          pass, and so has every copy of a repeated pattern.
+        - A ban that lists members of a kind lists all of them: a Node
+          module with and without the `node:` prefix, every module of that
+          kind.
+        - One notion ("a test file", "a page's route file") is read by one
+          function that the other checks import.
+
+    - path: "apps/shell/**"
+      instructions: |
+        The Tauri shell: the window, starting and stopping the backend,
+        updates, calls into Windows. It is built for Windows only. Clippy
+        runs with `-D warnings` before every push, not in this review.
+        - Do not suggest code for another system. Report an added
+          `#[cfg(target_os = ...)]` branch.
+        - Report logic of translation, projects, jobs or models here: the
+          backend also runs where no Rust exists. A command is a thin door:
+          typed arguments in, one call, a typed result out.
+        - Modules of the library lie in `src/system/` (what touches the
+          machine) and `src/tools/` (logic that touches nothing), helpers
+          of tests in `src/test/` under `cfg(test)`, a module of the binary
+          alone in a folder of its own. No `#[path]` inside `src/`. Unit
+          tests stay in the `mod tests` of their file, tests of the whole
+          program in `tests/`.
+        - No `unwrap()` and no `panic!` outside tests. `expect()` only at
+          startup, with a message that names what failed. A command returns
+          a `Result` whose error is a message the interface can show.
+        - Nothing blocks the main thread: file, network and process work
+          runs in an async command or a blocking task.
+        - The backend and everything it starts die with the shell, also
+          after a panic.
+        - A path that comes from the webview is resolved and kept inside
+          the folder it is meant for. A capability file grants no general
+          file, shell or network permission. No key, token or user path in
+          a log line.
+        - A new crate is a decision: report a new dependency that the pull
+          request description does not name with its reason.
+        - Code that tests use compiles in every profile the tests run in:
+          debug and release, with and without the `dev-bridge` feature.
+        - A struct that crosses to TypeScript is
+          `#[serde(rename_all = "camelCase")]`.
+        - `#[allow(...)]` sits on one item with a comment that says why,
+          never on a file or the crate.
+        - Do not propose tuning of memory or speed without a measured
+          number, patterns for published crates, or a doc comment on every
+          public item.
+
+    - path: "apps/web/**"
+      instructions: |
+        The interface: SvelteKit in a static build, Svelte 5. The same
+        build is shown in the desktop window and will later open in a
+        browser. The repository's own lint tests already hold the folders
+        of a page, imports between pages, access to Tauri, the length of a
+        `.svelte` file and the ban on the middle dot as a separator: do not
+        repeat those. Report:
+        - An address or a port of the backend, or a header that
+          authenticates a request, written outside
+          `src/lib/tools/connection/` (fakes in tests excepted).
+        - Code outside `src/lib/tools/shell/` that assumes the desktop
+          window instead of asking that module whether the shell is there.
+        - A request that failed, was skipped or still waits and leaves the
+          screen as it was: nothing waits unseen.
+        - An answer or an event of the backend used without a check of its
+          shape.
+        - The product's name written otherwise than `Mythori` in a text the
+          user reads.
+
+    - path: "scripts/**"
+      instructions: |
+        `check-linux.sh` runs the type check and the tests in a Linux
+        distribution under WSL. `dev-window.mjs` starts the window with the
+        live interface. Look for:
+        - A trace outside the run's own folder, a trace made before the
+          cleanup that removes it is armed, and a cleanup that could remove
+          what another run or the user made. No process of a run is left.
+        - "Clean" or "unchanged" printed without evidence: a command whose
+          exit status is not checked, a missing file or a scan that could
+          not read a folder taken for "nothing found".
+        - A step that installs or configures something for the whole
+          distribution without checking every sign that the state is
+          someone else's, that reads a setting from the text it wrote and
+          not as the program that uses it reads it, or that blocks the
+          repair of its own cut-off run.
+        - A wait or a child process without a limit of its own.
+
+    - path: "packages/data/migrations/*.sql"
+      instructions: |
+        Generated by drizzle-kit from the schema files in
+        `packages/data/src/database/store/schema/` and never edited by
+        hand. Report a fault seen here against the schema file that
+        produces it, and do not report the style of the generated SQL.
+        - A pull request adds at most one migration, on top of the newest
+          one, and never changes or renames one that is already on the
+          main branch: a database skips without a word a migration older
+          than the newest it has applied.
+        - Users' databases hold their work. For a statement that drops or
+          narrows (a dropped table or column, a type that holds less,
+          `NOT NULL` on a column that has rows) say what happens to the
+          rows that exist.
+        - A migration without the matching change of a schema file, or a
+          schema change without a migration, is a fault.
+
+  tools:
+    # The shell compiles only on Windows and only beside the built
+    # interface. Clippy's run here ended with an error on every pull request
+    # that touched Rust. It runs locally with -D warnings before a push.
+    clippy:
+      enabled: false
+
+chat:
+  art: false
+
+knowledge_base:
+  # What CodeRabbit learnt in the owner's other repositories is not used or
+  # quoted here, and the same for their issues and pull requests, whatever
+  # the visibility of this repository becomes.
+  learnings:
+    scope: local
+    # A learning that a comment asks for waits this many days for the
+    # owner to reject it before it applies by itself.
+    approval_delay: 30
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
