@@ -1,3 +1,4 @@
+import { EventEmitter, once } from 'node:events';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { MAX_ATTEMPTS } from '../../../tools/dispatcher/run-job.ts';
@@ -101,7 +102,10 @@ test('a work that aborts in its first step is given up at the limit from its abo
     vi.advanceTimersByTime(600);
     return endless();
   });
-  const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
+  // A lease whose beats fall after the limit: time moved on inside the work's first step would
+  // fire beats there, and none of them could answer within that step.
+  const jobRunner = { ...runner(queue, hub, onFault), leaseMs: 10 * LIMIT_MS };
+  const run = started(jobRunner, runOf(claimed, kind, { signal: stop.signal }));
 
   await advance(LIMIT_MS - 600 - 1);
   expect(run.isSettled()).toBe(false);
@@ -109,6 +113,7 @@ test('a work that aborts in its first step is given up at the limit from its abo
   expect(run.isSettled()).toBe(true);
 
   expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
+  expect(callsOf(calls, 'heartbeat')).toEqual([]);
   expect(faults).toEqual([givenUpFault(claimed.job.id, stopReason)]);
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -292,3 +297,238 @@ test.each<{ case: string; work: (stop: AbortController) => JobKind['work'] }>([
     expect(faults).toContainEqual(expect.objectContaining({ where: 'job', cause: handBackError }));
   },
 );
+
+test.each<{ case: string; reason: unknown; thrown: (signal: AbortSignal) => Promise<never> }>([
+  {
+    case: "the signal's reason",
+    reason: new Error('the run was stopped'),
+    thrown: async (signal) => {
+      throw signal.reason;
+    },
+  },
+  {
+    // events.once rejects with an AbortError of Node's own, whose cause is the signal's reason.
+    case: "Node's AbortError",
+    reason: new Error('the run was stopped'),
+    thrown: async (signal) => {
+      await once(new EventEmitter(), 'never', { signal });
+      throw new Error('an event that is never sent came');
+    },
+  },
+  {
+    // NaN is not equal to itself, yet it is the same value the signal holds.
+    case: 'a reason of NaN, as throwIfAborted throws it',
+    reason: Number.NaN,
+    thrown: async (signal) => {
+      signal.throwIfAborted();
+      throw new Error('the signal was not aborted');
+    },
+  },
+])(
+  'a work that throws $case after its abort is handed back, with no fault',
+  async ({ reason, thrown }) => {
+    const { queue, calls } = standInQueue();
+    const claimed = standInClaimed();
+    const stop = new AbortController();
+    const kind = kindOf('stand-in', async (context) => {
+      stop.abort(reason);
+      return await thrown(context.signal);
+    });
+    const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
+
+    await advance(0);
+    expect(run.isSettled()).toBe(true);
+
+    expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
+    expect(callsOf(calls, 'fail')).toEqual([]);
+    expect(faults).toEqual([]);
+  },
+);
+
+/** A proxy whose every reading throws. */
+function revokedProxy(): object {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  return proxy;
+}
+
+test.each<{ case: string; reason: unknown; thrown: () => unknown }>([
+  {
+    case: 'a plain Error',
+    reason: new Error('the run was stopped'),
+    thrown: () => new Error('the model service broke'),
+  },
+  {
+    case: 'a TimeoutError of its own timer',
+    reason: new Error('the run was stopped'),
+    thrown: () => new DOMException('The operation timed out', 'TimeoutError'),
+  },
+  {
+    case: 'a value that cannot be read',
+    reason: new Error('the run was stopped'),
+    thrown: revokedProxy,
+  },
+  {
+    case: 'NaN when the reason is another value',
+    reason: new Error('the run was stopped'),
+    thrown: () => Number.NaN,
+  },
+  {
+    case: 'a plain Error when the reason is NaN',
+    reason: Number.NaN,
+    thrown: () => new Error('the model service broke'),
+  },
+])(
+  'a work that throws $case after its abort is handed back, with one fault',
+  async ({ reason, thrown }) => {
+    const { queue, calls } = standInQueue();
+    const claimed = standInClaimed();
+    const stop = new AbortController();
+    const value = thrown();
+    const kind = kindOf('stand-in', async () => {
+      stop.abort(reason);
+      throw value;
+    });
+    const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
+
+    await advance(0);
+    expect(run.isSettled()).toBe(true);
+
+    expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
+    expect(callsOf(calls, 'fail')).toEqual([]);
+    expect(faults).toHaveLength(1);
+    // The cause is compared by identity alone: a proxy that cannot be read cannot be compared.
+    expect(faults[0]?.cause).toBe(value);
+    expect(faults[0]?.where).toBe('job');
+    expect(faults[0]?.jobId).toBe(claimed.job.id);
+    expect(faults[0]?.message).toContain(': its work threw after it was aborted: ');
+    expect(stored).toEqual([]);
+  },
+);
+
+test('a beat due while the last has not answered is a fault, once for each such beat', async () => {
+  const answers: PromiseWithResolvers<boolean>[] = [];
+  const { queue, calls } = standInQueue({
+    heartbeat: () => {
+      const answer = Promise.withResolvers<boolean>();
+      answers.push(answer);
+      return answer.promise;
+    },
+  });
+  const claimed = standInClaimed();
+  const end = Promise.withResolvers<JobOutcome>();
+  const run = started(
+    runner(queue, hub, onFault),
+    runOf(
+      claimed,
+      kindOf('stand-in', () => end.promise),
+    ),
+  );
+  const silence: Fault = {
+    where: 'job',
+    message: `job ${claimed.job.id} of kind stand-in, scope "stand-in": its heartbeat has not answered for ${LEASE_MS / 3} ms`,
+    jobId: claimed.job.id,
+  };
+
+  // Three beats' time: the first beat never answers, the second is due while it waits.
+  await advance(LEASE_MS);
+  expect(callsOf(calls, 'heartbeat')).toHaveLength(1);
+  expect(faults).toEqual([silence]);
+
+  answers[0]?.resolve(true);
+  await advance(LEASE_MS / 3);
+  expect(callsOf(calls, 'heartbeat')).toHaveLength(2);
+  expect(faults).toEqual([silence]);
+  await advance(LEASE_MS / 3);
+  expect(faults).toEqual([silence, silence]);
+
+  answers[1]?.resolve(true);
+  end.resolve({ kind: 'handBack' });
+  await advance(0);
+  expect(run.isSettled()).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('the silence of a beat is told in whole milliseconds', async () => {
+  const { queue } = standInQueue({ heartbeat: () => new Promise<boolean>(() => {}) });
+  const claimed = standInClaimed();
+  const end = Promise.withResolvers<JobOutcome>();
+  const leaseMs = 100;
+  const run = started(
+    { ...runner(queue, hub, onFault), leaseMs },
+    runOf(
+      claimed,
+      kindOf('stand-in', () => end.promise),
+    ),
+  );
+
+  // A lease's time: the first beat never answers, the second is due while it waits.
+  await advance(leaseMs);
+  expect(faults).toEqual([
+    {
+      where: 'job',
+      message: `job ${claimed.job.id} of kind stand-in, scope "stand-in": its heartbeat has not answered for 33 ms`,
+      jobId: claimed.job.id,
+    },
+  ]);
+
+  end.resolve({ kind: 'handBack' });
+  await advance(0);
+  expect(run.isSettled()).toBe(true);
+});
+
+test('an attempt that lost its job, whose work throws on hearing it, hands back once', async () => {
+  const { queue, calls } = standInQueue({
+    heartbeat: async () => false,
+    handBack: async () => false,
+  });
+  const claimed = standInClaimed();
+  const kind = kindOf(
+    'stand-in',
+    (context) =>
+      new Promise<JobOutcome>((_resolve, reject) => {
+        context.signal.addEventListener('abort', () => reject(context.signal.reason), {
+          once: true,
+        });
+      }),
+  );
+  const run = started(runner(queue, hub, onFault), runOf(claimed, kind));
+
+  await advance(LEASE_MS / 3);
+  expect(run.isSettled()).toBe(true);
+
+  expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
+  expect(callsOf(calls, 'fail')).toEqual([]);
+  expect(faults).toEqual([]);
+  expect(stored).toEqual([]);
+  expect(heardTypes()).toEqual(['job.started', 'job.ended']);
+});
+
+test('a cut-off answer returned after a stop is handed back with what it spent, not divided', async () => {
+  const { queue, calls } = standInQueue();
+  const claimed = standInClaimed();
+  const stop = new AbortController();
+  let splits = 0;
+  const kind = kindOf(
+    'stand-in',
+    async () => {
+      stop.abort(new Error('the run was stopped'));
+      return { kind: 'failed', errorClass: 'truncated', usage: USAGE };
+    },
+    {
+      split: () => {
+        splits += 1;
+        return ['first half', 'second half'];
+      },
+    },
+  );
+  const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
+
+  await advance(0);
+  expect(run.isSettled()).toBe(true);
+
+  expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed, USAGE] }]);
+  expect(callsOf(calls, 'split')).toEqual([]);
+  expect(callsOf(calls, 'fail')).toEqual([]);
+  expect(splits).toBe(0);
+});

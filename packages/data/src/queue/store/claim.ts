@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
-import { and, asc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobAttempts, jobs, runs } from '../../database/index.ts';
 import type { Claimed, JobFilter, Querier, QueueStore, Taker } from '../types/queue.ts';
 import { limitLockWait, startedOverWhenAsked } from './ownership.ts';
 
-/** The jobs the filter names: by workspace and project when given, by kinds when it lists any. */
+/**
+ * The jobs the filter names: by workspace and project when given, by kinds when it lists any,
+ * without the ids it leaves out.
+ */
 export function matching(filter: JobFilter): SQL | undefined {
   const conditions: SQL[] = [];
   if (filter.workspaceId !== undefined) {
@@ -18,6 +21,11 @@ export function matching(filter: JobFilter): SQL | undefined {
   const kinds = filter.kinds ?? [];
   if (kinds.length > 0) {
     conditions.push(inArray(jobs.kind, kinds));
+  }
+  const exceptIds = filter.exceptIds ?? [];
+  if (exceptIds.length > 0) {
+    // A copy: drizzle types the list of notInArray, unlike that of inArray, as one it may change.
+    conditions.push(notInArray(jobs.id, [...exceptIds]));
   }
   return and(...conditions);
 }
@@ -82,7 +90,12 @@ export function claim(
   // filter, a job it did not name at the call.
   const { worker, runId } = taker;
   const { workspaceId, projectId } = filter;
-  const named: JobFilter = { workspaceId, projectId, kinds: [...(filter.kinds ?? [])] };
+  const named: JobFilter = {
+    workspaceId,
+    projectId,
+    kinds: [...(filter.kinds ?? [])],
+    exceptIds: [...(filter.exceptIds ?? [])],
+  };
   const attemptId = randomUUID();
   return store.db.transaction(async (transaction) => {
     if (runId !== undefined) {
@@ -133,6 +146,7 @@ export function heartbeat(store: QueueStore, claimed: Claimed, leaseMs: number):
   // so that a beat that waited for one longer than the lease does not write a lease already run
   // out, while the job could be taken from the worker still at work on it.
   return store.db.transaction(async (transaction) => {
+    await limitLockWait(transaction);
     const leaseUntil = new Date(store.now() + leaseMs);
     // Two beats of one attempt can overlap, and the one with the later lease can be written
     // first: the other, which waited for the row, keeps the later lease rather than writing

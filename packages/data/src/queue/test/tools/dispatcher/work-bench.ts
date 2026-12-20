@@ -2,8 +2,8 @@ import { setTimeout as delay, setImmediate as turn } from 'node:timers/promises'
 import { expect, vi } from 'vitest';
 import type { EventStore, HubEvent, NewEvent } from '../../../../events/index.ts';
 import { EventHub } from '../../../../events/index.ts';
-import { runJob } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault, FaultSink, JobRun, JobRunner } from '../../../types/dispatcher.ts';
+import { HEARTBEAT_SILENT, runJob } from '../../../tools/dispatcher/run-job.ts';
+import type { Fault, FaultSink, JobRun, JobRunEnd, JobRunner } from '../../../types/dispatcher.ts';
 import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { Claimed, Job, Queue } from '../../../types/queue.ts';
 
@@ -87,6 +87,11 @@ export function recordingHub(): {
 export function faultList(): { faults: Fault[]; onFault: FaultSink } {
   const faults: Fault[] = [];
   return { faults, onFault: (fault) => faults.push(fault) };
+}
+
+/** The faults other than a beat's silence: under a short lease a slow beat is told, and rightly. */
+export function withoutSilence(faults: readonly Fault[]): Fault[] {
+  return faults.filter((fault) => !fault.message.includes(`: ${HEARTBEAT_SILENT} for `));
 }
 
 /** Resolves once the check holds; throws with what it waited for when it does not within 5 s. */
@@ -216,13 +221,21 @@ export function runner(queue: Queue, hub: EventHub, onFault: FaultSink): JobRunn
   return { queue, hub, leaseMs: LEASE_MS, abortLimitMs: LIMIT_MS, onFault };
 }
 
-/** Starts the run; isSettled tells whether runJob has resolved. */
-export function started(jobRunner: JobRunner, run: JobRun): { isSettled: () => boolean } {
+/**
+ * Starts the run; isSettled tells whether runJob has resolved, and ended what it resolved to,
+ * undefined until then.
+ */
+export function started(
+  jobRunner: JobRunner,
+  run: JobRun,
+): { isSettled: () => boolean; ended: () => JobRunEnd | undefined } {
   let isSettled = false;
-  void runJob(jobRunner, run).then(() => {
+  let ended: JobRunEnd | undefined;
+  void runJob(jobRunner, run).then((end) => {
     isSettled = true;
+    ended = end;
   });
-  return { isSettled: () => isSettled };
+  return { isSettled: () => isSettled, ended: () => ended };
 }
 
 /** Moves fake time on, then lets every step that waits for no timer be taken. */

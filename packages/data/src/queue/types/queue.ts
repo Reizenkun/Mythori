@@ -87,6 +87,8 @@ export interface JobFilter {
   workspaceId?: string;
   projectId?: string;
   kinds?: readonly string[];
+  /** Jobs left out by id; an empty list leaves none out. */
+  exceptIds?: readonly number[];
 }
 
 /** Who takes a job: the worker of the attempt, and the run the job is taken for, when there is one. */

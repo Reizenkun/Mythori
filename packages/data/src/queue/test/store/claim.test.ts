@@ -329,7 +329,8 @@ describe('claim', () => {
     await queue.enqueue(database.job('translate', 'changed'));
     const id = await queue.enqueue(database.job('analyze', 'named', { workspaceId }));
     const kinds = ['analyze'];
-    const filter: JobFilter = { workspaceId, kinds };
+    const exceptIds: number[] = [];
+    const filter: JobFilter = { workspaceId, kinds, exceptIds };
     const held = heldPoolOfOne();
     try {
       await held.started;
@@ -337,6 +338,7 @@ describe('claim', () => {
       await held.untilWaiting();
       filter.workspaceId = database.workspaceId;
       kinds[0] = 'translate';
+      exceptIds.push(id);
       held.release();
       expect((await claiming)?.job.id).toBe(id);
     } finally {

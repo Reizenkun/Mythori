@@ -2,7 +2,7 @@ import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import type { EventPayload, StoredEventType } from '@mythori/shared/types/events.ts';
 import { reasonOf } from '../../../errors/index.ts';
 import type { EventHub } from '../../../events/index.ts';
-import type { Fault, FaultSink, JobRun, JobRunner } from '../../types/dispatcher.ts';
+import type { Fault, FaultSink, JobRun, JobRunEnd, JobRunner } from '../../types/dispatcher.ts';
 import type { JobContext, JobKind, JobOutcome } from '../../types/kinds.ts';
 import type { AttemptUsage, Claimed, FailOptions, HalfScopes, Queue } from '../../types/queue.ts';
 
@@ -23,6 +23,9 @@ export const ABORT_LIMIT_MS = 10_000;
  * connection, and room for the insert.
  */
 export const EVENT_WAIT_MS = 15_000;
+
+/** What a fault says of a beat that has not answered when the next is due. */
+export const HEARTBEAT_SILENT = 'its heartbeat has not answered';
 
 // The class of a failure the work did not name: it threw, or its end could not be recorded.
 const INTERNAL = 'internal';
@@ -47,12 +50,12 @@ const SPLIT_FALLBACK: Fallback = { errorClass: TRUNCATED, reason: SPLIT_FAILED }
 
 /**
  * How the work ended: what it returned, copied, or what it threw, and whether it was aborted;
- * given up, when it did not end within the runner's limit after its abort; or not started, when
- * the job's signal was aborted before it.
+ * given up, when it did not end within the runner's limit after its abort, with what resolves when
+ * it ends; or not started, when the job's signal was aborted before it.
  */
 type WorkEnd =
   | (({ outcome: JobOutcome } | { thrown: unknown }) & { isAborted: boolean })
-  | { isGivenUp: true }
+  | { isGivenUp: true; unheard: Promise<void> }
   | { isNotStarted: true };
 
 /**
@@ -108,14 +111,18 @@ function attemptOf(runner: JobRunner, run: JobRun): Attempt {
   };
 }
 
-function fault(attempt: Attempt, where: Fault['where'], what: string, error: unknown): void {
+/** The job as a fault names it. */
+function named(attempt: Attempt): string {
   const { id, kind, scope } = attempt.identity;
-  const job = `job ${id} of kind ${kind}, scope ${JSON.stringify(scope)}`;
+  return `job ${id} of kind ${kind}, scope ${JSON.stringify(scope)}`;
+}
+
+function fault(attempt: Attempt, where: Fault['where'], what: string, error: unknown): void {
   attempt.onFault({
     where,
-    message: `${job}: ${what}: ${reasonOf(error)}`,
+    message: `${named(attempt)}: ${what}: ${reasonOf(error)}`,
     cause: error,
-    jobId: id,
+    jobId: attempt.identity.id,
   });
 }
 
@@ -168,12 +175,17 @@ async function publish<T extends StoredEventType>(
  * Moves the lease on every third of it while the job works. A beat that finds the job no longer
  * the attempt's aborts the lost signal; one that throws is a fault, and the job goes on. No beat
  * starts while the last one waits, so a database that does not answer is not asked again and
- * again. Gives the function that stops the beats.
+ * again; a beat due meanwhile is a fault, once for the beat that waits. Gives the function that
+ * stops the beats.
  */
 function beatWhileWorking(attempt: Attempt): () => void {
+  const beatMs = attempt.leaseMs / 3;
   let isBeating = false;
+  // Whether the beat that waits was told as one that has not answered.
+  let isSilenceTold = false;
   const beat = async (): Promise<void> => {
     isBeating = true;
+    isSilenceTold = false;
     try {
       const owns = await attempt.queue.heartbeat(attempt.claimed, attempt.leaseMs);
       if (!owns) {
@@ -189,8 +201,15 @@ function beatWhileWorking(attempt: Attempt): () => void {
   const timer = setInterval(() => {
     if (!isBeating) {
       void beat();
+    } else if (!isSilenceTold) {
+      isSilenceTold = true;
+      attempt.onFault({
+        where: 'job',
+        message: `${named(attempt)}: ${HEARTBEAT_SILENT} for ${Math.round(beatMs)} ms`,
+        jobId: attempt.identity.id,
+      });
     }
-  }, attempt.leaseMs / 3);
+  }, beatMs);
   return () => clearInterval(timer);
 }
 
@@ -223,14 +242,14 @@ async function workEnd(attempt: Attempt, context: JobContext, onEnd: () => void)
 function abortLimit(
   attempt: Attempt,
   onReached: () => void,
-): { reached: Promise<WorkEnd>; disarm: () => void } {
+): { reached: Promise<void>; disarm: () => void } {
   const { signal } = attempt;
-  const reached = Promise.withResolvers<WorkEnd>();
+  const reached = Promise.withResolvers<void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const arm = (): void => {
     timer = setTimeout(() => {
       onReached();
-      reached.resolve({ isGivenUp: true });
+      reached.resolve();
     }, attempt.abortLimitMs);
   };
   if (signal.aborted) {
@@ -272,9 +291,13 @@ async function work(attempt: Attempt, shouldHandBack: () => boolean): Promise<Wo
   const stopBeating = beatWhileWorking(attempt);
   const limit = abortLimit(attempt, stopWaiting);
   try {
-    // Whichever ends first decides. A work given up goes on unheard: its end never rejects, and
-    // what it gives later is dropped.
-    return await Promise.race([workEnd(attempt, context, stopWaiting), limit.reached]);
+    const working = workEnd(attempt, context, stopWaiting);
+    // Whichever ends first decides. A work given up goes on unheard: its end never rejects, what
+    // it gives later is dropped, and only that it ended is told.
+    const givenUp = limit.reached.then(
+      (): WorkEnd => ({ isGivenUp: true, unheard: working.then(() => undefined) }),
+    );
+    return await Promise.race([working, givenUp]);
   } finally {
     // The timer is read here, after the wait: an abort during the wait may have started it.
     limit.disarm();
@@ -371,6 +394,22 @@ async function givenUp(attempt: Attempt): Promise<void> {
   await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
 }
 
+/**
+ * Whether what the work threw after its abort is the abort itself: the signal's reason, as
+ * throwIfAborted and fetch throw it, compared as the same value, so that a reason of NaN is itself;
+ * or an Error named AbortError, as Node's own functions throw it. A value that throws when it is
+ * read is not.
+ */
+function isAbortOf(thrown: unknown, signal: AbortSignal): boolean {
+  try {
+    return (
+      Object.is(thrown, signal.reason) || (thrown instanceof Error && thrown.name === 'AbortError')
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Records the job's end by what the work gave. */
 async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
   const { queue, claimed } = attempt;
@@ -384,8 +423,12 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
     return;
   }
   if ('thrown' in end) {
-    // An aborted job is not a failure: it waits for the next claim.
+    // An aborted job is not a failure: it waits for the next claim. A throw that is not the abort
+    // itself is told, as it may hide a fault of the work's own.
     if (end.isAborted) {
+      if (!isAbortOf(end.thrown, attempt.signal)) {
+        fault(attempt, 'job', 'its work threw after it was aborted', end.thrown);
+      }
       await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
       return;
     }
@@ -415,14 +458,17 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
 }
 
 /**
- * Runs one claimed job and records its end. Never rejects, for a runner and a run of their types.
+ * Runs one claimed job and records its end; tells the loop when a work it gave up has ended.
+ * Never rejects, for a runner and a run of their types.
  */
-export async function runJob(runner: JobRunner, run: JobRun): Promise<void> {
+export async function runJob(runner: JobRunner, run: JobRun): Promise<JobRunEnd> {
   const attempt = attemptOf(runner, run);
   const shouldHandBack = run.shouldHandBack.bind(run);
   announce(attempt, 'job.started');
   try {
-    await recordEnd(attempt, await work(attempt, shouldHandBack));
+    const end = await work(attempt, shouldHandBack);
+    await recordEnd(attempt, end);
+    return { unheard: 'isGivenUp' in end ? end.unheard : null };
   } finally {
     announce(attempt, 'job.ended');
   }
