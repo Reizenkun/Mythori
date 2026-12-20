@@ -61,8 +61,9 @@ export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]
       .where(and(inArray(jobAttempts.jobId, runningIds), eq(jobAttempts.status, 'running')));
     const keptIds = running.filter((row) => !row.runAgain).map((row) => row.id);
     if (keptIds.length > 0) {
-      // The dead worker's attempt was counted at its claim and is given back: a worker's death is
-      // not the job's failure. The failures counted before stay.
+      // The attempt its last claim counted is given back: a job left behind, by a worker that died
+      // or by a program that lost the lead and still runs it, has not failed. The failures counted
+      // before stay.
       await transaction
         .update(jobs)
         .set({
