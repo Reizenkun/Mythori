@@ -499,10 +499,15 @@ prove_no_processes() {
 }
 
 # A GitHub Actions runner kept in the home folder writes its own logs into the folder _diag
-# of its folder at any time, so a change there is not the run's. The home is matched as text,
-# from the start of the path.
+# of its folder at any time, so a change there, or of that folder itself, is not the run's. A
+# file or a link named _diag is no such folder and is counted. Arguments: the path as find
+# prints it and its type as find's %y gives it. The home is matched as bytes, from the start
+# of the path; find adds no slash after a start that ends in one, so the home's own slash at
+# its end is dropped before the one the pattern adds.
 is_runner_log() {
-  [[ $1 =~ ^"$REAL_HOME"/actions-runner-[^/]*/_diag(/|$) ]]
+  local LC_ALL=C
+  [[ $1 =~ ^"${REAL_HOME%/}"/actions-runner-[^/]*/_diag/ ]] ||
+    [[ $2 == d && $1 =~ ^"${REAL_HOME%/}"/actions-runner-[^/]*/_diag$ ]]
 }
 
 prove_home_unchanged() {
@@ -512,10 +517,11 @@ prove_home_unchanged() {
   local not_counted_label='not counted, a runner writes its own logs in ~/actions-runner-*/_diag'
   names_after=$(home_names)
   gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
-  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line:
-  # a line break inside a name is shown as `?`, so one name cannot pass for several paths.
-  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" -print0 | tr '\n\0' '?\n') ||
-    scan_status=$?
+  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line,
+  # after a letter for its type: a line break inside a name is shown as `?`, so one name
+  # cannot pass for several paths.
+  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" -printf '%y%p\0' |
+    tr '\n\0' '?\n') || scan_status=$?
   # Split in memory, by line breaks alone and with no globbing, so a space, a tab or a `*` in
   # a name stays as it is, and no empty word comes out. A here-string of a list this long
   # would be a temporary file, and one that cannot be written would leave the paths unread.
@@ -523,10 +529,10 @@ prove_home_unchanged() {
   set -f
   local IFS=$'\n'
   for line in $changed; do
-    if is_runner_log "$line"; then
-      not_counted+=("$line")
+    if is_runner_log "${line:1}" "${line:0:1}"; then
+      not_counted+=("${line:1}")
     else
-      counted+=("$line")
+      counted+=("${line:1}")
     fi
   done
   if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && ${#counted[@]} -eq 0 ]]; then
