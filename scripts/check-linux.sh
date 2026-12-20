@@ -487,15 +487,42 @@ prove_no_processes() {
   return 1
 }
 
+# A GitHub Actions runner kept in the home folder writes its own logs into the folder _diag
+# of its folder at any time, so a change there is not the run's. The home is matched as text,
+# from the start of the path.
+is_runner_log() {
+  [[ $1 =~ ^"$REAL_HOME"/actions-runner-[^/]*/_diag(/|$) ]]
+}
+
 prove_home_unchanged() {
-  local names_after gone changed
+  local names_after gone changed line
+  local -a counted=() not_counted=()
   local scan_status=0
+  local not_counted_label='not counted, a runner writes its own logs in ~/actions-runner-*/_diag'
   names_after=$(home_names)
   gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
-  # -xdev: a filesystem mounted inside the home folder is not scanned.
-  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time") || scan_status=$?
-  if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && -z $changed ]]; then
-    echo 'check-linux: home folder unchanged: yes'
+  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line:
+  # a line break inside a name is shown as `?`, so one name cannot pass for several paths.
+  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" -print0 | tr '\n\0' '?\n') ||
+    scan_status=$?
+  while IFS= read -r line; do
+    if [[ -z $line ]]; then
+      continue
+    fi
+    if is_runner_log "$line"; then
+      not_counted+=("$line")
+    else
+      counted+=("$line")
+    fi
+  done <<< "$changed"
+  if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && ${#counted[@]} -eq 0 ]]; then
+    if [[ ${#not_counted[@]} -eq 0 ]]; then
+      echo 'check-linux: home folder unchanged: yes'
+      return 0
+    fi
+    echo 'check-linux: home folder unchanged: yes, apart from the logs of GitHub Actions' \
+      'runners, which are not counted'
+    print_each "$not_counted_label" "$(printf '%s\n' "${not_counted[@]}")"
     return 0
   fi
   echo 'check-linux: home folder unchanged: NO'
@@ -503,7 +530,8 @@ prove_home_unchanged() {
     echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
   fi
   print_each 'gone from the home folder' "$gone"
-  print_each 'changed in the home folder' "$changed"
+  print_each 'changed in the home folder' "$(printf '%s\n' "${counted[@]}")"
+  print_each "$not_counted_label" "$(printf '%s\n' "${not_counted[@]}")"
   return 1
 }
 
@@ -592,6 +620,10 @@ main() {
   fi
 }
 
+# When its test sources it, the script only defines its functions and starts nothing.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+  return 0
+fi
 # The run starts this script again inside its systemd scope with the one argument
 # `steps`, to run the three commands there; nobody else passes it.
 if [[ $# -eq 1 && $1 == steps ]]; then
