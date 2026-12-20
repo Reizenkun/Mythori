@@ -2,15 +2,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { Database } from '../../../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
-import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
+import { newTerm, pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import type { Fault, RoleLimits } from '../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
-import type { Queue } from '../../../../types/queue.ts';
+import type { Claimed, Queue } from '../../../../types/queue.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import { closeQueueDatabase, jobRow, openQueueDatabase } from '../../../queue-database.ts';
 import {
   countingKind,
   emptyWork,
+  gate,
   PASS_TEST_TIMEOUT_MS,
   PASS_WAIT_MS,
   passBench,
@@ -249,5 +250,67 @@ describe('a claim turn that fails', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
       [second, 1],
     ]);
     expect(faults).toHaveLength(1);
+  });
+});
+
+describe('a claim that answers when its pass is over', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+  test('its job is handed back without a run, and stays busy under the later term that claimed it', async () => {
+    const answered = gate();
+    const working = gate();
+    try {
+      const { kind, written } = countingKind(KIND, working);
+      const { setup, term: earlier, faults, startRun } = benchOf([kind]);
+      const later = newTerm(setup.registry);
+      // The first claim waits at a gate once the queue has answered it; every job given is kept.
+      const claim = setup.queue.claim;
+      const given: Claimed[] = [];
+      let calls = 0;
+      setup.queue = {
+        ...setup.queue,
+        claim: async (...args) => {
+          calls += 1;
+          const call = calls;
+          const claimed = await claim(...args);
+          if (claimed !== null) {
+            given.push(claimed);
+          }
+          if (call === 1) {
+            await answered.pass();
+          }
+          return claimed;
+        },
+      };
+      const id = await enqueue('scope-1');
+      await startRun(database.workspaceId);
+
+      const earlierPass = pass(setup, earlier);
+      await until(() => answered.isEntered(), 'the first claim to be answered', PASS_WAIT_MS);
+      earlier.abort.abort(new Error('the lead was lost'));
+      expect(await queue.returnAbandoned()).toBe(1);
+      await pass(setup, later);
+      await until(() => working.isEntered(), "the later term's work to begin", PASS_WAIT_MS);
+      answered.open();
+      await earlierPass;
+      // A run the earlier term had started would end now: its signal is aborted.
+      await Promise.all(earlier.inHand.values());
+
+      expect(faults).toEqual([]);
+      expect(given.map((claimed) => claimed.job.id)).toEqual([id, id]);
+      expect(setup.busy.has(id)).toBe(true);
+      expect(await jobRow(db, id)).toMatchObject({
+        status: 'running',
+        attemptId: given[1]?.attemptId,
+      });
+
+      working.open();
+      await Promise.all(later.inHand.values());
+
+      expect(await jobRow(db, id)).toMatchObject({ status: 'done' });
+      expect([...written]).toEqual([[id, 1]]);
+      expect(faults).toEqual([]);
+    } finally {
+      answered.open();
+      working.open();
+    }
   });
 });

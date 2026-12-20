@@ -109,10 +109,10 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
 /**
  * One running run's claims in a pass: the jobs of its workspace, of the kinds that still have a
  * place under the workspace's limits, until a claim finds none or the pass is over. A job the
- * claim gave is started even when the pass turns out to be over: its aborted signal hands it back
- * unstarted. Throws when the limits fail, are not an object or do not come in time, when a claim
- * fails, and when a job's run cannot be started, which hands the job back first rather than leave
- * it running.
+ * claim gave when the pass turns out to be over is handed back with no run: it takes no place and
+ * is not put into busy. Throws when the limits fail, are not an object or do not come in time,
+ * when a claim fails, and when a job's run cannot be started, which hands the job back first
+ * rather than leave it running.
  */
 export async function claimTurn(
   setup: PassSetup,
@@ -135,18 +135,20 @@ export async function claimTurn(
   while (kinds.length > 0) {
     const filter = { workspaceId, kinds, exceptIds: [...setup.busy] };
     const claimed = await setup.queue.claim(setup.worker, filter, setup.runner.leaseMs, runId);
-    // Read before the job starts: a lead found gone aborts the term, and the job's signal with it.
-    const isOn = goesOn();
-    if (claimed !== null) {
-      try {
-        start(setup, term, claimed, runId);
-      } catch (error) {
-        await handBackUnstarted(setup, claimed);
-        throw error;
-      }
-    }
-    if (claimed === null || !isOn) {
+    if (claimed === null) {
       return;
+    }
+    // Not started once the pass is over: a later term may have claimed the job again after a
+    // return, and a run of this term would take it out of busy when it ends.
+    if (!goesOn()) {
+      await handBackUnstarted(setup, claimed);
+      return;
+    }
+    try {
+      start(setup, term, claimed, runId);
+    } catch (error) {
+      await handBackUnstarted(setup, claimed);
+      throw error;
     }
     kinds = term.slots.freeKinds(workspaceId, limits);
   }
