@@ -4,11 +4,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
 import { ownConnection, takenConnections } from '../../../../database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
-import { LEAD_LOCK_KEY } from '../../../store/lead/lead-lock.ts';
 import { createQueue } from '../../../store/queue.ts';
 import type { LeadLock } from '../../../types/lead.ts';
 import type { Queue } from '../../../types/queue.ts';
-import { closeQueueDatabase, openQueueDatabase } from '../../queue-database.ts';
+import {
+  closeQueueDatabase,
+  leadSession,
+  leadSessions,
+  openQueueDatabase,
+  SERVER_ENDED,
+} from '../../queue-database.ts';
 
 // More takes than the pool has connections: a refused take that kept its connection would leave
 // the last ones waiting for one.
@@ -24,8 +29,6 @@ const SESSION_POLL_MS = 5;
 const CLOSE_LIMIT_MS = 30_000;
 // A database of the test's own is opened, closed, and closed again when the first close hung.
 const CLOSE_TEST_TIMEOUT_MS = 2 * TEST_DATABASE_TIMEOUT_MS + CLOSE_LIMIT_MS;
-/** What PostgreSQL says to a session that pg_terminate_backend ends. */
-const SERVER_ENDED = 'terminating connection due to administrator command';
 
 let db: Database;
 let queue: Queue;
@@ -41,26 +44,6 @@ async function heldLead(onLost: (reason: string) => void = noLoss): Promise<Lead
   }
   leads.push(lead);
   return lead;
-}
-
-/** The process ids of the sessions that hold the lead's advisory lock, as the server lists them. */
-async function leadSessions(on: Database = db): Promise<number[]> {
-  // A lock of a bigint key is listed with its high half as classid and its low half as objid.
-  const result = await on.execute<{ pid: number }>(
-    sql`select pid from pg_locks where locktype = 'advisory' and granted and objsubid = 1
-      and ((classid::bigint << 32) | objid::bigint) = ${LEAD_LOCK_KEY}::bigint`,
-  );
-  return result.rows.map((row) => row.pid);
-}
-
-/** The process id of the one session that holds the lead; throws unless exactly one does. */
-async function leadSession(on: Database = db): Promise<number> {
-  const sessions = await leadSessions(on);
-  const [session] = sessions;
-  if (sessions.length !== 1 || session === undefined) {
-    throw new Error(`the lead is held by ${sessions.length} sessions, not by one`);
-  }
-  return session;
 }
 
 /** The promise's value, or a rejection that names what did not come within the limit. */
@@ -110,7 +93,7 @@ describe('takeLead', { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
     const first = await heldLead();
     expect(first.isHeld()).toBe(true);
     expect(await queue.takeLead(noLoss)).toBeNull();
-    expect(await leadSessions()).toHaveLength(1);
+    expect(await leadSessions(db)).toHaveLength(1);
   });
 
   test('takes refused in a row each give their connection back to the pool', async () => {
@@ -124,7 +107,7 @@ describe('takeLead', { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
   test('a released lead is taken again at once, and its end is not reported as a loss', async () => {
     const losses: string[] = [];
     const first = await heldLead((reason) => losses.push(reason));
-    const session = await leadSession();
+    const session = await leadSession(db);
     await first.release();
     expect(first.isHeld()).toBe(false);
     const second = await heldLead();
@@ -132,7 +115,7 @@ describe('takeLead', { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
     await untilSessionEnded(session);
     await first.release();
     expect(losses).toEqual([]);
-    expect(await leadSessions()).toHaveLength(1);
+    expect(await leadSessions(db)).toHaveLength(1);
   });
 
   test("the server's end of the lead's session gives its connection back, then is a loss reported once in the server's words", async () => {
@@ -144,7 +127,7 @@ describe('takeLead', { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
       takenAtLoss.push(takenConnections(db));
       lost.resolve();
     });
-    const session = await leadSession();
+    const session = await leadSession(db);
     // Ended over a connection held until the loss is heard, so that the count read at the loss
     // does not hang on which answer the driver reads first: it is this connection, and the lead's
     // while the lead keeps it.
@@ -158,12 +141,12 @@ describe('takeLead', { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
     expect(takenAtLoss).toEqual([1]);
     expect(lead.isHeld()).toBe(false);
     const next = await heldLead();
-    const nextSession = await leadSession();
+    const nextSession = await leadSession(db);
     expect(takenConnections(db)).toBe(1);
     await lead.release();
     expect(takenConnections(db)).toBe(1);
     expect(next.isHeld()).toBe(true);
-    expect(await leadSessions()).toEqual([nextSession]);
+    expect(await leadSessions(db)).toEqual([nextSession]);
     expect(losses).toEqual([SERVER_ENDED]);
   });
 
