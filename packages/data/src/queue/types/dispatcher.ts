@@ -49,7 +49,8 @@ export interface JobRun {
 export interface JobRunEnd {
   /**
    * Resolves when a work that was given up has ended, however it ended, and never rejects; null
-   * when the work was heard to its end or never begun.
+   * when the work was heard to its end or never begun. It stays pending for as long as the work
+   * runs, for ever when the work never ends.
    */
   unheard: Promise<void> | null;
 }
@@ -124,4 +125,37 @@ export interface PassSetup {
   isLeading(): boolean;
   /** Asks the loop for another pass. */
   nudge(): void;
+}
+
+/** What the loop that leads the queue works with. */
+export interface LoopSetup {
+  queue: Queue;
+  control: RunControl;
+  registry: KindRegistry;
+  hub: EventHub;
+  /** The calls at once each role may make in the workspace. */
+  limits: (workspaceId: string) => Promise<RoleLimits>;
+  /** The worker the jobs are claimed for: one name for one start of the program. */
+  worker: string;
+  onFault: FaultSink;
+  timing?: Partial<DispatcherTiming>;
+}
+
+/** The loop that leads the queue for this program. */
+export interface Loop {
+  /**
+   * True while this program holds the lead, has returned the jobs left running, and its term is
+   * not aborted.
+   */
+  isLeading(): boolean;
+  /**
+   * Asks for another pass without waiting for the rest between passes to end. It does not shorten
+   * a wait for the lead.
+   */
+  nudge(): void;
+  /**
+   * Aborts the jobs in hand, waits for them no longer than the drain limit, gives the lead up.
+   * Never rejects; a second call returns the first call's promise.
+   */
+  stop(): Promise<void>;
 }

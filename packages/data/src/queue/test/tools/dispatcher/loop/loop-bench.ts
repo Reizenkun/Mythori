@@ -1,0 +1,189 @@
+import { eq, sql } from 'drizzle-orm';
+import { workspaces } from '../../../../../database/index.ts';
+import type { HubEvent } from '../../../../../events/index.ts';
+import type { Run, RunControl } from '../../../../../runs/index.ts';
+import { createRunControl } from '../../../../../runs/index.ts';
+import { createQueue } from '../../../../store/queue.ts';
+import { startLoop } from '../../../../tools/dispatcher/loop.ts';
+import { createRegistry } from '../../../../tools/registry.ts';
+import type { DispatcherTiming, Loop, LoopSetup } from '../../../../types/dispatcher.ts';
+import type { JobKind } from '../../../../types/kinds.ts';
+import type { Queue } from '../../../../types/queue.ts';
+import type { QueueDatabase } from '../../../../types/queue-database.ts';
+import { faultList, gate, PASS_WAIT_MS, recordingHub, until } from '../work-bench.ts';
+
+/** The timings of the bench's loops where the test gives none: short rests, a long drain. */
+const BENCH_TIMING: Partial<DispatcherTiming> = {
+  lookAgainMs: 20,
+  leadRetryMs: 20,
+  drainLimitMs: 30_000,
+};
+
+// How many round trips to the database a test makes before it says that nothing more happened.
+const ROUND_TRIPS = 3;
+
+type Gate = ReturnType<typeof gate>;
+
+/** How many fleeting events of the type were heard. */
+function countOf(heard: readonly HubEvent[], type: 'job.started' | 'job.ended'): number {
+  return heard.filter((event) => event.type === type).length;
+}
+
+/**
+ * Loops over the test database: the real queue and run control, a recording hub, a fault list and
+ * the registry of the kinds given. Its wrappers count the passes, as calls of control.live, and the
+ * tries at the lead; they keep the ids of the jobs claimed and handed back, in order, and the last
+ * try's onLost, and can hold control.live and queue.handBack at a gate, which stopAll opens. Each
+ * loop started is a worker of its own, loop-1 the first. Call stopAll in afterEach.
+ */
+export function loopBench(
+  database: QueueDatabase,
+  kinds: readonly JobKind[],
+  more: { timing?: Partial<DispatcherTiming>; limits?: LoopSetup['limits'] } = {},
+) {
+  const { db } = database;
+  const queue = createQueue(db);
+  const { hub, heard } = recordingHub();
+  const { faults, onFault } = faultList();
+  const control = createRunControl({ db, hub });
+  const registry = createRegistry(kinds);
+  const counted = { passes: 0, takes: 0 };
+  const claims: number[] = [];
+  const handBacks: number[] = [];
+  const holds: { live?: Gate; handBack?: Gate } = {};
+  const gates: Gate[] = [];
+  const loops: Loop[] = [];
+  const setups: LoopSetup[] = [];
+  // What the last try at the lead was given to hear the lead's loss with.
+  let lastOnLost: ((reason: string) => void) | null = null;
+  const benchQueue: Queue = {
+    ...queue,
+    takeLead: (onLost) => {
+      counted.takes += 1;
+      lastOnLost = onLost;
+      return queue.takeLead(onLost);
+    },
+    claim: async (...args) => {
+      const claimed = await queue.claim(...args);
+      if (claimed !== null) {
+        claims.push(claimed.job.id);
+      }
+      return claimed;
+    },
+    handBack: async (claimed, usage) => {
+      handBacks.push(claimed.job.id);
+      await holds.handBack?.pass();
+      return await queue.handBack(claimed, usage);
+    },
+  };
+  const benchControl: RunControl = {
+    ...control,
+    live: async () => {
+      counted.passes += 1;
+      await holds.live?.pass();
+      return await control.live();
+    },
+  };
+  // A gate that stopAll opens.
+  const held = (): Gate => {
+    const made = gate();
+    gates.push(made);
+    return made;
+  };
+  const roundTrips = async (): Promise<void> => {
+    for (let trip = 0; trip < ROUND_TRIPS; trip += 1) {
+      await db.execute(sql`select 1`);
+    }
+  };
+  return {
+    /** The queue with no wrapper: what the test adds or takes through it is not counted. */
+    queue,
+    control,
+    heard,
+    faults,
+    claims,
+    handBacks,
+    /** The setups given to the loops started, in order. */
+    setups,
+    /** How many passes began, in every loop of the bench. */
+    passes: (): number => counted.passes,
+    /** How many tries at the lead were made, in every loop of the bench. */
+    takes: (): number => counted.takes,
+    /**
+     * Tells the loop that made the last try at the lead that its lead was lost, as the lock tells
+     * the end of its session. The lock itself stays held until the loop releases it.
+     */
+    loseLead: (reason: string): void => {
+      if (lastOnLost === null) {
+        throw new Error('no loop has tried to take the lead');
+      }
+      lastOnLost(reason);
+    },
+    /** Holds every call of control.live at a gate from now on, until it is opened. */
+    holdLive: (): Gate => {
+      holds.live = held();
+      return holds.live;
+    },
+    /** Holds every call of queue.handBack at a gate from now on, until it is opened. */
+    holdHandBack: (): Gate => {
+      holds.handBack = held();
+      return holds.handBack;
+    },
+    /** Starts a run of the workspace, by its owner. */
+    startRun: async (workspaceId: string): Promise<Run> => {
+      const [workspace] = await db
+        .select({ ownerId: workspaces.ownerId })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId));
+      if (workspace === undefined) {
+        throw new Error(`there is no workspace ${workspaceId}`);
+      }
+      return await control.start({ workspaceId, startedBy: workspace.ownerId });
+    },
+    /** Starts a loop on the bench's queue and control, as a worker of its own. */
+    start: (): Loop => {
+      const setup: LoopSetup = {
+        queue: benchQueue,
+        control: benchControl,
+        registry,
+        hub,
+        limits: more.limits ?? (async () => ({})),
+        worker: `loop-${loops.length + 1}`,
+        onFault,
+        timing: { ...BENCH_TIMING, ...more.timing },
+      };
+      setups.push(setup);
+      const loop = startLoop(setup);
+      loops.push(loop);
+      return loop;
+    },
+    roundTrips,
+    /** Waits until the count has stood still over three round trips to the database; gives it. */
+    standing: async (read: () => number, what: string): Promise<number> => {
+      let seen = read();
+      await until(
+        async () => {
+          const before = seen;
+          await roundTrips();
+          seen = read();
+          return seen === before;
+        },
+        what,
+        PASS_WAIT_MS,
+      );
+      return seen;
+    },
+    /** For afterEach: opens every gate, stops every loop, and waits for every job begun to end. */
+    stopAll: async (): Promise<void> => {
+      for (const each of gates) {
+        each.open();
+      }
+      await Promise.all(loops.map((loop) => loop.stop()));
+      await until(
+        () => countOf(heard, 'job.ended') === countOf(heard, 'job.started'),
+        'every job begun to end',
+        PASS_WAIT_MS,
+      );
+    },
+  };
+}
