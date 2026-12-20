@@ -29,6 +29,8 @@ const PENDING_ID = 900_002;
 // A short drain limit, made to run out by a run that never ends. It starts when the guard of the
 // failed cycle begins to wait.
 const SHORT_DRAIN_MS = 300;
+// A rest between passes no test outlives: a pass after the first comes only when asked for.
+const ENDLESS_REST_MS = 600_000;
 // The short limit on a work after its abort that the row of the outlasted drain uses.
 const SHORT_ABORT_LIMIT_MS = 50;
 
@@ -136,8 +138,16 @@ describe('the guard of a failed cycle', { timeout: LOOP_TEST_TIMEOUT_MS }, () =>
 
   test('beside a run that never ends, only that run is named as still in hand', async () => {
     const { made, loop, term } = await leading({
-      timing: { drainLimitMs: SHORT_DRAIN_MS, abortLimitMs: SHORT_ABORT_LIMIT_MS },
+      timing: {
+        drainLimitMs: SHORT_DRAIN_MS,
+        abortLimitMs: SHORT_ABORT_LIMIT_MS,
+        lookAgainMs: ENDLESS_REST_MS,
+      },
     });
+    // No pass is out when the stop comes, or the stop's own drain would wait for it under the short
+    // limit: with no run, a pass returns once its read of the live runs is answered, and the next
+    // one waits for a nudge.
+    await until(() => made.reads() === made.passes(), 'the pass to return', PASS_WAIT_MS);
     const error = new Error('broken run');
     putBrokenRun(term, error);
     term.inHand.set(PENDING_ID, new Promise<void>(() => {}));

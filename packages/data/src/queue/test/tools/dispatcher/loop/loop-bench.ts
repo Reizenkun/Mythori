@@ -98,11 +98,11 @@ function breakable(lock: LeadLock, given: { isBroken: boolean }): LeadLock {
 
 /**
  * Loops over the test database: the real queue and run control, a recording hub, a fault list and
- * the registry of the kinds given. Its wrappers count the passes, as calls of control.live, and the
- * tries at the lead; they keep the ids of the jobs claimed and handed back, in order, and the last
- * try's onLost, and can hold control.live and queue.handBack at a gate, which stopAll opens. The
- * locks of the lead they give can be broken. Each loop started is a worker of its own, loop-1 the
- * first. Call stopAll in afterEach.
+ * the registry of the kinds given. Its wrappers count the passes, as calls of control.live, the
+ * passes whose read of the live runs was answered, and the tries at the lead; they keep the ids of
+ * the jobs claimed and handed back, in order, and the last try's onLost, and can hold control.live
+ * and queue.handBack at a gate, which stopAll opens. The locks of the lead they give can be broken.
+ * Each loop started is a worker of its own, loop-1 the first. Call stopAll in afterEach.
  */
 export function loopBench(
   database: QueueDatabase,
@@ -115,7 +115,7 @@ export function loopBench(
   const { faults, onFault } = faultList();
   const control = createRunControl({ db, hub });
   const registry = createRegistry(kinds);
-  const counted = { passes: 0, takes: 0 };
+  const counted = { passes: 0, reads: 0, takes: 0 };
   const claims: number[] = [];
   const handBacks: number[] = [];
   const holds: { live?: Gate; handBack?: Gate } = {};
@@ -160,7 +160,9 @@ export function loopBench(
     live: async () => {
       counted.passes += 1;
       await holds.live?.pass();
-      return await control.live();
+      const live = await control.live();
+      counted.reads += 1;
+      return live;
     },
   };
   // A gate that stopAll opens.
@@ -186,6 +188,8 @@ export function loopBench(
     setups,
     /** How many passes began, in every loop of the bench. */
     passes: (): number => counted.passes,
+    /** How many passes had their read of the live runs answered, in every loop of the bench. */
+    reads: (): number => counted.reads,
     /** How many tries at the lead were made, in every loop of the bench. */
     takes: (): number => counted.takes,
     /**
