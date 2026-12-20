@@ -3,7 +3,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { PoolClient, QueryConfig } from 'pg';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { LEAD_QUERY_LIMIT_MS, leadOn, RETURN_LIMIT_MS } from '../../../store/lead/lead-lock.ts';
-import type { LeadLock } from '../../../types/lead.ts';
+import type { LeadLock, Returning } from '../../../types/lead.ts';
 import { unhandledDuring } from '../../tools/dispatcher/work-bench.ts';
 
 /** What a query of the stand-in connection gets back: an answer, a failure, or a wait. */
@@ -11,9 +11,6 @@ type Answer = () => Promise<unknown>;
 
 /** A query as the lead sends it, with the time its answer may take. */
 type SentQuery = QueryConfig & { query_timeout?: number };
-
-/** The return of the jobs left running the lead is given. */
-type Returning = Parameters<typeof leadOn>[2];
 
 /** What a call of a held return got: the connection, and the ids left out. */
 interface ReturnCall {

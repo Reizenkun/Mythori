@@ -1,7 +1,7 @@
 import type { PoolClient, QueryConfig } from 'pg';
 import { databaseOn, ownConnection } from '../../../database/index.ts';
 import { reasonOf } from '../../../errors/index.ts';
-import type { LeadLock } from '../../types/lead.ts';
+import type { LeadLock, Returning } from '../../types/lead.ts';
 import type { QueueStore } from '../../types/queue.ts';
 import { returnAbandoned } from './abandoned.ts';
 
@@ -16,9 +16,6 @@ export const RETURN_LIMIT_MS = 60_000;
 
 const CONNECTION_ENDED = 'the connection ended';
 const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
-
-/** The return of the jobs left running, on the lead's own connection: the count returned. */
-type Returning = (client: PoolClient, exceptIds: readonly number[]) => Promise<number>;
 
 /** A return under way. It ends once: by its answer, by its limit, or cut. */
 interface ReturnUnderWay {

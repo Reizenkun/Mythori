@@ -1,3 +1,8 @@
+import type { PoolClient } from 'pg';
+
+/** The return of the jobs left running, on the lead's own connection: the count returned. */
+export type Returning = (client: PoolClient, exceptIds: readonly number[]) => Promise<number>;
+
 /** The lead of the queue, held by one program at a time through a session of its own. */
 export interface LeadLock {
   /**

@@ -8,7 +8,7 @@ import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-dat
 import { RETURN_STATEMENT_LIMIT_MS } from '../../../store/lead/abandoned.ts';
 import { leadOn } from '../../../store/lead/lead-lock.ts';
 import { createQueue } from '../../../store/queue.ts';
-import type { LeadLock } from '../../../types/lead.ts';
+import type { LeadLock, Returning } from '../../../types/lead.ts';
 import type { Queue } from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
 import {
@@ -40,9 +40,6 @@ const CLOSE_TEST_TIMEOUT_MS = 2 * TEST_DATABASE_TIMEOUT_MS + CLOSE_LIMIT_MS;
 const RETURN_END_LIMIT_MS = 5000;
 const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
 const SESSION_ENDED = "the lead's session ended before the jobs left running were returned";
-
-/** The return of the jobs left running the lead is given. */
-type Returning = Parameters<typeof leadOn>[2];
 
 let database: QueueDatabase;
 let db: Database;
