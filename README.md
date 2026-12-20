@@ -39,7 +39,7 @@ A model service's key is stored encrypted. It never reaches a log or an API answ
 
 ## Planned stack
 
-This is the stack as planned: some of its parts are so far only in review, and some are not built yet.
+This is the stack as planned, and not all of it is built yet: [Status](#status) says what is in `main`.
 
 | Part | Technology |
 |---|---|
@@ -68,56 +68,51 @@ A package is named `@mythori/<folder>`, for example `@mythori/data`.
 
 ## Status
 
-As of December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the Foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
+As of 20 December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the Foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
 
 Mythori is not usable yet. There is no translation and no product screen.
 
-Done, in `main`:
+This section and "To do" below describe the `main` branch on that day. A thing counts as done once it is in `main`; work in review is in the [open pull requests](https://github.com/Reizenkun/mythori/pulls).
 
-- the repository scaffold with its checks: the TypeScript typecheck, Biome lint and format with the project's own lint rules, vitest, cargo checks of the shell, and a Linux check in WSL that runs the typecheck and the tests of the six packages other than the interface;
-- finding the bundled PostgreSQL programs, creating the local database cluster in the data folder, and starting and stopping its server.
+In `main`:
 
-In review:
+- **Checks.** The repository scaffold with its checks: the TypeScript typecheck, Biome lint and format with the project's own lint rules, vitest, cargo checks of the shell, and a Linux check in WSL that runs the typecheck and the tests of the six packages other than the interface.
+- **Database.** Finding the bundled PostgreSQL programs and creating the local database cluster in the data folder. Starting and stopping its server, with limits: a start that stays silent is given up, a taken port is picked again, an orderly stop falls back to a stop at once and then to a kill of the server's whole process tree, and the database's folders are open only to their owner. Opening the local database or a server's and applying migrations, with a limited wait for a connection. The first tables: users, workspaces, settings, model services and model fields, runs, jobs and their attempts, the log of model calls, and events.
+- **Job queue.** The queue's store: a job goes to one executor at a time, by priority, under a lease the executor keeps alive; only the attempt that owns a job finishes it; a job whose basis changed while it waited is closed with a reason and writes nothing; a job can be split in halves. One program at a time leads the queue and returns the jobs of an executor that died. Runs start, pause, go on, stop and end with a report.
+- **Model calls.** The structured call on the AI SDK; an unreadable answer read line by line; classes of a service's errors; the pace of requests; limits for hostile answers. Model services are kept and checked, their key and their model list; the five model fields are stored and resolved to a model; the data part has routes for both, with their tests. A stub model service over HTTP, and tests of the call against it: an unreadable answer, a refused key, a refusal for content, a time limit and an answer cut off by its length.
+- **Keys.** A service key is stored encrypted with a master key. The desktop shell keeps the master key, protected by Windows for the user's account, and hands it to the backend at start, by neither the environment nor the command line.
+- **Events.** The data part's event stream, with replay after a reconnect, its route and its tests; the interface's client that follows a stream and reconnects.
+- **Backend.** It starts from the shell's launch line, listens on the loopback address and guards it with a token. It answers a rejected request without what the request sent, and an unexpected error with a code while the error's text goes to the journal. It serves a health route and the data part's side of the border: a greeting that compares contract versions, and a stream of pings.
+- **Desktop shell.** The window; the backend runs inside a Windows job object, so everything dies with the shell; one copy of the program at a time; a development bridge that a build for users does not hold.
+- **Interface.** Clients for the shell, the connection, the API and the event stream; a probe page that shows whether the shell is there and what the backend's health route answers.
+- **User machine.** The check and the record of a chosen data folder; the client that greets the data part and follows its stream, tried against it across two processes; starting a program and stopping its whole process tree.
 
-- limits around the database server's start and stop: giving up on a start that stays silent, picking a port again when it is taken, and an orderly stop that falls back to a stop at once and then to a kill of the server's whole process tree, and the database's folders are open only to their owner;
-- the model layer and the structured model call on the AI SDK;
-- the event stream, with replay after a reconnect;
-- an encrypted store for model service keys;
-- stopping a started program with its whole process tree;
-- the backend's half of the launch: it reads its launch line, listens on the loopback address and guards it with a token;
-- a fix to the Linux check.
+As of 20 December 2026 these parts are built and tested one by one, and the program does not join most of them:
 
-In progress:
-
-- opening the database and applying migrations;
-- the tables of the Foundation stage;
-- fixes for hostile model answers in the model layer;
-- the desktop shell's half of the launch: the backend runs inside a Windows job object, so that everything dies with the shell.
+- the backend opens no database;
+- the backend does not serve the routes of the model services, the model fields and the event stream;
+- no code runs a job's work;
+- the program does not call the user-machine part: neither the data folder's check nor the part's client of the border.
 
 ## To do
 
-The rest of the Foundation stage:
+The rest of the Foundation stage, as of 20 December 2026:
 
-- [ ] the stage's tables
 - [ ] the job queue:
-  - [ ] claim and lease
-  - [ ] stale jobs and splitting
-  - [ ] runs and the leading loop
+  - [ ] the work of a job: its kinds, one job run to its end, and a limit for work that ignores its stop
+  - [ ] the loop that takes a run's jobs and works them
   - [ ] a test that kills the process mid-job
   - [ ] responsiveness under load
-- [ ] model services and the five model fields: the three roles, the extraction agent and the "uncensored" model
-- [ ] a stub model service with seven failure cases
-- [ ] the log of model calls
-- [ ] a model role waiting for its service
-- [ ] the master key, held by the desktop shell
-- [ ] proof that no key leaks
-- [ ] the state snapshot and run control
-- [ ] the interface's clients for the API and the event stream
-- [ ] choosing the data folder
+- [ ] the log of model calls: its table is there, without a writer
+- [ ] a model role waiting for its service: its table is there
+- [ ] proof that no key reaches a log or an API answer; tests already check the answers of the model-service routes and the row they store
+- [ ] the data folder in the program: the backend opens the database in the chosen folder and serves nothing that needs the database before it is open; the screen that asks for the folder
+- [ ] the backend serving the model services, the model fields and the event stream
+- [ ] the border between the data part and the user-machine part, used by the program
+- [ ] the state snapshot, and run control through the API
 - [ ] a temporary work screen and settings
 - [ ] interface languages
-- [ ] the border between the data part and the user-machine part
-- [ ] an orderly stop and restart of the backend
+- [ ] an orderly stop and restart of the backend, with a limit on closing the database
 - [ ] the installer
 - [ ] a check on a clean Windows
 - [ ] first-run setup, and moving the program to the chosen folder
