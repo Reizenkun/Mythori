@@ -295,6 +295,10 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
 
       expect(made.claims).toEqual([id, id]);
       expect(written.get(id)).toBe(1);
+      // The next term's return took the job its own earlier term still had in hand: the attempt
+      // of that term stays counted, beside the one that did the job.
+      await untilDone(id, 'the job to be done');
+      expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 2 });
     } finally {
       handBack.open();
       held.open();
