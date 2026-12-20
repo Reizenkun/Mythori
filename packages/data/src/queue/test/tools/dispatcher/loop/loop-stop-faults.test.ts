@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Run } from '../../../../../runs/index.ts';
 import { STOP_MARGIN_MS } from '../../../../tools/dispatcher/timing.ts';
-import type { Fault, Loop } from '../../../../types/dispatcher.ts';
+import type { Fault } from '../../../../types/dispatcher.ts';
 import type { LeadLock } from '../../../../types/lead.ts';
 import type { Queue } from '../../../../types/queue.ts';
 import { advance, endless, givenUpFault, kindOf, LIMIT_MS, standInClaimed } from '../work-bench.ts';
-import { STAND_IN_TIMING, standInLock, standInLoop } from './loop-stand-ins.ts';
+import { leading, STAND_IN_TIMING, standInLock, standInLoop, stopOf } from './loop-stand-ins.ts';
 
 const { drainLimitMs } = STAND_IN_TIMING;
 
@@ -33,33 +33,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Asks the loop to stop; the function given back tells whether the stop has resolved. */
-function stopOf(loop: Loop): () => boolean {
-  let isStopped = false;
-  void loop.stop().then(() => {
-    isStopped = true;
-  });
-  return () => isStopped;
-}
-
 /** The stop's fault of a loop that had not ended within the stop's limit, doing what is given. */
 function notEnded(doing: string): Fault {
   return {
     where: 'stop',
     message: `the loop had not ended ${STOP_LIMIT} ms after its stop: it was ${doing}`,
   };
-}
-
-/** A loop that leads on a stand-in lock of the script, settled after its start, and that lock. */
-async function leading(
-  script: Parameters<typeof standInLock>[0],
-  more: Omit<Parameters<typeof standInLoop>[0], 'tries'> = {},
-) {
-  const held = standInLock(script);
-  const made = standInLoop({ ...more, tries: [held] });
-  await advance(0);
-  expect(made.loop.isLeading()).toBe(true);
-  return { ...made, held };
 }
 
 /**
@@ -101,10 +80,7 @@ test('a stop while a try at the lead waits ends at its limit; the lock that come
 
 test('a release that rejects during the stop is told, and the stop resolves with no time moved', async () => {
   const failure = new Error('the connection broke');
-  const made = await leading(
-    { release: () => Promise.reject(failure) },
-    { timing: { leadRetryMs: 600_000 } },
-  );
+  const made = await leading({ release: () => Promise.reject(failure) });
 
   const isStopped = stopOf(made.loop);
   await advance(0);

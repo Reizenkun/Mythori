@@ -5,7 +5,7 @@ import { startLoop } from '../../../../tools/dispatcher/loop.ts';
 import { createRegistry } from '../../../../tools/registry.ts';
 import type { DispatcherTiming, FaultSink } from '../../../../types/dispatcher.ts';
 import { advance, callsOf, faultList, recordingHub, standInQueue } from '../work-bench.ts';
-import { STAND_IN_TIMING, standInLock, standInLoop } from './loop-stand-ins.ts';
+import { leading, STAND_IN_TIMING, standInLock, standInLoop, stopOf } from './loop-stand-ins.ts';
 
 const { leadRetryMs, lookAgainMs } = STAND_IN_TIMING;
 
@@ -27,15 +27,6 @@ async function comesAfter(count: () => number, ms: number): Promise<void> {
   expect(count()).toBe(before);
   await advance(1);
   expect(count()).toBe(before + 1);
-}
-
-/** A loop that leads on a stand-in lock, settled after its first pass, and that lock. */
-async function leading(more: Omit<Parameters<typeof standInLoop>[0], 'tries'> = {}) {
-  const held = standInLock();
-  const made = standInLoop({ ...more, tries: [held] });
-  await advance(0);
-  expect(made.loop.isLeading()).toBe(true);
-  return { ...made, held };
 }
 
 describe('the tries at the lead', () => {
@@ -203,44 +194,53 @@ describe('the return of the jobs left running', () => {
     await comesAfter(made.takes, leadRetryMs);
   });
 
-  test('a lead lost during the return is told, and given up once the return answers', async () => {
+  test('a lead lost during the return fails the return, is told with it, and is given up with no pass', async () => {
     const returning = Promise.withResolvers<number>();
     const held = standInLock({ returnAbandoned: () => returning.promise });
     const made = standInLoop({ tries: [held] });
     await advance(0);
     expect(held.returns).toEqual([[]]);
+    expect(held.releases()).toBe(0);
 
     made.loseLead('gone');
     await advance(0);
+    const ended = "the lead's session ended before the jobs left running were returned: gone";
     expect(made.faults).toEqual([
       { where: 'lead', message: 'the lead of the queue was lost: gone' },
+      {
+        where: 'lead',
+        message: `the jobs left running could not be returned to the queue: ${ended}`,
+        cause: new Error(ended),
+      },
     ]);
+    expect(held.releases()).toBe(1);
+    expect(made.lives()).toBe(0);
+    await comesAfter(made.takes, leadRetryMs);
 
     returning.resolve(0);
     await advance(0);
-    expect(made.lives()).toBe(0);
+    expect(made.faults).toHaveLength(2);
     expect(held.releases()).toBe(1);
-    expect(made.faults).toHaveLength(1);
-    await comesAfter(made.takes, leadRetryMs);
   });
 
-  test('a lead that stops being held during the return, untold, is given up with no fault', async () => {
+  test('a stop asked while the return is out waits for it, and gives the lead up once it answers, with no pass', async () => {
     const returning = Promise.withResolvers<number>();
     const held = standInLock({ returnAbandoned: () => returning.promise });
     const made = standInLoop({ tries: [held] });
     await advance(0);
     expect(held.returns).toEqual([[]]);
 
-    held.lose();
+    const isStopped = stopOf(made.loop);
     await advance(0);
-    expect(held.lock.isHeld()).toBe(false);
+    expect(isStopped()).toBe(false);
+    expect(held.releases()).toBe(0);
 
     returning.resolve(0);
     await advance(0);
-    expect(made.faults).toEqual([]);
-    expect(made.lives()).toBe(0);
+    expect(isStopped()).toBe(true);
     expect(held.releases()).toBe(1);
-    await comesAfter(made.takes, leadRetryMs);
+    expect(made.lives()).toBe(0);
+    expect(made.faults).toEqual([]);
   });
 });
 
@@ -280,7 +280,7 @@ describe('leading', () => {
   test('a read of the live runs that rejects is told, and the loop leads on to its next pass', async () => {
     const failure = new Error('the query was cancelled');
     const live = vi.fn<() => Promise<Run[]>>().mockRejectedValueOnce(failure).mockResolvedValue([]);
-    const made = await leading({ live });
+    const made = await leading({}, { live });
     expect(made.lives()).toBe(1);
     expect(made.faults).toEqual([
       {

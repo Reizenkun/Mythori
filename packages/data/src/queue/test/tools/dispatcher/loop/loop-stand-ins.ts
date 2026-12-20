@@ -1,3 +1,4 @@
+import { expect } from 'vitest';
 import type { Run, RunControl } from '../../../../../runs/index.ts';
 import { startLoop } from '../../../../tools/dispatcher/loop.ts';
 import { createRegistry } from '../../../../tools/registry.ts';
@@ -5,7 +6,7 @@ import type { DispatcherTiming, Fault, FaultSink, Loop } from '../../../../types
 import type { JobKind } from '../../../../types/kinds.ts';
 import type { LeadLock } from '../../../../types/lead.ts';
 import type { Queue } from '../../../../types/queue.ts';
-import { faultList, recordingHub, standInQueue } from '../work-bench.ts';
+import { advance, faultList, recordingHub, standInQueue } from '../work-bench.ts';
 
 /** The timings of a stand-in loop where the row gives none. */
 export const STAND_IN_TIMING = {
@@ -34,6 +35,11 @@ interface StandInLock {
   returns: number[][];
   /** Makes isHeld() answer false from now on. */
   lose(): void;
+  /**
+   * Ends the lock as the real one's lost session does: it is no longer held, and a return under
+   * way rejects with "the lead's session ended before the jobs left running were returned: <reason>".
+   */
+  end(reason: string): void;
 }
 
 /**
@@ -42,20 +48,55 @@ interface StandInLock {
  */
 type Try = StandInLock | null | (() => Promise<LeadLock | null>);
 
-// The stand-in of each lock standInLock made, so that loseLead also loses a lock a function gave.
+// The stand-in of each lock standInLock made, so that loseLead also ends a lock a function gave.
 const STAND_INS = new WeakMap<LeadLock, StandInLock>();
+
+/**
+ * The script's return as one that cut ends with its error while it is in flight. It settles once,
+ * and onSettled is called then, however it settled; what the script's return does after that is
+ * handled and dropped.
+ */
+function cuttable(
+  answer: Promise<number>,
+  onSettled: () => void,
+): { done: Promise<number>; cut: (error: Error) => void } {
+  const ended = Promise.withResolvers<number>();
+  let isSettled = false;
+  const settle = (how: () => void): void => {
+    if (isSettled) {
+      return;
+    }
+    isSettled = true;
+    onSettled();
+    how();
+  };
+  void answer.then(
+    (count) => settle(() => ended.resolve(count)),
+    (error: unknown) => settle(() => ended.reject(error)),
+  );
+  return { done: ended.promise, cut: (error) => settle(() => ended.reject(error)) };
+}
 
 /** A lock of the lead that does what the script says, the defaults where it says nothing. */
 export function standInLock(script: LockScript = {}): StandInLock {
   let released = 0;
   let isLost = false;
   const returns: number[][] = [];
+  // The cut of the return in flight: null before the first return and once the last has settled,
+  // so that an end then leaves no rejected promise nobody awaits.
+  let cutInFlight: ((error: Error) => void) | null = null;
   const lock: LeadLock = {
     isHeld: () => !isLost && (script.isHeld?.() ?? released === 0),
     returnAbandoned: (exceptIds = []) => {
       // Copied at the call: a caller that changes its list later does not change what was given.
       returns.push([...exceptIds]);
-      return script.returnAbandoned?.() ?? Promise.resolve(0);
+      const inFlight = cuttable(script.returnAbandoned?.() ?? Promise.resolve(0), () => {
+        if (cutInFlight === inFlight.cut) {
+          cutInFlight = null;
+        }
+      });
+      cutInFlight = inFlight.cut;
+      return inFlight.done;
     },
     release: () => {
       released += 1;
@@ -68,6 +109,11 @@ export function standInLock(script: LockScript = {}): StandInLock {
     returns,
     lose: () => {
       isLost = true;
+    },
+    end: (reason) => {
+      isLost = true;
+      const reasonText = `the lead's session ended before the jobs left running were returned: ${reason}`;
+      cutInFlight?.(new Error(reasonText));
     },
   };
   STAND_INS.set(lock, standIn);
@@ -109,7 +155,10 @@ export function standInLoop(more: {
   takes(): number;
   /** How many passes began: calls of control.live. */
   lives(): number;
-  /** Loses the lock given last, then tells the loop the loss, as the real lock does. */
+  /**
+   * Ends the lock given last with the reason, which rejects a return under way, then tells the
+   * loop the loss: the order of the real lock's lost session.
+   */
   loseLead(reason: string): void;
 } {
   // Copied at the call: a row that changes its list later does not change the tries.
@@ -151,8 +200,29 @@ export function standInLoop(more: {
     if (standIn === undefined) {
       throw new Error('the lock given last was not made by standInLock');
     }
-    standIn.lose();
+    standIn.end(reason);
     last.onLost(reason);
   };
   return { loop, faults, takes: () => taken, lives: () => lived, loseLead };
+}
+
+/** A loop that leads on a stand-in lock of the script, settled after its start, and that lock. */
+export async function leading(
+  script: LockScript = {},
+  more: Omit<Parameters<typeof standInLoop>[0], 'tries'> = {},
+) {
+  const held = standInLock(script);
+  const made = standInLoop({ ...more, tries: [held] });
+  await advance(0);
+  expect(made.loop.isLeading()).toBe(true);
+  return { ...made, held };
+}
+
+/** Asks the loop to stop; the function given back tells whether the stop has resolved. */
+export function stopOf(loop: Loop): () => boolean {
+  let isStopped = false;
+  void loop.stop().then(() => {
+    isStopped = true;
+  });
+  return () => isStopped;
 }
