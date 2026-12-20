@@ -3,9 +3,17 @@ import type { Database } from '../../../../../database/index.ts';
 import { takenConnections } from '../../../../../database/index.ts';
 import type { Run } from '../../../../../runs/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import { STOP_MARGIN_MS } from '../../../../tools/dispatcher/timing.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
+import type { LeadLock } from '../../../../types/lead.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
-import { closeQueueDatabase, jobRow, openQueueDatabase } from '../../../queue-database.ts';
+import {
+  attemptRows,
+  claimOne,
+  closeQueueDatabase,
+  jobRow,
+  openQueueDatabase,
+} from '../../../queue-database.ts';
 import { countingKind, emptyWork, gate, PASS_WAIT_MS, runRow, until } from '../work-bench.ts';
 import { gatedKind, LOOP_TEST_TIMEOUT_MS, loopBench, takenLead } from './loop-bench.ts';
 
@@ -151,6 +159,48 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     } finally {
       handBack.open();
       held.open();
+    }
+  });
+
+  test('a stop past its limit while the return waits gives the lead up, and that return then returns nothing', async () => {
+    // The short drain limit keeps the stop's own limit, the drain limit and its margin, short.
+    const made = benchOf([countingKind(KIND).kind], {
+      timing: { drainLimitMs: SHORT_DRAIN_MS, abortLimitMs: 50, lookAgainMs: ENDLESS_REST_MS },
+    });
+    const id = await enqueue(made, 'scope-1');
+    await claimOne(made.queue, 'dead');
+    const returning = made.holdReturn();
+    const loop = made.start();
+    const taken: LeadLock[] = [];
+    try {
+      await until(() => returning.isEntered(), 'the return to come to its gate', PASS_WAIT_MS);
+
+      await loop.stop();
+
+      const limitMs = SHORT_DRAIN_MS + STOP_MARGIN_MS;
+      const stopped = `the loop had not ended ${limitMs} ms after its stop: it was returning the jobs left running`;
+      expect(made.faults).toEqual([{ where: 'stop', message: stopped }]);
+      taken.push(await takenLead(made.queue));
+
+      returning.open();
+      await until(() => made.faults.length === 2, 'the return to fail', PASS_WAIT_MS);
+
+      expect(made.faults).toEqual([
+        { where: 'stop', message: stopped },
+        {
+          where: 'lead',
+          message: 'the jobs left running could not be returned to the queue: the lead is not held',
+          cause: expect.any(Error),
+        },
+      ]);
+      expect(await jobRow(db, id)).toMatchObject({ status: 'running', attempts: 1 });
+      const attempts = await attemptRows(db);
+      expect(attempts.map((attempt) => [attempt.worker, attempt.status])).toEqual([
+        ['dead', 'running'],
+      ]);
+    } finally {
+      returning.open();
+      await Promise.all(taken.map((lead) => lead.release()));
     }
   });
 
