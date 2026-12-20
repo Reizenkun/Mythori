@@ -298,9 +298,10 @@ test.each<{ case: string; work: (stop: AbortController) => JobKind['work'] }>([
   },
 );
 
-test.each<{ case: string; thrown: (signal: AbortSignal) => Promise<never> }>([
+test.each<{ case: string; reason: unknown; thrown: (signal: AbortSignal) => Promise<never> }>([
   {
     case: "the signal's reason",
+    reason: new Error('the run was stopped'),
     thrown: async (signal) => {
       throw signal.reason;
     },
@@ -308,28 +309,41 @@ test.each<{ case: string; thrown: (signal: AbortSignal) => Promise<never> }>([
   {
     // events.once rejects with an AbortError of Node's own, whose cause is the signal's reason.
     case: "Node's AbortError",
+    reason: new Error('the run was stopped'),
     thrown: async (signal) => {
       await once(new EventEmitter(), 'never', { signal });
       throw new Error('an event that is never sent came');
     },
   },
-])('a work that throws $case after its abort is handed back, with no fault', async ({ thrown }) => {
-  const { queue, calls } = standInQueue();
-  const claimed = standInClaimed();
-  const stop = new AbortController();
-  const kind = kindOf('stand-in', async (context) => {
-    stop.abort(new Error('the run was stopped'));
-    return await thrown(context.signal);
-  });
-  const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
+  {
+    // NaN is not equal to itself, yet it is the same value the signal holds.
+    case: 'a reason of NaN, as throwIfAborted throws it',
+    reason: Number.NaN,
+    thrown: async (signal) => {
+      signal.throwIfAborted();
+      throw new Error('the signal was not aborted');
+    },
+  },
+])(
+  'a work that throws $case after its abort is handed back, with no fault',
+  async ({ reason, thrown }) => {
+    const { queue, calls } = standInQueue();
+    const claimed = standInClaimed();
+    const stop = new AbortController();
+    const kind = kindOf('stand-in', async (context) => {
+      stop.abort(reason);
+      return await thrown(context.signal);
+    });
+    const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
 
-  await advance(0);
-  expect(run.isSettled()).toBe(true);
+    await advance(0);
+    expect(run.isSettled()).toBe(true);
 
-  expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
-  expect(callsOf(calls, 'fail')).toEqual([]);
-  expect(faults).toEqual([]);
-});
+    expect(callsOf(calls, 'handBack')).toEqual([{ operation: 'handBack', args: [claimed] }]);
+    expect(callsOf(calls, 'fail')).toEqual([]);
+    expect(faults).toEqual([]);
+  },
+);
 
 /** A proxy whose every reading throws. */
 function revokedProxy(): object {
@@ -338,22 +352,41 @@ function revokedProxy(): object {
   return proxy;
 }
 
-test.each<{ case: string; thrown: () => unknown }>([
-  { case: 'a plain Error', thrown: () => new Error('the model service broke') },
+test.each<{ case: string; reason: unknown; thrown: () => unknown }>([
+  {
+    case: 'a plain Error',
+    reason: new Error('the run was stopped'),
+    thrown: () => new Error('the model service broke'),
+  },
   {
     case: 'a TimeoutError of its own timer',
+    reason: new Error('the run was stopped'),
     thrown: () => new DOMException('The operation timed out', 'TimeoutError'),
   },
-  { case: 'a value that cannot be read', thrown: revokedProxy },
+  {
+    case: 'a value that cannot be read',
+    reason: new Error('the run was stopped'),
+    thrown: revokedProxy,
+  },
+  {
+    case: 'NaN when the reason is another value',
+    reason: new Error('the run was stopped'),
+    thrown: () => Number.NaN,
+  },
+  {
+    case: 'a plain Error when the reason is NaN',
+    reason: Number.NaN,
+    thrown: () => new Error('the model service broke'),
+  },
 ])(
   'a work that throws $case after its abort is handed back, with one fault',
-  async ({ thrown }) => {
+  async ({ reason, thrown }) => {
     const { queue, calls } = standInQueue();
     const claimed = standInClaimed();
     const stop = new AbortController();
     const value = thrown();
     const kind = kindOf('stand-in', async () => {
-      stop.abort(new Error('the run was stopped'));
+      stop.abort(reason);
       throw value;
     });
     const run = started(runner(queue, hub, onFault), runOf(claimed, kind, { signal: stop.signal }));
