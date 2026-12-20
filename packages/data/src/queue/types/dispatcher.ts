@@ -19,11 +19,19 @@ export interface Fault {
  */
 export type FaultSink = (fault: Fault) => void;
 
-/** What runs the jobs: the queue they are recorded in, the hub they are announced on, the lease. */
+/**
+ * What runs the jobs: the queue they are recorded in, the hub they are announced on, the lease,
+ * and the limit on a work after its abort.
+ */
 export interface JobRunner {
   queue: Queue;
   hub: EventHub;
   leaseMs: number;
+  /**
+   * How long a job's work may go on after its signal was aborted before the job is given up: a
+   * whole number of milliseconds from 0 to 2,147,483,647, which the loop checks when it is made.
+   */
+  abortLimitMs: number;
   onFault: FaultSink;
 }
 
