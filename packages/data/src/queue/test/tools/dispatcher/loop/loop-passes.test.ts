@@ -172,7 +172,12 @@ describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     const loop = made.start();
     try {
       await until(() => made.claims.includes(first), 'the first job to be claimed', PASS_WAIT_MS);
-      await made.standing(made.passes, 'the passes to stand still');
+      // The pass's last claim found nothing: after it the pass asks the database nothing more.
+      await until(
+        () => made.claims.includes(first) && made.nones() >= 1,
+        "the first pass's last claim to find nothing",
+        PASS_WAIT_MS,
+      );
       const second = await enqueue(made, 'scope-2');
       await made.roundTrips();
       expect(made.claims).not.toContain(second);

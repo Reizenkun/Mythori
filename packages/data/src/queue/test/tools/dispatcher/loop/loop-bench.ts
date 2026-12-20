@@ -99,10 +99,11 @@ function breakable(lock: LeadLock, given: { isBroken: boolean }): LeadLock {
 /**
  * Loops over the test database: the real queue and run control, a recording hub, a fault list and
  * the registry of the kinds given. Its wrappers count the passes, as calls of control.live, the
- * passes whose read of the live runs was answered, and the tries at the lead; they keep the ids of
- * the jobs claimed and handed back, in order, and the last try's onLost, and can hold control.live
- * and queue.handBack at a gate, which stopAll opens. The locks of the lead they give can be broken.
- * Each loop started is a worker of its own, loop-1 the first. Call stopAll in afterEach.
+ * passes whose read of the live runs was answered, the claims that found no job and the tries at
+ * the lead; they keep the ids of the jobs claimed and handed back, in order, and the last try's
+ * onLost, and can hold control.live and queue.handBack at a gate, which stopAll opens. The locks
+ * of the lead they give can be broken. Each loop started is a worker of its own, loop-1 the first.
+ * Call stopAll in afterEach.
  */
 export function loopBench(
   database: QueueDatabase,
@@ -115,7 +116,7 @@ export function loopBench(
   const { faults, onFault } = faultList();
   const control = createRunControl({ db, hub });
   const registry = createRegistry(kinds);
-  const counted = { passes: 0, reads: 0, takes: 0 };
+  const counted = { passes: 0, reads: 0, nones: 0, takes: 0 };
   const claims: number[] = [];
   const handBacks: number[] = [];
   const holds: { live?: Gate; handBack?: Gate } = {};
@@ -144,7 +145,9 @@ export function loopBench(
     },
     claim: async (...args) => {
       const claimed = await queue.claim(...args);
-      if (claimed !== null) {
+      if (claimed === null) {
+        counted.nones += 1;
+      } else {
         claims.push(claimed.job.id);
       }
       return claimed;
@@ -190,6 +193,8 @@ export function loopBench(
     passes: (): number => counted.passes,
     /** How many passes had their read of the live runs answered, in every loop of the bench. */
     reads: (): number => counted.reads,
+    /** How many claims found no job, in every loop of the bench. */
+    nones: (): number => counted.nones,
     /** How many tries at the lead were made, in every loop of the bench. */
     takes: (): number => counted.takes,
     /**
