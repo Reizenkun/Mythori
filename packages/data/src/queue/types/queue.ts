@@ -197,13 +197,8 @@ export interface Queue {
   anyActive(filter: JobFilter): Promise<boolean>;
   /**
    * Takes the lead of the queue for this program, or null when another session holds it.
-   * onLost is called once, with the reason, when the lead's session ends before release.
+   * onLost is called once, with the reason, when the lead's session ends before release and
+   * before a return past its limit ends it.
    */
   takeLead(onLost: (reason: string) => void): Promise<LeadLock | null>;
-  /**
-   * Returns every running job to the queue and ends its running attempts as discarded: the count.
-   * For the program that has just taken the lead: no attempt of its own runs yet. A job asked to
-   * run again starts over from the basis that request gave; any other keeps what it had.
-   */
-  returnAbandoned(): Promise<number>;
 }

@@ -1,22 +1,45 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, notInArray, type SQL, sql } from 'drizzle-orm';
+import type { Transaction } from '../../../database/index.ts';
 import { jobAttempts, jobs } from '../../../database/index.ts';
 import type { QueueStore } from '../../types/queue.ts';
 import { limitLockWait, runAgain } from '../ownership.ts';
 
 /**
- * Returns every running job to the queue and ends its running attempts as discarded: the count.
- * For the program that has just taken the lead: no attempt of its own runs yet, so every running
- * job was left by an executor that died, whatever its lease says. A job asked to run again starts
- * over from the basis that request gave; any other keeps its attempts, basis, checkpoint, error
- * and cost.
+ * How long one statement of the return may run at the server, and how long its transaction may sit
+ * idle.
  */
-export function returnAbandoned(store: QueueStore): Promise<number> {
+export const RETURN_STATEMENT_LIMIT_MS = 30_000;
+
+/** Limits the rest of the transaction: each statement, and each idle wait for the next one. */
+export async function limitReturn(transaction: Transaction): Promise<void> {
+  // The commands refuse a bound parameter: their text is built from the constant alone.
+  await transaction.execute(sql.raw(`set local statement_timeout = ${RETURN_STATEMENT_LIMIT_MS}`));
+  await transaction.execute(
+    sql.raw(`set local idle_in_transaction_session_timeout = ${RETURN_STATEMENT_LIMIT_MS}`),
+  );
+}
+
+/**
+ * Returns every running job but those left out by id to the queue and ends its running attempts
+ * as discarded: the count. For the program that has just taken the lead, which leaves out the jobs
+ * it still has a work for: every other running job was left by a worker that died, whatever its
+ * lease says. A job asked to run again starts over from the basis that request gave; any other
+ * keeps its attempts, basis, checkpoint, error and cost.
+ */
+export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]): Promise<number> {
+  // Copied at the call: a caller that changes its list while the return waits does not change it.
+  const leftOut = [...(exceptIds ?? [])];
+  const conditions: SQL[] = [eq(jobs.status, 'running')];
+  if (leftOut.length > 0) {
+    conditions.push(notInArray(jobs.id, leftOut));
+  }
   return store.db.transaction(async (transaction) => {
     await limitLockWait(transaction);
+    await limitReturn(transaction);
     const running = await transaction
       .select()
       .from(jobs)
-      .where(eq(jobs.status, 'running'))
+      .where(and(...conditions))
       .orderBy(asc(jobs.id))
       .for('update');
     if (running.length === 0) {
