@@ -2,7 +2,7 @@
 
 mythori translates games, visual novels first, with language models: it unpacks a game's text, translates it, checks it and builds a patch the player installs.
 
-State: the repository's scaffold is in place: seven packages and the shell's skeleton, with their checks. There is no product code yet.
+State: early development; the foundation is being built. `main` holds the repository's scaffold with its checks, and parts of the foundation, each with its tests: the local database, the job queue's store, the model layer, the key store, the event stream, the backend's launch and the desktop shell. There is no translation and no product screen yet. What is in `main` and what is left are in `README.md`, sections "Status" and "To do".
 
 ## How the program works
 
