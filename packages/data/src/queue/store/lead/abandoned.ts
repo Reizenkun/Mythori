@@ -4,11 +4,11 @@ import type { QueueStore } from '../../types/queue.ts';
 import { limitLockWait, runAgain } from '../ownership.ts';
 
 /**
- * Returns every running job to the queue and ends its running attempts as discarded: the count.
- * For the program that has just taken the lead: no attempt of its own runs yet, so every running
- * job was left by an executor that died, whatever its lease says. A job asked to run again starts
- * over from the basis that request gave; any other keeps its attempts, basis, checkpoint, error
- * and cost.
+ * Returns every job that is running when it reads them to the queue, and ends their running
+ * attempts as discarded: the count. It does not tell whose attempt a job has, nor whether its lease
+ * has run out. An attempt that still runs loses its job, and its later word writes nothing. Meant
+ * for the program that has just taken the lead, before its first claim. A job asked to run again
+ * starts over from the basis that request gave; any other keeps what it had.
  */
 export function returnAbandoned(store: QueueStore): Promise<number> {
   return store.db.transaction(async (transaction) => {

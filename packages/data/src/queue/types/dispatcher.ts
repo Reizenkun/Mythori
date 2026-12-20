@@ -157,8 +157,13 @@ export interface Loop {
    */
   nudge(): void;
   /**
-   * Aborts the jobs in hand, waits for them no longer than the drain limit, gives the lead up.
-   * Never rejects; a second call returns the first call's promise.
+   * Asks the loop to stop and waits for its end. The current term is aborted, so its jobs in hand
+   * hand themselves back; the term waits for them no longer than the drain limit, counted from
+   * when it sees the abort, and gives the lead up. The stop waits no longer than the drain limit
+   * and STOP_MARGIN_MS. Past that it writes a 'stop' fault, gives the lead up itself when nobody
+   * has, and resolves, though the loop may still be running. It does not wait for the jobs of an
+   * earlier term that did not drain, nor for a work that was given up. Never rejects; a second
+   * call returns the first call's promise.
    */
   stop(): Promise<void>;
 }
