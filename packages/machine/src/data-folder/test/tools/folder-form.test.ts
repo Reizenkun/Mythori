@@ -75,6 +75,20 @@ const POSIX_ACCEPTED = [
 
 const POSIX_NOT_ABSOLUTE = ['srv/data', './data', '', String.raw`C:\data`];
 
+const HIGH_UNIT = String.fromCharCode(0xd800);
+const LOW_UNIT = String.fromCharCode(0xdc00);
+// U+20000, a letter beyond the basic plane, as the pair of units that writes it.
+const PAIR = String.fromCharCode(0xd840, 0xdc00);
+
+// Node makes a folder whose name holds a lone unit under another name, with U+FFFD in its place:
+// the record and the screen would name one folder while the data lies in another.
+const NOT_WELL_FORMED_NAMES = [
+  { what: 'a lone high unit inside a name', name: `a${HIGH_UNIT}x` },
+  { what: 'a lone low unit inside a name', name: `a${LOW_UNIT}x` },
+  { what: 'a low unit followed by a high one', name: `a${LOW_UNIT}${HIGH_UNIT}x` },
+  { what: "a lone high unit as the text's last unit", name: `a${HIGH_UNIT}` },
+];
+
 // The piece repeated up to the hostile length.
 function filled(piece: string): string {
   return piece.repeat(Math.ceil(HOSTILE_LENGTH / piece.length));
@@ -102,6 +116,16 @@ describe('folderForm on Windows', () => {
   test.each(WINDOWS_BAD_NAMES)('refuses %j as a bad name', (text) => {
     expect(folderForm(text, 'win32')).toEqual({ ok: false, problem: 'bad_name' });
   });
+
+  test.each(NOT_WELL_FORMED_NAMES)('refuses $what as a bad name', ({ name }) => {
+    const text = `C:\\data\\${name}`;
+    expect(folderForm(text, 'win32')).toEqual({ ok: false, problem: 'bad_name' });
+  });
+
+  test('accepts a pair of units and keeps it', () => {
+    const text = `C:\\data\\a${PAIR}x`;
+    expect(folderForm(text, 'win32')).toEqual({ ok: true, folder: text });
+  });
 });
 
 describe('folderForm elsewhere', () => {
@@ -115,6 +139,15 @@ describe('folderForm elsewhere', () => {
 
   test('refuses a null as a bad name', () => {
     expect(folderForm('/a\0b', 'posix')).toEqual({ ok: false, problem: 'bad_name' });
+  });
+
+  test.each(NOT_WELL_FORMED_NAMES)('refuses $what as a bad name', ({ name }) => {
+    expect(folderForm(`/data/${name}`, 'posix')).toEqual({ ok: false, problem: 'bad_name' });
+  });
+
+  test('accepts a pair of units and keeps it', () => {
+    const text = `/data/a${PAIR}x`;
+    expect(folderForm(text, 'posix')).toEqual({ ok: true, folder: text });
   });
 });
 

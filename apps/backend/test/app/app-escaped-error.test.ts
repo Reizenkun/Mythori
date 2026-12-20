@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
+import { readyBacking } from '../location/fake-data.ts';
 
 const TOKEN = 'c'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
@@ -145,7 +146,7 @@ describe('an error that escapes the app, on a real port', { timeout: TEST_LIMIT_
   beforeAll(async () => {
     const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
     // The hooks stand for a part's own hooks that fail; each fails on its own path only.
-    const app = buildApp(local, write)
+    const app = buildApp(local, readyBacking(), write)
       .onError(({ code }) => {
         if (code === 'NOT_FOUND') {
           fail(MARKER);

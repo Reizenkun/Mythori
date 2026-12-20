@@ -21,7 +21,9 @@ const DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9
 
 /** The folder a written path names, by the system's rules on paths, without reading the disk. */
 export function folderForm(text: string, flavor: PathFlavor): FolderForm {
-  if (text.includes(NULL_CHARACTER)) {
+  // Measured: Node makes a folder whose name holds a lone surrogate under another name, with
+  // U+FFFD in its place, and a child process gets that other name too.
+  if (text.includes(NULL_CHARACTER) || !text.isWellFormed()) {
     return { ok: false, problem: 'bad_name' };
   }
   const paths = path[flavor];

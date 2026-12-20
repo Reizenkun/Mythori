@@ -10,7 +10,11 @@ const IS_WINDOWS = process.platform === 'win32';
 const NON_LATIN_NAME = 'αβγ жзи 字';
 
 const FULL_PATH_WITH_NULL = IS_WINDOWS ? 'C:\\a\u0000b' : '/a\u0000b';
+// A lone high unit: JSON writes it as an escape, and reading the record gives it back.
+const LONE_UNIT = String.fromCharCode(0xd800);
+const FULL_PATH_WITH_LONE_UNIT = IS_WINDOWS ? `C:\\a${LONE_UNIT}b` : `/a${LONE_UNIT}b`;
 const NOT_A_FULL_PATH = `${CHOICE_FILE} names a data folder that is not a full path`;
+const NO_FOLDER_NAME = `${CHOICE_FILE} names a data folder with a name no folder can have`;
 
 // What the system tells of a file moved over a folder.
 const MOVE_OVER_FOLDER_CODE = IS_WINDOWS ? 'EPERM' : 'EISDIR';
@@ -34,7 +38,12 @@ const UNREADABLE_RECORDS = [
   {
     name: 'a data folder with a name no folder can have',
     text: JSON.stringify({ dataFolder: FULL_PATH_WITH_NULL }),
-    reason: `${CHOICE_FILE} names a data folder with a name no folder can have`,
+    reason: NO_FOLDER_NAME,
+  },
+  {
+    name: 'a data folder that is not well-formed Unicode',
+    text: JSON.stringify({ dataFolder: FULL_PATH_WITH_LONE_UNIT }),
+    reason: NO_FOLDER_NAME,
   },
 ];
 
