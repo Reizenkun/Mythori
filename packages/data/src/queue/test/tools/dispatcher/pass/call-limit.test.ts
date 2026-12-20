@@ -197,6 +197,23 @@ function refusalAt(ms: number, error: Error): Promise<never> {
   });
 }
 
+/**
+ * A call that, as a query builder does, begins its work at each call of its then, and counts them
+ * in begun. Its then gives the work's promise, followed, which is pending when given, as a
+ * builder's is, and throws what the work throws. Typed as a promise, as a builder is.
+ */
+function lazyCall<T>(work: () => Promise<T>): { call: Promise<T>; begun: () => number } {
+  let begun = 0;
+  const thenable = {
+    // biome-ignore lint/suspicious/noThenProperty: toldOf is given a thenable that is no promise
+    then: (onAnswer?: (value: T) => unknown, onError?: (reason: unknown) => unknown) => {
+      begun += 1;
+      return work().then(onAnswer, onError);
+    },
+  };
+  return { call: thenable as unknown as Promise<T>, begun: () => begun };
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
 });
@@ -398,5 +415,68 @@ describe('a told call', () => {
     answered.resolve('its answer');
     await expect(told).resolves.toBe('its answer');
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('that gives a thenable which begins its work at each then: begun once, and its answer given', async () => {
+    const { setup, faults } = worldOf();
+    const lazy = lazyCall(() => Promise.resolve('its answer'));
+
+    const told = toldOf(setup, { what: 'a call', ask: () => lazy.call });
+
+    await expect(told).resolves.toBe('its answer');
+    // Its then is called in a microtask, not at the call: read once they have all run.
+    await turn();
+    expect(lazy.begun()).toBe(1);
+    expect(faults).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('that gives such a thenable which never answers: one fault at the limit, and begun once', async () => {
+    const { setup, faults } = worldOf();
+    const lazy = lazyCall(() => new Promise<string>(() => {}));
+
+    void toldOf(setup, { what: 'a call', ask: () => lazy.call });
+    // Past the fault's moment and the microtasks after it, where a second then would come.
+    await advance(CALL_LIMIT_MS);
+    await turn();
+
+    expect(faults).toStrictEqual([toldFault('a call')]);
+    expect(lazy.begun()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('that gives a plain value, typed past the compiler: its answer, no fault, and no timer left', async () => {
+    const { setup, faults } = worldOf();
+    const plain = 'its answer' as unknown as Promise<string>;
+
+    const told = toldOf(setup, { what: 'a call', ask: () => plain });
+
+    await expect(told).resolves.toBe('its answer');
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(LONG_AFTER_MS);
+    expect(faults).toEqual([]);
+  });
+
+  test('that gives a thenable whose then throws: what it threw thrown on, and no timer left', async () => {
+    const error = new Error('its then failed');
+    const { setup, faults } = worldOf();
+    const lazy = lazyCall<string>(() => {
+      throw error;
+    });
+
+    const rejections = await unhandledDuring(async () => {
+      const told = toldOf(setup, { what: 'a call', ask: () => lazy.call });
+      const outcome = told.then(
+        () => 'answered',
+        (thrown: unknown) => thrown,
+      );
+      expect(await outcome).toBe(error);
+      expect(lazy.begun()).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+      await advance(LONG_AFTER_MS);
+      expect(faults).toEqual([]);
+    });
+
+    expect(rejections).toEqual([]);
   });
 });

@@ -69,7 +69,8 @@ export interface DispatcherTiming {
   limitsWaitMs: number;
   /**
    * How long a call of the pass to the database may take before it is told as a fault; the pass
-   * waits on.
+   * waits on. Counted from the call, not from a stop: with the defaults it is longer than the
+   * drain limit, so a call held at a stop can be told after the stop has resolved.
    */
   callLimitMs: number;
   /**
@@ -149,6 +150,10 @@ export interface LoopSetup {
   limits: (workspaceId: string) => Promise<RoleLimits>;
   /** The worker the jobs are claimed for: one name for one start of the program. */
   worker: string;
+  /**
+   * It may be called after `stop()` has resolved: for a call of a pass, a job's run or a release
+   * of the lead that is still out then.
+   */
   onFault: FaultSink;
   timing?: Partial<DispatcherTiming>;
 }
