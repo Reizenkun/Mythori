@@ -20,8 +20,10 @@ export function createRunControl(setup: RunControlSetup): RunControl {
   const { hub } = setup;
 
   // Published once the change is written, so an event never tells of a change that is not. A
-  // publish that fails fails the call, and the change stays: the database is the truth, which the
-  // loop reads on its next pass.
+  // publish that fails fails the call, and the change stays: the database is the truth. The loop
+  // reads a start, pause, resume or stop on its next pass. An end it does not read again, since the
+  // live runs leave ended ones out: end throws EndNotAnnouncedError, and nothing announces that
+  // end again.
   async function announced(change: RunChange): Promise<Run> {
     const { run } = change;
     if (change.isChanged) {
