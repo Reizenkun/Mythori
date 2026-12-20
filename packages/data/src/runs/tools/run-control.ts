@@ -8,6 +8,7 @@ import type {
   RunMove,
   RunStore,
 } from '../types/runs.ts';
+import { EndNotAnnouncedError } from './end-not-announced.ts';
 
 const PAUSE: RunMove = { from: ['running'], to: 'paused' };
 const RESUME: RunMove = { from: ['paused'], to: 'running' };
@@ -19,8 +20,10 @@ export function createRunControl(setup: RunControlSetup): RunControl {
   const { hub } = setup;
 
   // Published once the change is written, so an event never tells of a change that is not. A
-  // publish that fails fails the call, and the change stays: the database is the truth, which the
-  // loop reads on its next pass.
+  // publish that fails fails the call, and the change stays: the database is the truth. The loop
+  // reads a start, pause, resume or stop on its next pass. An end it does not read again, since the
+  // live runs leave ended ones out: end throws EndNotAnnouncedError, and nothing announces that
+  // end again.
   async function announced(change: RunChange): Promise<Run> {
     const { run } = change;
     if (change.isChanged) {
@@ -50,13 +53,23 @@ export function createRunControl(setup: RunControlSetup): RunControl {
         return null;
       }
       const { run, report } = ended;
-      await announced({ run, isChanged: true });
-      await hub.publish({
-        workspaceId: run.workspaceId,
-        channel: WORK_CHANNEL,
-        type: 'run.report',
-        payload: { runId: run.id, report },
-      });
+      // The end is written: a publish that fails is thrown as an end not announced, so that the
+      // caller does not take the run for one still going.
+      try {
+        await announced({ run, isChanged: true });
+      } catch (error) {
+        throw new EndNotAnnouncedError(ended, 'state', error);
+      }
+      try {
+        await hub.publish({
+          workspaceId: run.workspaceId,
+          channel: WORK_CHANNEL,
+          type: 'run.report',
+          payload: { runId: run.id, report },
+        });
+      } catch (error) {
+        throw new EndNotAnnouncedError(ended, 'report', error);
+      }
       return ended;
     },
     live: () => liveRuns(store.db),

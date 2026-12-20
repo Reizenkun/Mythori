@@ -1,6 +1,7 @@
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { EventHub } from '../../events/index.ts';
-import type { JobKind } from './kinds.ts';
+import type { Run, RunControl } from '../../runs/index.ts';
+import type { JobKind, KindRegistry } from './kinds.ts';
 import type { Claimed, Job, Queue } from './queue.ts';
 
 /**
@@ -89,4 +90,38 @@ export interface Slots {
   jobsOf(runId: number): number[];
   /** How many jobs are in hand in all. */
   size(): number;
+}
+
+/** One term of leading: its places, its abort, the runs as last read, the jobs in hand. */
+export interface Term {
+  slots: Slots;
+  /** Aborted when the term ends: the loop stops, or this program no longer leads the queue. */
+  abort: AbortController;
+  /** The state of each live run as the last pass read it: a job of a run not running hands back. */
+  runStates: Map<number, Run['state']>;
+  /** Each run's own abort, made with its first job of the term and aborted when it stops. */
+  runAborts: Map<number, AbortController>;
+  /** The runs of jobs started in this term that have not resolved yet. */
+  inHand: Map<number, Promise<void>>;
+}
+
+/** What a pass of the loop works with. */
+export interface PassSetup {
+  queue: Queue;
+  control: RunControl;
+  registry: KindRegistry;
+  /** What runs the jobs. Its sink, which also takes the pass's own faults, never throws. */
+  runner: JobRunner;
+  /** The calls at once each role may make in the workspace. */
+  limits: (workspaceId: string) => Promise<RoleLimits>;
+  /** How long a pass waits for the limits of one workspace. */
+  limitsWaitMs: number;
+  /** The worker the jobs are claimed for. */
+  worker: string;
+  /** Every job this process still has a work for: a claim leaves them out. */
+  busy: Set<number>;
+  /** Whether this program still leads the queue. */
+  isLeading(): boolean;
+  /** Asks the loop for another pass. */
+  nudge(): void;
 }

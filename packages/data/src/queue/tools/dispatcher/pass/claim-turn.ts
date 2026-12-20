@@ -1,0 +1,153 @@
+import { reasonOf } from '../../../../errors/index.ts';
+import type { Run } from '../../../../runs/index.ts';
+import type { PassSetup, RoleLimits, Term } from '../../../types/dispatcher.ts';
+import type { Claimed } from '../../../types/queue.ts';
+import { runJob } from '../run-job.ts';
+
+/** Marks limits that did not come within the wait: no answer of a provider can be it. */
+const LATE = Symbol('late');
+
+/** The word for the kind of a value, for a message that does not show the value itself. */
+function typeWord(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  }
+  return Array.isArray(value) ? 'an array' : typeof value;
+}
+
+/**
+ * The limits of the workspace, copied as they came, or LATE when they do not come within the
+ * wait: a late answer is dropped. Throws when the answer is not an object, and throws on what its
+ * copy throws.
+ */
+async function limitsWithin(
+  setup: PassSetup,
+  workspaceId: string,
+  waitMs: number,
+): Promise<RoleLimits | typeof LATE> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(() => resolve(LATE), waitMs);
+  });
+  try {
+    const limits: unknown = await Promise.race([setup.limits(workspaceId), late]);
+    if (limits === LATE) {
+      return LATE;
+    }
+    if (typeof limits !== 'object' || limits === null || Array.isArray(limits)) {
+      throw new Error(
+        `the limits of workspace ${workspaceId} are not an object: ${typeWord(limits)}`,
+      );
+    }
+    // Copied: a provider that changes the object it gave does not change this pass's places.
+    return { ...limits };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The run's own abort in the term: made with its first job. */
+function runAbortOf(term: Term, runId: number): AbortController {
+  const made = term.runAborts.get(runId);
+  if (made !== undefined) {
+    return made;
+  }
+  const abort = new AbortController();
+  term.runAborts.set(runId, abort);
+  return abort;
+}
+
+/**
+ * Starts the run of the claimed job, not awaited. The job holds its place until its run resolves,
+ * and stays busy until then, or, when its work was given up, until that work ends. Each end asks
+ * the loop for another pass. Throws, with nothing of the job kept, when its place cannot be taken.
+ */
+function start(setup: PassSetup, term: Term, claimed: Claimed, runId: number): void {
+  const { job } = claimed;
+  const kind = setup.registry.kind(job.kind);
+  if (kind === undefined) {
+    throw new Error(`job ${job.id} was claimed for kind ${job.kind}, which is not registered`);
+  }
+  // Taken first: when it throws, the job is not yet busy.
+  term.slots.take(job, kind);
+  const { busy, nudge } = setup;
+  busy.add(job.id);
+  const signal = AbortSignal.any([term.abort.signal, runAbortOf(term, runId).signal]);
+  const shouldHandBack = (): boolean => term.runStates.get(runId) !== 'running';
+  const running = runJob(setup.runner, { claimed, kind, signal, shouldHandBack });
+  const ended = running.then(({ unheard }) => {
+    term.slots.leave(job.id);
+    term.inHand.delete(job.id);
+    if (unheard === null) {
+      busy.delete(job.id);
+    } else {
+      void unheard.then(() => {
+        busy.delete(job.id);
+        nudge();
+      });
+    }
+    nudge();
+  });
+  term.inHand.set(job.id, ended);
+}
+
+/** Hands back a claimed job whose run was not started; a hand-back that fails is a fault. */
+async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<void> {
+  const { id } = claimed.job;
+  try {
+    await setup.queue.handBack(claimed);
+  } catch (error) {
+    setup.runner.onFault({
+      where: 'pass',
+      message: `job ${id} was not started and could not be handed back: ${reasonOf(error)}`,
+      cause: error,
+      jobId: id,
+    });
+  }
+}
+
+/**
+ * One running run's claims in a pass: the jobs of its workspace, of the kinds that still have a
+ * place under the workspace's limits, until a claim finds none or the pass is over. A job the
+ * claim gave is started even when the pass turns out to be over: its aborted signal hands it back
+ * unstarted. Throws when the limits fail, are not an object or do not come in time, when a claim
+ * fails, and when a job's run cannot be started, which hands the job back first rather than leave
+ * it running.
+ */
+export async function claimTurn(
+  setup: PassSetup,
+  term: Term,
+  run: Run,
+  goesOn: () => boolean,
+): Promise<void> {
+  const { id: runId, workspaceId } = run;
+  const { limitsWaitMs } = setup;
+  const limits = await limitsWithin(setup, workspaceId, limitsWaitMs);
+  if (limits === LATE) {
+    throw new Error(
+      `the limits of workspace ${workspaceId} did not come within ${limitsWaitMs} ms`,
+    );
+  }
+  if (!goesOn()) {
+    return;
+  }
+  let kinds = term.slots.freeKinds(workspaceId, limits);
+  while (kinds.length > 0) {
+    const filter = { workspaceId, kinds, exceptIds: [...setup.busy] };
+    const claimed = await setup.queue.claim(setup.worker, filter, setup.runner.leaseMs, runId);
+    // Read before the job starts: a lead found gone aborts the term, and the job's signal with it.
+    const isOn = goesOn();
+    if (claimed !== null) {
+      try {
+        start(setup, term, claimed, runId);
+      } catch (error) {
+        await handBackUnstarted(setup, claimed);
+        throw error;
+      }
+    }
+    if (claimed === null || !isOn) {
+      return;
+    }
+    kinds = term.slots.freeKinds(workspaceId, limits);
+  }
+}

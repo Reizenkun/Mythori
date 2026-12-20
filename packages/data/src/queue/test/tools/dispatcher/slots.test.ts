@@ -40,9 +40,14 @@ test('a role makes 2 calls at once when its limit is left out, and 16 at most', 
   expect(MAX_AT_ONCE).toBe(16);
 });
 
-test.each<[number | undefined, number]>([
+test.each<[unknown, number]>([
   [undefined, 2],
   [Number.NaN, 2],
+  ['5', 2],
+  ['abc', 2],
+  [null, 2],
+  [true, 2],
+  [{ junior: 5 }, 2],
   [0, 1],
   [1, 1],
   [2.6, 3],

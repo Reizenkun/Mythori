@@ -5,8 +5,10 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { runs } from '../../../database/index.ts';
-import type { NewEvent } from '../../../events/index.ts';
+import type { EventStore, NewEvent } from '../../../events/index.ts';
+import { EventHub } from '../../../events/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { EndNotAnnouncedError } from '../../tools/end-not-announced.ts';
 import { createRunControl } from '../../tools/run-control.ts';
 import type { NewRun, Run, RunControl } from '../../types/runs.ts';
 import type { RunsDatabase } from '../../types/runs-database.ts';
@@ -68,6 +70,14 @@ async function runRow(id: number): Promise<Run> {
     throw new Error(`there is no run ${id}`);
   }
   return row;
+}
+
+/** A hub over the store that refuses the events of the type with the error, and passes the rest on. */
+function refusingHub(store: EventStore, type: string, error: Error): EventHub {
+  return new EventHub({
+    ...store,
+    insert: (event) => (event.type === type ? Promise.reject(error) : store.insert(event)),
+  });
 }
 
 /** Writes the state on the run's row itself, past the control. */
@@ -259,4 +269,43 @@ test('a publish that fails fails the call, and the change stays written', async 
   expect(run).toMatchObject({ state: 'running' });
   await expect(failing.pause(database.workspaceId)).rejects.toBe(refused);
   expect(await control.liveOf(database.workspaceId)).toEqual({ ...run, state: 'paused' });
+});
+
+describe('an end that is written but not announced', () => {
+  test('an end whose state cannot be announced says so, and the end stays written', async () => {
+    const run = await control.start(ownRun());
+    const refused = new Error('the events could not be written');
+    const failing = createRunControl({ db, hub: failingHub(refused), now: () => clock });
+
+    const ending = failing.end(run.id);
+
+    await expect(ending).rejects.toBeInstanceOf(EndNotAnnouncedError);
+    const row = await runRow(run.id);
+    expect(row.state).toBe('ended');
+    await expect(ending).rejects.toMatchObject({
+      what: 'state',
+      cause: refused,
+      message: `run ${run.id} ended, but its state and its report were not announced: ${refused.message}`,
+      ended: { run: row },
+    });
+  });
+
+  test('an end whose report cannot be announced says so, after its state was', async () => {
+    const run = await control.start(ownRun());
+    const refused = new Error('the report could not be written');
+    const recording = recordingHub();
+    const hub = refusingHub(recording.hub.store, 'run.report', refused);
+    const failing = createRunControl({ db, hub, now: () => clock });
+
+    const ending = failing.end(run.id);
+
+    await expect(ending).rejects.toBeInstanceOf(EndNotAnnouncedError);
+    await expect(ending).rejects.toMatchObject({
+      what: 'report',
+      cause: refused,
+      message: `run ${run.id} ended, but its report was not announced: ${refused.message}`,
+    });
+    expect((await runRow(run.id)).state).toBe('ended');
+    expect(recording.published).toEqual([stateEvent(run, 'ended')]);
+  });
 });

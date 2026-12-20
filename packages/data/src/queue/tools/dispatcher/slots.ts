@@ -7,9 +7,12 @@ export const DEFAULT_AT_ONCE = 2;
 /** The most calls at once a role makes in a workspace. */
 export const MAX_AT_ONCE = 16;
 
-/** The limit given, rounded and held from 1 to MAX_AT_ONCE; DEFAULT_AT_ONCE when missing or NaN. */
-export function atOnce(limit: number | undefined): number {
-  if (limit === undefined || Number.isNaN(limit)) {
+/**
+ * The limit given, rounded and held from 1 to MAX_AT_ONCE; DEFAULT_AT_ONCE when it is not a number
+ * or is NaN: left out, or of another type than the limits of a workspace promise.
+ */
+export function atOnce(limit: unknown): number {
+  if (typeof limit !== 'number' || Number.isNaN(limit)) {
     return DEFAULT_AT_ONCE;
   }
   return Math.min(MAX_AT_ONCE, Math.max(1, Math.round(limit)));
