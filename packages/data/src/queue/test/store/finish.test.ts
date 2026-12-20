@@ -190,7 +190,7 @@ test('a hand-back keeps the basis and leaves the job with no attempt and no leas
 test('a failed attempt can requeue the job', async () => {
   await queue.enqueue(database.job('translate', 's'));
   const first = await claimOne(queue);
-  expect(await queue.fail(first, 'transient', { retry: true })).toBe(true);
+  expect(await queue.fail(first, 'transient', { retry: true })).toBe('queued');
   const second = await claimOne(queue);
   expect(second.job.attempts).toBe(2);
 });
@@ -200,7 +200,7 @@ test('putting back a job finished meanwhile changes nothing', async () => {
   const claimed = await claimOne(queue);
   expect(await queue.complete(claimed, noWrite, { modelId: 'm', costUsd: 0.5 })).toBe('done');
   const lateFailure = { retry: true, usage: { costUsd: 0.5 } };
-  expect(await queue.fail(claimed, 'aborted', lateFailure)).toBe(false);
+  expect(await queue.fail(claimed, 'aborted', lateFailure)).toBe('lost');
   expect((await attemptOf(db, claimed.attemptId)).status).toBe('ok');
   expect((await jobRow(db, id)).costUsd).toBe(0.5);
   const counted = await queue.counts(EVERY_JOB);
@@ -212,7 +212,7 @@ test('a job that failed once keeps no error', async () => {
   const handedBackId = await queue.enqueue(database.job('translate', 'b'));
   for (const worker of ['w1', 'w2']) {
     const claimed = await claimOne(queue, worker);
-    expect(await queue.fail(claimed, 'transient', { retry: true })).toBe(true);
+    expect(await queue.fail(claimed, 'transient', { retry: true })).toBe('queued');
   }
   const completing = await claimOne(queue, 'w1');
   const handingBack = await claimOne(queue, 'w2');
@@ -227,7 +227,7 @@ test('a failed attempt that may not retry closes the job as failed, with the giv
   const id = await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
   const failure = { retry: false, onGiveUp: insertOtherJob };
-  expect(await queue.fail(claimed, 'internal', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'internal', failure)).toBe('failed');
   expect(await jobRow(db, id)).toMatchObject({
     status: 'failed',
     errorClass: 'internal',
@@ -255,7 +255,9 @@ test('each failed attempt keeps what it spent, and the job sums it', async () =>
   ];
   for (const failure of failures) {
     const claimed = await claimOne(queue);
-    expect(await queue.fail(claimed, 'provider.timeout', failure)).toBe(true);
+    expect(await queue.fail(claimed, 'provider.timeout', failure)).toBe(
+      failure.retry ? 'queued' : 'failed',
+    );
     expect(await attemptOf(db, claimed.attemptId)).toMatchObject({
       status: 'error',
       errorClass: 'provider.timeout',
@@ -269,7 +271,7 @@ test('a job with nowhere to split stands with its reason', async () => {
   const id = await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
   const failure = { retry: false, reason: GIVE_UP_REASON };
-  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe('failed');
   expect(await jobRow(db, id)).toMatchObject({
     status: 'failed',
     errorClass: 'truncated',
@@ -281,7 +283,7 @@ test('a failed attempt that may retry leaves the job no reason', async () => {
   const id = await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
   const failure = { retry: true, reason: GIVE_UP_REASON };
-  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe('queued');
   expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
 });
 
@@ -289,7 +291,7 @@ test('a requeue of a job given up with a reason clears the reason', async () => 
   const id = await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
   const failure = { retry: false, reason: GIVE_UP_REASON };
-  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe('failed');
   expect((await jobRow(db, id)).closedReason).toBe(GIVE_UP_REASON);
   expect(await queue.requeue(database.job('translate', 's'))).toBe(id);
   expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
@@ -300,7 +302,7 @@ test('a job given up while asked to run again starts over with no reason', async
   const claimed = await claimOne(queue);
   await queue.requeue(database.job('translate', 's'));
   const failure = { retry: false, reason: GIVE_UP_REASON };
-  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe('queued');
   expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
 });
 
@@ -319,7 +321,7 @@ test('a late word of a lost attempt keeps what it spent, whatever its reason hol
   await queue.cancel(id);
   const usage: AttemptUsage = { modelId: 'm', costUsd: 0.25 };
   const failure = { retry: false, reason: 'a\u0000b', usage };
-  expect(await queue.fail(claimed, 'truncated', failure)).toBe(false);
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe('lost');
   expect(await attemptOf(db, claimed.attemptId)).toMatchObject({ status: 'discarded', ...usage });
   expect((await jobRow(db, id)).costUsd).toBe(0.25);
 });
@@ -328,7 +330,7 @@ test('a failed attempt that may retry is not refused for a reason that is not wr
   const id = await queue.enqueue(database.job('translate', 's'));
   const claimed = await claimOne(queue);
   const failure = { retry: true, reason: 'a\u0000b' };
-  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe('queued');
   expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
 });
 
@@ -347,7 +349,7 @@ test.each(['', '  '])(
     const id = await queue.enqueue(database.job('translate', 's'));
     const claimed = await claimOne(queue);
     const failure = { retry: true, reason };
-    expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+    expect(await queue.fail(claimed, 'truncated', failure)).toBe('queued');
     expect(await jobRow(db, id)).toMatchObject({ status: 'queued', closedReason: null });
   },
 );
@@ -359,7 +361,7 @@ test('a job asked to run again is not refused for a reason that is not written',
   clock += WORK_MS;
   const usage: AttemptUsage = { modelId: 'm', costUsd: 0.25 };
   const failure = { retry: false, reason: 'a\u0000b', usage };
-  expect(await queue.fail(claimed, 'truncated', failure)).toBe(true);
+  expect(await queue.fail(claimed, 'truncated', failure)).toBe('queued');
   expect(await jobRow(db, id)).toMatchObject({
     status: 'queued',
     basis: CHANGED_BASIS,
@@ -420,7 +422,7 @@ test('a later word of an attempt whose job went stale changes nothing', async ()
   const write = basisCheckedWrite(claimed);
   expect(await queue.complete(claimed, write, { costUsd: 0.5 })).toBe('stale');
   const lateFailure = { retry: true, usage: { costUsd: 0.5 } };
-  expect(await queue.fail(claimed, 'aborted', lateFailure)).toBe(false);
+  expect(await queue.fail(claimed, 'aborted', lateFailure)).toBe('lost');
   expect((await attemptOf(db, claimed.attemptId)).status).toBe('ok');
   expect((await jobRow(db, id)).costUsd).toBe(0.5);
 });

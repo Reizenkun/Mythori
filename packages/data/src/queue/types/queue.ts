@@ -47,6 +47,12 @@ export interface FailOptions {
   reason?: string;
 }
 
+/**
+ * How a failure ended: the job stands as failed; it waits for another attempt, or starts over
+ * because it was asked to run again; or the attempt no longer owned it.
+ */
+export type FailEnd = 'failed' | 'queued' | 'lost';
+
 /** How an attempt ends: when, with which error, and what it spent. */
 export interface AttemptEnd {
   at: Date;
@@ -173,10 +179,11 @@ export interface Queue {
    * Ends the attempt with the error, while it owns the job: the job waits for another attempt
    * when the options allow a retry, and is closed as failed otherwise, with their give-up write
    * in the same transaction. A job asked to run again while it ran starts over instead, and the
-   * give-up write is not made. False when the attempt no longer owns the job: only what the
-   * attempt spent, and its error, are kept.
+   * give-up write is not made. 'failed' when the job stands as failed, 'queued' when it waits or
+   * starts over. 'lost' when the attempt no longer owns the job: only what the attempt spent, and
+   * its error, are kept.
    */
-  fail(claimed: Claimed, errorClass: string, options: FailOptions): Promise<boolean>;
+  fail(claimed: Claimed, errorClass: string, options: FailOptions): Promise<FailEnd>;
   /**
    * Cancels a queued or running job: a running attempt loses it at once, and a request to run it
    * again is dropped.
