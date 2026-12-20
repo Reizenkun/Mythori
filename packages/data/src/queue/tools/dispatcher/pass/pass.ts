@@ -55,7 +55,8 @@ async function liveRuns(setup: PassSetup): Promise<Run[] | null> {
  * do. After every wait it reads whether the term is aborted and whether this program still leads:
  * once either says no, it claims nothing more, ends no run and returns. A failure in one run's
  * part is a fault, that run is not ended in this pass, and the pass goes on with the next run.
- * Never rejects.
+ * Never rejects. Passes of one term must not overlap: the caller awaits one before it starts the
+ * next, because a place is read before the claim that takes it.
  */
 export async function pass(setup: PassSetup, term: Term): Promise<void> {
   const isOn = (): boolean => goesOn(setup, term);

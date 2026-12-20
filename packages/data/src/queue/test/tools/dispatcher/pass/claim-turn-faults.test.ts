@@ -1,0 +1,253 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import type { Database } from '../../../../../database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import { createQueue } from '../../../../store/queue.ts';
+import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
+import type { Fault, RoleLimits } from '../../../../types/dispatcher.ts';
+import type { JobKind } from '../../../../types/kinds.ts';
+import type { Queue } from '../../../../types/queue.ts';
+import type { QueueDatabase } from '../../../../types/queue-database.ts';
+import { closeQueueDatabase, jobRow, openQueueDatabase } from '../../../queue-database.ts';
+import {
+  countingKind,
+  emptyWork,
+  PASS_TEST_TIMEOUT_MS,
+  PASS_WAIT_MS,
+  passBench,
+  runRow,
+  until,
+} from '../work-bench.ts';
+
+const KIND = 'check';
+
+let database: QueueDatabase;
+let db: Database;
+// The queue the tests add their jobs through.
+let queue: Queue;
+let bench: ReturnType<typeof passBench> | undefined;
+
+beforeAll(async () => {
+  database = await openQueueDatabase();
+  db = database.db;
+  queue = createQueue(db);
+}, TEST_DATABASE_TIMEOUT_MS);
+
+afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
+
+beforeEach(async () => {
+  await emptyWork(db);
+});
+
+// The jobs' runs are waited for before the next test empties the tables.
+afterEach(async () => {
+  await bench?.settle();
+  bench = undefined;
+}, PASS_TEST_TIMEOUT_MS);
+
+function benchOf(kinds: readonly JobKind[]): ReturnType<typeof passBench> {
+  bench = passBench(database, kinds);
+  return bench;
+}
+
+async function enqueue(scope: string, workspaceId = database.workspaceId): Promise<number> {
+  return await queue.enqueue({ ...database.job(KIND, scope), workspaceId });
+}
+
+/**
+ * Passes once over two running runs with a job each, while the limits of the test's own workspace
+ * come from the function given and the other workspace's are empty. Expects one fault of the pass,
+ * naming the own run and its workspace, nothing claimed for that workspace, and the other run's
+ * job done; gives that fault.
+ */
+async function passWithOwnLimits(ownLimits: () => Promise<RoleLimits>): Promise<Fault> {
+  const { kind, written } = countingKind(KIND);
+  const { setup, term, faults, claims, startRun } = benchOf([kind]);
+  setup.limits = (workspaceId) =>
+    workspaceId === database.workspaceId ? ownLimits() : Promise.resolve({});
+  const own = await enqueue('scope-1');
+  const other = await enqueue('scope-1', database.otherWorkspaceId);
+  const run = await startRun(database.workspaceId);
+  await startRun(database.otherWorkspaceId);
+
+  await pass(setup, term);
+
+  await until(() => written.has(other), "the other workspace's job to be done", PASS_WAIT_MS);
+  expect(faults).toEqual([
+    expect.objectContaining({
+      where: 'pass',
+      message: expect.stringContaining(`run ${run.id} of workspace ${database.workspaceId}`),
+    }),
+  ]);
+  expect(claims).not.toContain(own);
+  expect(await jobRow(db, own)).toMatchObject({ status: 'queued', runId: null });
+  return faults[0] as Fault;
+}
+
+describe('limits that are not an object', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+  test.each<{ given: string; answer: unknown; word: string }>([
+    { given: 'null', answer: null, word: 'null' },
+    { given: 'undefined', answer: undefined, word: 'undefined' },
+    { given: 'a string', answer: 'abc', word: 'string' },
+    { given: 'a number', answer: 3, word: 'number' },
+    { given: 'a symbol', answer: Symbol('limits'), word: 'symbol' },
+    { given: 'an array', answer: [3, 3], word: 'an array' },
+    { given: 'a function', answer: () => ({ junior: 3 }), word: 'function' },
+  ])(
+    'limits given as $given are a fault of their workspace, named by the kind of the value',
+    async ({ answer, word }) => {
+      const fault = await passWithOwnLimits(async () => answer as RoleLimits);
+
+      expect(fault.message).toMatch(new RegExp(`are not an object: ${word}$`));
+    },
+  );
+
+  test("limits whose getter throws are a fault of their workspace, with the getter's error", async () => {
+    const error = new Error('the setting could not be read');
+    const limits = Object.defineProperty({}, 'not a role', {
+      enumerable: true,
+      get: () => {
+        throw error;
+      },
+    });
+
+    const fault = await passWithOwnLimits(async () => limits);
+
+    expect(fault.cause).toBe(error);
+  });
+
+  test('limits whose keys cannot be read are a fault of their workspace, with the error', async () => {
+    const error = new Error('the keys of the settings could not be read');
+    const limits = new Proxy(
+      {},
+      {
+        ownKeys: () => {
+          throw error;
+        },
+      },
+    );
+
+    const fault = await passWithOwnLimits(async () => limits);
+
+    expect(fault.cause).toBe(error);
+  });
+
+  test('a provider that throws instead of giving a promise is a fault of its workspace', async () => {
+    const error = new Error('the settings are not there');
+
+    const fault = await passWithOwnLimits(() => {
+      throw error;
+    });
+
+    expect(fault.cause).toBe(error);
+  });
+});
+
+describe('a claim turn that fails', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+  test('a job whose place cannot be taken and that cannot be handed back is two faults, and stays running', async () => {
+    const { kind } = countingKind(KIND);
+    const { setup, term, faults, startRun } = benchOf([kind]);
+    const placeError = new Error('the job is already in hand');
+    const handBackError = new Error('the job could not be handed back');
+    term.slots = {
+      ...term.slots,
+      take: () => {
+        throw placeError;
+      },
+    };
+    setup.queue = { ...setup.queue, handBack: () => Promise.reject(handBackError) };
+    const id = await enqueue('scope-1');
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    // The hand-back's fault comes first: the turn writes it before it throws the place's error.
+    expect(faults).toEqual([
+      {
+        where: 'pass',
+        message: expect.stringContaining(`job ${id} was not started and could not be handed back`),
+        cause: handBackError,
+        jobId: id,
+      },
+      {
+        where: 'pass',
+        message: expect.stringContaining(`run ${run.id} of workspace ${database.workspaceId}`),
+        cause: placeError,
+      },
+    ]);
+    expect(await jobRow(db, id)).toMatchObject({ status: 'running' });
+    expect(setup.busy.size).toBe(0);
+    expect(term.inHand.size).toBe(0);
+  });
+
+  test('a claimed job of a kind not registered is a fault that names the kind, and is handed back', async () => {
+    const { kind } = countingKind(KIND);
+    const { setup, term, faults, startRun } = benchOf([kind]);
+    // An empty list of kinds narrows nothing, so the claim takes a job of a kind the registry does
+    // not know. The turn claims no more after it hands that job back, so every call may pass it.
+    const claim = setup.queue.claim;
+    setup.queue = {
+      ...setup.queue,
+      claim: (worker, filter, leaseMs, runId) =>
+        claim(worker, { ...filter, kinds: [] }, leaseMs, runId),
+    };
+    const id = await queue.enqueue(database.job('unregistered', 'scope-1'));
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    expect(faults).toEqual([
+      expect.objectContaining({
+        where: 'pass',
+        message: expect.stringContaining(
+          `run ${run.id} of workspace ${database.workspaceId}: its turn to claim failed: ` +
+            `job ${id} was claimed for kind unregistered, which is not registered`,
+        ),
+      }),
+    ]);
+    expect(await jobRow(db, id)).toMatchObject({ status: 'queued', attempts: 0 });
+    expect(setup.busy.size).toBe(0);
+    expect(term.inHand.size).toBe(0);
+  });
+
+  test('a claim that fails is a fault, the job claimed before it is done, and the next pass claims the rest', async () => {
+    const { kind, written } = countingKind(KIND);
+    const { setup, term, faults, startRun } = benchOf([kind]);
+    const error = new Error('the queue could not be read');
+    const claim = setup.queue.claim;
+    let calls = 0;
+    setup.queue = {
+      ...setup.queue,
+      claim: (...args) => {
+        calls += 1;
+        return calls === 2 ? Promise.reject(error) : claim(...args);
+      },
+    };
+    const first = await enqueue('scope-1');
+    const second = await enqueue('scope-2');
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+    await until(() => term.inHand.size === 0, 'the first job to end', PASS_WAIT_MS);
+
+    expect(faults).toEqual([
+      {
+        where: 'pass',
+        message: expect.stringContaining(`run ${run.id} of workspace ${database.workspaceId}`),
+        cause: error,
+      },
+    ]);
+    expect(await jobRow(db, first)).toMatchObject({ status: 'done' });
+    expect(await jobRow(db, second)).toMatchObject({ status: 'queued', attempts: 0 });
+    expect((await runRow(db, run.id)).state).toBe('running');
+
+    await pass(setup, term);
+    await until(() => term.inHand.size === 0, 'the second job to end', PASS_WAIT_MS);
+
+    expect(await jobRow(db, second)).toMatchObject({ status: 'done' });
+    expect([...written]).toEqual([
+      [first, 1],
+      [second, 1],
+    ]);
+    expect(faults).toHaveLength(1);
+  });
+});

@@ -315,8 +315,15 @@ export async function unhandledDuring(run: () => Promise<void>): Promise<unknown
 /** The longest a test of the pass waits for a state: long, so that a loaded machine passes. */
 export const PASS_WAIT_MS = 30_000;
 
+/**
+ * How many waits of PASS_WAIT_MS the timeout of a test of the pass covers. The longest row has
+ * five, its passUntil calls counted; a row with more passes a timeout of its own. The afterEach
+ * hooks pass the same timeout, and settle has two waits.
+ */
+const PASS_WAITS_AT_MOST = 6;
+
 /** The timeout of a test of the pass: past its waits, so that a wait fails with its reason. */
-export const PASS_TEST_TIMEOUT_MS = 2 * PASS_WAIT_MS + 10_000;
+export const PASS_TEST_TIMEOUT_MS = PASS_WAITS_AT_MOST * PASS_WAIT_MS + 10_000;
 
 /** For beforeEach of a test file of the pass: no run, no job and no attempt is left. */
 export async function emptyWork(db: Database): Promise<void> {
