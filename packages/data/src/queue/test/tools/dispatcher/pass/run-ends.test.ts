@@ -1,9 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
+import type { EventStore } from '../../../../../events/index.ts';
+import { EventHub } from '../../../../../events/index.ts';
 import type { Run } from '../../../../../runs/index.ts';
+import { createRunControl } from '../../../../../runs/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
+import { endIfOver } from '../../../../tools/dispatcher/pass/run-ends.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
 import type { Queue } from '../../../../types/queue.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
@@ -76,6 +80,44 @@ async function enqueue(scope: string, workspaceId = database.workspaceId): Promi
 
 async function stateOf(run: Run): Promise<Run['state']> {
   return (await runRow(db, run.id)).state;
+}
+
+/** A hub over the store that refuses the events of the type with the error, and passes the rest on. */
+function refusingHub(store: EventStore, type: string, error: Error): EventHub {
+  return new EventHub({
+    ...store,
+    insert: (event) => (event.type === type ? Promise.reject(error) : store.insert(event)),
+  });
+}
+
+/** The fault of an end that is written while neither its state nor its report was announced. */
+function unannouncedFault(run: Run, cause: Error): unknown {
+  const message =
+    `workspace ${run.workspaceId}: run ${run.id} ended, ` +
+    `but its state and its report were not announced: ${cause.message}`;
+  return { where: 'event', message, cause };
+}
+
+/**
+ * A run with one job done in the term, and a pass that ends it while the control's hub refuses the
+ * runs' state events with the error.
+ */
+async function endedUnannounced(refused: Error) {
+  const work = held();
+  const { setup, term, faults, startRun } = benchOf([countingKind(KIND, work).kind]);
+  await enqueue('scope-1');
+  const run = await startRun(database.workspaceId);
+  await pass(setup, term);
+  await until(work.isEntered, 'the work to come to its gate', PASS_WAIT_MS);
+  const hub = refusingHub(setup.runner.hub.store, 'run.state', refused);
+  setup.control = createRunControl({ db, hub });
+  work.open();
+  await until(() => term.inHand.size === 0, 'the job to be done', PASS_WAIT_MS);
+  expect(term.runAborts.has(run.id)).toBe(true);
+
+  await pass(setup, term);
+
+  return { setup, term, faults, run };
 }
 
 /** The states the run was announced in, in order. */
@@ -280,5 +322,51 @@ describe('the ends of runs', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
     await pass(setup, term);
 
     expect(await stateOf(run)).toBe('ended');
+  });
+
+  test('an end written but not announced is a fault of the events, and the run is over', async () => {
+    const refused = new Error('the events could not be written');
+    const { term, faults, run } = await endedUnannounced(refused);
+
+    expect(faults).toEqual([unannouncedFault(run, refused)]);
+    expect(await stateOf(run)).toBe('ended');
+    expect(term.runAborts.has(run.id)).toBe(false);
+  });
+
+  test('the pass after an end not announced writes no fault', async () => {
+    const refused = new Error('the events could not be written');
+    const { setup, term, faults, run } = await endedUnannounced(refused);
+
+    await pass(setup, term);
+
+    expect(faults).toEqual([unannouncedFault(run, refused)]);
+  });
+
+  test('an end not announced is told of the run it ended, though the run given changes meanwhile', async () => {
+    const { setup, term, faults, startRun } = benchOf([countingKind(KIND).kind]);
+    const run = await startRun(database.workspaceId);
+    term.runAborts.set(run.id, new AbortController());
+    const refused = new Error('the events could not be written');
+    const failing = createRunControl({
+      db,
+      hub: refusingHub(setup.runner.hub.store, 'run.state', refused),
+    });
+    const given: Run = { ...run };
+    setup.control = {
+      ...failing,
+      end: async (runId) => {
+        try {
+          return await failing.end(runId);
+        } finally {
+          given.id = run.id + 1;
+          given.workspaceId = database.otherWorkspaceId;
+        }
+      },
+    };
+
+    await endIfOver(setup, term, given, () => true);
+
+    expect(faults).toEqual([unannouncedFault(run, refused)]);
+    expect(term.runAborts.has(run.id)).toBe(false);
   });
 });

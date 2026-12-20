@@ -1,4 +1,5 @@
 import type { Run } from '../../../../runs/index.ts';
+import { EndNotAnnouncedError } from '../../../../runs/index.ts';
 import type { PassSetup, Term } from '../../../types/dispatcher.ts';
 
 /**
@@ -22,7 +23,8 @@ async function isOver(setup: PassSetup, run: Run): Promise<boolean> {
 
 /**
  * Ends the run when no job of it is in hand and it has nothing more to do. A run the control does
- * not end, as one paused since the pass read it, stays as it is.
+ * not end, as one paused since the pass read it, stays as it is. An end that is written and not
+ * announced is a fault of the events, and the run is over all the same.
  */
 export async function endIfOver(
   setup: PassSetup,
@@ -33,8 +35,22 @@ export async function endIfOver(
   if (term.slots.countOf(run.id) > 0 || !(await isOver(setup, run)) || !goesOn()) {
     return;
   }
-  const ended = await setup.control.end(run.id);
-  if (ended !== null) {
-    term.runAborts.delete(run.id);
+  try {
+    const ended = await setup.control.end(run.id);
+    if (ended !== null) {
+      term.runAborts.delete(run.id);
+    }
+  } catch (error) {
+    if (!(error instanceof EndNotAnnouncedError)) {
+      throw error;
+    }
+    // The run as its end was written, read after the wait, not the run given before it.
+    const { id, workspaceId } = error.ended.run;
+    term.runAborts.delete(id);
+    setup.runner.onFault({
+      where: 'event',
+      message: `workspace ${workspaceId}: ${error.message}`,
+      cause: error.cause,
+    });
   }
 }
