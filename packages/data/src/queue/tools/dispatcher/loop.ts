@@ -279,7 +279,7 @@ async function loopUntilStopped(state: LoopState): Promise<void> {
 /**
  * Asks the loop to stop and waits for its end, no longer than the drain limit and the margin.
  * A loop that has not ended by then is a fault, and its lead is given up here when nobody has
- * called release() on it. Never rejects.
+ * called release() on it, waited for no longer than the margin more. Never rejects.
  */
 async function stopLoop(state: LoopState, ended: Promise<void>): Promise<void> {
   state.isStopping = true;
@@ -297,11 +297,14 @@ async function stopLoop(state: LoopState, ended: Promise<void>): Promise<void> {
   if (held === null || held.isReleaseCalled) {
     return;
   }
-  try {
-    await release(held);
-  } catch (error) {
+  // The handler stays after the wait: a failure that comes later is still told.
+  const releasing = release(held).catch((error: unknown) => {
     const failed = `the lead could not be given up: ${reasonOf(error)}`;
     state.onFault({ where: 'stop', message: failed, cause: error });
+  });
+  if (!(await within(releasing, STOP_MARGIN_MS))) {
+    const late = `the lead had not been given up ${STOP_MARGIN_MS} ms after the stop's limit`;
+    state.onFault({ where: 'stop', message: late });
   }
 }
 

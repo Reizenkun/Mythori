@@ -3,7 +3,9 @@ import type { Database } from '../../../../../database/index.ts';
 import { takenConnections } from '../../../../../database/index.ts';
 import type { Run } from '../../../../../runs/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import { STOP_MARGIN_MS } from '../../../../tools/dispatcher/timing.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
+import type { LeadLock } from '../../../../types/lead.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import { closeQueueDatabase, jobRow, openQueueDatabase } from '../../../queue-database.ts';
 import { countingKind, emptyWork, gate, PASS_WAIT_MS, runRow, until } from '../work-bench.ts';
@@ -17,6 +19,9 @@ const ENDLESS_REST_MS = 600_000;
 const SHORT_DRAIN_MS = 300;
 // A Node timer fires up to 2 ms early by the clock on Linux: the least time a short limit takes.
 const TIMER_EARLY_MS = 5;
+// The longest wait for a stop that waits for the loop's end and then for its own release of the
+// lead: the short drain limit, the margin twice, and the usual wait for a state.
+const STOP_TWICE_WAIT_MS = SHORT_DRAIN_MS + 2 * STOP_MARGIN_MS + PASS_WAIT_MS;
 
 let database: QueueDatabase;
 let db: Database;
@@ -236,6 +241,59 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
       expect(await jobRow(db, id)).toMatchObject({ status: 'queued' });
     } finally {
       live.open();
+    }
+  });
+
+  test('a stop whose own release of the lead does not end waits for it no longer than the margin', async () => {
+    const made = benchOf([countingKind(KIND).kind], {
+      timing: { drainLimitMs: SHORT_DRAIN_MS, abortLimitMs: 50 },
+    });
+    const release = made.holdRelease();
+    const returning = made.holdReturn();
+    const loop = made.start();
+    const taken: LeadLock[] = [];
+    try {
+      await until(() => returning.isEntered(), 'the loop to return the jobs left', PASS_WAIT_MS);
+      let isStopped = false;
+      const stopping = loop.stop().then(() => {
+        isStopped = true;
+      });
+
+      await until(() => isStopped, 'the stop to resolve', STOP_TWICE_WAIT_MS);
+      await stopping;
+
+      // The stop's release of the lead waits at its gate, which is still closed.
+      expect(release.isEntered()).toBe(true);
+      const limitMs = SHORT_DRAIN_MS + STOP_MARGIN_MS;
+      const doing = 'it was returning the jobs left running';
+      const faults = [
+        { where: 'stop', message: `the loop had not ended ${limitMs} ms after its stop: ${doing}` },
+        {
+          where: 'stop',
+          message: `the lead had not been given up ${STOP_MARGIN_MS} ms after the stop's limit`,
+        },
+      ];
+      expect(made.faults).toEqual(faults);
+
+      release.open();
+      returning.open();
+      // Once its return is answered the loop asks the database nothing more, and ends.
+      await until(() => made.returns() >= 1, 'the return to be answered', PASS_WAIT_MS);
+      await until(
+        async () => {
+          const lead = await made.queue.takeLead(() => {});
+          if (lead !== null) {
+            taken.push(lead);
+          }
+          return lead !== null;
+        },
+        'the lead to be free',
+        PASS_WAIT_MS,
+      );
+
+      expect(made.faults).toEqual(faults);
+    } finally {
+      await Promise.all(taken.map((lead) => lead.release()));
     }
   });
 

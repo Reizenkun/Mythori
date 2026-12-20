@@ -16,7 +16,8 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * A stop waits this much longer than the drain limit for the loop's end: the lead's release may
- * take LEAD_QUERY_LIMIT_MS.
+ * take LEAD_QUERY_LIMIT_MS. A stop that then gives the lead up itself waits this much more for
+ * that release.
  */
 export const STOP_MARGIN_MS = 10_000;
 
