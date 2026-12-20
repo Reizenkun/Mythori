@@ -14,6 +14,7 @@ import {
   PASS_TEST_TIMEOUT_MS,
   PASS_WAIT_MS,
   passBench,
+  runRow,
   until,
 } from '../work-bench.ts';
 
@@ -138,5 +139,115 @@ describe('limits that are not an object', { timeout: PASS_TEST_TIMEOUT_MS }, () 
     });
 
     expect(fault.cause).toBe(error);
+  });
+});
+
+describe('a claim turn that fails', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+  test('a job whose place cannot be taken and that cannot be handed back is two faults, and stays running', async () => {
+    const { kind } = countingKind(KIND);
+    const { setup, term, faults, startRun } = benchOf([kind]);
+    const placeError = new Error('the job is already in hand');
+    const handBackError = new Error('the job could not be handed back');
+    term.slots = {
+      ...term.slots,
+      take: () => {
+        throw placeError;
+      },
+    };
+    setup.queue = { ...setup.queue, handBack: () => Promise.reject(handBackError) };
+    const id = await enqueue('scope-1');
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    // The hand-back's fault comes first: the turn writes it before it throws the place's error.
+    expect(faults).toEqual([
+      {
+        where: 'pass',
+        message: expect.stringContaining(`job ${id} was not started and could not be handed back`),
+        cause: handBackError,
+        jobId: id,
+      },
+      {
+        where: 'pass',
+        message: expect.stringContaining(`run ${run.id} of workspace ${database.workspaceId}`),
+        cause: placeError,
+      },
+    ]);
+    expect(await jobRow(db, id)).toMatchObject({ status: 'running' });
+    expect(setup.busy.size).toBe(0);
+    expect(term.inHand.size).toBe(0);
+  });
+
+  test('a claimed job of a kind not registered is a fault that names the kind, and is handed back', async () => {
+    const { kind } = countingKind(KIND);
+    const { setup, term, faults, startRun } = benchOf([kind]);
+    // An empty list of kinds narrows nothing, so the claim takes a job of a kind the registry does
+    // not know. The turn claims no more after it hands that job back, so every call may pass it.
+    const claim = setup.queue.claim;
+    setup.queue = {
+      ...setup.queue,
+      claim: (worker, filter, leaseMs, runId) =>
+        claim(worker, { ...filter, kinds: [] }, leaseMs, runId),
+    };
+    const id = await queue.enqueue(database.job('unregistered', 'scope-1'));
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    expect(faults).toEqual([
+      expect.objectContaining({
+        where: 'pass',
+        message: expect.stringContaining(
+          `run ${run.id} of workspace ${database.workspaceId}: its turn to claim failed: ` +
+            `job ${id} was claimed for kind unregistered, which is not registered`,
+        ),
+      }),
+    ]);
+    expect(await jobRow(db, id)).toMatchObject({ status: 'queued', attempts: 0 });
+    expect(setup.busy.size).toBe(0);
+    expect(term.inHand.size).toBe(0);
+  });
+
+  test('a claim that fails is a fault, the job claimed before it is done, and the next pass claims the rest', async () => {
+    const { kind, written } = countingKind(KIND);
+    const { setup, term, faults, startRun } = benchOf([kind]);
+    const error = new Error('the queue could not be read');
+    const claim = setup.queue.claim;
+    let calls = 0;
+    setup.queue = {
+      ...setup.queue,
+      claim: (...args) => {
+        calls += 1;
+        return calls === 2 ? Promise.reject(error) : claim(...args);
+      },
+    };
+    const first = await enqueue('scope-1');
+    const second = await enqueue('scope-2');
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+    await until(() => term.inHand.size === 0, 'the first job to end', PASS_WAIT_MS);
+
+    expect(faults).toEqual([
+      {
+        where: 'pass',
+        message: expect.stringContaining(`run ${run.id} of workspace ${database.workspaceId}`),
+        cause: error,
+      },
+    ]);
+    expect(await jobRow(db, first)).toMatchObject({ status: 'done' });
+    expect(await jobRow(db, second)).toMatchObject({ status: 'queued', attempts: 0 });
+    expect((await runRow(db, run.id)).state).toBe('running');
+
+    await pass(setup, term);
+    await until(() => term.inHand.size === 0, 'the second job to end', PASS_WAIT_MS);
+
+    expect(await jobRow(db, second)).toMatchObject({ status: 'done' });
+    expect([...written]).toEqual([
+      [first, 1],
+      [second, 1],
+    ]);
+    expect(faults).toHaveLength(1);
   });
 });
