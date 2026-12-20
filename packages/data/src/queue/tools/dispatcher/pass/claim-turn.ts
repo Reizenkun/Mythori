@@ -4,23 +4,43 @@ import type { PassSetup, RoleLimits, Term } from '../../../types/dispatcher.ts';
 import type { Claimed } from '../../../types/queue.ts';
 import { runJob } from '../run-job.ts';
 
+/** Marks limits that did not come within the wait: no answer of a provider can be it. */
+const LATE = Symbol('late');
+
+/** The word for the kind of a value, for a message that does not show the value itself. */
+function typeWord(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  }
+  return Array.isArray(value) ? 'an array' : typeof value;
+}
+
 /**
- * The limits of the workspace, copied as they came, or null when they do not come within the
- * wait: a late answer is dropped.
+ * The limits of the workspace, copied as they came, or LATE when they do not come within the
+ * wait: a late answer is dropped. Throws when the answer is not an object, and throws on what its
+ * copy throws.
  */
 async function limitsWithin(
   setup: PassSetup,
   workspaceId: string,
   waitMs: number,
-): Promise<RoleLimits | null> {
+): Promise<RoleLimits | typeof LATE> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), waitMs);
+  const late = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(() => resolve(LATE), waitMs);
   });
   try {
-    const limits = await Promise.race([setup.limits(workspaceId), late]);
+    const limits: unknown = await Promise.race([setup.limits(workspaceId), late]);
+    if (limits === LATE) {
+      return LATE;
+    }
+    if (typeof limits !== 'object' || limits === null || Array.isArray(limits)) {
+      throw new Error(
+        `the limits of workspace ${workspaceId} are not an object: ${typeWord(limits)}`,
+      );
+    }
     // Copied: a provider that changes the object it gave does not change this pass's places.
-    return limits === null ? null : { ...limits };
+    return { ...limits };
   } finally {
     clearTimeout(timer);
   }
@@ -90,8 +110,9 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
  * One running run's claims in a pass: the jobs of its workspace, of the kinds that still have a
  * place under the workspace's limits, until a claim finds none or the pass is over. A job the
  * claim gave is started even when the pass turns out to be over: its aborted signal hands it back
- * unstarted. Throws when the limits fail or do not come in time, when a claim fails, and when a
- * job's run cannot be started, which hands the job back first rather than leave it running.
+ * unstarted. Throws when the limits fail, are not an object or do not come in time, when a claim
+ * fails, and when a job's run cannot be started, which hands the job back first rather than leave
+ * it running.
  */
 export async function claimTurn(
   setup: PassSetup,
@@ -102,7 +123,7 @@ export async function claimTurn(
   const { id: runId, workspaceId } = run;
   const { limitsWaitMs } = setup;
   const limits = await limitsWithin(setup, workspaceId, limitsWaitMs);
-  if (limits === null) {
+  if (limits === LATE) {
     throw new Error(
       `the limits of workspace ${workspaceId} did not come within ${limitsWaitMs} ms`,
     );
