@@ -5,12 +5,14 @@ import type { Run, RunControl } from '../../../../../runs/index.ts';
 import { createRunControl } from '../../../../../runs/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import { startLoop } from '../../../../tools/dispatcher/loop.ts';
+import { aborted } from '../../../../tools/dispatcher/waits.ts';
 import { createRegistry } from '../../../../tools/registry.ts';
 import type { DispatcherTiming, Loop, LoopSetup } from '../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
+import type { LeadLock } from '../../../../types/lead.ts';
 import type { Queue } from '../../../../types/queue.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
-import { faultList, gate, PASS_WAIT_MS, recordingHub, until } from '../work-bench.ts';
+import { faultList, gate, kindOf, PASS_WAIT_MS, recordingHub, until } from '../work-bench.ts';
 
 /** The timings of the bench's loops where the test gives none: short rests, a long drain. */
 const BENCH_TIMING: Partial<DispatcherTiming> = {
@@ -37,6 +39,45 @@ type Gate = ReturnType<typeof gate>;
 /** How many fleeting events of the type were heard. */
 function countOf(heard: readonly HubEvent[], type: 'job.started' | 'job.ended'): number {
   return heard.filter((event) => event.type === type).length;
+}
+
+/** The lead the test takes for itself on the queue; throws when it is not free. */
+export async function takenLead(queue: Queue): Promise<LeadLock> {
+  const lead = await queue.takeLead(() => {});
+  if (lead === null) {
+    throw new Error('the lead was not free');
+  }
+  return lead;
+}
+
+/**
+ * A kind of the name and of the junior role whose works count themselves in and wait for the gate
+ * or their abort, whichever comes first: aborted, a work throws its abort; let through, it is done
+ * with a write that counts its job in `written`.
+ */
+export function gatedKind(
+  name: string,
+  held: Gate,
+): { kind: JobKind; entered: () => number; written: Map<number, number> } {
+  let entered = 0;
+  const written = new Map<number, number>();
+  const kind = kindOf(
+    name,
+    async (context) => {
+      entered += 1;
+      await Promise.race([held.pass(), aborted(context.signal)]);
+      context.signal.throwIfAborted();
+      const { id } = context.claimed.job;
+      return {
+        kind: 'done',
+        write: async () => {
+          written.set(id, (written.get(id) ?? 0) + 1);
+        },
+      };
+    },
+    { role: 'junior' },
+  );
+  return { kind, entered: () => entered, written };
 }
 
 /**
