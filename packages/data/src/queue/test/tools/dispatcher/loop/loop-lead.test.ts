@@ -22,7 +22,13 @@ import {
   runRow,
   until,
 } from '../work-bench.ts';
-import { gatedKind, LOOP_TEST_TIMEOUT_MS, loopBench, takenLead } from './loop-bench.ts';
+import {
+  BROKEN_LEAD,
+  gatedKind,
+  LOOP_TEST_TIMEOUT_MS,
+  loopBench,
+  takenLead,
+} from './loop-bench.ts';
 
 const KIND = 'check';
 const JOBS = 20;
@@ -36,6 +42,9 @@ const SHORT_DRAIN_MS = 300;
 const SHORT_ABORT_LIMIT_MS = 100;
 // The scope of the one job whose work a gate holds.
 const HELD_SCOPE = 'held';
+// A drain limit long enough that a stop asked once a failed cycle has written its fault comes
+// within that cycle's wait for its jobs.
+const STOP_WINDOW_DRAIN_MS = 2_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -130,6 +139,33 @@ function holdingKind(held: ReturnType<typeof gate>): {
   });
   return { kind, written };
 }
+
+/**
+ * A loop, with the drain limit given, whose cycle fails while it has a job in hand: the job's work
+ * waits at the gate given and every hand-back at the bench's gate, then the lock of the lead
+ * breaks and a pass is asked for. Open the work's gate in a finally; stopAll opens the other.
+ */
+async function failedWithJob(held: ReturnType<typeof gate>, drainLimitMs: number) {
+  const { kind, entered, written } = gatedKind(KIND, held);
+  const made = benchOf([kind], {
+    timing: { drainLimitMs, abortLimitMs: 50, lookAgainMs: ENDLESS_REST_MS },
+  });
+  const handBack = made.holdHandBack();
+  const id = await enqueue(made, 'scope-1');
+  await made.startRun(database.workspaceId);
+  const loop = made.start();
+  await until(() => entered() === 1, 'the job to start', PASS_WAIT_MS);
+  made.breakLead();
+  loop.nudge();
+  return { made, loop, handBack, id, written };
+}
+
+/** The fault of a cycle that failed on a broken lock of the lead. */
+const CYCLE_FAILED = {
+  where: 'lead',
+  message: `the loop's cycle failed: ${BROKEN_LEAD}`,
+  cause: expect.any(Error),
+};
 
 describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
   test('while another session leads the loop does not, and once that one gives the lead up the loop leads and does the job', async () => {
@@ -263,6 +299,55 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
       handBack.open();
       held.open();
     }
+  });
+
+  test('a cycle that fails waits for its jobs in hand no longer than the drain limit, names those left, and gives the lead up', async () => {
+    const held = gate();
+    try {
+      const { made, loop, handBack, id, written } = await failedWithJob(held, SHORT_DRAIN_MS);
+      await until(
+        () => made.takes() >= 2 && loop.isLeading(),
+        'the loop to lead again',
+        PASS_WAIT_MS,
+      );
+
+      const message = `1 jobs were still in hand ${SHORT_DRAIN_MS} ms after the cycle failed: ${id}`;
+      expect(made.faults).toEqual([CYCLE_FAILED, { where: 'lead', message }]);
+      expect(made.claims).toEqual([id]);
+
+      held.open();
+      handBack.open();
+      await until(() => written.has(id), 'the job to be written', PASS_WAIT_MS);
+
+      expect(made.claims).toEqual([id, id]);
+      expect(written.get(id)).toBe(1);
+    } finally {
+      held.open();
+    }
+  });
+
+  test('a stop asked while a failed cycle waits for its jobs leaves the fault to that cycle', async () => {
+    const held = gate();
+    try {
+      const { made, loop, id } = await failedWithJob(held, STOP_WINDOW_DRAIN_MS);
+      await until(() => made.faults.length === 1, 'the cycle to fail', PASS_WAIT_MS);
+      await loop.stop();
+
+      const message = `1 jobs were still in hand ${STOP_WINDOW_DRAIN_MS} ms after the cycle failed: ${id}`;
+      expect(made.faults).toEqual([CYCLE_FAILED, { where: 'lead', message }]);
+    } finally {
+      held.open();
+    }
+  });
+
+  test('a cycle that fails before it leads gives the lead up, and a later cycle leads', async () => {
+    const made = benchOf([countingKind(KIND).kind]);
+    made.breakNextLead();
+    const loop = made.start();
+
+    await until(() => made.takes() >= 2 && loop.isLeading(), 'a later cycle to lead', PASS_WAIT_MS);
+
+    expect(made.faults).toEqual([CYCLE_FAILED]);
   });
 
   test('of two loops on one database one leads and does every job, and after its stop the other leads', async () => {

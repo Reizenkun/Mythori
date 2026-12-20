@@ -206,9 +206,30 @@ async function cycle(state: LoopState): Promise<void> {
 }
 
 /**
+ * Waits for the jobs in hand of a term whose cycle failed, no longer than the drain limit, and
+ * not for its pass, which may be what failed; jobs still in hand then are a fault. A term with no
+ * job in hand is not waited for: its cycle may never have led.
+ */
+async function drainFailed(state: LoopState, term: Term): Promise<void> {
+  if (term.inHand.size === 0) {
+    return;
+  }
+  // Begun when the guard sees the failure: the limit starts at the event it measures.
+  state.phase = 'draining';
+  // Read at that event, as in drain: a stop asked during the wait does not make the fault its own.
+  const isStopping = state.isStopping;
+  const { drainLimitMs } = state.timing;
+  if (!(await within(Promise.all(term.inHand.values()), drainLimitMs))) {
+    // A failed cycle starts no pass after its failure: no pass is still out.
+    const message = undrained(term, true, drainLimitMs, 'the cycle failed');
+    state.onFault({ where: isStopping ? 'stop' : 'lead', message });
+  }
+}
+
+/**
  * Runs one cycle. What it throws is a fault; the term is aborted, so that its jobs in hand hand
- * themselves back, and the lead is given up unless the cycle already called release() on it. The
- * jobs are not waited for. Never rejects.
+ * themselves back, and unless the cycle already called release() on its lock, those jobs are
+ * waited for, no longer than the drain limit, and the lead is given up. Never rejects.
  */
 async function guarded(state: LoopState): Promise<void> {
   try {
@@ -220,9 +241,11 @@ async function guarded(state: LoopState): Promise<void> {
     if (!term.abort.signal.aborted) {
       term.abort.abort(new Error(message));
     }
-    if (held === null) {
+    if (held === null || held.isReleaseCalled) {
       return;
     }
+    await drainFailed(state, term);
+    // Through release(): a stop past its limit may have given the lead up during the wait.
     try {
       await release(held);
     } catch (releaseError) {
