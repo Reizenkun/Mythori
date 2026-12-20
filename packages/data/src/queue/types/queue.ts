@@ -203,8 +203,10 @@ export interface Queue {
   /**
    * Returns every job that is running when it reads them to the queue, and ends their running
    * attempts as discarded: the count. It does not tell whose attempt a job has, nor whether its
-   * lease has run out. An attempt that still runs loses its job, and its later word writes
-   * nothing. Meant for the program that has just taken the lead, before its first claim. A job
+   * lease has run out. An attempt that still runs loses its job. Its later word changes neither the
+   * job's status nor its result nor its checkpoint: it ends the attempt's record as discarded, with
+   * the error class it names, and what the attempt spent is recorded there and added to the job's
+   * cost once. Meant for the program that has just taken the lead, before its first claim. A job
    * asked to run again starts over from the basis that request gave; any other keeps what it had.
    */
   returnAbandoned(): Promise<number>;

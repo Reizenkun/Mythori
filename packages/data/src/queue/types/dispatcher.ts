@@ -159,11 +159,14 @@ export interface Loop {
   /**
    * Asks the loop to stop and waits for its end. The current term is aborted, so its jobs in hand
    * hand themselves back; the term waits for them no longer than the drain limit, counted from
-   * when it sees the abort, and gives the lead up. The stop waits no longer than the drain limit
-   * and STOP_MARGIN_MS. Past that it writes a 'stop' fault, gives the lead up itself when nobody
-   * has, and resolves, though the loop may still be running. It does not wait for the jobs of an
-   * earlier term that did not drain, nor for a work that was given up. Never rejects; a second
-   * call returns the first call's promise.
+   * when it sees the abort, and gives the lead up. If its cycle throws before it has begun to give
+   * the lead up, which takes a fault in the program itself, the term waits for its jobs anew, no
+   * longer than the drain limit counted from the failure, and then gives the lead up. The stop
+   * itself waits no longer than the drain limit and STOP_MARGIN_MS, whatever the term does. Past
+   * that it writes a 'stop' fault, gives the lead up itself when nobody has, and resolves, though
+   * the loop may still be running. It does not wait for the jobs of an earlier term that did not
+   * drain, nor for a work that was given up. Never rejects; a second call returns the first call's
+   * promise.
    */
   stop(): Promise<void>;
 }
