@@ -28,12 +28,14 @@ reviews:
 
   auto_review:
     # A pull request that needs an unmerged one targets that one's branch.
-    # Without this only pull requests into the default branch are reviewed.
+    # Where the repository has automatic reviews, they cover every base
+    # branch and not the default one alone.
     base_branches:
       - ".*"
 
-  # Every change to a file comes from the author's process: CodeRabbit
-  # commits nothing to a branch here.
+  # Every change to a file comes from the author's process. These four
+  # switch off the checkboxes and commands by which CodeRabbit writes
+  # tests, fixes findings, repairs checks or resolves a merge conflict.
   finishing_touches:
     unit_tests:
       enabled: false
@@ -118,8 +120,9 @@ reviews:
       and must be absent from every release build.
 
   path_filters:
-    # Written by drizzle-kit beside each migration; the SQL itself is read.
-    - "!packages/data/migrations/meta/**"
+    # The snapshot that drizzle-kit writes beside each migration. The SQL
+    # and the journal are read.
+    - "!packages/data/migrations/meta/*_snapshot.json"
     # Inputs of the migration tests, some of them wrong on purpose.
     - "!**/test/fixtures/migrations/**"
 
@@ -130,8 +133,9 @@ reviews:
         security hole, and a failure the user would never see: work that
         failed, was skipped or still waits without a state and a reason.
         - Say which input or state breaks and what the user or caller gets.
-        - Do not report formatting, taste in names or the order of imports:
-          Biome formats and lints every file before a commit.
+        - Do not report formatting or the order of imports in TypeScript,
+          JavaScript, Svelte, JSON and CSS, which Biome formats and lints
+          before a commit, or formatting in Rust, which rustfmt holds.
         - Do not ask for comments or docstrings that say what code does. A
           comment here says why: an invariant, a measured number, the
           incident behind a workaround. Report a comment that only repeats
@@ -151,8 +155,10 @@ reviews:
           it once, at the lowest severity, and say that it is rare.
         - A limit that the pull request description names is known to the
           author. Do not report it again, unless the description states it
-          wrongly or it loses data or opens a security hole on an ordinary
-          path.
+          wrongly.
+        - Lost data and a security hole are never rare, and are reported at
+          their own severity even when the description names them as a
+          limit.
 
     - path: "{packages,apps/backend,tools/lint}/**/*.ts"
       instructions: |
@@ -172,8 +178,9 @@ reviews:
           opens or listens on a port, outside a `system/` folder.
         - A call of `fetch` or of a service's SDK outside a `clients/`
           folder.
-        - A part that imports from inside another part's folder and not
-          from that part's `index.ts`.
+        - In `packages/data`, `packages/machine` and `packages/system`: a
+          part that imports from inside another part's folder and not from
+          that part's `index.ts`.
         - One notion read by two functions (two tests of "is this a test
           file"): the second place imports the first.
         - A difference between Windows and Linux that the code does not
@@ -215,8 +222,8 @@ reviews:
           text and in JSON, in values and in property names at any depth.
           That is checked before the write, with a bound on depth, and the
           refusal is the outside's bad answer, not an error of the route.
-        - A table or a column changed without one new generated migration
-          in the same pull request.
+        - A table or a column changed without a new generated migration in
+          the same pull request.
 
     - path: "**/src/**/system/**"
       instructions: |
@@ -247,6 +254,8 @@ reviews:
           offer.
         - A failure named by the step that met it and not by its cause: a
           deadline, an abort or a process that ended stays in the reason.
+        - A key, a token or the master key written to a log, a journal file
+          or an error message.
 
     - path: "**/src/**/clients/**"
       instructions: |
@@ -286,6 +295,9 @@ reviews:
           shared and changed in place by two owners.
         - A sleeper that is not woken when what it waits for changes.
         - A later source that overwrites a known value with nothing.
+        - A thrown value or a field of a foreign object read as one kind
+          only. A string, a plain object, a function, `null`, `undefined`
+          and an error whose `message` is not text are thrown too.
         - A wait behind other work without a limit of its own.
 
     - path: "{**/src/**/routes.ts,apps/backend/src/app.ts}"
@@ -368,7 +380,8 @@ reviews:
           of tests in `src/test/` under `cfg(test)`, a module of the binary
           alone in a folder of its own. No `#[path]` inside `src/`. Unit
           tests stay in the `mod tests` of their file, tests of the whole
-          program in `tests/`.
+          program in `tests/`. A test that links `tauri` is a unit test
+          inside `src/`: under `tests/` it cannot start on Windows.
         - No `unwrap()` and no `panic!` outside tests. `expect()` only at
           startup, with a message that names what failed. A command returns
           a `Result` whose error is a message the interface can show.
@@ -430,16 +443,19 @@ reviews:
           repair of its own cut-off run.
         - A wait or a child process without a limit of its own.
 
-    - path: "packages/data/migrations/*.sql"
+    - path: "packages/data/migrations/**"
       instructions: |
         Generated by drizzle-kit from the schema files in
         `packages/data/src/database/store/schema/` and never edited by
-        hand. Report a fault seen here against the schema file that
-        produces it, and do not report the style of the generated SQL.
-        - A pull request adds at most one migration, on top of the newest
-          one, and never changes or renames one that is already on the
-          main branch: a database skips without a word a migration older
-          than the newest it has applied.
+        hand. Report a fault in the SQL against the schema file that
+        produces it and a fault in the order of the journal against the
+        journal. Do not report the style of the generated SQL.
+        - New migrations lie on top of the newest one on the main branch:
+          their entries in `meta/_journal.json` come after every entry
+          that is on the main branch, in increasing time. One that is
+          already on the main branch is never changed or renamed. A
+          database skips without a word a migration older than the newest
+          it has applied.
         - Users' databases hold their work. For a statement that drops or
           narrows (a dropped table or column, a type that holds less,
           `NOT NULL` on a column that has rows) say what happens to the
@@ -458,9 +474,9 @@ chat:
   art: false
 
 knowledge_base:
-  # What CodeRabbit learnt in the owner's other repositories is not used or
-  # quoted here, and the same for their issues and pull requests, whatever
-  # the visibility of this repository becomes.
+  # What CodeRabbit learnt in the owner's other repositories, and their
+  # issues and pull requests, are not used or quoted here. These three
+  # scopes stay local if the visibility of this repository changes.
   learnings:
     scope: local
     # A learning that a comment asks for waits this many days for the
