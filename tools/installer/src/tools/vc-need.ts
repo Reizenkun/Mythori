@@ -16,7 +16,11 @@ function vcImportsOf(file: ProgramImports): string[] {
   );
 }
 
-function isNewer(left: ProgramImports['linker'], right: ProgramImports['linker']): boolean {
+/** Whether the first linker is newer: the major number decides, then the minor. */
+export function isNewerLinker(
+  left: ProgramImports['linker'],
+  right: ProgramImports['linker'],
+): boolean {
   if (left[0] !== right[0]) {
     return left[0] > right[0];
   }
@@ -38,7 +42,7 @@ export function vcLibrariesNeeded(
     if (names.length === 0) {
       continue;
     }
-    if (newestLinker === null || isNewer(file.linker, newestLinker)) {
+    if (newestLinker === null || isNewerLinker(file.linker, newestLinker)) {
       newestLinker = file.linker;
     }
     for (const name of names) {

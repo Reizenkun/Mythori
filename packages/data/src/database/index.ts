@@ -11,6 +11,7 @@ export {
 export { settings } from './store/schema/settings.ts';
 export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';
 export { SERVER_PATIENCE_MS } from './system/server.ts';
+export { ensureUtf8Manifests, manifestPath, UTF8_MANIFEST_TEXT } from './system/utf8-manifests.ts';
 export type {
   Database,
   FirstAccount,
@@ -18,5 +19,6 @@ export type {
   LocalDatabaseSetup,
   LogSink,
   OpenDatabase,
+  PostgresPrograms,
   Transaction,
 } from './types/database.ts';
