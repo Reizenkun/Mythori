@@ -3,11 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   isProcessAlive,
+  type ProcessRow,
+  readProcessTable,
+  reasonText,
   runProgram,
   windowsSystemProgram,
 } from '@mythori/system/processes/index.ts';
 import { databasePlaces } from '../system/data-folder.ts';
 import { readPostmasterFile, SERVER_PATIENCE_MS } from '../system/server.ts';
+import type { PostmasterFile } from '../types/database.ts';
 
 // Longer than a start or a stop can wait by itself: a hung start or stop in a test must end
 // with the tool's own reason, not as a test that timed out.
@@ -22,6 +26,13 @@ export const NON_LATIN_FOLDER_NAME = 'αβγ жзи 字';
 export const USERS_SID = '*S-1-5-32-545';
 // How an access list names the Users group: an entry for it lets every user of the machine in.
 export const USERS_ENTRY = ';BU)';
+
+// One reading of the process table: about 0.3 to 0.5 s on an idle machine, over 3 s under many
+// test files.
+const PROCESS_TABLE_LIMIT_MS = 20_000;
+// How far past its lock file's start second a server's own creation may lie: the rest of that
+// second, which the file cuts off, and two seconds for clocks, as pg_ctl allows.
+const OWN_START_ALLOWANCE_SECONDS = 3;
 
 const roots: string[] = [];
 
@@ -46,35 +57,113 @@ export async function temporaryDataFolderReadableByUsers(): Promise<string> {
   return dataFolder;
 }
 
+/** A root whose lock file names the id of a process that is alive: its server's, or another's. */
+interface Suspect {
+  root: string;
+  file: PostmasterFile;
+}
+
+/** Why each kept root was kept, the roots with no server, and why the table was not read, if so. */
+interface Judgement {
+  kept: string[];
+  withoutServer: string[];
+  tableError: unknown;
+}
+
 // Nothing is killed here: the file may be stale, and its process id may belong to an
 // unrelated process by now.
-async function serverLeftRunning(root: string): Promise<number | null> {
+async function suspectIn(root: string): Promise<Suspect | null> {
   const places = databasePlaces(join(root, NON_LATIN_FOLDER_NAME));
   const file = await readPostmasterFile(places.clusterFolder);
   if (file === null || !isProcessAlive(file.processId)) {
     return null;
   }
-  return file.processId;
+  return { root, file };
+}
+
+/**
+ * The row of the process that may be the server the lock file names. Null when no row has its
+ * id, or when the one that has was made too late to be that server.
+ */
+export function serverRowIn(rows: readonly ProcessRow[], file: PostmasterFile): ProcessRow | null {
+  const row = rows.find(({ id }) => id === file.processId);
+  if (row === undefined) {
+    return null;
+  }
+  if (file.startedAtSeconds === null) {
+    return row;
+  }
+  const tooLateMs = (file.startedAtSeconds + OWN_START_ALLOWANCE_SECONDS) * 1000;
+  return row.createdMs >= tooLateMs ? null : row;
+}
+
+function stillRuns({ root, file }: Suspect): string {
+  return `a database server (process ${file.processId}) still runs in ${root}; the test did not stop it`;
+}
+
+function evidence(row: ProcessRow, file: PostmasterFile): string {
+  const made = row.createdMs === 0 ? 'an unknown time' : `Unix ms ${row.createdMs}`;
+  const start =
+    file.startedAtSeconds === null
+      ? 'no start second'
+      : `the start second ${file.startedAtSeconds}`;
+  return `that process was made at ${made}, and the lock file names ${start}`;
+}
+
+// Windows gives a freed id to a new process at once, so there the id alone does not tell a
+// server from a stale lock file; the process's creation time does.
+async function judge(suspects: readonly Suspect[]): Promise<Judgement> {
+  if (suspects.length === 0 || process.platform !== 'win32') {
+    return { kept: suspects.map(stillRuns), withoutServer: [], tableError: null };
+  }
+  let rows: ProcessRow[];
+  try {
+    rows = await readProcessTable(PROCESS_TABLE_LIMIT_MS);
+  } catch (error) {
+    const kept = suspects.map(
+      ({ root, file }) =>
+        `whether process ${file.processId}, named by the lock file in ${root}, is its database server could not be told: ${reasonText(error)}`,
+    );
+    return { kept, withoutServer: [], tableError: error };
+  }
+  const kept: string[] = [];
+  const withoutServer: string[] = [];
+  for (const suspect of suspects) {
+    const row = serverRowIn(rows, suspect.file);
+    if (row === null) {
+      withoutServer.push(suspect.root);
+    } else {
+      kept.push(`${stillRuns(suspect)}; ${evidence(row, suspect.file)}`);
+    }
+  }
+  return { kept, withoutServer, tableError: null };
 }
 
 /**
  * Removes every temporary root; a removal that fails fails the test. A root whose server
- * still runs is kept, and the test fails naming it.
+ * still runs, or may still run when the process table cannot be read, is kept, and the test
+ * fails naming it.
  */
 export async function removeTemporaryDataFolders(): Promise<void> {
-  const leftRunning: string[] = [];
-  for (const root of roots) {
-    const processId = await serverLeftRunning(root);
-    if (processId !== null) {
-      leftRunning.push(
-        `a database server (process ${processId}) still runs in ${root}; the test did not stop it`,
-      );
-      continue;
+  // A folder made while this call waits is left to the next one.
+  const examined = [...roots];
+  const toRemove: string[] = [];
+  const suspects: Suspect[] = [];
+  for (const root of examined) {
+    const suspect = await suspectIn(root);
+    if (suspect === null) {
+      toRemove.push(root);
+    } else {
+      suspects.push(suspect);
     }
+  }
+  const { kept, withoutServer, tableError } = await judge(suspects);
+  for (const root of [...toRemove, ...withoutServer]) {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-  roots.length = 0;
-  if (leftRunning.length > 0) {
-    throw new Error(leftRunning.join('\n'));
+  roots.splice(0, examined.length);
+  if (kept.length > 0) {
+    const message = kept.join('\n');
+    throw tableError === null ? new Error(message) : new Error(message, { cause: tableError });
   }
 }
