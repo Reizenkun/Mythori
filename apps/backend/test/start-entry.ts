@@ -158,8 +158,9 @@ export async function stopEntries(): Promise<void> {
 }
 
 /**
- * Ends one entry with every process under it, also when the entry itself has already exited: a
- * database server it started could have outlived it.
+ * Ends one entry with every process under it, also when the entry itself has already exited: off
+ * Windows a database server it started could have outlived it. On Windows such a server ends with
+ * the entry.
  */
 export async function endEntryTree(run: EntryRun): Promise<void> {
   const { child, spawnedAtMs, hasOwnGroup } = run;

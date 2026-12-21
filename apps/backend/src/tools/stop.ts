@@ -14,8 +14,10 @@ export const LISTENER_CLOSE_LIMIT_MS = 5_000;
 /**
  * How long the local data may take to close. By itself it may take about two minutes, and has no
  * end while a database is still being opened. When the limit runs out the process exits while the
- * close is still under way, and a PostgreSQL still stopping is left to whoever holds the process
- * tree.
+ * close is still under way. On Windows a PostgreSQL still stopping is then cut off together with
+ * the process, because Node holds the children it starts in a job object that ends them with it,
+ * and the next start begins with a recovery. Elsewhere it goes on, left to whoever holds the
+ * process tree.
  */
 export const DATABASE_CLOSE_LIMIT_MS = 20_000;
 
