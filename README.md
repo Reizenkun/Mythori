@@ -90,10 +90,9 @@ In `main`:
 
 As of 20 December 2026 these parts are built and tested one by one, and the program does not join most of them:
 
-- the backend opens no database;
 - the backend does not serve the routes of the model services, the model fields and the event stream;
 - no code takes jobs from the queue, runs a job's work or controls a run;
-- the program does not call the user-machine part: neither the data folder's check nor the part's client of the border.
+- of the user-machine part the program calls the data folder's check and record, and not the part's client of the border.
 
 ## To do
 
