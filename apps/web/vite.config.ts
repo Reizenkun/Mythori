@@ -2,7 +2,8 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { yapyak } from '@yapyak/vite';
-import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
+import { defaultClientConditions, type Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 const isTestRun = Boolean(process.env.VITEST);
 
@@ -31,4 +32,7 @@ export default defineConfig({
   ],
   // Vitest resolves packages as a server does, and Svelte's server build cannot mount a component.
   resolve: isTestRun ? { conditions: [...defaultClientConditions] } : undefined,
+  // Vitest keeps transformed modules between runs under a key that does not hold the locale files:
+  // a module from that cache would keep old translations.
+  test: { fsModuleCache: false },
 });
