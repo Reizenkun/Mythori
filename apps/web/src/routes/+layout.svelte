@@ -25,7 +25,8 @@
 
 <LanguageSelect />
 <BackendState {watch} />
-<!-- What the page holds came from the backend that stopped: after a restart it asks again. -->
+<!-- What the page holds came from the backend that stopped. After a restart the page is made anew, so
+  what its components ask is asked again; a load function is not run again. -->
 {#key track.restarts}
   {@render children()}
 {/key}

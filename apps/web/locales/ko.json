@@ -14,8 +14,7 @@
     "No connection to the data service": "데이터 서비스에 연결할 수 없습니다",
     "Something went wrong inside the program": "프로그램 내부에 문제가 발생했습니다",
     "The data service did not answer in {seconds, plural, one {# second} other {# seconds}}": "데이터 서비스가 {seconds, plural, other {#초}} 안에 응답하지 않았습니다",
-    "The data service gave an unreadable answer": "데이터 서비스의 응답을 읽을 수 없습니다",
-    "The program could not start its data service": "프로그램이 데이터 서비스를 시작하지 못했습니다"
+    "The data service gave an unreadable answer": "데이터 서비스의 응답을 읽을 수 없습니다"
   },
   "src/lib/tools/failure-text/backend-failure.ts": {
     "Something went wrong with the data service": "데이터 서비스에 문제가 발생했습니다",

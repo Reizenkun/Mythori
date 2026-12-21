@@ -151,7 +151,13 @@ describe('what the state shows', () => {
     expect(document.querySelector('dt')?.textContent).toBe('Technical details');
     expect(text('backend-detail')).toBe(ENDED.detail);
     expect(button().textContent?.trim()).toBe('Start again');
-    expect(document.body.textContent).not.toContain('The data service is stopped');
+    expect(phaseText()).toBe('The data service is stopped');
+    expect(shownProbes()).toEqual([
+      'backend-phase',
+      'backend-failure',
+      'backend-detail',
+      'start-backend',
+    ]);
   });
 
   test('a shell that did not answer: the reason, its detail, and no button', () => {
@@ -168,6 +174,7 @@ describe('what the state shows', () => {
   test('a code nobody knows: the general text', () => {
     show(known('stopped', { code: 'a_code_nobody_knows', detail: 'a detail' }));
 
+    expect(phaseText()).toBe('The data service is stopped');
     expect(text('backend-failure')).toBe('Something went wrong with the data service');
     expect(document.body.textContent).not.toContain('a_code_nobody_knows');
   });
@@ -189,7 +196,7 @@ describe('what the state shows', () => {
     setLocale('ru');
     flushSync();
 
-    for (const words of [text('backend-failure'), button().textContent]) {
+    for (const words of [phaseText(), text('backend-failure'), button().textContent]) {
       expect(isInScript('ru', words ?? '')).toBe(true);
     }
     expect(text('backend-detail')).toBe(ENDED.detail);
@@ -262,16 +269,54 @@ describe('the button', () => {
     expect(probe('start-failure')).toBeNull();
   });
 
-  test('a refusal that comes after a newer watch is still shown', async () => {
+  test('an answer for an older watch is dropped, and the newer state has its own button', async () => {
     const calls = holdingShell();
     const give = show(known('stopped', ENDED));
     press();
 
-    give(known('stopping'));
+    give(known('starting'));
+    give(known('stopped', ENDED));
+    expect(button().disabled).toBe(false);
+
+    press();
+    expect(button().disabled).toBe(true);
+
+    calls[0]?.reject(REFUSAL);
+    await settle();
+    expect(probe('start-failure')).toBeNull();
+    expect(probe('start-detail')).toBeNull();
+    expect(probe('backend-phase')?.dataset.value).toBe('stopped');
+    expect(probe('backend-failure')?.dataset.value).toBe('ended');
+    expect(button().disabled).toBe(true);
+
+    calls[1]?.resolve(null);
+    await settle();
+    expect(button().disabled).toBe(false);
+    expect(calls).toHaveLength(2);
+  });
+
+  test('a refusal that comes once the backend runs is not shown', async () => {
+    const calls = holdingShell();
+    const give = show(known('stopped', ENDED));
+    press();
+
+    give(known('running'));
     calls[0]?.reject(REFUSAL);
     await settle();
 
-    expect(phaseText()).toBe('The data service is stopping');
-    expect(text('start-failure')).toBe(REFUSAL_TEXT);
+    expect(shownProbes()).toEqual([]);
+  });
+
+  test('a refusal that comes once the shell is silent leaves only the reason of the silence', async () => {
+    const calls = holdingShell();
+    const give = show(known('stopped', ENDED));
+    press();
+
+    give({ status: 'unknown', failure: { code: 'no_answer', detail: 'no answer within 35 s' } });
+    calls[0]?.reject(REFUSAL);
+    await settle();
+
+    expect(probe('backend-failure')?.dataset.value).toBe('no_answer');
+    expect(probe('start-failure')).toBeNull();
   });
 });

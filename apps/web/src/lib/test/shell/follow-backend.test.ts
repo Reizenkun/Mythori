@@ -133,6 +133,16 @@ describe('followBackend', () => {
     expect(watches).toEqual([known('stopped', 3, ENDED), known('stopped', 3, other)]);
   });
 
+  test('the same revision in another phase is reported', async () => {
+    const asks = holdingShell();
+    const { watches } = startFollowing();
+
+    await answer(asks, state('starting', 1));
+    await answer(asks, state('running', 1));
+
+    expect(watches).toEqual([known('starting', 1), known('running', 1)]);
+  });
+
   test('a handler that changes the watch it got does not make the same state new', async () => {
     const asks = holdingShell();
     const { watches } = startFollowing((watch) => {
