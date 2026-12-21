@@ -10,7 +10,7 @@ import {
   modelServices,
   workspaces,
 } from '../../../database/index.ts';
-import { encryptServiceKey, randomMasterKey } from '../../../keys/index.ts';
+import { encryptServiceKey, KeyUnreadableError, randomMasterKey } from '../../../keys/index.ts';
 import type { ModelInfo } from '../../../model-layer/index.ts';
 import {
   gateKeys,
@@ -54,9 +54,9 @@ async function aService(ofWorkspace: string = workspaceId): Promise<string> {
 }
 
 /** An OpenAI-compatible service at `baseUrl`, with a key, as the services' part stores it. */
-async function aServiceAt(baseUrl: string): Promise<string> {
+async function aServiceAt(baseUrl: string, serviceKey: string = SERVICE_KEY): Promise<string> {
   const id = randomUUIDv7();
-  const key = encryptServiceKey(masterKey, SERVICE_KEY);
+  const key = encryptServiceKey(masterKey, serviceKey);
   await db.insert(modelServices).values({
     id,
     workspaceId,
@@ -223,6 +223,14 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect((await resolved('middle')).modelId).toBe('model-a');
     await choose('middle', serviceId, 'model-b', { temperature: null });
     expect(await resolved('middle')).toMatchObject({ modelId: 'model-b', temperature: null });
+  });
+
+  test('a stored key a request header cannot carry is refused as unreadable', async () => {
+    const serviceId = await aServiceAt('http://127.0.0.1:9/v1', `sk-canary\n${SERVICE_KEY}`);
+    await choose('middle', serviceId, 'model-a');
+    await expect(resolveModel(db, masterKey, workspaceId, 'middle')).rejects.toBeInstanceOf(
+      KeyUnreadableError,
+    );
   });
 
   test('a resolved model reaches its service with the stored key, asking for the chosen model', async () => {

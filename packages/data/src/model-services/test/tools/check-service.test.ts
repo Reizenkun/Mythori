@@ -176,6 +176,16 @@ describe('checkService', () => {
     expect(seen).toEqual([]);
   });
 
+  test('a stored key a request header cannot carry is unreadable, and no request is sent', async () => {
+    const seen: SeenRequest[] = [];
+    const service = aService({
+      keyCipher: encryptServiceKey(masterKey, `sk-canary\n${SERVICE_KEY}`).cipher,
+    });
+    const outcome = await checkService(service, masterKey, fakeFetch(listing200([]), seen));
+    expect(outcome).toEqual({ status: 'error', failure: 'key_unreadable' });
+    expect(seen).toEqual([]);
+  });
+
   test('an id over the limit is a bad answer; one at the limit is ok', async () => {
     const longest = 'm'.repeat(MODEL_ID_MAX_CHARACTERS);
     const tooLong = `${longest}m`;

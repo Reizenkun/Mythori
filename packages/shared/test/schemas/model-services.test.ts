@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  KEY_CHARACTERS_MESSAGE,
   KEY_WITH_ADDRESS_MESSAGE,
   needsAddress,
   serviceInput,
@@ -76,6 +77,36 @@ describe('serviceUpdate', () => {
   test('refuses an update whose only field is unknown', () => {
     expect(serviceUpdate.safeParse({ kind: 'openai' }).success).toBe(false);
   });
+});
+
+describe('a key a request header cannot carry unchanged', () => {
+  const schemas = [
+    ['a new service', serviceInput, input],
+    ['a change', serviceUpdate, { baseUrl: null }],
+  ] as const;
+  const keys = [
+    ['a line feed', 'sk-test\nkey'],
+    ['a space inside', 'sk-test key'],
+    ['a Cyrillic letter', 'sk-test-\u0436'],
+  ] as const;
+  const rows = schemas.flatMap(([name, schema, fields]) =>
+    keys.map(([fault, apiKey]) => ({ name, schema, fields, fault, apiKey })),
+  );
+
+  test.each(rows)('is refused in $name at the key: $fault', ({ schema, fields, apiKey }) => {
+    const result = schema.safeParse({ ...fields, apiKey });
+    expect(result.error?.issues).toMatchObject([
+      { path: ['apiKey'], message: KEY_CHARACTERS_MESSAGE },
+    ]);
+  });
+
+  test.each(schemas)(
+    'is taken in %s once its trailing line feed is trimmed',
+    (_, schema, fields) => {
+      const parsed = schema.parse({ ...fields, apiKey: 'sk-test-key\n' });
+      expect(parsed.apiKey).toBe('sk-test-key');
+    },
+  );
 });
 
 describe('serviceParams', () => {
