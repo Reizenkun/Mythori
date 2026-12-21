@@ -2,7 +2,7 @@
 
 mythori translates games, visual novels first, with language models: it unpacks a game's text, translates it, checks it and builds a patch the player installs.
 
-State: early development; the foundation is being built. `main` holds the repository's scaffold with its checks, and parts of the foundation, each with its tests: the local database, the job queue's store, the model layer, the key store, the event stream, the backend's launch and the desktop shell. There is no translation and no product screen yet. What is in `main` and what is left are in `README.md`, sections "Status" and "To do".
+State: early development; the foundation is being built. `main` holds the repository's scaffold with its checks, and parts of the foundation, each with its tests: the local database, the job queue's store, the model layer, the key store, the event stream, the backend's launch, the desktop shell and the interface's four languages (English, Russian, Simplified Chinese, Korean). There is no translation and no product screen yet. What is in `main` and what is left are in `README.md`, sections "Status" and "To do".
 
 ## How the program works
 
@@ -93,6 +93,15 @@ npm run build -w @mythori/web
 ```
 
 `npx biome check --write <paths>` applies Biome's fixes and formatting.
+
+A text of the interface added or changed: write it in English as `t('Text')`, imported from `'yapyak'`, in the file of the screen that shows it, with its values as `t('… {name}', { name })`. Add its translations to `apps/web/locales/ru.json`, `ko.json` and `zh-Hans.json` under that file's path; the development server adds the empty entries by itself. When a translation is missing, `npm test -w @mythori/web` fails in `check-translations.test.ts` with the language, the file and the text, and `npm run build -w @mythori/web` stops before Vite. `node apps/web/scripts/check-translations.ts` runs that check alone. The rules of a text:
+
+- The first argument of `t()` is a string literal.
+- `t()` is called where the text is rendered, never at the top level of a module. A component keeps the failure or the code in `$state` and calls `t()` in the markup or in a `$derived`; a translated string kept in `$state` stays in the old language after a switch.
+- No literal braces in a text, and no apostrophe before a brace.
+- A plural holds every form of its language: `one` and `other` in English; `one`, `few`, `many` and `other` in Russian; `other` in Korean and Chinese. `=1` does not stand in for `one`.
+- A number from a refusal's `details` passes `Number.isFinite` before it goes into a text.
+- Simplified Chinese uses mainland terms, Korean the 합니다 style. The data service is «数据服务» and «데이터 서비스».
 
 A table changed: edit its schema in `packages/data/src/database/store/schema/`, then from `packages/data`:
 
