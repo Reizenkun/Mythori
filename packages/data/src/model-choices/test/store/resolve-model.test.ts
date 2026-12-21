@@ -19,6 +19,7 @@ import {
   resetGates,
   structuredCall,
 } from '../../../model-layer/index.ts';
+import { holdsPieceOf } from '../../../model-layer/test/key-pieces.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { startServiceStub } from '../../../test-service/index.ts';
@@ -246,6 +247,37 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
       expect(stub.requests).toHaveLength(1);
       expect(stub.requests[0]?.authorization).toBe(`Bearer ${SERVICE_KEY}`);
       expect(stub.requests[0]?.body?.model).toBe('model-a');
+    } finally {
+      await stub.close();
+    }
+  });
+
+  test('a resolved model gives a refusal that repeats the stored key without the key', async () => {
+    const stub = await startServiceStub({
+      apiKey: SERVICE_KEY,
+      models: [{ id: 'model-a' }],
+      chat: (request) => ({
+        kind: 'error',
+        status: 400,
+        message: request.authorization ?? 'NO KEY HEADER',
+      }),
+    });
+    try {
+      await choose('middle', await aServiceAt(stub.baseUrl), 'model-a');
+      const model = await resolved('middle');
+      const result = await structuredCall({
+        model: model.model,
+        structured: model.structured,
+        system: 'Translate each line.',
+        user: '1. one',
+        schema: translationChunkOutput,
+        timeoutMs: 3000,
+      });
+      expect(result).toMatchObject({
+        kind: 'failed',
+        classified: { detail: expect.stringContaining('[key]') },
+      });
+      expect(holdsPieceOf(result, SERVICE_KEY)).toBe(false);
     } finally {
       await stub.close();
     }

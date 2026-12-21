@@ -5,8 +5,10 @@ import { STUB_TOKENS, startServiceStub } from '../../../../test-service/index.ts
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
 import { structuredCall } from '../../../clients/structured-call.ts';
 import { linesRead } from '../../../tools/answer-lines.ts';
+import { KEY_MARK } from '../../../tools/key-free.ts';
 import { gateOf, resetGates } from '../../../tools/service-gate.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
+import { holdsPieceOf } from '../../key-pieces.ts';
 import { between, passes } from './gate-passes.ts';
 
 // The call against a service over real HTTP: the stub answers as a test orders, and the model
@@ -212,6 +214,25 @@ describe('the call against a service over HTTP', () => {
       usage: { ms: expect.any(Number) },
     });
     expect(stub.requests.map((request) => request.authorization)).toEqual([`Bearer ${WRONG_KEY}`]);
+  });
+
+  test('gives a refusal that repeats the key without the key', async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({
+        kind: 'error',
+        status: 400,
+        message: request.authorization ?? 'NO KEY HEADER',
+      }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub));
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'fatal_config', detail: expect.stringContaining(KEY_MARK) },
+    });
+    expect(holdsPieceOf(result, KEY)).toBe(false);
   });
 
   test('gives a stream the content filter ended as a refusal, with its tokens', async () => {

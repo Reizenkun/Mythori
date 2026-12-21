@@ -1,6 +1,15 @@
+import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { describe, expect, test } from 'vitest';
-import { listModels, ModelListError, publishedPrices } from '../../clients/model-list.ts';
+import {
+  confirmKey,
+  listModels,
+  ModelListError,
+  publishedPrices,
+} from '../../clients/model-list.ts';
+import { KEY_MARK } from '../../tools/key-free.ts';
+import type { ProviderConfig } from '../../types/provider-factory.ts';
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
+import { holdsPieceOf } from '../key-pieces.ts';
 
 type Route = (url: URL, init?: RequestInit) => { status?: number; body: unknown } | undefined;
 
@@ -1040,5 +1049,63 @@ describe('a base address and the name of a price row', () => {
     ['Claude X <sup>1</sup>', ['Claude X <sup>1</sup>']],
   ])('the price row %j is named %j', (cell, names) => {
     expect([...publishedPrices(`${head}| ${cell}${prices}`).keys()]).toEqual(names);
+  });
+});
+
+// Whatever a service or the connection said of the key, the error of its list does not repeat it.
+describe('the error of a list and of a key request leaves without the key', () => {
+  const KEY = 'sk-canary-4f9a1c7e2b8d6a3f5c0e';
+  const OTHER_KEY = 'sk-another-90b7d2e8c1f6a5d4b3';
+  const ADDRESS = 'https://service.example/v1';
+
+  type Ask = (provider: ProviderConfig, fetchImpl: typeof fetch) => Promise<unknown>;
+  const requests: { name: string; kind: ProviderConfig['kind']; ask: Ask }[] = [
+    ...serviceKind.options.map((kind) => ({ name: `the list of ${kind}`, kind, ask: listModels })),
+    { name: 'the key request of openrouter', kind: 'openrouter', ask: confirmKey },
+  ];
+
+  const aProvider = (kind: ProviderConfig['kind']): ProviderConfig => ({
+    kind,
+    name: 'service',
+    baseUrl: ADDRESS,
+    apiKey: KEY,
+  });
+
+  // The words Node's fetch refuses a header with when the key in it holds a line break.
+  const quotingTheKey: typeof fetch = async () => {
+    throw new TypeError(`Headers.append: "Bearer ${KEY}" is an invalid header value.`);
+  };
+
+  async function listErrorOf(asked: Promise<unknown>): Promise<ModelListError> {
+    const error = await asked.catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(ModelListError);
+    return error as ModelListError;
+  }
+
+  test.each(requests)('$name, when fetch quotes it in an error', async ({ kind, ask }) => {
+    const error = await listErrorOf(ask(aProvider(kind), quotingTheKey));
+    expect(error.code).toBe('provider.unreachable');
+    expect(error.message).toContain(KEY_MARK);
+    expect(holdsPieceOf(error, KEY)).toBe(false);
+  });
+
+  const answers = requests.flatMap((request) =>
+    [400, 500].map((status) => ({ status, ...request })),
+  );
+
+  test.each(answers)('$name, when an answer $status repeats it', async ({ status, kind, ask }) => {
+    const refusing = fakeFetch(() => ({ status, body: { error: `not a valid key: ${KEY}` } }));
+    const error = await listErrorOf(ask(aProvider(kind), refusing));
+    expect(error.code).toBe('provider.bad_response');
+    expect(holdsPieceOf(error, KEY)).toBe(false);
+  });
+
+  test.each(requests)('$name, when the provider got another key meanwhile', async (request) => {
+    const provider = aProvider(request.kind);
+    const asked = request.ask(provider, quotingTheKey);
+    provider.apiKey = OTHER_KEY;
+    const error = await listErrorOf(asked);
+    expect(error.message).toContain(KEY_MARK);
+    expect(holdsPieceOf(error, KEY)).toBe(false);
   });
 });

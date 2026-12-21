@@ -1,3 +1,4 @@
+import { withoutKey } from '../tools/key-free.ts';
 import type { ModelInfo, ModelThinking } from '../types/model-list.ts';
 import type { ProviderConfig } from '../types/provider-factory.ts';
 import { DEFAULT_BASE_URLS } from './provider-factory.ts';
@@ -17,6 +18,12 @@ export class ModelListError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+/** The error of a list with the key out of its words: an error of fetch may quote the header it could not send. Any other error is as it was. */
+function keyFree(error: unknown, provider: ProviderConfig): unknown {
+  if (!(error instanceof ModelListError)) return error;
+  return new ModelListError(error.code, withoutKey(error.message, provider.apiKey));
 }
 
 type Fetch = typeof fetch;
@@ -534,10 +541,16 @@ export async function listModels(
   provider: ProviderConfig,
   fetchImpl: Fetch = fetch,
 ): Promise<ModelInfo[]> {
-  const models = await modelsOf(provider, fetchImpl);
-  // An entry without an id cannot be picked, and stored it fails the whole check.
-  const named = models.filter((model) => typeof model.id === 'string');
-  return named.sort((a, b) => a.id.localeCompare(b.id));
+  // A copy: the caller may give the provider another key while the list is awaited.
+  const asked = { ...provider };
+  try {
+    const models = await modelsOf(asked, fetchImpl);
+    // An entry without an id cannot be picked, and stored it fails the whole check.
+    const named = models.filter((model) => typeof model.id === 'string');
+    return named.sort((a, b) => a.id.localeCompare(b.id));
+  } catch (error) {
+    throw keyFree(error, asked);
+  }
 }
 
 /**
@@ -551,7 +564,12 @@ export async function confirmKey(
   fetchImpl: Fetch = fetch,
 ): Promise<void> {
   if (provider.kind !== 'openrouter') return;
-  const headers: Record<string, string> = { ...provider.headers };
-  if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
-  await getJson(fetchImpl, `${base(provider)}/key`, headers);
+  const asked = { ...provider };
+  const headers: Record<string, string> = { ...asked.headers };
+  if (asked.apiKey) headers.authorization = `Bearer ${asked.apiKey}`;
+  try {
+    await getJson(fetchImpl, `${base(asked)}/key`, headers);
+  } catch (error) {
+    throw keyFree(error, asked);
+  }
 }
