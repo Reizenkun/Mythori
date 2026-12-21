@@ -21,7 +21,10 @@ export const STAGED_PACKAGE = 'runtime/backend/node_modules/@embedded-postgres/w
 /** What the stage takes of the PostgreSQL package. */
 export const PACKAGE_ENTRIES = ['package.json', 'LICENSE.md', 'dist', 'native'] as const;
 
-/** The PostgreSQL programs below their package's folder, as the package's own dist/index.js names them. */
+/**
+ * The PostgreSQL programs below their package's folder, as the package's own dist/index.js names
+ * them: when the two part, the test of the staged backend fails.
+ */
 export const PACKAGE_PROGRAMS = {
   initdb: 'native/bin/initdb.exe',
   postgres: 'native/bin/postgres.exe',
