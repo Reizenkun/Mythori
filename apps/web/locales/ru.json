@@ -35,5 +35,31 @@
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "В службе данных произошла ошибка",
     "The data service refused the request": "Служба данных отклонила запрос"
+  },
+  "src/routes/components/first-run.svelte": {
+    "Check again": "Проверить снова",
+    "Checking the data folder": "Проверяем папку данных",
+    "Folder for your data": "Папка для ваших данных",
+    "Opening takes longer than usual": "Открытие идёт дольше обычного",
+    "Opening the data folder": "Открываем папку данных",
+    "Technical details": "Технические подробности",
+    "Try again": "Повторить",
+    "Use this folder": "Использовать эту папку"
+  },
+  "src/routes/tools/setup-text.ts": {
+    "Choose a folder outside the program files": "Выберите папку вне файлов программы",
+    "Choose a folder outside the program settings": "Выберите папку вне настроек программы",
+    "Enter the full path, starting with the drive": "Введите полный путь, начиная с диска",
+    "Mythori cannot write to this folder": "Mythori не может записывать в эту папку",
+    "Mythori could not check this folder": "Mythori не удалось проверить эту папку",
+    "Mythori could not save the choice": "Mythori не удалось сохранить выбор",
+    "The data folder could not be checked": "Не удалось проверить папку данных",
+    "The data in this folder did not open": "Данные в этой папке не открылись",
+    "The earlier choice could not be read": "Не удалось прочитать прежний выбор папки",
+    "The folder chosen earlier was not found": "Выбранная ранее папка не найдена",
+    "The path holds a name Windows does not allow": "В пути есть имя, которое Windows не допускает",
+    "The path is longer than {limit, plural, one {# character} other {# characters}}": "Путь длиннее {limit, plural, one {# символа} few {# символов} many {# символов} other {# символа}}",
+    "The path is too long": "Путь слишком длинный",
+    "This path is a file, not a folder": "Это путь к файлу, а не к папке"
   }
 }

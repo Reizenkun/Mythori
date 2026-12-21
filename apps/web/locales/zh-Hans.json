@@ -35,5 +35,31 @@
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "数据服务出现错误",
     "The data service refused the request": "数据服务拒绝了请求"
+  },
+  "src/routes/components/first-run.svelte": {
+    "Check again": "再次检查",
+    "Checking the data folder": "正在检查数据文件夹",
+    "Folder for your data": "数据存放文件夹",
+    "Opening takes longer than usual": "打开所需时间比平时长",
+    "Opening the data folder": "正在打开数据文件夹",
+    "Technical details": "技术详情",
+    "Try again": "重试",
+    "Use this folder": "使用此文件夹"
+  },
+  "src/routes/tools/setup-text.ts": {
+    "Choose a folder outside the program files": "请选择程序文件之外的文件夹",
+    "Choose a folder outside the program settings": "请选择程序设置之外的文件夹",
+    "Enter the full path, starting with the drive": "请输入从盘符开始的完整路径",
+    "Mythori cannot write to this folder": "Mythori 无法写入此文件夹",
+    "Mythori could not check this folder": "Mythori 未能检查此文件夹",
+    "Mythori could not save the choice": "Mythori 未能保存所选文件夹",
+    "The data folder could not be checked": "未能检查数据文件夹",
+    "The data in this folder did not open": "此文件夹中的数据未能打开",
+    "The earlier choice could not be read": "无法读取之前的选择",
+    "The folder chosen earlier was not found": "找不到之前选择的文件夹",
+    "The path holds a name Windows does not allow": "路径中含有 Windows 不允许的名称",
+    "The path is longer than {limit, plural, one {# character} other {# characters}}": "路径超过 {limit, plural, other {# 个字符}}",
+    "The path is too long": "路径太长",
+    "This path is a file, not a folder": "此路径是文件，不是文件夹"
   }
 }

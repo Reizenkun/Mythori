@@ -35,5 +35,31 @@
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "데이터 서비스에 오류가 발생했습니다",
     "The data service refused the request": "데이터 서비스가 요청을 거부했습니다"
+  },
+  "src/routes/components/first-run.svelte": {
+    "Check again": "다시 확인",
+    "Checking the data folder": "데이터 폴더를 확인하고 있습니다",
+    "Folder for your data": "데이터를 저장할 폴더",
+    "Opening takes longer than usual": "여는 데 평소보다 오래 걸립니다",
+    "Opening the data folder": "데이터 폴더를 열고 있습니다",
+    "Technical details": "기술 세부 정보",
+    "Try again": "다시 시도",
+    "Use this folder": "이 폴더 사용"
+  },
+  "src/routes/tools/setup-text.ts": {
+    "Choose a folder outside the program files": "프로그램 파일 밖의 폴더를 선택하세요",
+    "Choose a folder outside the program settings": "프로그램 설정 밖의 폴더를 선택하세요",
+    "Enter the full path, starting with the drive": "드라이브부터 시작하는 전체 경로를 입력하세요",
+    "Mythori cannot write to this folder": "Mythori가 이 폴더에 쓸 수 없습니다",
+    "Mythori could not check this folder": "Mythori가 이 폴더를 확인하지 못했습니다",
+    "Mythori could not save the choice": "Mythori가 선택을 저장하지 못했습니다",
+    "The data folder could not be checked": "데이터 폴더를 확인하지 못했습니다",
+    "The data in this folder did not open": "이 폴더의 데이터를 열지 못했습니다",
+    "The earlier choice could not be read": "이전 선택을 읽을 수 없습니다",
+    "The folder chosen earlier was not found": "이전에 선택한 폴더를 찾을 수 없습니다",
+    "The path holds a name Windows does not allow": "경로에 Windows에서 쓸 수 없는 이름이 있습니다",
+    "The path is longer than {limit, plural, one {# character} other {# characters}}": "경로가 {limit, plural, other {#자}}보다 깁니다",
+    "The path is too long": "경로가 너무 깁니다",
+    "This path is a file, not a folder": "이 경로는 폴더가 아니라 파일입니다"
   }
 }
