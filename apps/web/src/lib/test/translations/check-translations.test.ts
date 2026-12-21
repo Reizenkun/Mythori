@@ -1,7 +1,9 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
+  componentFaults,
   diagnosticFaults,
   fileFaults,
+  folderFaults,
   LANGUAGES,
   pluralFaults,
   statusFaults,
@@ -121,15 +123,20 @@ describe('fileFaults', () => {
   });
 });
 
+// A place as the tool's status gives it, without the fields the check does not read.
+function placeOf(fileId: string, line: number, offset: number) {
+  return { fileId, range: { start: { line, offset } } };
+}
+
 describe('statusFaults', () => {
+  const FILE = 'src/lib/components/language-select.svelte';
   const COMPLETE = {
     sourceLocale: 'en',
     locales: ['en', 'ko', 'ru', 'zh-Hans'],
     totalMessages: 1,
-    messages: [{ source: 'Interface language' }],
+    messages: [{ source: 'Interface language', locations: [placeOf(FILE, 27, 716)] }],
     missing: [] as object[],
   };
-  const FILE = 'src/lib/components/language-select.svelte';
 
   test.each([
     { name: 'the four languages', change: {}, faults: [] },
@@ -173,8 +180,109 @@ describe('statusFaults', () => {
   test.each([
     { name: 'an answer that is not JSON', text: `Unknown flag${'!'.repeat(400)}` },
     { name: 'JSON of another shape', text: JSON.stringify({ languages: 'x'.repeat(400) }) },
+    {
+      name: 'a text without its places',
+      text: JSON.stringify({ ...COMPLETE, messages: [{ source: 'x'.repeat(400) }] }),
+    },
+    {
+      name: 'a text with no place in the code',
+      text: JSON.stringify({ ...COMPLETE, messages: [{ source: 'x'.repeat(400), locations: [] }] }),
+    },
   ])('$name is shown by its first 300 characters', ({ text }) => {
     expect(statusFaults(text)).toEqual([`the tool's status cannot be read: ${text.slice(0, 300)}`]);
+  });
+});
+
+describe('componentFaults', () => {
+  const FIRST = 'src/lib/components/first.svelte';
+  const SECOND = 'src/lib/components/second.svelte';
+  const CLEAN = 'src/lib/components/clean.svelte';
+  const READ_ONCE = "<script>\n  const ONE = t('A');\n  const two = $derived(t('A'));\n</script>\n";
+  const IN_MARKUP = "<p>{t('B')}</p>\n";
+  const FIRST_CALL = placeOf(FIRST, 2, READ_ONCE.indexOf("'A'"));
+  const SECOND_CALL = placeOf(FIRST, 3, READ_ONCE.lastIndexOf("'A'"));
+
+  function statusOf(places: object[][]): string {
+    return JSON.stringify({
+      locales: LANGUAGES,
+      totalMessages: places.length,
+      messages: places.map((locations, index) => ({ source: `Text ${index}`, locations })),
+      missing: [],
+    });
+  }
+
+  function readerOf(sources: Record<string, string>) {
+    return vi.fn((fileId: string): string => {
+      const source = sources[fileId];
+      if (source === undefined) {
+        throw new Error('no such file');
+      }
+      return source;
+    });
+  }
+
+  function readOnce(fileId: string): string {
+    return `${fileId}:2 reads its text once, so it keeps its language after a switch`;
+  }
+
+  test('reads each component once and no other file', () => {
+    const read = readerOf({ [FIRST]: READ_ONCE, [CLEAN]: IN_MARKUP });
+    const status = statusOf([
+      [FIRST_CALL, SECOND_CALL],
+      [
+        placeOf(CLEAN, 1, IN_MARKUP.indexOf("'B'")),
+        placeOf('src/lib/tools/state.svelte.ts', 1, 0),
+        placeOf('src/lib/tools/text.ts', 1, 0),
+      ],
+    ]);
+
+    expect(componentFaults(status, read)).toEqual([readOnce(FIRST)]);
+    expect(read.mock.calls).toEqual([[FIRST], [CLEAN]]);
+  });
+
+  test('names the faults of every component', () => {
+    const read = readerOf({ [FIRST]: READ_ONCE, [SECOND]: READ_ONCE });
+    const status = statusOf([[FIRST_CALL], [{ ...FIRST_CALL, fileId: SECOND }]]);
+
+    expect(componentFaults(status, read)).toEqual([readOnce(FIRST), readOnce(SECOND)]);
+  });
+
+  test('a component that cannot be read is named, and the others are still checked', () => {
+    const read = readerOf({ [SECOND]: READ_ONCE });
+    const status = statusOf([[FIRST_CALL, { ...FIRST_CALL, fileId: SECOND }]]);
+
+    expect(componentFaults(status, read)).toEqual([
+      `${FIRST} cannot be read: no such file`,
+      readOnce(SECOND),
+    ]);
+  });
+
+  test('a status that cannot be read adds nothing: statusFaults names it', () => {
+    expect(componentFaults('Unknown flag', readerOf({}))).toEqual([]);
+  });
+});
+
+describe('folderFaults', () => {
+  const FILES = ['ko.json', 'ru.json', 'zh-Hans.json'];
+
+  test.each([
+    { name: 'the files of the three languages', names: FILES, stray: [] },
+    {
+      name: 'a code with an underscore',
+      names: [...FILES, 'zh_Hans.json'],
+      stray: ['zh_Hans.json'],
+    },
+    { name: 'a code in capital letters', names: ['ko.json', 'RU.json'], stray: ['RU.json'] },
+    { name: 'the source language', names: ['en.json', ...FILES], stray: ['en.json'] },
+    // The check of each file names the ones that are missing.
+    { name: 'an empty folder', names: [], stray: [] },
+  ])('$name', ({ names, stray }) => {
+    expect(folderFaults(names)).toEqual(
+      stray.map(
+        (file) =>
+          `locales/${file} is not the file of a language: the folder holds ko.json, ru.json, zh-Hans.json only`,
+      ),
+    );
   });
 });
 
