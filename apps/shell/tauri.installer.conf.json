@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "useLocalToolsDir": true,
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "target/stage/runtime/": "runtime/",
+      "target/stage/licenses/": "licenses/"
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser", "template": "installer/installer.nsi" }
+    }
+  }
+}

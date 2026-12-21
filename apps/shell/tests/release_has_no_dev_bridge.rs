@@ -11,6 +11,7 @@ const BRIDGE_FEATURE: &str = "dev-bridge";
 const OVERLAY_FILE: &str = "tauri.dev-bridge.conf.json";
 const RELEASE_CONFIG_FILE: &str = "tauri.conf.json";
 const WINDOWS_CONFIG_FILE: &str = "tauri.windows.conf.json";
+const INSTALLER_CONFIG_FILE: &str = "tauri.installer.conf.json";
 const CAPABILITIES_FOLDER: &str = "capabilities";
 // withGlobalTauri is the key in a JSON configuration, with-global-tauri in a TOML one.
 const BRIDGE_WORDS: [&str; 4] = [
@@ -91,7 +92,10 @@ fn lists_crate(tree: &str, name: &str) -> bool {
 
 fn release_configs() -> Vec<PathBuf> {
     let folder = shell_folder();
-    let mut configs = vec![folder.join(RELEASE_CONFIG_FILE)];
+    let mut configs = vec![
+        folder.join(RELEASE_CONFIG_FILE),
+        folder.join(INSTALLER_CONFIG_FILE),
+    ];
     let windows_config = folder.join(WINDOWS_CONFIG_FILE);
     if exists(&windows_config) {
         configs.push(windows_config);
