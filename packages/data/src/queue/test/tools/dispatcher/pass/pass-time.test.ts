@@ -3,12 +3,19 @@ import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts'
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import { closeQueueDatabase, openQueueDatabase } from '../../../queue-database.ts';
-import { countingKind, emptyWork, gate, PASS_TEST_TIMEOUT_MS, passBench } from '../work-bench.ts';
+import {
+  countingKind,
+  emptyWork,
+  gate,
+  PASS_TEST_TIMEOUT_MS,
+  PASS_WAIT_MS,
+  passBench,
+} from '../work-bench.ts';
 
 const KIND = 'check';
 // The places of the junior role the workspace gives: the jobs a round holds in hand at once.
 const AT_ONCE = 10;
-// The rounds measured; one more, the first, opens the pool's connections and is not.
+// The rounds measured; one more, the first, is a warm-up and is not.
 const ROUNDS = 9;
 // The passes of each round that find every place taken.
 const STEADY_PASSES = 20;
@@ -18,6 +25,10 @@ const JOBS = 1_000 + (ROUNDS + 1) * AT_ONCE;
 const ENQUEUED_AT_ONCE = 10;
 // The longest one pass may take: past it the test fails with its reason, not with its timeout.
 const PASS_LIMIT_MS = 30_000;
+// The longest the enqueues and the rounds take together, three waits of PASS_WAIT_MS: past it the
+// next pass fails with its reason. A pass under way then ends within one more wait, a settle
+// within two: five waits in all, within those PASS_TEST_TIMEOUT_MS covers.
+const ROUNDS_WAIT_MS = 3 * PASS_WAIT_MS;
 // The limit on the median pass that fills the free places. It guards against a pass that grows.
 // Measured on 2026-12-21, with no other heavy run on the machine and at least 1,000 jobs waiting:
 // a median of 65.7 ms.
@@ -58,10 +69,13 @@ beforeEach(async () => {
   await emptyWork(database.db);
 });
 
-// The body is told first that the test has ended; then the works at the gate are let go, and
-// their ends waited for, before the next test empties the tables.
+// The body is told first that the test has ended, and the bench's term is aborted, so that a pass
+// cut off at its limit claims nothing more; then the works at the gate are let go, and their ends
+// waited for, before the next test empties the tables.
 afterEach(async () => {
-  ending.abort(new Error('the test has ended'));
+  const ended = new Error('the test has ended');
+  ending.abort(ended);
+  bench?.term.abort.abort(ended);
   openGate();
   await bench?.settle();
 }, PASS_TEST_TIMEOUT_MS);
@@ -101,13 +115,16 @@ async function enqueueAll(passes: Bench): Promise<void> {
 }
 
 /**
- * The time of one pass, read around the pass alone. Throws when the pass has not returned within
- * PASS_LIMIT_MS, and with the abort's reason once the test has ended. Its timer and its listener
- * go with it, whatever ends it.
+ * The time of one pass, read around the pass alone. Throws, before the pass, once the rounds'
+ * deadline has passed; when the pass has not returned within PASS_LIMIT_MS; and with the abort's
+ * reason once the test has ended. Its timer and its listener go with it, whatever ends it.
  */
-async function timedPass(passes: Bench): Promise<number> {
+async function timedPass(passes: Bench, deadline: number): Promise<number> {
   const { signal } = ending;
   signal.throwIfAborted();
+  if (performance.now() >= deadline) {
+    throw new Error(`the enqueues and the rounds had not ended within ${ROUNDS_WAIT_MS} ms`);
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort = (): void => {};
   const cut = new Promise<never>((_resolve, reject) => {
@@ -130,20 +147,22 @@ async function timedPass(passes: Bench): Promise<number> {
 
 /**
  * One round: a filling pass takes the free places, then steady passes find them all taken while
- * the works wait at the round's gate; then the gate opens and the round's jobs end. A failed round
- * opens its gate and throws its own error, and afterEach waits for the ends.
+ * the works wait at the round's gate; then the gate opens and the round's jobs end. The bench's
+ * faults are checked before the places, so that a fault fails the round with its own words. A
+ * failed round opens its gate and throws its own error, and afterEach waits for the ends.
  */
-async function round(passes: Bench, held: { gate: Gate }): Promise<RoundTimes> {
+async function round(passes: Bench, held: { gate: Gate }, deadline: number): Promise<RoundTimes> {
   ending.signal.throwIfAborted();
   const made = gate();
   held.gate = made;
   openGate = made.open;
-  const { term, claims } = passes;
+  const { term, claims, faults } = passes;
   let times: RoundTimes;
   try {
     expect(term.inHand.size).toBe(0);
     const before = claims.length;
-    const filling = await timedPass(passes);
+    const filling = await timedPass(passes, deadline);
+    expect(faults).toEqual([]);
     expect(term.inHand.size).toBe(AT_ONCE);
     const taken = claims.slice(before);
     expect(taken).toHaveLength(AT_ONCE);
@@ -151,8 +170,9 @@ async function round(passes: Bench, held: { gate: Gate }): Promise<RoundTimes> {
     const filled = claims.length;
     const steady: number[] = [];
     for (let each = 0; each < STEADY_PASSES; each += 1) {
-      steady.push(await timedPass(passes));
+      steady.push(await timedPass(passes, deadline));
     }
+    expect(faults).toEqual([]);
     expect(term.inHand.size).toBe(AT_ONCE);
     expect(claims.slice(filled)).toEqual([]);
     times = { filling, steady };
@@ -165,6 +185,7 @@ async function round(passes: Bench, held: { gate: Gate }): Promise<RoundTimes> {
 
 describe('a pass with a thousand jobs waiting', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
   test('the median filling pass and the median steady pass stay under their limits', async () => {
+    const deadline = performance.now() + ROUNDS_WAIT_MS;
     // The works pass the gate of the current round: each round makes its own.
     const held = { gate: gate() };
     const { kind } = countingKind(KIND, { pass: () => held.gate.pass() }, { role: 'junior' });
@@ -177,17 +198,21 @@ describe('a pass with a thousand jobs waiting', { timeout: PASS_TEST_TIMEOUT_MS 
 
     const filling: number[] = [];
     const steady: number[] = [];
-    for (let each = 0; each <= ROUNDS; each += 1) {
-      const times = await round(passes, held);
-      // The first round opens the pool's connections: its times are dropped.
-      if (each > 0) {
-        filling.push(times.filling);
-        steady.push(...times.steady);
+    // The times gathered so far are printed also when a round fails.
+    try {
+      for (let each = 0; each <= ROUNDS; each += 1) {
+        const times = await round(passes, held, deadline);
+        // The first round runs the pass's code and its queries for the first time in this
+        // process: it is a warm-up, and its times are dropped.
+        if (each > 0) {
+          filling.push(times.filling);
+          steady.push(...times.steady);
+        }
       }
+    } finally {
+      console.log(summary('filling passes', filling));
+      console.log(summary('steady passes', steady));
     }
-
-    console.log(summary('filling passes', filling));
-    console.log(summary('steady passes', steady));
     expect(passes.faults).toEqual([]);
     expect(percentile(filling, 0.5), 'the median filling pass, in ms').toBeLessThan(
       FILLING_PASS_LIMIT_MS,

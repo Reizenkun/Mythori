@@ -5,11 +5,12 @@ import type { HubEvent } from '../../../../../events/index.ts';
 import { randomMasterKey } from '../../../../../keys/index.ts';
 import { modelServicesRoutes } from '../../../../../model-services/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import type { Fault } from '../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import { closeQueueDatabase, openQueueDatabase } from '../../../queue-database.ts';
-import { LOOP_TEST_TIMEOUT_MS, loopBench } from '../loop/loop-bench.ts';
 import { emptyWork, kindOf, PASS_WAIT_MS, runRow, until } from '../work-bench.ts';
+import { LOOP_TEST_TIMEOUT_MS, loopBench } from './loop-bench.ts';
 
 const KIND = 'check';
 // The places of the junior role the workspace gives: the works the loop keeps going at once.
@@ -36,10 +37,16 @@ const ANSWER_TAIL_LIMIT_MS = 450;
 // How often the histograms of the event loop's delay look.
 const DELAY_RESOLUTION_MS = 10;
 
-/** One answer: when its ask was due, and how long after that it came, both by performance.now(). */
+/**
+ * One answer, by performance.now(): when its ask was due; ms, from the due moment to the end of
+ * its body, which the guards judge; and sentMs, from its sending to the end of its body. ms also
+ * holds the wait of the timer that sent the ask: on Windows a timer fires on a tick of about
+ * 15.6 ms. sentMs is the route's answer alone.
+ */
 interface Asked {
   due: number;
   ms: number;
+  sentMs: number;
 }
 
 /** What a series of asks is given. */
@@ -115,18 +122,26 @@ function percentile(times: readonly number[], p: number): number | undefined {
   return sorted[Math.ceil(p * sorted.length) - 1];
 }
 
-/** A line of the answers and the event loop's delay while they were asked; n/a for none. */
-function summary(what: string, asked: readonly Asked[], delay: ELDHistogram): string {
-  const times = asked.map((each) => each.ms);
+/** The median, 95th percentile and maximum of the times; n/a for none. */
+function spread(times: readonly number[]): string {
   const shown = (p: number): string => {
     const time = percentile(times, p);
     return time === undefined ? 'n/a' : `${time.toFixed(1)} ms`;
   };
+  return `median ${shown(0.5)}, 95th percentile ${shown(0.95)}, maximum ${shown(1)}`;
+}
+
+/**
+ * A line of the answers, from the due moment and from the sending, and of the event loop's delay
+ * while they were asked; n/a for none.
+ */
+function summary(what: string, asked: readonly Asked[], delay: ELDHistogram): string {
   const delayShown = (nanoseconds: number): string =>
     delay.count === 0 ? 'n/a' : `${(nanoseconds / 1e6).toFixed(1)} ms`;
   return (
-    `${what}: ${times.length}, median ${shown(0.5)}, 95th percentile ${shown(0.95)}, ` +
-    `maximum ${shown(1)}; the event loop's delay at p50 ${delayShown(delay.percentile(50))}, ` +
+    `${what}: ${asked.length}; from the due moment, judged: ${spread(asked.map((each) => each.ms))}; ` +
+    `from the sending: ${spread(asked.map((each) => each.sentMs))}; ` +
+    `the event loop's delay at p50 ${delayShown(delay.percentile(50))}, ` +
     `p99 ${delayShown(delay.percentile(99))}, maximum ${delayShown(delay.max)}`
   );
 }
@@ -290,10 +305,12 @@ async function askSeries(more: SeriesAsk): Promise<Asked[]> {
       }
       sent += 1;
       out += 1;
+      const sentAt = performance.now();
       void ask().then(
         () => {
           out -= 1;
-          asked.push({ due, ms: Math.max(0, performance.now() - due) });
+          const end = performance.now();
+          asked.push({ due, ms: Math.max(0, end - due), sentMs: end - sentAt });
           if (out === 0) {
             wake();
           }
@@ -317,6 +334,14 @@ async function askSeries(more: SeriesAsk): Promise<Asked[]> {
     clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);
   }
+}
+
+/** The faults, each with where it was told; none when there is none. */
+function faultsText(faults: readonly Fault[]): string {
+  if (faults.length === 0) {
+    return 'none';
+  }
+  return faults.map((fault) => `${fault.where}: ${fault.message}`).join('; ');
 }
 
 /** Whether the run's report has been heard. */
@@ -389,7 +414,7 @@ describe('answers while ten jobs run', { timeout: LOOP_TEST_TIMEOUT_MS }, () => 
           (works.windowEnd === undefined || nextDue >= works.windowEnd),
         late: (out) =>
           `the run had not ended within ${ANSWERS_WAIT_MS} ms: ${works.begun} works begun, ` +
-          `${works.ended} ended, ${out} answers out`,
+          `${works.ended} ended, ${out} answers out; faults: ${faultsText(made.faults)}`,
       });
     } finally {
       runHistogram.disable();
