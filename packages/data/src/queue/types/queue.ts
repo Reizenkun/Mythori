@@ -45,6 +45,11 @@ export interface FailOptions {
    * it.
    */
   reason?: string;
+  /**
+   * The failure is written in place of a hand-back, whose work did not run to its end: a job that
+   * waits again keeps its count of worker deaths. A job closed as failed keeps it anyway.
+   */
+  keepsWorkerDeaths?: boolean;
 }
 
 /**
