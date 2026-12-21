@@ -6,9 +6,12 @@
 
   let { watch }: { watch: BackendWatch | null } = $props();
 
-  let isStarting = $state(false);
+  // The watch of the press that is not yet answered. Raw: a plain $state would wrap the object, and
+  // no comparison with the watch would hold.
+  let pressedOn = $state.raw<BackendWatch | null>(null);
   // The refusal of the last press. Computed from the watch only to fall back to null at each new
-  // one: a refusal answers the state the user pressed the button in.
+  // one: a refusal answers the state the user pressed the button in, and an answer that comes after
+  // a newer watch is dropped.
   let refusal: ShellFailure | null = $derived.by(() => {
     void watch;
     return null;
@@ -26,11 +29,15 @@
   });
 
   async function start(): Promise<void> {
+    const pressed = watch;
+    pressedOn = pressed;
     refusal = null;
-    isStarting = true;
     const answer = await startBackend();
-    isStarting = false;
-    if (answer.status === 'failed') {
+    // A later press on a newer watch waits for its own answer.
+    if (pressedOn === pressed) {
+      pressedOn = null;
+    }
+    if (answer.status === 'failed' && watch === pressed) {
       refusal = answer.failure;
     }
   }
@@ -50,7 +57,7 @@
       <p>{t('The data service is starting')}</p>
     {:else if shown.phase === 'stopping'}
       <p>{t('The data service is stopping')}</p>
-    {:else if shown.phase === 'stopped' && shown.failure === null}
+    {:else if shown.phase === 'stopped'}
       <p>{t('The data service is stopped')}</p>
     {/if}
     {#if shown.failure !== null}
@@ -58,7 +65,7 @@
     {/if}
   </div>
   {#if shown.phase === 'stopped'}
-    <button type="button" data-probe="start-backend" disabled={isStarting} onclick={start}>
+    <button type="button" data-probe="start-backend" disabled={pressedOn === watch} onclick={start}>
       {t('Start again')}
     </button>
   {/if}

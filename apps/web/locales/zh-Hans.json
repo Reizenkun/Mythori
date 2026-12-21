@@ -14,8 +14,7 @@
     "No connection to the data service": "无法连接到数据服务",
     "Something went wrong inside the program": "程序内部出现问题",
     "The data service did not answer in {seconds, plural, one {# second} other {# seconds}}": "数据服务在 {seconds, plural, other {# 秒}}内没有响应",
-    "The data service gave an unreadable answer": "数据服务的响应无法读取",
-    "The program could not start its data service": "程序未能启动数据服务"
+    "The data service gave an unreadable answer": "数据服务的响应无法读取"
   },
   "src/lib/tools/failure-text/backend-failure.ts": {
     "Something went wrong with the data service": "数据服务出现问题",

@@ -18,6 +18,8 @@ export const NO_RESTARTS: RestartTrack = { restarts: 0, lastRunning: null, hasSt
  * shell holds it until the state changes; after a failed ask the next one starts anew. The handler
  * gets the first watch, and then each that differs from the one before it. Without the desktop
  * program it gets needs_program, and nothing more is asked. No handler is called after stop().
+ * The handler must not throw: nothing here catches a throw, and after one at a known state no
+ * further ask is made.
  */
 export function followBackend(onWatch: (watch: BackendWatch) => void): { stop: () => void } {
   let isStopped = false;
@@ -89,9 +91,15 @@ export function trackRestarts(track: RestartTrack, watch: BackendWatch): Restart
 
 // What tells one watch from another. The text is kept, not the watch: that one is the handler's.
 function markOf(watch: BackendWatch): string {
-  const revision = watch.status === 'known' ? watch.state.revision : null;
+  const state = watch.status === 'known' ? watch.state : null;
   const failure = failureOf(watch);
-  return JSON.stringify([watch.status, revision, failure?.code, failure?.detail]);
+  return JSON.stringify([
+    watch.status,
+    state?.revision,
+    state?.phase,
+    failure?.code,
+    failure?.detail,
+  ]);
 }
 
 function failureOf(watch: BackendWatch): ShellFailure | null {

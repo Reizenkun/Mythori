@@ -112,6 +112,7 @@ The rest of the Foundation stage, as of 20 December 2026:
 - [ ] the border between the data part and the user-machine part, used by the program
 - [ ] the state snapshot, and run control through the API
 - [ ] a temporary work screen and settings
+- [ ] an orderly stop and restart of the backend, with a limit on closing the database
 - [ ] the installer
 - [ ] a check on a clean Windows
 - [ ] first-run setup, and moving the program to the chosen folder
