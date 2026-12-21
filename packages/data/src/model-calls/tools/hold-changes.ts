@@ -1,0 +1,112 @@
+import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
+import { reasonOf } from '../../errors/index.ts';
+import type { EventHub, HubEvent } from '../../events/index.ts';
+import type { ChangeEnd, HoldChanges, HoldEvent, Role } from '../types/role-holds.ts';
+
+/** How long a change waits for its event to be stored before it goes on without it. */
+export const HOLD_EVENT_WAIT_MS = 15_000;
+/** How long a change waits for the role's changes before it to end. */
+export const HOLD_TURN_WAIT_MS = 30_000;
+
+/** Where a role's events go, and who hears of one that was not stored. */
+interface HoldChangesSetup {
+  hub: Pick<EventHub, 'publish'>;
+  onFault: (fault: { message: string; cause: unknown }) => void;
+}
+
+/**
+ * The changes of the holds, one at a time for each role: a write, then its event. Two at once
+ * could be stored in one order and told in the other, and the screen would show a role waiting
+ * that was released.
+ */
+export function createHoldChanges(setup: HoldChangesSetup): HoldChanges {
+  // The last change of each role that has one, ended when it and all before it have.
+  const tails = new Map<string, Promise<void>>();
+
+  const change: HoldChanges['change'] = (role, write) => {
+    // Copied before any wait: a caller that changes its role meanwhile moves no event.
+    const { workspaceId, field } = role;
+    const key = `${workspaceId} ${field}`;
+    const end = Promise.withResolvers<ChangeEnd>();
+    let isDropped = false;
+    const turnLimit = setTimeout(() => {
+      isDropped = true;
+      const words = `the hold of ${field} of workspace ${workspaceId} did not get its turn within ${HOLD_TURN_WAIT_MS} ms`;
+      end.resolve({ kind: 'not_written', error: new Error(words) });
+    }, HOLD_TURN_WAIT_MS);
+    const previous = tails.get(key) ?? Promise.resolve();
+    const tail = previous.then(async () => {
+      // The turn has come: from here on the limit can drop the change no more.
+      clearTimeout(turnLimit);
+      if (!isDropped) {
+        end.resolve(await run(setup, { workspaceId, field }, write));
+      }
+    });
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) {
+        tails.delete(key);
+      }
+    });
+    return end.promise;
+  };
+
+  return { change, open: () => tails.size };
+}
+
+/** The change itself. What the write threw goes to the caller, who tells it: no fault here. */
+async function run(
+  setup: HoldChangesSetup,
+  role: Role,
+  write: () => Promise<HoldEvent | null>,
+): Promise<ChangeEnd> {
+  let event: HoldEvent | null;
+  try {
+    event = await write();
+  } catch (error) {
+    return { kind: 'not_written', error };
+  }
+  if (event !== null) {
+    await tellEvent(setup, role, event);
+  }
+  return { kind: 'done' };
+}
+
+/** Publishes the event, waiting for HOLD_EVENT_WAIT_MS at most: one not stored is a fault. */
+async function tellEvent(setup: HoldChangesSetup, role: Role, event: HoldEvent): Promise<void> {
+  const what = `the event ${event.type} of ${role.field}`;
+  const late = Promise.withResolvers<'late'>();
+  const timer = setTimeout(() => late.resolve('late'), HOLD_EVENT_WAIT_MS);
+  try {
+    const published = publish(setup.hub, role, event);
+    // The race handles a rejection that comes after the limit: nothing else hears it.
+    const end = await Promise.race([published.then(() => 'stored' as const), late.promise]);
+    if (end === 'late') {
+      const words = `was not stored within ${HOLD_EVENT_WAIT_MS} ms; it may still be stored later`;
+      tellFault(setup, `${what} ${words}`, undefined);
+    }
+  } catch (error) {
+    tellFault(setup, `${what} was not stored: ${reasonOf(error)}`, error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function publish(
+  hub: HoldChangesSetup['hub'],
+  { workspaceId, field }: Role,
+  event: HoldEvent,
+): Promise<HubEvent> {
+  const where = { workspaceId, channel: WORK_CHANNEL };
+  return event.type === 'role.hold'
+    ? hub.publish({ ...where, type: event.type, payload: { field, reason: event.reason } })
+    : hub.publish({ ...where, type: event.type, payload: { field } });
+}
+
+function tellFault(setup: HoldChangesSetup, message: string, cause: unknown): void {
+  try {
+    setup.onFault({ message, cause });
+  } catch {
+    // The hold is written all the same, and a sink that throws has nobody to be told to.
+  }
+}
