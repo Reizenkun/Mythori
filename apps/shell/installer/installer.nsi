@@ -512,6 +512,12 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
   ${EndIf}
+  ; mythori: begin
+  ; The setup asks nothing: started without /S, it runs as with /P.
+  ${IfNot} ${Silent}
+    StrCpy $PassiveMode 1
+  ${EndIf}
+  ; mythori: end
 
   ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
   ${IfNot} ${Errors}
@@ -796,6 +802,20 @@ Function .onInstSuccess
       nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
     ${EndIf}
   ${EndIf}
+  ; mythori: begin
+  ; Started with none of /P, /S, /R and /UPDATE, the setup opens the program at the end: no page offers it.
+  ${IfNot} ${Silent}
+    ${If} $UpdateMode <> 1
+      ${GetOptions} $CMDLINE "/P" $R0
+      ${If} ${Errors}
+        ${GetOptions} $CMDLINE "/R" $R0
+        ${If} ${Errors}
+          nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ; mythori: end
 FunctionEnd
 
 Function un.onInit
