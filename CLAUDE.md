@@ -55,7 +55,7 @@ Do not build on this as if it were settled:
 
 Tools: npm workspaces; TypeScript 7, and 6 in `web`, which `svelte-check` needs; Biome for lint and format; `tsc` for types, `svelte-check` in `web`; vitest for tests; cargo for the shell. Node 24 runs the TypeScript sources as they are: there is no build step in development.
 
-A package is `@mythori/<folder>`: `packages/shared`, `packages/data`, `packages/machine`, `packages/system`, `apps/backend`, `apps/web`, `tools/lint`. `npm ci` installs them on a clean copy.
+A package is `@mythori/<folder>`: `packages/shared`, `packages/data`, `packages/machine`, `packages/system`, `apps/backend`, `apps/web`, `tools/lint`, `tools/installer`. `npm ci` installs them on a clean copy.
 
 Where to run. `npm run …` and `npm test` work from the repository root however its path is typed. npm's own commands that read or write the installed packages (`npm ci`, `npm install`, `npm ls`, `npm audit`) run from the root spelled as the disk spells it, capital letters included: `C:\…`, not `c:\…`. Otherwise `npm ls` can crash with `Cannot read properties of null (reading 'edgesOut')`; the cure is `npm ci` from the disk's spelling.
 

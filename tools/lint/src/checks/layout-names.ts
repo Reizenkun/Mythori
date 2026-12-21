@@ -24,6 +24,7 @@ interface PackageTop {
 const PACKAGE_TOPS: readonly PackageTop[] = [
   { folder: 'apps/backend/src', files: ['main.ts', 'app.ts'] },
   { folder: 'tools/lint/src', files: ['repository.ts'] },
+  { folder: 'tools/installer/src', files: [] },
   { folder: 'apps/shell/src', files: ['main.rs', 'lib.rs'] },
   { folder: 'packages/shared/src', files: [] },
   ...PART_ROOTS.map((folder) => ({ folder, files: [] })),
