@@ -1,4 +1,11 @@
 {
+  "src/lib/components/backend-state.svelte": {
+    "Start again": "다시 시작",
+    "Technical details": "기술 세부 정보",
+    "The data service is starting": "데이터 서비스를 시작하고 있습니다",
+    "The data service is stopped": "데이터 서비스가 중지되었습니다",
+    "The data service is stopping": "데이터 서비스를 중지하고 있습니다"
+  },
   "src/lib/components/language-select.svelte": {
     "Interface language": "인터페이스 언어",
     "The language will not be kept after a restart": "다시 시작하면 언어 설정이 유지되지 않습니다"
@@ -9,6 +16,22 @@
     "The data service did not answer in {seconds, plural, one {# second} other {# seconds}}": "데이터 서비스가 {seconds, plural, other {#초}} 안에 응답하지 않았습니다",
     "The data service gave an unreadable answer": "데이터 서비스의 응답을 읽을 수 없습니다",
     "The program could not start its data service": "프로그램이 데이터 서비스를 시작하지 못했습니다"
+  },
+  "src/lib/tools/failure-text/backend-failure.ts": {
+    "Something went wrong with the data service": "데이터 서비스에 문제가 발생했습니다",
+    "The data service could not be started": "데이터 서비스를 시작하지 못했습니다",
+    "The data service did not become ready in time": "데이터 서비스가 제시간에 준비되지 않았습니다",
+    "The data service gave an unreadable answer": "데이터 서비스의 응답을 읽을 수 없습니다",
+    "The data service is being stopped": "데이터 서비스를 중지하는 중입니다",
+    "The data service stopped before it was ready": "데이터 서비스가 준비되기 전에 중지되었습니다",
+    "The data service stopped unexpectedly": "데이터 서비스가 예기치 않게 중지되었습니다",
+    "The program could not find the files of the data service": "프로그램이 데이터 서비스의 파일을 찾지 못했습니다",
+    "The program could not open its log file": "프로그램이 로그 파일을 열지 못했습니다",
+    "The program could not read its encryption key": "프로그램이 암호화 키를 읽지 못했습니다",
+    "The program could not take control of the data service's processes": "프로그램이 데이터 서비스의 프로세스를 제어하지 못했습니다",
+    "The program did not answer": "프로그램이 응답하지 않았습니다",
+    "The program gave an unreadable answer": "프로그램이 읽을 수 없는 응답을 보냈습니다",
+    "The request to the program failed": "프로그램에 대한 요청이 실패했습니다"
   },
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "데이터 서비스에 오류가 발생했습니다",

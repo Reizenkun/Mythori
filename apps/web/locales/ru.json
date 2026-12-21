@@ -1,4 +1,11 @@
 {
+  "src/lib/components/backend-state.svelte": {
+    "Start again": "Запустить снова",
+    "Technical details": "Технические подробности",
+    "The data service is starting": "Служба данных запускается",
+    "The data service is stopped": "Служба данных остановлена",
+    "The data service is stopping": "Служба данных останавливается"
+  },
   "src/lib/components/language-select.svelte": {
     "Interface language": "Язык интерфейса",
     "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
@@ -9,6 +16,22 @@
     "The data service did not answer in {seconds, plural, one {# second} other {# seconds}}": "Служба данных не ответила за {seconds, plural, one {# секунду} few {# секунды} many {# секунд} other {# секунды}}",
     "The data service gave an unreadable answer": "Служба данных дала нечитаемый ответ",
     "The program could not start its data service": "Программа не смогла запустить службу данных"
+  },
+  "src/lib/tools/failure-text/backend-failure.ts": {
+    "Something went wrong with the data service": "Со службой данных что-то пошло не так",
+    "The data service could not be started": "Не удалось запустить службу данных",
+    "The data service did not become ready in time": "Служба данных не запустилась за отведённое время",
+    "The data service gave an unreadable answer": "Служба данных дала нечитаемый ответ",
+    "The data service is being stopped": "Службу данных останавливают",
+    "The data service stopped before it was ready": "Служба данных остановилась, не успев запуститься",
+    "The data service stopped unexpectedly": "Служба данных неожиданно остановилась",
+    "The program could not find the files of the data service": "Программа не нашла файлы службы данных",
+    "The program could not open its log file": "Программа не смогла открыть файл журнала",
+    "The program could not read its encryption key": "Программа не смогла прочитать свой ключ шифрования",
+    "The program could not take control of the data service's processes": "Программа не смогла взять под управление процессы службы данных",
+    "The program did not answer": "Программа не ответила",
+    "The program gave an unreadable answer": "Программа дала нечитаемый ответ",
+    "The request to the program failed": "Запрос к программе не выполнен"
   },
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "В службе данных произошла ошибка",
