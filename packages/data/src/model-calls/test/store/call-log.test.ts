@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { setTimeout as delay } from 'node:timers/promises';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobAttempts, jobs, modelCalls } from '../../../database/index.ts';
@@ -16,11 +17,20 @@ const FOREIGN_KEY_VIOLATION = '23503';
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
+/** How long the holder of the attempt's row waits to have it; the database ends that wait. */
+const LOCK_TAKEN_LIMIT_MS = 20_000;
 // The longest the attempt's row stays held: past the log's own limit on a wait for it, so that
-// the limit ends the wait first, and short of the held test's timeout, so that a wait the log
-// does not end fails with its own reason.
-const ROW_HOLD_LIMIT_MS = 10_000;
-const HELD_TEST_TIMEOUT_MS = 15_000;
+// the limit ends the wait first, also on a loaded machine.
+const ROW_HOLD_LIMIT_MS = 30_000;
+// Past the wait for the row and the hold of it, so that a wait the log does not end fails with
+// its own reason.
+const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
+
+/** How long a second holder waits for the first. */
+const LATE_LOCK_MS = 8_000;
+// Counted from the hold's start it is past the log's five seconds; counted from the call that
+// started the holder, four seconds of it would be left.
+const SHORT_HOLD_MS = 12_000;
 
 let db: Database;
 let claimNew: () => Promise<Claimed>;
@@ -58,7 +68,7 @@ function aRecord(fields: Partial<CallRecord> = {}): CallRecord {
 }
 
 /** The attempt's rows in the order of their numbers, without what the database fills itself. */
-async function rowsOfAttempt(): Promise<CallRecord[]> {
+async function rowsOfAttempt() {
   const rows = await db
     .select()
     .from(modelCalls)
@@ -69,28 +79,34 @@ async function rowsOfAttempt(): Promise<CallRecord[]> {
 
 /**
  * The attempt's row locked for update by a transaction of another connection, until released and
- * for ROW_HOLD_LIMIT_MS at most. Release it in a finally.
+ * for the hold limit at most, counted from the moment the row is held. Release it in a finally.
  */
-function heldAttempt(): { locked: Promise<void>; release: () => void; done: Promise<void> } {
+function heldAttempt(holdLimitMs = ROW_HOLD_LIMIT_MS): {
+  locked: Promise<void>;
+  release: () => void;
+  done: Promise<void>;
+} {
   const locked = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
-  const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
   const done = db.transaction(async (transaction) => {
+    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
     await transaction
       .select({ attemptId: jobAttempts.attemptId })
       .from(jobAttempts)
       .where(eq(jobAttempts.attemptId, claimed.attemptId))
       .for('update');
-    locked.resolve();
-    await released.promise;
+    // Armed once the row is held: a lock that comes late is held no shorter.
+    const holdLimit = setTimeout(() => released.resolve(), holdLimitMs);
+    try {
+      locked.resolve();
+      await released.promise;
+    } finally {
+      clearTimeout(holdLimit);
+    }
   });
   // A failed lock ends the wait for it with its own error, not with the test's timeout.
   done.catch((error: unknown) => locked.reject(error));
-  const release = (): void => {
-    clearTimeout(holdLimit);
-    released.resolve();
-  };
-  return { locked: locked.promise, release, done };
+  return { locked: locked.promise, release: () => released.resolve(), done };
 }
 
 test('the row read back is the record', async () => {
@@ -146,5 +162,29 @@ test('a row that waits for its attempt, held by another transaction, gives up af
   } finally {
     held.release();
     await held.done;
+  }
+});
+
+test('a lock that comes late is still held for its whole limit', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const first = heldAttempt();
+  try {
+    await first.locked;
+    const second = heldAttempt(SHORT_HOLD_MS);
+    try {
+      await delay(LATE_LOCK_MS);
+      first.release();
+      await first.done;
+      await second.locked;
+      const written = insertCall(db, aRecord());
+      await expect(written).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+    } finally {
+      second.release();
+      await second.done;
+    }
+  } finally {
+    first.release();
+    await first.done;
   }
 });

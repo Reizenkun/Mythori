@@ -1,6 +1,6 @@
 import type { ResolvedModel } from '../../model-choices/index.ts';
 import type { CallUsage } from '../../model-layer/index.ts';
-import type { CallFacts, CallRecord, CallTokens } from '../types/model-calls.ts';
+import type { CallFacts, CallRecord, CallSpent, CallTokens } from '../types/model-calls.ts';
 import { loggedText } from './logged-text.ts';
 
 /** The longest answer a row keeps. */
@@ -14,20 +14,22 @@ export const OUTCOME_OK = 'ok';
 export const OUTCOME_ABORTED = 'aborted';
 
 /** The largest number an integer column of PostgreSQL holds. */
-const INTEGER_COLUMN_MAX = 2_147_483_647;
+export const INTEGER_COLUMN_MAX = 2_147_483_647;
 /** The number of tokens a model's prices are given for. */
 const TOKENS_PER_PRICE = 1_000_000;
+
+/** Whether the service gave a count, 0 included, that its column takes. */
+function isKnownCount(value: unknown): value is number {
+  const isWhole = typeof value === 'number' && Number.isInteger(value);
+  return isWhole && value >= 0 && value <= INTEGER_COLUMN_MAX;
+}
 
 /**
  * A count as its column keeps it. A service that gives no count, or gives one the column would
  * refuse, is counted as 0: the row of the call is worth more than its count.
  */
 export function tokenCount(value: unknown): number {
-  const isWhole = typeof value === 'number' && Number.isInteger(value);
-  if (!isWhole || value < 0 || value > INTEGER_COLUMN_MAX) {
-    return 0;
-  }
-  return value;
+  return isKnownCount(value) ? value : 0;
 }
 
 function isPrice(value: number): boolean {
@@ -35,32 +37,51 @@ function isPrice(value: number): boolean {
 }
 
 /**
- * What the tokens cost at the model's prices, in USD: 0 when a price is unknown or is no price.
- * Tokens from the prompt cache cost the input price when the model has no price of their own.
+ * What the tokens cost at the model's prices, in USD: undefined when a price is unknown or is no
+ * price, also one these tokens would not use. A price of 0 is known: a free model costs 0. Tokens
+ * from the prompt cache cost the input price when the model has no price of their own. A service
+ * that charges more for writing its prompt cache than for input is counted at the input price,
+ * because neither the usage nor the prices carry cache writes.
  */
-export function costUsd(tokens: CallTokens, pricing: ResolvedModel['pricing']): number {
+export function costUsd(tokens: CallTokens, pricing: ResolvedModel['pricing']): number | undefined {
   if (pricing === null) {
-    return 0;
+    return undefined;
   }
   const cachedPrice = pricing.cacheRead ?? pricing.input;
   if (!isPrice(pricing.input) || !isPrice(cachedPrice) || !isPrice(pricing.output)) {
-    return 0;
+    return undefined;
   }
   const inputCost = (tokens.inputTokens - tokens.cachedInputTokens) * pricing.input;
   const cachedCost = tokens.cachedInputTokens * cachedPrice;
   const outputCost = tokens.outputTokens * pricing.output;
   const cost = (inputCost + cachedCost + outputCost) / TOKENS_PER_PRICE;
-  return Number.isFinite(cost) ? cost : 0;
+  return Number.isFinite(cost) ? cost : undefined;
 }
 
-/** The call's counts as its row stores them: the cached tokens are a part of the input. */
-function tokensOf(usage: CallUsage): CallTokens {
-  const inputTokens = tokenCount(usage.inputTokens);
-  return {
-    inputTokens,
-    cachedInputTokens: Math.min(tokenCount(usage.cachedInputTokens), inputTokens),
-    outputTokens: tokenCount(usage.outputTokens),
-  };
+/**
+ * What the call spent, as far as it is known: an unknown field is left out, so that nothing takes
+ * it for 0. The cached tokens are a part of the input, never more than it, and unknown without it.
+ */
+export function spentOf(usage: CallUsage, pricing: ResolvedModel['pricing']): CallSpent {
+  const spent: CallSpent = {};
+  if (isKnownCount(usage.inputTokens)) {
+    spent.inputTokens = usage.inputTokens;
+  }
+  if (isKnownCount(usage.outputTokens)) {
+    spent.outputTokens = usage.outputTokens;
+  }
+  if (spent.inputTokens !== undefined && isKnownCount(usage.cachedInputTokens)) {
+    spent.cachedInputTokens = Math.min(usage.cachedInputTokens, spent.inputTokens);
+  }
+  const { inputTokens, cachedInputTokens = 0, outputTokens } = spent;
+  if (inputTokens === undefined || outputTokens === undefined) {
+    return spent;
+  }
+  const cost = costUsd({ inputTokens, cachedInputTokens, outputTokens }, pricing);
+  if (cost !== undefined) {
+    spent.costUsd = cost;
+  }
+  return spent;
 }
 
 function textOf(text: string | undefined, maxCharacters: number): string | null {
@@ -79,9 +100,9 @@ function textsOf(facts: CallFacts): Pick<CallRecord, 'response' | 'errorDetail'>
   return { response, errorDetail: textOf(facts.detail, DETAIL_MAX_CHARACTERS) };
 }
 
-/** The call's row of the log. Its cost is of the counts as stored, so the row agrees with itself. */
+/** The call's row of the log. Its columns take no empty value: what is unknown is 0 there. */
 export function callRow(facts: CallFacts): CallRecord {
-  const tokens = tokensOf(facts.usage);
+  const spent = spentOf(facts.usage, facts.model.pricing);
   return {
     attemptId: facts.attemptId,
     seq: facts.seq,
@@ -89,11 +110,13 @@ export function callRow(facts: CallFacts): CallRecord {
     serviceId: facts.model.serviceId,
     modelId: facts.model.modelId,
     outcome: facts.outcome,
-    repaired: facts.isRepaired,
-    ...tokens,
+    repaired: facts.outcome === OUTCOME_OK && facts.isRepaired,
+    inputTokens: spent.inputTokens ?? 0,
+    cachedInputTokens: spent.cachedInputTokens ?? 0,
+    outputTokens: spent.outputTokens ?? 0,
     // An integer column like the counts, with the same bounds.
     ms: tokenCount(facts.usage.ms),
-    costUsd: costUsd(tokens, facts.model.pricing),
+    costUsd: spent.costUsd ?? 0,
     ...textsOf(facts),
   };
 }
