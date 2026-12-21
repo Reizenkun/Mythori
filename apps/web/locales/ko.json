@@ -1,0 +1,6 @@
+{
+  "src/lib/components/language-select.svelte": {
+    "Interface language": "인터페이스 언어",
+    "The language will not be kept after a restart": "다시 시작하면 언어 설정이 유지되지 않습니다"
+  }
+}

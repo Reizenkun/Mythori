@@ -37,6 +37,7 @@ test('the reader walks apps, packages and tools and skips only node_modules and 
     'apps/web/src/app.ts': 'app',
     'apps/web/.gitignore': 'ignore',
     'apps/web/.svelte-kit/output/server.js': '',
+    'apps/web/.yapyak/types.d.ts': '',
     'apps/web/build/index.js': '',
     'apps/web/src/routes/build/+page.svelte': '',
     'apps/web/src/lib/.hidden/x.ts': '',

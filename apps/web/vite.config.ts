@@ -1,8 +1,34 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vite';
+import { yapyak } from '@yapyak/vite';
+import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
+
+const isTestRun = Boolean(process.env.VITEST);
+
+// The plugins that rewrite the locale files. That is the development server's work: a test run
+// must leave a tracked file as it is, and yapyak has no option for it.
+const LOCALE_FILE_WRITERS = ['yapyak:scan', 'yapyak:dev-server'];
+
+function languagePlugins(): Plugin[] {
+  const plugins = yapyak();
+  if (!isTestRun) {
+    return plugins;
+  }
+  for (const name of LOCALE_FILE_WRITERS) {
+    if (!plugins.some((plugin) => plugin.name === name)) {
+      throw new Error(`yapyak has no plugin ${name}: a test run could rewrite the locale files`);
+    }
+  }
+  return plugins.filter((plugin) => !LOCALE_FILE_WRITERS.includes(plugin.name));
+}
 
 export default defineConfig({
-  plugins: [tailwindcss(), sveltekit({ adapter: adapter({ fallback: 'index.html' }) })],
+  plugins: [
+    tailwindcss(),
+    ...languagePlugins(),
+    sveltekit({ adapter: adapter({ fallback: 'index.html' }) }),
+  ],
+  // Vitest resolves packages as a server does, and Svelte's server build cannot mount a component.
+  resolve: isTestRun ? { conditions: [...defaultClientConditions] } : undefined,
 });
