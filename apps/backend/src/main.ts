@@ -7,12 +7,27 @@ import {
 } from '@mythori/machine/src/data-folder/index.ts';
 import { buildApp, escapedErrorAnswer } from './app.ts';
 import { startLocalData } from './location/tools/local-data.ts';
+import type { LocalData } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
-import type { LocalAddress } from './types/launch.ts';
+import { runStop, stopSteps } from './tools/stop.ts';
+import { whenStopAsked } from './tools/stop-line.ts';
+import type { ListeningServer, LocalAddress } from './types/launch.ts';
+
+/**
+ * How long the journal may take the last line before the process exits without it. As with a
+ * fault's record, the limit ends only a write the stream takes asynchronously, a pipe on Linux.
+ */
+const LAST_LINE_LIMIT_MS = 2_000;
+
+/** What a start leaves running, for the stop to close. */
+interface StartedBackend {
+  server: ListeningServer;
+  data: LocalData;
+}
 
 // Installed before the entry's own code runs; the imports above are already evaluated, and a fault
 // in them is Node's to report. Node's own report of a fault nothing caught prints every field of
@@ -27,7 +42,7 @@ watchProcessFaults({
 // Standard output carries the port line and nothing else, because the shell reads the port from
 // it; everything said for people goes to standard error, which the shell writes to its log.
 
-async function start(): Promise<void> {
+async function start(): Promise<StartedBackend> {
   const launch = await readLaunchLine(process.stdin);
   const local: LocalAddress = { token: launch.token, windowOrigin: launch.windowOrigin, port: 0 };
   // Awaited before the listen, so that no request is answered before the record of the data
@@ -44,6 +59,7 @@ async function start(): Promise<void> {
   local.port = server.port;
   process.stderr.write(`backend: listening on ${LOOPBACK_HOST}:${server.port}\n`);
   process.stdout.write(portLine(server.port));
+  return { server, data };
 }
 
 function failToStart(error: unknown): void {
@@ -54,8 +70,28 @@ function failToStart(error: unknown): void {
   });
 }
 
-try {
-  await start();
-} catch (error) {
-  failToStart(error);
+async function stopWhenAsked({ server, data }: StartedBackend): Promise<void> {
+  await whenStopAsked(process.stdin, writeJournal);
+  writeJournal('backend: stop asked\n');
+  const { exitCode, lastLine } = await runStop(stopSteps(server, data), writeJournal);
+  const exit = (): void => {
+    process.exit(exitCode);
+  };
+  // Armed before the write: a write that never calls back must not hold the process.
+  setTimeout(exit, LAST_LINE_LIMIT_MS);
+  // Every earlier line has arrived too once the stream has taken the last one.
+  process.stderr.write(lastLine, exit);
 }
+
+async function run(): Promise<void> {
+  let backend: StartedBackend;
+  try {
+    backend = await start();
+  } catch (error) {
+    failToStart(error);
+    return;
+  }
+  await stopWhenAsked(backend);
+}
+
+await run();

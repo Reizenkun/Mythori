@@ -1,4 +1,5 @@
 import { connect } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   MACHINE_CONTRACT,
   MACHINE_EVENTS_PATH,
@@ -10,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../src/app.ts';
 import { listenLoopback } from '../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
+import { openEventStream } from './event-stream.ts';
 import { readyBacking } from './location/fake-data.ts';
 
 const TOKEN = 'c'.repeat(64);
@@ -27,6 +29,13 @@ const SERVICE_KEY = 'sk-test-0123456789abcdefghijkl';
 
 // A body whose name is not text, so it fails the probe route's schema.
 const REJECTED_BODY = JSON.stringify({ key: SERVICE_KEY, name: 5 });
+
+// A request on the loopback address to a server in this process.
+const ANSWER_LIMIT_MS = 30_000;
+// The listener cuts its connections and closes at once; the limit ends a close that waits for a
+// stream to end by itself.
+const CLOSE_LIMIT_MS = 5_000;
+const CLOSE_TEST_LIMIT_MS = ANSWER_LIMIT_MS + 2 * CLOSE_LIMIT_MS + 30_000;
 
 /** Resolves when a TCP connection to the port opens, rejects with the reason it could not. */
 function connectTo(port: number): Promise<void> {
@@ -175,5 +184,20 @@ describe('closing the server', () => {
     const { server } = await startApp();
     await server.close();
     await expect(connectTo(server.port)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  });
+
+  test('cuts an event stream that is open', { timeout: CLOSE_TEST_LIMIT_MS }, async () => {
+    const { server } = await startApp();
+    const stream = await openEventStream(server.port, TOKEN, ANSWER_LIMIT_MS);
+    try {
+      expect(stream.status).toBe(200);
+      expect(stream.isClosed()).toBe(false);
+      const closing = server.close().then(() => 'closed');
+      const limit = delay(CLOSE_LIMIT_MS, 'not closed in time', { ref: false });
+      expect(await Promise.race([closing, limit])).toBe('closed');
+      await stream.closedWithin(CLOSE_LIMIT_MS);
+    } finally {
+      stream.drop();
+    }
   });
 });
