@@ -7,6 +7,7 @@ import { aloneTurn } from './alone-turn.ts';
 import { toldOf } from './call-limit.ts';
 import { claimTurn } from './claim-turn.ts';
 import { endIfOver } from './run-ends.ts';
+import { readWaiting } from './waiting-roles.ts';
 
 /** A new term of leading: no place taken, no run read, no job in hand. */
 export function newTerm(registry: KindRegistry): Term {
@@ -14,6 +15,7 @@ export function newTerm(registry: KindRegistry): Term {
     slots: createSlots(registry),
     abort: new AbortController(),
     runStates: new Map(),
+    waiting: new Map(),
     runAborts: new Map(),
     inHand: new Map(),
   };
@@ -62,8 +64,9 @@ async function liveRuns(setup: PassSetup): Promise<Run[] | null> {
  * is aborted and whether this program still leads: once either says no, it claims nothing more,
  * ends no run and returns. A failure in one run's part is a fault, that run is not ended in this
  * pass, and the pass goes on with the next run; a failed look for a job that must run alone claims
- * nothing more in the pass. Never rejects. Passes of one term must not overlap: the caller awaits
- * one before it starts the next, because a place is read before the claim that takes it.
+ * nothing more in the pass. A run whose waiting roles could not be read is not served and not ended
+ * in that pass. Never rejects. Passes of one term must not overlap: the caller awaits one before it
+ * starts the next, because a place is read before the claim that takes it.
  */
 export async function pass(setup: PassSetup, term: Term): Promise<void> {
   const isOn = (): boolean => goesOn(setup, term);
@@ -72,6 +75,7 @@ export async function pass(setup: PassSetup, term: Term): Promise<void> {
     return;
   }
   term.runStates.clear();
+  term.waiting.clear();
   for (const run of live) {
     term.runStates.set(run.id, run.state);
     if (run.state === 'stopping') {
@@ -84,11 +88,15 @@ export async function pass(setup: PassSetup, term: Term): Promise<void> {
     failed.add(run.id);
   };
   const running = live.filter((each) => each.state === 'running');
-  const mayClaim = await aloneTurn(setup, term, running, { goesOn: isOn, onFailed });
+  if (!(await readWaiting(setup, term, running, { goesOn: isOn, onFailed }))) {
+    return;
+  }
+  const served = running.filter((run) => term.waiting.has(run.id));
+  const mayClaim = await aloneTurn(setup, term, served, { goesOn: isOn, onFailed });
   if (!isOn()) {
     return;
   }
-  for (const run of mayClaim ? running : []) {
+  for (const run of mayClaim ? served : []) {
     try {
       await claimTurn(setup, term, run, isOn);
     } catch (error) {

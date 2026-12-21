@@ -22,6 +22,9 @@ import {
 
 const KIND = 'check';
 const JOBS = 12;
+// A short wait for the roles that wait. It starts when the pass asks for them, from a provider that
+// never answers; the readings that answer do so before any timer runs.
+const SHORT_ROLES_WAIT_MS = 50;
 
 let database: QueueDatabase;
 let db: Database;
@@ -47,13 +50,20 @@ afterEach(async () => {
   bench = undefined;
 }, PASS_TEST_TIMEOUT_MS);
 
-function benchOf(kinds: readonly JobKind[]): ReturnType<typeof passBench> {
-  bench = passBench(database, kinds);
+function benchOf(
+  kinds: readonly JobKind[],
+  timing?: Parameters<typeof passBench>[2],
+): ReturnType<typeof passBench> {
+  bench = passBench(database, kinds, timing);
   return bench;
 }
 
-async function enqueue(kind: string, scope: string): Promise<number> {
-  return await queue.enqueue(database.job(kind, scope));
+async function enqueue(
+  kind: string,
+  scope: string,
+  workspaceId = database.workspaceId,
+): Promise<number> {
+  return await queue.enqueue({ ...database.job(kind, scope), workspaceId });
 }
 
 /** The ids of the jobs the fleeting events of the type name, in order. */
@@ -147,5 +157,68 @@ describe('a pass', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
     expect(faults).toEqual([expect.objectContaining({ where: 'pass', cause: error })]);
     expect(claims).toEqual([]);
     expect(await jobRow(db, id)).toMatchObject({ status: 'queued' });
+  });
+
+  test.each<{ case: string; answer: () => Promise<never>; reason: () => string }>([
+    {
+      case: 'fails',
+      answer: () => Promise.reject(new Error('the roles could not be asked')),
+      reason: () => 'the roles could not be asked',
+    },
+    {
+      case: 'does not come in time',
+      answer: () => new Promise(() => {}),
+      reason: () =>
+        `the waiting roles of workspace ${database.workspaceId} ` +
+        `did not come within ${SHORT_ROLES_WAIT_MS} ms`,
+    },
+  ])(
+    "of two running runs the first's reading of the waiting roles $case: one fault, that run is neither served nor ended, and the second is served",
+    async ({ answer, reason }) => {
+      const { setup, term, faults, claims, startRun } = benchOf([countingKind(KIND).kind], {
+        limitsWaitMs: SHORT_ROLES_WAIT_MS,
+      });
+      setup.waiting = (workspaceId) =>
+        workspaceId === database.workspaceId ? answer() : Promise.resolve([]);
+      const looked: (string | undefined)[] = [];
+      const { anyActive } = setup.queue;
+      setup.queue = {
+        ...setup.queue,
+        anyActive: (filter) => {
+          looked.push(filter.workspaceId);
+          return anyActive(filter);
+        },
+      };
+      const own = await enqueue(KIND, 'scope-1');
+      const other = await enqueue(KIND, 'scope-1', database.otherWorkspaceId);
+      const run = await startRun(database.workspaceId);
+      await startRun(database.otherWorkspaceId);
+
+      await pass(setup, term);
+
+      const what = 'the roles that wait could not be read';
+      const message = `run ${run.id} of workspace ${run.workspaceId}: ${what}: ${reason()}`;
+      expect(faults).toStrictEqual([{ where: 'pass', message, cause: new Error(reason()) }]);
+      expect(claims.filter((id) => id !== null)).toEqual([other]);
+      expect(await jobRow(db, own)).toMatchObject({ status: 'queued', runId: null });
+      // The look for jobs left, which would end the run, is not made for it either.
+      expect(looked).not.toContain(run.workspaceId);
+      expect((await runRow(db, run.id)).state).toBe('running');
+    },
+  );
+
+  test('the waiting roles of a term are those of its last pass: the runs of an earlier one are gone', async () => {
+    const { setup, term, faults, startRun } = benchOf([countingKind(KIND).kind]);
+    setup.waiting = async () => ['junior'];
+    // With no job left the first pass ends its run, so the second reads another.
+    const first = await startRun(database.workspaceId);
+    await pass(setup, term);
+    expect([...term.waiting]).toEqual([[first.id, new Set(['junior'])]]);
+    const second = await startRun(database.otherWorkspaceId);
+
+    await pass(setup, term);
+
+    expect([...term.waiting]).toEqual([[second.id, new Set(['junior'])]]);
+    expect(faults).toEqual([]);
   });
 });

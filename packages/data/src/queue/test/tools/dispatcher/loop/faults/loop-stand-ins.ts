@@ -194,6 +194,7 @@ export function standInLoop(more: {
     registry: createRegistry(more.kinds ?? []),
     hub: recordingHub().hub,
     limits: async () => ({}),
+    waiting: async () => [],
     worker: 'loop',
     onFault: more.onFault ?? onFault,
     timing: { ...STAND_IN_TIMING, ...more.timing },

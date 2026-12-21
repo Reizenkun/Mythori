@@ -4,11 +4,18 @@ import type { JobFilter } from '../../../types/queue.ts';
 import { ALONE_FROM_WORKER_DEATHS } from '../run-job.ts';
 import { toldOf } from './call-limit.ts';
 import { claimOne } from './claim-turn.ts';
+import { withoutWaiting } from './waiting-roles.ts';
 
 /** What the pass's part asks with: whether the pass goes on, and where a failure is told. */
 interface AloneAsk {
   goesOn: () => boolean;
   onFailed: (run: Run, what: string, error: unknown) => void;
+}
+
+/** A run with the kinds its look names: at least one, as an empty list would name every kind. */
+interface Look {
+  run: Run;
+  kinds: readonly string[];
 }
 
 /**
@@ -18,11 +25,10 @@ interface AloneAsk {
  */
 async function firstWithAlone(
   setup: PassSetup,
-  runs: readonly Run[],
-  kinds: readonly string[],
+  looks: readonly Look[],
   ask: AloneAsk,
 ): Promise<{ run: Run; filter: JobFilter } | 'none' | 'stopped'> {
-  for (const run of runs) {
+  for (const { run, kinds } of looks) {
     if (!ask.goesOn()) {
       return 'stopped';
     }
@@ -55,9 +61,11 @@ async function firstWithAlone(
  * ordinary claims may follow. Never rejects: a look or a claim that fails is told through onFailed
  * with its run, and no ordinary claim follows. With no kind registered it looks for nothing: an
  * empty list of kinds would name every kind. While such a job is in hand it looks for nothing and
- * no ordinary claim follows. A job found is claimed only when nothing is in hand, for the run whose
- * look found it, with the look's filter. It does not ask for the workspace's limits: no limit is
- * under 1, so with no place taken every registered kind has one.
+ * no ordinary claim follows. A look leaves out the kinds whose role waits, as the pass read it for
+ * the run, and a run with every kind left out is not looked at. A job found is claimed only when
+ * nothing is in hand, for the run whose look found it, with the look's filter. It does not ask for
+ * the workspace's limits: no limit is under 1, so with no place taken every registered kind has
+ * one.
  */
 export async function aloneTurn(
   setup: PassSetup,
@@ -65,16 +73,21 @@ export async function aloneTurn(
   running: readonly Run[],
   on: AloneAsk,
 ): Promise<boolean> {
-  // Copied at the call: a caller that changes its list while a look waits changes nothing here.
-  const runs = [...running];
-  const kinds = [...setup.registry.names()];
-  if (kinds.length === 0) {
+  const names = setup.registry.names();
+  if (names.length === 0) {
     return true;
   }
   if (term.slots.hasAlone()) {
     return false;
   }
-  const found = await firstWithAlone(setup, runs, kinds, on);
+  // Made at the call: a caller that changes its list while a look waits changes nothing here.
+  const looks = running
+    .map((run) => {
+      const waiting = term.waiting.get(run.id) ?? new Set<string>();
+      return { run, kinds: withoutWaiting(setup.registry, names, waiting) };
+    })
+    .filter(({ kinds }) => kinds.length > 0);
+  const found = await firstWithAlone(setup, looks, on);
   if (found === 'none') {
     return true;
   }

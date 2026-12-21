@@ -132,6 +132,7 @@ describe('the tries at the lead', () => {
       registry: createRegistry([]),
       hub: recordingHub().hub,
       limits: async () => ({}),
+      waiting: async () => [],
       worker: 'loop',
       onFault: faultList().onFault,
       timing,
