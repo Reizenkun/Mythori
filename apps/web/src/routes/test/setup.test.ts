@@ -1,8 +1,9 @@
 import { FOLDER_REFUSALS } from '@mythori/shared/contract/location.ts';
+import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { describe, expect, test } from 'vitest';
 import type { ApiAnswer, ApiFailure, Refusal } from '../../lib/types/api.ts';
 import { createSetup, OPENING_LIMIT_MS, OPENING_STEP_MS } from '../tools/setup.svelte.ts';
-import type { LocationAnswer, SetupState } from '../types/setup.ts';
+import type { SetupState } from '../types/setup.ts';
 
 type Answer = ApiAnswer<LocationAnswer>;
 type Next = Answer | Promise<Answer>;

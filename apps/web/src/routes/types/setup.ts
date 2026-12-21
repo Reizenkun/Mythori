@@ -1,8 +1,5 @@
-import type { locationAnswer } from '@mythori/shared/contract/location.ts';
-import type { z } from 'zod';
+import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import type { ApiAnswer, ApiFailure, Refusal } from '../../lib/types/api.ts';
-
-export type LocationAnswer = z.infer<typeof locationAnswer>;
 
 /** Why the screen asks for a folder again: what went wrong with the one before. */
 export type SetupNote =

@@ -1,14 +1,7 @@
 import { LOCATION_NOT_ASKED } from '@mythori/shared/contract/location.ts';
-import type { EarlierChoice } from '@mythori/shared/types/location.ts';
+import type { EarlierChoice, LocationAnswer } from '@mythori/shared/types/location.ts';
 import type { ApiAnswer } from '../../lib/types/api.ts';
-import type {
-  LocationAnswer,
-  Setup,
-  SetupDoors,
-  SetupNote,
-  SetupState,
-  SetupTrouble,
-} from '../types/setup.ts';
+import type { Setup, SetupDoors, SetupNote, SetupState, SetupTrouble } from '../types/setup.ts';
 
 /** The wait between two reads while the folder opens. */
 export const OPENING_STEP_MS = 500;
