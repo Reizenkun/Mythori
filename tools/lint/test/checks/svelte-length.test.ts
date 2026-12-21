@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
 import { checkSvelteLength } from '../../src/checks/svelte-length.ts';
+import type { Violation } from '../../src/types/repository.ts';
+import { processorMs } from '../processor-time.ts';
 import { repositoryOf } from '../repository-of.ts';
 
 function scriptMessage(count: number): string {
@@ -180,7 +182,12 @@ test('a script over 100 lines and a .svelte file over 300 lines are reported', (
 });
 
 // A line built to make the search scan it again from every tag. A pattern that took seconds on
-// such a line fails this test; it does not hang the run.
+// such a line fails this test; it does not hang the run. The limit is on the processor time of
+// the test's own thread, not on the clock: a busy machine makes the thread wait for a processor,
+// and the clock counted 205 ms for a search of 5 ms, while a search that runs away burns the
+// processor on any machine. Measured alone, now and with the patterns that scanned again:
+// comments and scripts in turn 4 to 5 ms and 297 ms, tags with an unclosed quote 1 to 2 ms and
+// 5.1 s, tags without an end 1 to 2 ms and 7.2 s.
 const HOSTILE_REPETITIONS = 20_000;
 const SEARCH_LIMIT_MS = 100;
 
@@ -194,9 +201,26 @@ test.each([
   ['tags without an end', '<script a b c '.repeat(HOSTILE_REPETITIONS)],
   ['comments and scripts in turn', '<!-- c --><script></script>'.repeat(HOSTILE_REPETITIONS)],
 ])('a line of %s is searched at once', (_, line) => {
-  const start = performance.now();
-  const violations = checkSvelteLength(repositoryOf({ 'apps/web/src/lib/hostile.svelte': line }));
-  const elapsedMs = performance.now() - start;
+  let violations: Violation[] = [];
+  const searchMs = processorMs(() => {
+    violations = checkSvelteLength(repositoryOf({ 'apps/web/src/lib/hostile.svelte': line }));
+  });
   expect(violations).toEqual([]);
-  expect(elapsedMs).toBeLessThan(SEARCH_LIMIT_MS);
+  expect(searchMs).toBeLessThan(SEARCH_LIMIT_MS);
+});
+
+// The proof that the measure sees a search that runs away, and counts in milliseconds. The
+// pattern lets a plain character of an attribute be a '<', so every tag of the line starts a
+// scan to the line's end: about 515 ms of processor time. By the clock of a busy machine that is
+// many times longer, past the runner's own limit for a test.
+const RUNAWAY_PATTERN = /<script\b(?:[^>"']|"[^"]*"|'[^']*')*>/;
+const RUNAWAY_REPETITIONS = 5_000;
+const RUNAWAY_TEST_TIMEOUT_MS = 120_000;
+
+test('a search that scans a line again from every tag is over the limit', {
+  timeout: RUNAWAY_TEST_TIMEOUT_MS,
+}, () => {
+  const line = '<script a b c '.repeat(RUNAWAY_REPETITIONS);
+  const searchMs = processorMs(() => RUNAWAY_PATTERN.exec(line));
+  expect(searchMs).toBeGreaterThan(SEARCH_LIMIT_MS);
 });
