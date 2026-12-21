@@ -5,11 +5,15 @@ import {
   readRecord,
   recordChoice,
 } from '@mythori/machine/src/data-folder/index.ts';
+import { followData } from '@mythori/machine/src/data-link/index.ts';
+import { MACHINE_CONTRACT } from '@mythori/shared/contract/machine-link.ts';
+import manifest from '../package.json' with { type: 'json' };
 import { buildApp, escapedErrorAnswer } from './app.ts';
 import { startLocalData } from './location/tools/local-data.ts';
 import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
+import { linkJournal } from './tools/link-journal.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
 import type { LocalAddress } from './types/launch.ts';
@@ -44,6 +48,17 @@ async function start(): Promise<void> {
   local.port = server.port;
   process.stderr.write(`backend: listening on ${LOOPBACK_HOST}:${server.port}\n`);
   process.stdout.write(portLine(server.port));
+  // The user machine lives in this process too, and reaches data as it would from another machine:
+  // by requests. Its follower is not kept: the program has no stop of its own, and ends with it.
+  followData({
+    address: { baseUrl: `http://${LOOPBACK_HOST}:${server.port}`, token: launch.token },
+    hello: {
+      programVersion: manifest.version,
+      system: process.platform,
+      contract: MACHINE_CONTRACT,
+    },
+    onState: linkJournal(writeJournal),
+  });
 }
 
 function failToStart(error: unknown): void {

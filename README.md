@@ -85,15 +85,14 @@ In `main`:
 - **Backend.** It starts from the shell's launch line, listens on the loopback address and guards it with a token. It answers a rejected request without what the request sent, and an unexpected error with a code while the error's text goes to the journal. It serves a health route and the data part's side of the border: a greeting that compares contract versions, and a stream of pings.
 - **Desktop shell.** The window; the backend runs inside a Windows job object, so everything dies with the shell; one copy of the program at a time; a development bridge that a build for users does not hold.
 - **Interface.** Clients for the shell, the connection, the API and the event stream; a probe page that shows whether the shell is there and what the backend's health route answers.
-- **User machine.** The check and the record of a chosen data folder; the client that greets the data part and follows its stream, tried against it across two processes.
+- **User machine.** The check and the record of a chosen data folder; the client that greets the data part and follows its stream, tried against it across two processes. The program links its own user-machine part to its data part this way at start, tries again after a break, and writes the link's state to its journal.
 - **Processes.** Starting a program and stopping its whole process tree, in a package of its own that the database server uses.
 
 As of 20 December 2026 these parts are built and tested one by one, and the program does not join most of them:
 
 - the backend opens no database;
 - the backend does not serve the routes of the model services, the model fields and the event stream;
-- no code takes jobs from the queue, runs a job's work or controls a run;
-- the program does not call the user-machine part: neither the data folder's check nor the part's client of the border.
+- no code takes jobs from the queue, runs a job's work or controls a run.
 
 ## To do
 
@@ -109,7 +108,6 @@ The rest of the Foundation stage, as of 20 December 2026:
 - [ ] proof that no key reaches a log or an API answer; tests already check the answers of the model-service routes and the row they store
 - [ ] the data folder in the program: the backend opens the database in the chosen folder and serves nothing that needs the database before it is open; the screen that asks for the folder
 - [ ] the backend serving the model services, the model fields and the event stream
-- [ ] the border between the data part and the user-machine part, used by the program
 - [ ] the state snapshot, and run control through the API
 - [ ] a temporary work screen and settings
 - [ ] interface languages
