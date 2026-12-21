@@ -1,12 +1,12 @@
 import { expect } from 'vitest';
-import type { Run, RunControl } from '../../../../../runs/index.ts';
-import { startLoop } from '../../../../tools/dispatcher/loop.ts';
-import { createRegistry } from '../../../../tools/registry.ts';
-import type { DispatcherTiming, Fault, FaultSink, Loop } from '../../../../types/dispatcher.ts';
-import type { JobKind } from '../../../../types/kinds.ts';
-import type { LeadLock } from '../../../../types/lead.ts';
-import type { Queue } from '../../../../types/queue.ts';
-import { advance, faultList, recordingHub, standInQueue } from '../work-bench.ts';
+import type { Run, RunControl } from '../../../../../../runs/index.ts';
+import { startLoop } from '../../../../../tools/dispatcher/loop.ts';
+import { createRegistry } from '../../../../../tools/registry.ts';
+import type { DispatcherTiming, Fault, FaultSink, Loop } from '../../../../../types/dispatcher.ts';
+import type { JobKind } from '../../../../../types/kinds.ts';
+import type { LeadLock } from '../../../../../types/lead.ts';
+import type { Queue } from '../../../../../types/queue.ts';
+import { advance, faultList, recordingHub, standInQueue } from '../../work-bench.ts';
 
 /** The timings of a stand-in loop where the row gives none. */
 export const STAND_IN_TIMING = {

@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Run } from '../../../../../runs/index.ts';
-import { STOP_MARGIN_MS } from '../../../../tools/dispatcher/timing.ts';
-import type { Fault } from '../../../../types/dispatcher.ts';
-import type { LeadLock } from '../../../../types/lead.ts';
-import type { Queue } from '../../../../types/queue.ts';
-import { advance, endless, givenUpFault, kindOf, LIMIT_MS, standInClaimed } from '../work-bench.ts';
+import type { Run } from '../../../../../../runs/index.ts';
+import { STOP_MARGIN_MS } from '../../../../../tools/dispatcher/timing.ts';
+import type { Fault } from '../../../../../types/dispatcher.ts';
+import type { LeadLock } from '../../../../../types/lead.ts';
+import type { Queue } from '../../../../../types/queue.ts';
+import {
+  advance,
+  endless,
+  givenUpFault,
+  kindOf,
+  LIMIT_MS,
+  standInClaimed,
+} from '../../work-bench.ts';
 import { leading, STAND_IN_TIMING, standInLock, standInLoop, stopOf } from './loop-stand-ins.ts';
 
 const { drainLimitMs } = STAND_IN_TIMING;
