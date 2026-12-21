@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from 'vitest';
-import { lintTree } from './lint-tree.ts';
+import { LINT_TREE_TIMEOUT_MS, lintTree } from './lint-tree.ts';
 
 const CAUGHT = [
   'packages/data/src/queue/claim.test.ts',
@@ -53,7 +53,7 @@ let reportedPaths: string[] = [];
 
 beforeAll(() => {
   reportedPaths = reportedPathsOf();
-});
+}, LINT_TREE_TIMEOUT_MS);
 
 // An exact comparison proves both halves: every misplaced test is reported, and no file that
 // lies where the layout puts it is.
@@ -64,6 +64,7 @@ test('the plugin reports exactly the test files that lie outside a test folder o
 // A clone may lie below any folder, one named like a folder of the layout too.
 test.each(['tools/clone', 'packages/clone'])(
   'the plugin reports the same test files when the repository lies below %s',
+  { timeout: LINT_TREE_TIMEOUT_MS },
   (parent) => {
     expect(reportedPathsOf(parent)).toEqual(reportedPaths);
   },
