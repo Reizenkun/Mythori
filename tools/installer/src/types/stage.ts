@@ -21,3 +21,50 @@ export interface VcNeed {
   /** The newest linker among the files that import such a library, or null when none does. */
   newestLinker: readonly [number, number] | null;
 }
+
+/** One release of Node: its version as Node says it, and the sha256 of its node.exe. */
+export interface NodePin {
+  version: string;
+  sha256: string;
+}
+
+/** Where on the builder's machine the parts of the stage come from, each a full path. */
+export interface StageSources {
+  /** The folder the bundler works in: the bundle names its sources as seen from it. */
+  repositoryRoot: string;
+  node: NodePin & { program: string };
+  /** The file the backend starts from. */
+  backendEntry: string;
+  migrationsFolder: string;
+  /** The folder of the package with PostgreSQL's programs, which holds its package.json. */
+  postgresPackage: string;
+  licenceFolder: string;
+  /** The folder of the Visual C++ libraries. */
+  vcFolder: string;
+}
+
+export interface StagedFile {
+  /** From the stage's folder, with forward slashes. */
+  path: string;
+  bytes: number;
+}
+
+/** What a finished stage holds; its stage.json is this. */
+export interface StageReport {
+  node: NodePin;
+  /** The folder the libraries were taken from, and their names as staged. */
+  vcLibraries: { folder: string; names: string[] };
+  /** Every file the installer is to carry. */
+  files: StagedFile[];
+  totalBytes: number;
+}
+
+/** One file or folder below a folder. */
+export interface TreeEntry {
+  /** From the listed folder, with forward slashes. */
+  path: string;
+  isFolder: boolean;
+  /** 0 for a folder. */
+  bytes: number;
+  mtimeNs: bigint;
+}
