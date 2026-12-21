@@ -21,6 +21,7 @@ const PRELOAD = fileURLToPath(new URL('./stop-preload.ts', import.meta.url));
 const CLOSE_FAILURE = 'close-failure-2b7d';
 
 const UNKNOWN_LINE = 'backend: a line on standard input that is not the stop line was ignored\n';
+const INPUT_ENDED = 'backend: standard input ended; a stop can no longer be asked\n';
 const STOP_ASKED = 'backend: stop asked\n';
 const STOPPED_IN_ORDER =
   'backend: stop: the listener is closed\n' +
@@ -53,6 +54,13 @@ async function startEntry(preload?: string): Promise<{ run: EntryRun; port: numb
   run.child.stdin.write(launchLine);
   const port = await portWithin(run, START_LIMIT_MS);
   return { run, port };
+}
+
+function askHealth(port: number): Promise<Response> {
+  return fetch(`http://127.0.0.1:${port}/api/health`, {
+    headers: { [LAUNCH_TOKEN_HEADER]: TOKEN },
+    signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
+  });
 }
 
 /** Waits for the entry's exit, then judges its code, its whole standard error and its last lines. */
@@ -99,10 +107,7 @@ describe('a stop asked on standard input of the backend entry', { timeout: TEST_
     const { run, port } = await startEntry();
     run.child.stdin.write('go\n');
     await stderrWithin(run, UNKNOWN_LINE, ANSWER_LIMIT_MS);
-    const answer = await fetch(`http://127.0.0.1:${port}/api/health`, {
-      headers: { [LAUNCH_TOKEN_HEADER]: TOKEN },
-      signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
-    });
+    const answer = await askHealth(port);
     expect(answer.status).toBe(200);
     run.child.stdin.write('stop\n');
     await expectStopped(run, 0, STOPPED_IN_ORDER);
@@ -113,6 +118,19 @@ describe('a stop asked on standard input of the backend entry', { timeout: TEST_
     run.child.stdin.end('stop\n');
     await expectStopped(run, 0, STOPPED_IN_ORDER);
     expect(run.stderr).not.toContain('standard input ended');
+  });
+
+  test('tells of an input that ends with the launch line, and keeps running', async () => {
+    const run = spawnEntry();
+    run.child.stdin.end(launchLine);
+    const port = await portWithin(run, START_LIMIT_MS);
+    await stderrWithin(run, INPUT_ENDED, ANSWER_LIMIT_MS);
+    const answer = await askHealth(port);
+    expect(answer.status).toBe(200);
+    expect(run.child.exitCode).toBeNull();
+    expect(run.child.signalCode).toBeNull();
+    // Read only now, so that a second line had the time of a request to come.
+    expect(run.stderr.split(INPUT_ENDED)).toHaveLength(2);
   });
 
   test('closes the database also when the listener fails to close, and exits with 75', async () => {

@@ -185,6 +185,8 @@ export async function endEntryTree(run: EntryRun): Promise<void> {
   runs.delete(run);
 }
 
+// The group is signalled by its id after the entry may have exited. The id could name another
+// group only if every member had ended and a new group leader got that number meanwhile.
 function killGroup(groupId: number): void {
   try {
     process.kill(-groupId, 'SIGKILL');

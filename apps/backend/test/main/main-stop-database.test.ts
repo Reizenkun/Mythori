@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SERVER_PATIENCE_MS } from '@mythori/data/database/index.ts';
@@ -89,21 +89,41 @@ async function expectNoServerLeft(folder: string): Promise<void> {
   }
 }
 
-/** Every postmaster.pid under the folder; none when the folder was never made. */
+/**
+ * Every postmaster.pid under the folder; none when the folder itself is missing. A folder that
+ * changed while it was read, or that cannot be looked at, is an error and no "none".
+ */
 async function postmasterFiles(folder: string): Promise<string[]> {
   let names: string[];
   try {
     names = await readdir(folder, { recursive: true });
   } catch (error) {
-    const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-    if (isMissing) {
-      return [];
+    if (!isMissing(error)) {
+      throw error;
     }
-    throw error;
+    await expectMissing(folder, error);
+    return [];
   }
   return names
     .filter((name) => basename(name) === POSTMASTER_FILE)
     .map((name) => join(folder, name));
+}
+
+/** Rejects unless the folder itself is missing, which is then why its reading failed. */
+async function expectMissing(folder: string, readError: unknown): Promise<void> {
+  try {
+    await stat(folder);
+  } catch (error) {
+    if (isMissing(error)) {
+      return;
+    }
+    throw error;
+  }
+  throw new Error(`${folder} changed while it was read`, { cause: readError });
+}
+
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
 /** Starts the entry and gives the address of its location route. */

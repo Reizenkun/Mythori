@@ -43,6 +43,15 @@ function readStop(input: PassThrough): Reading {
   return { journal, asked, isAsked: () => isResolved };
 }
 
+/** Reads the launch line and hands the stream to the stop line's reader, as the entry does. */
+async function readBoth(input: PassThrough): Promise<Reading> {
+  const handedOver = Promise.withResolvers<Reading>();
+  await readLaunchLine(input, () => {
+    handedOver.resolve(readStop(input));
+  });
+  return handedOver.promise;
+}
+
 /** Writes each chunk on a turn of its own, so the reader gets it as a chunk of its own. */
 async function feed(input: PassThrough, chunks: Chunks): Promise<void> {
   for (const chunk of chunks) {
@@ -228,5 +237,55 @@ describe('whenStopAsked after readLaunchLine on one stream', { timeout: TEST_LIM
     await feed(input, ['op\n']);
     await endAndExpectPending(input, reading);
     expect(reading.journal).toEqual([UNKNOWN_LINE, INPUT_ENDED]);
+  });
+});
+
+// On a stream of the test's own: Node can tell of its end or its failure within the ticks that
+// follow the launch line, before the continuation of any promise runs.
+describe('whenStopAsked called in the hand-over of readLaunchLine', {
+  timeout: TEST_LIMIT_MS,
+}, () => {
+  test('tells of an input that had ended before the launch line was read', async () => {
+    const input = new PassThrough();
+    input.end(LAUNCH_LINE);
+    const reading = await readBoth(input);
+    await untilJournaled(reading, INPUT_ENDED);
+    await nextTurn();
+    expect(reading.isAsked()).toBe(false);
+    expect(reading.journal).toEqual([INPUT_ENDED]);
+  });
+
+  test('resolves on a stop line of an input that had ended before the read, and does not tell of the end', async () => {
+    const input = new PassThrough();
+    input.end(`${LAUNCH_LINE}stop\n`);
+    const reading = await readBoth(input);
+    await reading.asked;
+    await nextTurn();
+    expect(reading.journal).toEqual([]);
+  });
+
+  test('tells of an input that fails right after the launch line, and no error escapes', async () => {
+    const escaped = vi.fn();
+    process.on('uncaughtException', escaped);
+    try {
+      const input = new PassThrough();
+      input.once('data', () => {
+        process.nextTick(() => input.destroy(new Error('the pipe broke')));
+      });
+      const readings = readBoth(input);
+      // From the event loop, as a real input comes: there Node runs the tick above before the
+      // continuation of a promise. A write from this test's own code would run it after.
+      setImmediate(() => input.write(LAUNCH_LINE));
+      const reading = await readings;
+      const failed =
+        'backend: standard input failed: the pipe broke; a stop can no longer be asked\n';
+      await untilJournaled(reading, failed);
+      await nextTurn();
+      expect(reading.isAsked()).toBe(false);
+      expect(reading.journal).toEqual([failed]);
+      expect(escaped).not.toHaveBeenCalled();
+    } finally {
+      process.off('uncaughtException', escaped);
+    }
   });
 });

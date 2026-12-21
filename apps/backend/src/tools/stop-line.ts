@@ -16,7 +16,8 @@ const INPUT_ENDED = `backend: standard input ended; ${NO_LONGER_ASKED}\n`;
  * Resolves when a whole line equal to STOP_LINE has come. Never rejects: when the stream ends or
  * fails before that line, the journal says so and the promise stays pending, because the backend
  * goes on without its standard input. Any other line is ignored, and the first one is told in the
- * journal. The stream may be paused, as the launch line's reader leaves it.
+ * journal. The stream may be paused, as the launch line's reader leaves it. It hears what comes
+ * after the call, so it is called in the hand-over of the launch line's reader.
  *
  * The stream's encoding is left as it is. Setting it again drops the bytes of a character the
  * stream has read only in part, and what is left of a broken line could then read as the stop
