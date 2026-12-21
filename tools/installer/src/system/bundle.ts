@@ -1,0 +1,111 @@
+import { isBuiltin } from 'node:module';
+import { type BuildOptions, type BuildResult, build, type Message, stop } from 'esbuild';
+
+/** How long a bundle may take; it takes seconds. */
+export const BUNDLE_LIMIT_MS = 120_000;
+
+/** Packages the bundle looks for when it runs and does well without. */
+export const ABSENT_AT_RUN = [
+  // pg loads it only when a caller asks for pg.native, and the program does not.
+  'pg-native',
+  // debug tries it inside a try and colours nothing without it.
+  'supports-color',
+] as const;
+
+// A package of PostgreSQL's programs finds them beside its own file, so it is never bundled.
+const POSTGRES_PACKAGES = '@embedded-postgres/';
+
+// The code of CommonJS packages calls require(), which an ES module does not have.
+const REQUIRE_BANNER =
+  "import { createRequire as __stageCreateRequire } from 'node:module'; const require = __stageCreateRequire(import.meta.url);";
+
+const OPTIONS = {
+  bundle: true,
+  write: false,
+  platform: 'node',
+  format: 'esm',
+  target: 'node24',
+  // Elysia reads the text of its handlers, which shorter names would change.
+  minify: false,
+  external: [`${POSTGRES_PACKAGES}*`, 'pg-native'],
+  banner: { js: REQUIRE_BANNER },
+  // Read by the database's code: where the migrations lie, seen from the bundle.
+  define: { MYTHORI_MIGRATIONS_PLACE: '"./migrations"' },
+  metafile: true,
+  // The warnings come with the result.
+  logLevel: 'silent',
+} as const satisfies BuildOptions;
+
+type Bundle = BuildResult<{ write: false; metafile: true }>;
+
+async function builtWithin(entry: string, workingFolder: string, limitMs: number): Promise<Bundle> {
+  const building = build({ ...OPTIONS, entryPoints: [entry], absWorkingDir: workingFolder });
+  const limit = Promise.withResolvers<null>();
+  const timer = setTimeout(() => limit.resolve(null), limitMs);
+  let result: Bundle | null;
+  try {
+    result = await Promise.race([building, limit.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (result === null) {
+    // It ends esbuild's process, and with it every other build of this program. Measured: the
+    // promise of a build stopped so never settles, so nothing waits for `building` again.
+    await stop();
+    throw new Error(`the bundle of ${entry} did not end within ${limitMs} ms and was stopped`);
+  }
+  return result;
+}
+
+function warningText({ text, location }: Message): string {
+  return location === null ? text : `${location.file}:${location.line}:${location.column}: ${text}`;
+}
+
+function isExpectedAtRun(name: string): boolean {
+  const isKnownAbsent = ABSENT_AT_RUN.some((absent) => absent === name);
+  return isBuiltin(name) || name.startsWith(POSTGRES_PACKAGES) || isKnownAbsent;
+}
+
+/** The packages the bundle would look for when it runs, and would not find. */
+function absentPackages({ metafile }: Bundle): string[] {
+  const names = new Set<string>();
+  for (const output of Object.values(metafile.outputs)) {
+    for (const { path, external } of output.imports) {
+      if (external && !isExpectedAtRun(path)) {
+        names.add(path);
+      }
+    }
+  }
+  return [...names].sort();
+}
+
+/**
+ * The program that begins at the entry file, as one file of JavaScript that needs no package but
+ * PostgreSQL's. The names of its sources stand in it as seen from the working folder.
+ */
+export async function bundleBackend(
+  entry: string,
+  workingFolder: string,
+  limitMs: number = BUNDLE_LIMIT_MS,
+): Promise<Uint8Array> {
+  const bundle = await builtWithin(entry, workingFolder, limitMs);
+  if (bundle.warnings.length > 0) {
+    const warnings = bundle.warnings.map(warningText).join('\n');
+    throw new Error(`the bundle of ${entry} came with warnings:\n${warnings}`);
+  }
+  // esbuild leaves a require() or an import() inside a try as it is when the package is not
+  // there, and says nothing.
+  const absent = absentPackages(bundle);
+  if (absent.length > 0) {
+    throw new Error(
+      `the bundle would look for ${absent.join(', ')} when it runs, and the staged program does not hold them`,
+    );
+  }
+  const [file, ...others] = bundle.outputFiles;
+  if (file === undefined || others.length > 0) {
+    throw new Error(
+      `the bundle of ${entry} came as ${bundle.outputFiles.length} files in place of one`,
+    );
+  }
+  return file.contents;
+}
