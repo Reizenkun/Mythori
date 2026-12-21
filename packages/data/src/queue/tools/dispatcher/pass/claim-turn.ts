@@ -96,9 +96,9 @@ function start(setup: PassSetup, term: Term, claimed: Claimed, runId: number): v
 
 /**
  * Hands back a claimed job whose run was not started. A hand-back that fails is a fault, and the
- * job is then failed to be tried again, whatever its attempts, as a run's hand-back falls back; a
- * failure that fails too is a second fault, and the job stays running until its lease runs out.
- * Never throws.
+ * job is then failed to be tried again, whatever its attempts and with its count of worker deaths
+ * kept, as a run's hand-back falls back; a failure that fails too is a second fault, and the job
+ * stays running until its lease runs out. Never throws.
  */
 async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<void> {
   const { id } = claimed.job;
@@ -112,7 +112,7 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
       jobId: id,
     });
     try {
-      await setup.queue.fail(claimed, INTERNAL, { retry: true });
+      await setup.queue.fail(claimed, INTERNAL, { retry: true, keepsWorkerDeaths: true });
     } catch (failError) {
       setup.runner.onFault({
         where: 'pass',

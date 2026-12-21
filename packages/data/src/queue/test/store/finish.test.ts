@@ -204,6 +204,12 @@ test.each<{
     workerDeaths: 0,
   },
   {
+    case: 'a failure that waits again in place of a hand-back keeps it',
+    end: (claimed) => queue.fail(claimed, 'internal', { retry: true, keepsWorkerDeaths: true }),
+    answer: 'queued',
+    workerDeaths: EARLIER_DEATHS,
+  },
+  {
     case: 'a failure that stands keeps it',
     end: (claimed) => queue.fail(claimed, 'refusal', { retry: false }),
     answer: 'failed',

@@ -47,14 +47,20 @@ interface Fallback {
   errorClass: string;
   reason?: string;
   /**
-   * Tried again whatever the attempt's number: the fallback of a hand-back never gives the job
-   * up.
+   * 'always': tried again whatever the attempt's number, as the fallback of a hand-back, which
+   * never gives the job up. 'never': the failure stands. Absent: by the attempts rule.
    */
-  isAlwaysRetried?: boolean;
+  retry?: 'always' | 'never';
+  /** The failure is written in place of a hand-back: the job keeps its count of worker deaths. */
+  keepsWorkerDeaths?: boolean;
 }
 
 const INTERNAL_FALLBACK: Fallback = { errorClass: INTERNAL };
-const HAND_BACK_FALLBACK: Fallback = { errorClass: INTERNAL, isAlwaysRetried: true };
+const HAND_BACK_FALLBACK: Fallback = {
+  errorClass: INTERNAL,
+  retry: 'always',
+  keepsWorkerDeaths: true,
+};
 const SPLIT_FALLBACK: Fallback = { errorClass: TRUNCATED, reason: SPLIT_FAILED };
 
 /**
@@ -335,9 +341,11 @@ async function failed(attempt: Attempt, errorClass: string, options: FailOptions
 }
 
 /**
- * After an operation that could not record the job's end: the fault, then one failure, tried again
- * by the attempts rule, or always when the fallback says so. When that throws too, a second fault:
- * the job stays running until its lease runs out, and a claim takes it again.
+ * After an operation that could not record the job's end: the fault, then one failure by the
+ * fallback's rule: tried again always, as the stand-in of a hand-back, which never gives the job
+ * up; never, as the stand-in of a failure that stands; or by the attempts rule when the fallback
+ * names neither. When that throws too, a second fault: the job stays running until its lease runs
+ * out, and a claim takes it again.
  */
 async function fallBack(
   attempt: Attempt,
@@ -346,8 +354,14 @@ async function fallBack(
   usage: AttemptUsage | undefined,
 ): Promise<void> {
   fault(attempt, 'job', 'its end could not be recorded', error);
-  const retry = fallback.isAlwaysRetried === true || attempt.canRetry;
-  const options = { retry, reason: fallback.reason, usage };
+  const { reason, keepsWorkerDeaths } = fallback;
+  const options: FailOptions = {
+    retry: fallback.retry === undefined ? attempt.canRetry : fallback.retry === 'always',
+    usage,
+    // A key the fallback does not name is left out, not passed as undefined.
+    ...(reason === undefined ? {} : { reason }),
+    ...(keepsWorkerDeaths === undefined ? {} : { keepsWorkerDeaths }),
+  };
   try {
     await failed(attempt, fallback.errorClass, options);
   } catch (fallbackError) {
@@ -432,16 +446,14 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
     await guarded(attempt, () => queue.handBack(claimed), HAND_BACK_FALLBACK, undefined);
     return;
   }
-  // A job not begun for the deaths of its worker stands as failed, with their count.
+  // A job not begun for the deaths of its worker stands as failed, with their count. A failure
+  // that cannot be recorded is tried once more as itself: a failure tried again would queue the
+  // job with its count started over, to kill a worker again.
   if ('workerDeaths' in end) {
     const reason = `its worker died ${end.workerDeaths} times in a row while it ran`;
     const options = { retry: false, reason };
-    await guarded(
-      attempt,
-      () => failed(attempt, WORKER_DIED, options),
-      INTERNAL_FALLBACK,
-      undefined,
-    );
+    const fallback: Fallback = { errorClass: WORKER_DIED, reason, retry: 'never' };
+    await guarded(attempt, () => failed(attempt, WORKER_DIED, options), fallback, undefined);
     return;
   }
   if ('isGivenUp' in end) {

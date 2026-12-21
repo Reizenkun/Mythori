@@ -127,10 +127,16 @@ function claimAsLeadIsLost(made: ReturnType<typeof passBench>): void {
   };
 }
 
-/** The failure a turn asks for a claimed job it could not hand back: always tried again. */
+/**
+ * The failure a turn asks for a claimed job it could not hand back: always tried again, with its
+ * count of worker deaths kept, as the hand-back would keep it.
+ */
 function failOf(id: number): { operation: string; args: unknown[] } {
   const claimed = expect.objectContaining({ job: expect.objectContaining({ id }) });
-  return { operation: 'fail', args: [claimed, 'internal', { retry: true }] };
+  return {
+    operation: 'fail',
+    args: [claimed, 'internal', { retry: true, keepsWorkerDeaths: true }],
+  };
 }
 
 /** The fault of a claimed job that was not started and could not be handed back. */
