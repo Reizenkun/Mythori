@@ -1,5 +1,5 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
-import { describe, expect, expectTypeOf, test } from 'vitest';
+import { describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { settle } from '../../../test-stream/index.ts';
 import { EventHub } from '../../tools/hub.ts';
 import type { EventInput, HubEvent } from '../../types/events.ts';
@@ -16,6 +16,12 @@ function jobFailed(code: string): EventInput<'job.failed'> {
 function jobStarted(): EventInput<'job.started'> {
   return { ...WORKSPACE, type: 'job.started', payload: job };
 }
+
+/** Payloads JSON has no form for, though the types let none of them by. */
+const UNWRITABLE = [
+  { name: 'a bigint', payload: { ...job, code: 1n, isFinal: false }, reason: /BigInt/ },
+  { name: 'no payload', payload: undefined, reason: /JSON gives no text for it$/ },
+];
 
 function heldHub(): { store: MemoryEventStore; hub: EventHub; seen: HubEvent[] } {
   const store = new MemoryEventStore();
@@ -71,9 +77,91 @@ describe('EventHub.publish', () => {
     await expect(second).resolves.toMatchObject({ id: 2 });
     expect(seen.map((event) => event.id)).toEqual([2]);
   });
+
+  test('stores an event as it was at the call, though its caller changes it while an earlier one is written', async () => {
+    const { store, hub, seen } = heldHub();
+    const first = hub.publish(jobFailed('timeout'));
+    const event = jobFailed('refused');
+    const second = hub.publish(event);
+    event.workspaceId = 'workspace-b';
+    event.channel = 'project-1';
+    event.payload.code = 'changed';
+    await settle();
+    store.releaseNewest();
+    await first;
+    await settle();
+    store.releaseNewest();
+    await second;
+    expect(store.rows[1]).toMatchObject(jobFailed('refused'));
+    expect(seen[1]).toMatchObject(jobFailed('refused'));
+  });
+
+  test('a listener hears the payload as it was at the call, though its caller changes it while its insert is out', async () => {
+    const { store, hub, seen } = heldHub();
+    const event = jobFailed('timeout');
+    const published = hub.publish(event);
+    await settle();
+    expect(store.heldCount).toBe(1);
+    event.payload.code = 'changed';
+    store.releaseNewest();
+    await published;
+    expect(seen.map((heard) => heard.payload)).toEqual([jobFailed('timeout').payload]);
+  });
+
+  test.each(UNWRITABLE)(
+    'with $name rejects at once, never reaches the store and holds no other publish',
+    async ({ payload, reason }) => {
+      const { store, hub, seen } = heldHub();
+      const insert = vi.spyOn(store, 'insert');
+      const first = hub.publish(jobFailed('timeout'));
+      const refusals: Error[] = [];
+      const unwritable = { ...WORKSPACE, type: 'job.failed', payload } as never;
+      hub.publish(unwritable).catch((error: Error) => refusals.push(error));
+      const next = hub.publish(jobFailed('refused'));
+      await settle();
+      const message = 'the event was not stored: its payload cannot be written as JSON: ';
+      expect(refusals).toHaveLength(1);
+      expect(refusals[0]?.message.startsWith(message)).toBe(true);
+      expect(refusals[0]?.message).toMatch(reason);
+      expect(store.heldCount).toBe(1);
+
+      store.releaseNewest();
+      await first;
+      await settle();
+      store.releaseNewest();
+      await next;
+      expect(insert).toHaveBeenCalledTimes(2);
+      expect(seen.map((event) => event.id)).toEqual([1, 2]);
+    },
+  );
 });
 
 describe('EventHub.transient', () => {
+  test('a listener keeps the event as it was at the call, though its caller changes it after', () => {
+    const hub = new EventHub(new MemoryEventStore());
+    const seen: HubEvent[] = [];
+    hub.subscribe((event) => {
+      seen.push(event);
+    });
+    const event = { ...jobStarted(), payload: { ...job } };
+    hub.transient(event);
+    event.payload.scope = 'changed';
+    expect(seen.map((heard) => heard.payload)).toEqual([job]);
+  });
+
+  test.each(UNWRITABLE)('with $name throws, and no listener hears it', ({ payload, reason }) => {
+    const hub = new EventHub(new MemoryEventStore());
+    const seen: HubEvent[] = [];
+    hub.subscribe((event) => {
+      seen.push(event);
+    });
+    const unwritable = { ...WORKSPACE, type: 'job.started', payload } as never;
+    const send = (): HubEvent => hub.transient(unwritable);
+    expect(send).toThrow('the event was not sent: its payload cannot be written as JSON: ');
+    expect(send).toThrow(reason);
+    expect(seen).toEqual([]);
+  });
+
   test('reaches listeners at once with no id and leaves the store empty', async () => {
     const store = new MemoryEventStore();
     const hub = new EventHub(store);
