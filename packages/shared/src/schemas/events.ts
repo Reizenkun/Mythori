@@ -7,7 +7,7 @@ export const WORK_CHANNEL = 'work';
 
 const rowId = z.number().int().positive();
 
-const jobIdentity = z.object({ id: rowId, kind: z.string(), scope: z.string() });
+export const jobIdentity = z.object({ id: rowId, kind: z.string(), scope: z.string() });
 
 // A stored event is written to the events table before it is sent, so a client that reconnects
 // is sent what it missed. A fleeting one reaches only the clients listening at that moment: the
