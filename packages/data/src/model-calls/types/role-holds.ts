@@ -11,8 +11,11 @@ export type HoldReason =
   | 'timeout';
 
 /**
- * A role's hold as it is stored. While its time to try again is ahead the role is not called: its
- * pause runs, or one call is trying it. Once the time has come, one call may take the trial.
+ * A role's hold as it is stored. To a caller that honours it, a time to try again that is ahead
+ * says not to call the role, and one that has come says that one call may take the trial. The row
+ * does not say why the time is ahead: its pause runs, a call is trying the role, or a call that
+ * took the trial was killed or could not write its release. After such a call the role waits until
+ * the trial's end with nobody trying it.
  */
 export type RoleHold = typeof roleHolds.$inferSelect;
 
@@ -25,7 +28,12 @@ export interface Role {
 /** A call that asks to try a role whose hold is due. */
 export interface Trial extends Role {
   now: Date;
-  /** How long the trial may last: its request's time limit and a margin, in milliseconds. */
+  /**
+   * How long the trial may last, in milliseconds: the time the whole call can take, and a margin.
+   * One call can be several requests: it waits at the service's gate after a refusal over the
+   * rate, and asks again without an option the service refused. With a shorter time a second call
+   * can try the role beside this one, and once it has the trial, this one's release is refused.
+   */
   forMs: number;
 }
 

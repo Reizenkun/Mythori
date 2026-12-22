@@ -62,7 +62,8 @@ export async function takeTrial(db: Database, trial: Trial): Promise<Date | null
 
 /**
  * Makes the hold due at once when it still carries the trial's time; false when it has moved on
- * or is gone. Throws what the database refuses, its code on the error's cause.
+ * or is gone. Throws a RangeError for a time that is no valid date, and what the database refuses,
+ * its code on the error's cause.
  */
 export async function returnTrial(db: Database, back: TrialReturn): Promise<boolean> {
   const ofRole = isOf(back);
