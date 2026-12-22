@@ -839,8 +839,8 @@ Function un.onInit
 
   ; mythori: begin
   ; The line below asks the user for a language when none is stored, and a silent install stores
-  ; none. It is left out of the uninstaller, which asks nothing: it takes the stored language, and
-  ; without one keeps the language of the user's Windows, which NSIS has set by now.
+  ; none. It is left out of the uninstaller, which asks for no language: it takes the stored one,
+  ; and without one keeps the language of the user's Windows, which NSIS has set by now.
   ReadRegStr $R0 "${MUI_LANGDLL_REGISTRY_ROOT}" "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}"
   ${If} $R0 != ""
     StrCpy $LANGUAGE $R0

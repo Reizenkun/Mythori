@@ -18,7 +18,7 @@ export const BLOCK_PLACES: readonly number[] = [509, 514, 582, 798, 807, 808];
  * changes this value, and reads again what the check of the generated script does not see: no check
  * judges what a block's instructions do.
  */
-export const BLOCKS_SHA256 = '8331ea72e8688e0ca336e885fba014b9ca10f3c3c84e75ac36a5e9ee6d621985';
+export const BLOCKS_SHA256 = '93dd40b89faafb51638dabbcec31c8fd356a2f7931205b4852465ab7f4323416';
 
 const TAG_PREFIX = 'tauri-cli-v';
 
