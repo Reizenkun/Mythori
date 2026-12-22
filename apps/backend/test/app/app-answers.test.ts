@@ -70,7 +70,9 @@ afterEach(async () => {
   ending.abort(new Error('the test has ended'));
   baselineDelay?.disable();
   runDelay?.disable();
-  // A start that failed gives nothing to close: its error has failed the test.
+  // A start that failed is not closed here: its error has failed the test. One that failed after
+  // its loop began, a listener that could not open, leaves that loop running until the test's
+  // process ends.
   const served = await starting?.catch(() => undefined);
   await served?.close();
 }, BACKEND_CLOSE_TIMEOUT_MS);
@@ -168,13 +170,17 @@ function reportedRuns({ data }: LiveBackend): Set<number> {
   return reported;
 }
 
-/** How many jobs were at work at the asks: the least, the tenth percentile and the median. */
-function atWorkLine(atWork: readonly number[]): string {
+/**
+ * How many jobs were at work at the asks: the least, the tenth percentile and the median, and how
+ * many asks of the window's later half met every place taken.
+ */
+function atWorkLine(atWork: readonly number[], fullLate: number): string {
   const shown = (p: number): string => String(percentile(atWork, p) ?? 'n/a');
   const least = atWork.length === 0 ? 'n/a' : Math.min(...atWork);
   return (
     `jobs at work when those answers were asked: least ${least}, ` +
-    `tenth percentile ${shown(FEWER_AT_WORK_SHARE)}, median ${shown(0.5)}`
+    `tenth percentile ${shown(FEWER_AT_WORK_SHARE)}, median ${shown(0.5)}, ` +
+    `all ${AT_ONCE} met by ${fullLate} asks of the later half`
   );
 }
 
@@ -257,15 +263,24 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
         ? []
         : answers.filter((each) => each.due >= windowStart && each.due < windowEnd);
     const atWork = measured.map((each) => each.value);
+    // How many asks of the window's later half met every place taken. Printed, not judged: the jobs
+    // at work follow from how long a claim takes, so no count of them tells a loop that keeps fewer
+    // places from a slow machine. With each claim 120 ms slower 4 asks met all ten, with 300 ms none.
+    const middle = ((windowStart ?? Number.NaN) + (windowEnd ?? Number.NaN)) / 2;
+    const fullLate = measured.filter((each) => each.due >= middle && each.value >= AT_ONCE).length;
     console.log(summary('answers over HTTP while the jobs ran', measured, runHistogram));
-    console.log(atWorkLine(atWork));
+    console.log(atWorkLine(atWork, fullLate));
 
     const shown = await request("the run's snapshot", `${baseUrl}${RUN_PATH}`, { headers });
     expect(shown.status).toBe(200);
     expect(runSnapshot.parse(shown.body).run).toMatchObject({ id: runId, state: 'ended' });
     expect(journal.filter((line) => line.startsWith(LOOP_LINE))).toEqual([]);
     expect(works).toMatchObject({ begun: JOBS, ended: JOBS, underWay: 0 });
-    expect(works.mostUnderWay).toBe(AT_ONCE);
+    expect(
+      works.mostUnderWay,
+      'the most jobs at work at once: the loop never had every place taken, so this run did not ' +
+        'have the load it measures',
+    ).toBe(AT_ONCE);
     expect(
       measured.length,
       'too few answers were measured while the jobs ran',
