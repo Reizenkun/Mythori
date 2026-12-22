@@ -53,10 +53,22 @@ async function readAnswer(response: Response, signal: AbortSignal): Promise<Hell
 
 /**
  * Introduces the machine to data and gives data's answer. A machine data cannot work with gets
- * that answer back; only an exchange that failed throws, and no message holds the token.
+ * that answer back; only an exchange that failed throws, and no message holds the token. A stop
+ * through the caller's signal throws that signal's own reason.
  */
-export async function sayHello(address: DataAddress, hello: MachineHello): Promise<HelloAnswer> {
+export async function sayHello(
+  address: DataAddress,
+  hello: MachineHello,
+  signal?: AbortSignal,
+): Promise<HelloAnswer> {
+  signal?.throwIfAborted();
   const connection = new AbortController();
+  // The stop is passed on by hand, not joined with AbortSignal.any: a joined signal nobody
+  // listens to takes the reason of whichever abort came last, not first.
+  const onStop = (): void => {
+    connection.abort(signal?.reason);
+  };
+  signal?.addEventListener('abort', onStop, { once: true });
   // One limit for the request and the answer's body: data that sends headers and then stalls is
   // as silent as data that sends nothing.
   const timer = setTimeout(() => {
@@ -70,5 +82,6 @@ export async function sayHello(address: DataAddress, hello: MachineHello): Promi
     return await readAnswer(response, connection.signal);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', onStop);
   }
 }

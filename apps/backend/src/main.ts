@@ -5,13 +5,17 @@ import {
   readRecord,
   recordChoice,
 } from '@mythori/machine/src/data-folder/index.ts';
+import { type DataFollower, followData } from '@mythori/machine/src/data-link/index.ts';
+import { MACHINE_CONTRACT } from '@mythori/shared/contract/machine-link.ts';
+import manifest from '../package.json' with { type: 'json' };
 import { buildApp, escapedErrorAnswer } from './app.ts';
 import { startLocalData } from './location/tools/local-data.ts';
 import type { LocalData } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
-import { dataOpener } from './tools/open-data.ts';
+import { linkJournal } from './tools/link-journal.ts';
+import { dataOpener } from './tools/open-data/open-data.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
 import { exitAfterLastLine, runStop, stopSteps } from './tools/stop.ts';
@@ -22,6 +26,8 @@ import type { ListeningServer, LocalAddress } from './types/launch.ts';
 interface StartedBackend {
   server: ListeningServer;
   data: LocalData;
+  /** The user machine's link to data: the stop ends it first. */
+  follower: DataFollower;
   /** Resolves when the stop is asked. */
   stopAsked: Promise<void>;
 }
@@ -61,7 +67,18 @@ async function start(): Promise<StartedBackend> {
   local.port = server.port;
   process.stderr.write(`backend: listening on ${LOOPBACK_HOST}:${server.port}\n`);
   process.stdout.write(portLine(server.port));
-  return { server, data, stopAsked: stop.promise };
+  // The user machine lives in this process too, and reaches data as it would from another machine:
+  // by requests. The stop ends its follower before it closes the listener.
+  const follower = followData({
+    address: { baseUrl: `http://${LOOPBACK_HOST}:${server.port}`, token: launch.token },
+    hello: {
+      programVersion: manifest.version,
+      system: process.platform,
+      contract: MACHINE_CONTRACT,
+    },
+    onState: linkJournal(writeJournal),
+  });
+  return { server, data, follower, stopAsked: stop.promise };
 }
 
 function failToStart(error: unknown): void {
@@ -72,9 +89,12 @@ function failToStart(error: unknown): void {
   });
 }
 
-async function stopWhenAsked({ server, data, stopAsked }: StartedBackend): Promise<void> {
+async function stopWhenAsked({ server, data, follower, stopAsked }: StartedBackend): Promise<void> {
   await stopAsked;
   writeJournal('backend: stop asked\n');
+  // Before the listener closes: a follower still at work would take that close for a break,
+  // journal it and try again.
+  follower.stop();
   const end = await runStop(stopSteps(server, data), writeJournal);
   exitAfterLastLine(end, process.stderr, (code) => process.exit(code));
 }

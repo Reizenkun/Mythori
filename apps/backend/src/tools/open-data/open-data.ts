@@ -1,7 +1,7 @@
 import type { LocalDatabaseSetup } from '@mythori/data/database/index.ts';
 import { createEventStore, EventHub } from '@mythori/data/events/index.ts';
 import { createRunControl } from '@mythori/data/runs/index.ts';
-import type { OpenData, OpenDataParts } from '../types/open-data.ts';
+import type { OpenData, OpenDataParts } from '../../types/open-data.ts';
 
 /**
  * Opens a database together with what works on it. One hub serves the whole program: an event
