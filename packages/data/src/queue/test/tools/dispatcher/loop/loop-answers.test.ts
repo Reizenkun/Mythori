@@ -253,8 +253,9 @@ async function warmUp(deadline: number, signal: AbortSignal): Promise<void> {
  * A series of asks: ask number k is due at the series' start and k times ASK_EVERY_MS, sent
  * whether or not the asks before it have answered. Before each sending: the signal or a failed ask
  * ends the series with its reason; a passed deadline, with late(out); isOver stops the sending;
- * MOST_ASKS_OUT asks out fail it. Then it waits for the asks still out, up to the deadline. An ask
- * still out when the series ends has its handlers already: what it does later is dropped.
+ * MOST_ASKS_OUT asks out fail it. Then it waits for the asks still out, up to the deadline: an
+ * answer that came after it fails the series too. An ask still out when the series ends has its
+ * handlers already: what it does later is dropped.
  */
 async function askSeries(more: SeriesAsk): Promise<Asked[]> {
   const { deadline, signal } = more;
@@ -329,6 +330,12 @@ async function askSeries(more: SeriesAsk): Promise<Asked[]> {
     }
     // The last answer may have been a failure.
     stopped();
+    // Or it came after the deadline, before the deadline's timer ran. The answers' own times are
+    // read, not the clock: a series whose answers all came in time may get here late.
+    const overdue = asked.filter((each) => each.due + each.ms >= deadline).length;
+    if (overdue > 0) {
+      throw new Error(more.late(overdue));
+    }
     return asked;
   } finally {
     clearTimeout(timer);
@@ -391,10 +398,11 @@ describe('answers while ten jobs run', { timeout: LOOP_TEST_TIMEOUT_MS }, () => 
     signal.throwIfAborted();
     console.log(summary('baseline answers', baseline, baselineHistogram));
 
-    signal.throwIfAborted();
     for (let scope = 0; scope < JOBS; scope += 1) {
+      signal.throwIfAborted();
       await made.queue.enqueue(database.job(KIND, `scope-${scope}`));
     }
+    signal.throwIfAborted();
     const run = await made.startRun(database.workspaceId);
     loop.nudge();
 
@@ -413,8 +421,9 @@ describe('answers while ten jobs run', { timeout: LOOP_TEST_TIMEOUT_MS }, () => 
           isReported(made.heard, run.id) &&
           (works.windowEnd === undefined || nextDue >= works.windowEnd),
         late: (out) =>
-          `the run had not ended within ${ANSWERS_WAIT_MS} ms: ${works.begun} works begun, ` +
-          `${works.ended} ended, ${out} answers out; faults: ${faultsText(made.faults)}`,
+          `the run or an answer beside it had not ended within ${ANSWERS_WAIT_MS} ms: ` +
+          `${works.begun} works begun, ${works.ended} ended, ${out} answers out; ` +
+          `faults: ${faultsText(made.faults)}`,
       });
     } finally {
       runHistogram.disable();
