@@ -11,10 +11,28 @@ const POSTGRES_PACKAGE = '@embedded-postgres/windows-x64';
 const PACKAGE_OWNER = new URL('../../../../packages/data/package.json', import.meta.url);
 // The package's programs and libraries, over a hundred megabytes, are read from the disk.
 const REAL_FILES_LIMIT_MS = 120_000;
+const IMPORTED_NAME = 'KERNEL32.dll';
+// In a made file with one delay-loaded name: its row and the row that ends the table.
+const DELAY_TABLE_SIZE = 64;
 
 function changed(file: Uint8Array, change: (view: DataView) => void): Uint8Array {
   change(new DataView(file.buffer, file.byteOffset, file.byteLength));
   return file;
+}
+
+function withSizes(file: Uint8Array, sizes: { virtual?: number; raw?: number }): Uint8Array {
+  return changed(file, (view) => {
+    if (sizes.virtual !== undefined) {
+      view.setUint32(PE_PLACES.sectionVirtualSize, sizes.virtual, true);
+    }
+    if (sizes.raw !== undefined) {
+      view.setUint32(PE_PLACES.sectionRawSize, sizes.raw, true);
+    }
+  });
+}
+
+function manyNames(count: number): string[] {
+  return Array.from({ length: count }, (_, index) => `library${index}.dll`);
 }
 
 function postgresPackageFolder(): string {
@@ -67,10 +85,39 @@ describe('peImports on a made file', () => {
     larger.set(file, 7);
     expect(peImports(larger.subarray(7)).imports).toEqual(['kernel32.dll']);
   });
+
+  test('reads a name of a section that is larger in memory than in the file', () => {
+    const file = changed(peFile({ imports: ['KERNEL32.dll'] }), (view) => {
+      const rawSize = view.getUint32(PE_PLACES.sectionRawSize, true);
+      view.setUint32(PE_PLACES.sectionVirtualSize, rawSize + 0x100, true);
+    });
+    expect(peImports(file).imports).toEqual(['kernel32.dll']);
+  });
+
+  test('takes the size in the file for a section that gives none in memory', () => {
+    const file = withSizes(peFile({ imports: ['KERNEL32.dll'] }), { virtual: 0 });
+    expect(peImports(file).imports).toEqual(['kernel32.dll']);
+  });
+
+  test('reads a file with 96 sections', () => {
+    const file = peFile({ imports: ['KERNEL32.dll'], emptySectionsBefore: 95 });
+    expect(peImports(file).imports).toEqual(['kernel32.dll']);
+  });
+
+  test('reads a name of 256 bytes whole', () => {
+    const name = 'a'.repeat(256);
+    expect(peImports(peFile({ imports: [name] })).imports).toEqual([name]);
+  });
+
+  test.each(['imports', 'delayImports'] as const)('reads 4096 libraries in %s', (table) => {
+    const names = manyNames(4096);
+    expect(peImports(peFile({ [table]: names })).imports).toEqual(names);
+  });
 });
 
 describe('peImports refuses', () => {
-  const imported = () => peFile({ imports: ['KERNEL32.dll'] });
+  const imported = () => peFile({ imports: [IMPORTED_NAME] });
+  const delayed = () => peFile({ delayImports: ['MSVCP140.dll'] });
 
   test.each<[string, () => Uint8Array, string]>([
     ['an empty file', () => new Uint8Array(0), 'it ends before'],
@@ -105,6 +152,54 @@ describe('peImports refuses', () => {
       'an import table with no end',
       () => imported().slice(0, -PE_PLACES.importRowSize),
       'it ends before',
+    ],
+    [
+      'a name that begins in the part of a section that the file does not hold',
+      () => withSizes(delayed(), { raw: DELAY_TABLE_SIZE }),
+      'does not hold',
+    ],
+    [
+      'a table that begins in the part of a section that the file does not hold',
+      () => withSizes(imported(), { raw: 4 }),
+      'does not hold',
+    ],
+    [
+      'a table whose second row runs past the part that the file holds',
+      () =>
+        withSizes(imported(), {
+          raw: IMPORTED_NAME.length + 1 + PE_PLACES.importRowSize + 10,
+        }),
+      'runs past the part',
+    ],
+    [
+      'a name whose end lies past the part that the file holds',
+      () => withSizes(delayed(), { raw: DELAY_TABLE_SIZE + 3 }),
+      'has no end in the part',
+    ],
+    [
+      'a name past the size in memory, though the file has bytes there',
+      () => withSizes(delayed(), { virtual: DELAY_TABLE_SIZE }),
+      'lies in no section',
+    ],
+    [
+      'more than 96 sections',
+      () => changed(imported(), (view) => view.setUint16(PE_PLACES.sectionCount, 97, true)),
+      'it has 97 sections',
+    ],
+    [
+      'a name of 257 bytes',
+      () => peFile({ imports: ['a'.repeat(257)] }),
+      'has no end within 256 bytes',
+    ],
+    [
+      'more than 4096 imported libraries',
+      () => peFile({ imports: manyNames(4097) }),
+      'more than 4096 rows',
+    ],
+    [
+      'more than 4096 delay-loaded libraries',
+      () => peFile({ delayImports: manyNames(4097) }),
+      'more than 4096 rows',
     ],
   ])('%s', (_name, file, reason) => {
     expect(() => peImports(file())).toThrow(/^not a program file: /);
