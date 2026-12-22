@@ -183,6 +183,40 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   return (detail || 'the connection timed out').slice(0, 300);
 }
 
+/** The most characters of a thrown failure's own words a detail keeps. */
+const SAID_MAX_CHARACTERS = 300;
+
+/** What one error of a chain says of itself: its message, or its code when it has no message; '' when neither is text. */
+function ownWords(link: ApiErrorLike): string {
+  for (const field of ['message', 'code'] as const) {
+    const said: unknown = link[field];
+    const words = typeof said === 'string' ? said.slice(0, SAID_MAX_CHARACTERS).trim() : '';
+    if (words !== '') return words;
+  }
+  return '';
+}
+
+/**
+ * The outer error's words, then each cause's own that is not said yet. The SDK says that an answer
+ * failed, and only the runtime's errors under it say what became of the connection. The causes end
+ * at the first error that holds the service's answer: a parse that failed, and what caused it,
+ * quote that answer. A cause that names an address is left out: an address may carry a token.
+ */
+function saidWithCauses(chain: ErrorChain): string {
+  const answerAt = chain.findIndex((e) => e.value !== undefined || e.text !== undefined);
+  const causes = answerAt === -1 ? chain.slice(1) : chain.slice(1, answerAt);
+  let said = ownWords(chain[0]);
+  for (const cause of causes) {
+    const words = ownWords(cause);
+    const isLeftOut = words === '' || words.includes('://') || said.includes(words);
+    if (isLeftOut) continue;
+    if (said === '') said = words;
+    else if (said.endsWith(':')) said += ` ${words}`;
+    else said += `: ${words}`;
+  }
+  return said.slice(0, SAID_MAX_CHARACTERS);
+}
+
 const REDIRECT_STATUSES: readonly number[] = [301, 302, 303, 307, 308];
 
 /** An answer that fetch follows to another address, unless told not to; 300 and 304 it gives back as they are. */
@@ -254,7 +288,7 @@ export function classifyThrown(error: unknown): Classified {
       `${outer.name} ${outer.code} ${body}`,
     )
   ) {
-    return { errorClass: 'transient', detail: (outer.message ?? 'network error').slice(0, 300) };
+    return { errorClass: 'transient', detail: saidWithCauses(chain) || 'network error' };
   }
   if (status === 400) return { errorClass: 'fatal_config', detail: body.slice(0, 300) };
   if (status === 413)
@@ -264,7 +298,7 @@ export function classifyThrown(error: unknown): Classified {
     status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409;
   if (isRequestRefused)
     return { errorClass: 'fatal_config', detail: `HTTP ${status}: ${body.slice(0, 280)}` };
-  return { errorClass: 'transient', detail: (outer.message ?? String(error)).slice(0, 300) };
+  return { errorClass: 'transient', detail: saidWithCauses(chain) || String(error).slice(0, 300) };
 }
 
 /**

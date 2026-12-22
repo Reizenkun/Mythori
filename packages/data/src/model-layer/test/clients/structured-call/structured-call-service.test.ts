@@ -53,6 +53,9 @@ const PROSE = 'No JSON here, only words.';
 // An answer cut by the token limit in the middle of its second line.
 const CUT = '{"items":[{"n":1,"text":"first"},{"n":2,"te';
 
+// An answer that is no stream, cut inside its first choice.
+const CUT_BODY = '{"id":"stub","object":"chat.completion","choices":[{"mess';
+
 // The tokens a stream of the stub counts, as the call reports them.
 const TOKENS = { inputTokens: STUB_TOKENS.input, outputTokens: STUB_TOKENS.output };
 
@@ -443,5 +446,62 @@ describe('the call against a service over HTTP', () => {
       usage: TOKENS,
     });
     expect(result).not.toHaveProperty('raw');
+  });
+});
+
+// The errors are the runtime's own, of a real socket. Whether it calls a destroyed connection closed
+// or reset is its choice.
+describe('a connection that fails over HTTP', { timeout: PATIENT_TEST_TIMEOUT_MS }, () => {
+  const patient = { timeoutMs: PATIENT_CALL_LIMIT_MS };
+
+  test('broken in a stream: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'broken', at: 'stream', content: CUT });
+    const result = await translate(modelAt(stub), patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: {
+        errorClass: 'transient',
+        detail: expect.stringMatching(/: terminated: (other side closed|read ECONNRESET)$/),
+      },
+    });
+    // How much of the text is kept depends on how far the reader had come: all of it or none.
+    expect([CUT, undefined]).toContain(rawOf(result));
+  });
+
+  test('broken in an answer that is no stream: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'broken', at: 'body', body: CUT_BODY });
+    const result = await translate(modelAt(stub), patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: {
+        errorClass: 'transient',
+        detail: expect.stringMatching(/: terminated: (other side closed|read ECONNRESET)$/),
+      },
+    });
+    expect(result).not.toHaveProperty('raw');
+  });
+
+  test('broken before any byte: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'broken', at: 'start' });
+    const result = await translate(modelAt(stub), patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: {
+        errorClass: 'transient',
+        detail: expect.stringMatching(/(other side closed|read ECONNRESET)$/),
+      },
+    });
+    expect(result).not.toHaveProperty('raw');
+  });
+
+  test('refused: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: GOOD });
+    const model = modelAt(stub);
+    await stub.close();
+    const result = await translate(model, patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'transient', detail: expect.stringContaining('ECONNREFUSED') },
+    });
   });
 });
