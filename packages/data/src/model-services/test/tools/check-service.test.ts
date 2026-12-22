@@ -296,6 +296,16 @@ describe('checkService', () => {
     expect(await pending).toEqual({ status: 'error', failure: 'unreachable' });
   });
 
+  // Asked for the detailed list the service redirects; asked for the plain one it says nothing.
+  test('a redirect before the deadline fired is unreachable once it has', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const redirectThenSilence: Route = (url, init) =>
+      url.search === '' ? silent(url, init) : new Response(null, { status: 302 });
+    const pending = check(redirectThenSilence);
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS);
+    expect(await pending).toEqual({ status: 'error', failure: 'unreachable' });
+  });
+
   test('a service that cannot be reached is unreachable', async () => {
     const outcome = await check(() => Promise.reject(new TypeError('fetch failed')));
     expect(outcome).toEqual({ status: 'error', failure: 'unreachable' });
@@ -307,6 +317,11 @@ describe('checkService', () => {
     [403, '{"error":{"message":"Add a payment method on the billing page"}}'],
   ])('an answer %i whose body says the account has no money is billing', async (status, body) => {
     expect(await check(answering(status, body))).toEqual({ status: 'error', failure: 'billing' });
+  });
+
+  test('an answer 302 is a redirect, and one of 300 a bad answer', async () => {
+    expect(await check(answering(302, ''))).toEqual({ status: 'error', failure: 'redirected' });
+    expect(await check(answering(300, ''))).toEqual({ status: 'error', failure: 'bad_response' });
   });
 
   test.each([401, 403])('an answer %i is a rejected key', async (status) => {

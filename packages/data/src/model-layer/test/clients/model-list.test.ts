@@ -129,6 +129,21 @@ describe('model lists', () => {
       expect(page.map((call) => call.key)).toEqual([undefined]);
     });
 
+    // The page is another site and gets no key: it may move, while the list's requests follow no redirect.
+    test('the page follows a redirect, and the requests with the key follow none', async () => {
+      const asked: { url: string; init: RequestInit | undefined }[] = [];
+      const recording: typeof fetch = (input, init) => {
+        asked.push({ url: String(input), init });
+        return service(PAGE)(input, init);
+      };
+      await listModels({ kind: 'anthropic', name: 'a', apiKey: 'k' }, recording);
+      const isList = (call: { url: string }) => call.url.includes('api.anthropic.com');
+      const pages = asked.filter((call) => !isList(call));
+      expect(pages).toHaveLength(1);
+      expect(pages[0]?.init).not.toHaveProperty('redirect');
+      expect(asked.filter(isList).map((call) => call.init?.redirect)).toEqual(['manual']);
+    });
+
     test('a page that cannot be read, or holds no such table, leaves the list whole and without prices', async () => {
       for (const page of [
         503,

@@ -3,6 +3,7 @@ import {
   KEY_CHARACTERS_MESSAGE,
   KEY_WITH_ADDRESS_MESSAGE,
   needsAddress,
+  serviceCheckFailure,
   serviceInput,
   serviceKind,
   serviceParams,
@@ -107,6 +108,10 @@ describe('a key a request header cannot carry unchanged', () => {
       expect(parsed.apiKey).toBe('sk-test-key');
     },
   );
+});
+
+test('a check may fail because the service redirected it', () => {
+  expect(serviceCheckFailure.parse('redirected')).toBe('redirected');
 });
 
 describe('serviceParams', () => {

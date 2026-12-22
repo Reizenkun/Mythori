@@ -23,6 +23,7 @@ export const serviceCheckFailure = z.enum([
   'billing',
   'bad_response',
   'key_unreadable',
+  'redirected',
 ]);
 
 /** Why a service of a kind that needs an address is refused without one: on its start and on a change. */

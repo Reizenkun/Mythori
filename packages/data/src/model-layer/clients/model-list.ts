@@ -1,6 +1,7 @@
 import { withoutKey } from '../tools/key-free.ts';
 import type { ModelInfo, ModelThinking } from '../types/model-list.ts';
 import type { ProviderConfig } from '../types/provider-factory.ts';
+import { keyGuardedFetch } from './key-guard.ts';
 import { DEFAULT_BASE_URLS } from './provider-factory.ts';
 
 // Fetches the list of models a provider offers, so the user picks from it
@@ -200,9 +201,13 @@ async function anthropicPrices(
   }
 }
 
-async function anthropic(provider: ProviderConfig, fetchImpl: Fetch): Promise<ModelInfo[]> {
+async function anthropic(
+  provider: ProviderConfig,
+  fetchImpl: Fetch,
+  pricesFetch: Fetch,
+): Promise<ModelInfo[]> {
   const out: ModelInfo[] = [];
-  const prices = await anthropicPrices(provider, fetchImpl);
+  const prices = await anthropicPrices(provider, pricesFetch);
   let after: string | undefined;
   const headers = {
     'x-api-key': provider.apiKey ?? '',
@@ -517,8 +522,13 @@ async function pricedModels(provider: ProviderConfig, fetchImpl: Fetch): Promise
   return (await languageModels(provider, fetchImpl, general)) ?? general;
 }
 
-function modelsOf(provider: ProviderConfig, fetchImpl: Fetch): Promise<ModelInfo[]> {
-  if (provider.kind === 'anthropic') return anthropic(provider, fetchImpl);
+/** `pricesFetch` asks another site than the service's for prices: it gets no key, and may follow a redirect. */
+function modelsOf(
+  provider: ProviderConfig,
+  fetchImpl: Fetch,
+  pricesFetch: Fetch,
+): Promise<ModelInfo[]> {
+  if (provider.kind === 'anthropic') return anthropic(provider, fetchImpl, pricesFetch);
   if (provider.kind === 'google') return google(provider, fetchImpl);
   return pricedModels(provider, fetchImpl);
 }
@@ -543,8 +553,9 @@ export async function listModels(
 ): Promise<ModelInfo[]> {
   // A copy: the caller may give the provider another key while the list is awaited.
   const asked = { ...provider };
+  const guarded = keyGuardedFetch(fetchImpl, asked.apiKey) ?? fetchImpl;
   try {
-    const models = await modelsOf(asked, fetchImpl);
+    const models = await modelsOf(asked, guarded, fetchImpl);
     // An entry without an id cannot be picked, and stored it fails the whole check.
     const named = models.filter((model) => typeof model.id === 'string');
     return named.sort((a, b) => a.id.localeCompare(b.id));
@@ -565,10 +576,11 @@ export async function confirmKey(
 ): Promise<void> {
   if (provider.kind !== 'openrouter') return;
   const asked = { ...provider };
+  const guarded = keyGuardedFetch(fetchImpl, asked.apiKey) ?? fetchImpl;
   const headers: Record<string, string> = { ...asked.headers };
   if (asked.apiKey) headers.authorization = `Bearer ${asked.apiKey}`;
   try {
-    await getJson(fetchImpl, `${base(asked)}/key`, headers);
+    await getJson(guarded, `${base(asked)}/key`, headers);
   } catch (error) {
     throw keyFree(error, asked);
   }

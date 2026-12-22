@@ -132,6 +132,13 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   return (detail || 'the connection timed out').slice(0, 300);
 }
 
+const REDIRECT_STATUSES: readonly number[] = [301, 302, 303, 307, 308];
+
+/** An answer that fetch follows to another address, unless told not to; 300 and 304 it gives back as they are. */
+export function isRedirectStatus(status: number): boolean {
+  return REDIRECT_STATUSES.includes(status);
+}
+
 /** Classifies a thrown error (HTTP failures, network problems). */
 export function classifyThrown(error: unknown): Classified {
   const chain = chainOf(error);
@@ -168,6 +175,12 @@ export function classifyThrown(error: unknown): Classified {
     return { errorClass: 'fatal_config', detail: `HTTP ${status}: the key was rejected` };
   if (status === 404)
     return { errorClass: 'fatal_config', detail: 'HTTP 404: the model or endpoint does not exist' };
+  // Only a request that carries a key comes back with one (key-guard.ts): asked again, it would again.
+  if (status !== undefined && isRedirectStatus(status))
+    return {
+      errorClass: 'fatal_config',
+      detail: `HTTP ${status}: the service answered with a redirect, which a request that carries a key does not follow`,
+    };
   if (status === 400 && isContextExceeded(body)) {
     return { errorClass: 'truncated', detail: 'request exceeds the model context' };
   }
