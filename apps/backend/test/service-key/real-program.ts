@@ -15,6 +15,7 @@ import {
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { startLocalData } from '../../src/location/tools/local-data.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
+import { dataOpener } from '../../src/tools/open-data.ts';
 import type { LocalAddress } from '../../src/types/launch.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
 
@@ -98,7 +99,7 @@ export async function startRealProgram(traces: Traces): Promise<RealProgram> {
     serviceFolder,
     programFolder,
     journal: write,
-    open: openLocalDatabase,
+    open: dataOpener({ open: openLocalDatabase }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   traces.closers.push(() => data.close());

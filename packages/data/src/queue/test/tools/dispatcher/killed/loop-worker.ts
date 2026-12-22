@@ -89,7 +89,6 @@ function countingStore(): EventStore {
     },
     page: readNothing,
     bounds: readNothing,
-    prune: readNothing,
   };
 }
 

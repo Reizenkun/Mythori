@@ -50,7 +50,6 @@ export function recordingHub(): { hub: EventHub; published: NewEvent[] } {
     },
     page: readNothing,
     bounds: readNothing,
-    prune: readNothing,
   };
   return { hub: new EventHub(store), published };
 }
@@ -61,7 +60,6 @@ export function failingHub(error: Error): EventHub {
     insert: () => Promise.reject(error),
     page: readNothing,
     bounds: readNothing,
-    prune: readNothing,
   };
   return new EventHub(store);
 }
