@@ -197,7 +197,7 @@ test('a checkpoint while the work works reaches the queue, after its abort too',
 
 /** The fault of a stored event the run stopped waiting for: its type and the limit. */
 function lateEventFault(jobId: number, type: string): Fault {
-  const message = expect.stringContaining(`${type} was not stored within ${EVENT_WAIT_MS} ms`);
+  const message = expect.stringContaining(`${type} was not published within ${EVENT_WAIT_MS} ms`);
   return { where: 'event', message, cause: expect.any(Error), jobId };
 }
 
