@@ -118,7 +118,8 @@
     "Resume": "Продолжить",
     "Start work": "Начать работу",
     "Stop": "Остановить",
-    "The command did not go through": "Команда не прошла",
+    "The command may not have gone through": "Команда могла не пройти",
+    "The command was received": "Команда принята",
     "The work has already ended": "Работа уже закончилась"
   },
   "src/routes/work/components/stream-note.svelte": {

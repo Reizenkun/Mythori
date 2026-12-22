@@ -2,11 +2,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
+import { ANSWER_DEADLINE_MS } from '../../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
 import { PING, pausedFrame } from '../fakes/backend.ts';
 import { pass } from '../fakes/clock.ts';
-import { commandButton, commandsShown, probe, words } from '../fakes/on-screen.ts';
+import { alertLines, commandButton, commandsShown, probe, words } from '../fakes/on-screen.ts';
 import { snapshotOf } from '../fakes/snapshot.ts';
 import { failing, heading, opened, press, retry, showing, takeAway } from '../fakes/work-page.ts';
 
@@ -282,5 +283,102 @@ describe('when the next command takes the note of the last one away', () => {
 
     expect(probe('control-note')).toBeNull();
     expect(document.activeElement).toBe(stop);
+  });
+});
+
+describe('what a command left to say, beside the state that is read after it', () => {
+  test('is nothing when the command was carried out and answered with a failure', async () => {
+    const { good, conflict } = await showing('running');
+    await press(commandButton('pause'));
+
+    await conflict(0, 'run.busy');
+    await good(2, snapshotOf('paused'));
+
+    expect(words(probe('work-status'))).toBe('Work is paused');
+    expect(probe('control-note')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('goes when the asked state is read later, and the focus of its details to the heading', async () => {
+    const { good, send } = await overNote();
+    summary()?.focus();
+    expect(document.activeElement?.tagName).toBe('SUMMARY');
+    await pass(REREAD_GAP_MS);
+
+    await send(pausedFrame(5));
+    await good(3, snapshotOf('paused'));
+
+    expect(words(probe('work-status'))).toBe('Work is paused');
+    expect(probe('control-note')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('is nothing when no live run was found and a live one is read', async () => {
+    const { good, conflict } = await showing('running');
+    await press(commandButton('pause'));
+
+    await conflict(0, 'run.none');
+    await good(2, snapshotOf('paused'));
+
+    expect(words(probe('work-status'))).toBe('Work is paused');
+    expect(probe('control-note')).toBeNull();
+  });
+
+  test('does not come back after the run that a start with no answer began', async () => {
+    const { readings, good, fail, send } = await showing(null);
+    await press(commandButton('start'));
+    await pass(ANSWER_DEADLINE_MS);
+    expect(readings).toHaveLength(3);
+
+    await good(2, snapshotOf('running'));
+    expect(words(probe('work-status'))).toBe('Work is running');
+    expect(probe('control-note')).toBeNull();
+
+    await pass(REREAD_GAP_MS);
+    await send(pausedFrame(5));
+    await good(3, snapshotOf('ended'));
+    expect(words(probe('work-status'))).toBe('Work has ended');
+    expect(probe('control-note')).toBeNull();
+
+    await pass(REREAD_GAP_MS);
+    await send(pausedFrame(6));
+    await fail(4);
+    expect(alertLines('snapshot-stale')[0]).toBe('What is shown may be out of date');
+    expect(probe('control-note')).toBeNull();
+  });
+
+  test('is that it was received, while the state after a good answer cannot be read', async () => {
+    const { good, refuse, done } = await showing('running');
+    const pause = commandButton('pause');
+    await press(pause);
+
+    await done(0, { runId: 1, state: 'paused' });
+    await refuse(2, 'run.broken');
+    expect(alertLines('control-note')).toEqual(['The command was received']);
+    expect(alertLines('snapshot-stale')[0]).toBe('What is shown may be out of date');
+    expect(commandButton('pause')).toBe(pause);
+    expect(document.activeElement).toBe(pause);
+
+    await pass(REREAD_GAP_MS);
+    await press();
+    await good(3, snapshotOf('paused'));
+    expect(probe('control-note')).toBeNull();
+    expect(probe('snapshot-stale')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('stands beside the last state when the reading fails too, and the button keeps the focus', async () => {
+    const { fail, conflict } = await showing('running');
+    const pause = commandButton('pause');
+    await press(pause);
+
+    await conflict(0, 'run.busy');
+    await fail(2);
+
+    expect(alertLines('control-note')[0]).toBe('The command may not have gone through');
+    expect(alertLines('snapshot-stale')[0]).toBe('What is shown may be out of date');
+    expect(words(probe('work-status'))).toBe('Work is running');
+    expect(commandButton('pause')).toBe(pause);
+    expect(document.activeElement).toBe(pause);
   });
 });

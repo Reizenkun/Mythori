@@ -13,14 +13,22 @@ export type SnapshotState =
   | { step: 'shown'; snapshot: RunSnapshot; stale: Trouble | null };
 
 /**
- * What the page says of the last command when it did not do what it asked. No run: there was no live
- * one left to pause, resume or stop.
+ * What the page says of the last command, until a good reading settles it. Trouble: its answer
+ * failed, and nobody knows whether it was carried out. No run: there was no live one left to pause,
+ * resume or stop. Received: it was answered well, and the state after it could not be read.
  */
-export type ControlNote = { kind: 'trouble'; trouble: Trouble } | { kind: 'no_run' };
+export type ControlNote =
+  | { kind: 'trouble'; action: RunAction; trouble: Trouble }
+  | { kind: 'no_run' }
+  | { kind: 'received' };
 
 /** All the logic of the work reaches outside itself: the backend. None rejects. */
 export interface WorkDoors {
   snapshot(signal: AbortSignal): Promise<ApiAnswer<RunSnapshot>>;
+  /**
+   * Takes no signal: a command the user pressed is sent to its end also when the page is left; its
+   * answer then reaches no one.
+   */
   act(action: RunAction): Promise<ApiAnswer<RunStateAnswer>>;
   follow(handlers: EventsHandlers): EventsFollower;
 }
@@ -32,7 +40,10 @@ export interface Work {
   readonly isReading: boolean;
   /** The command that is out, until the reading after it has ended. */
   readonly sending: RunAction | null;
-  /** What the last command left to say; the next one drops it. */
+  /**
+   * What the last command left to say. A good reading can take it away, and nothing brings it back;
+   * the next command drops it.
+   */
   readonly note: ControlNote | null;
   /** Follows the stream and reads the snapshot. Only the first call does. */
   start(): void;

@@ -54,19 +54,23 @@ describe('act()', () => {
     {
       name: 'a conflict of another kind',
       given: OTHER_CONFLICT,
-      note: { kind: 'trouble', trouble: OTHER_CONFLICT },
+      note: { kind: 'trouble', action: 'pause', trouble: OTHER_CONFLICT },
     },
     {
       name: 'that code with another status',
       given: NO_RUN_ELSEWHERE,
-      note: { kind: 'trouble', trouble: NO_RUN_ELSEWHERE },
+      note: { kind: 'trouble', action: 'pause', trouble: NO_RUN_ELSEWHERE },
     },
     {
       name: 'an unexpected error',
       given: UNEXPECTED,
-      note: { kind: 'trouble', trouble: UNEXPECTED },
+      note: { kind: 'trouble', action: 'pause', trouble: UNEXPECTED },
     },
-    { name: 'a timeout', given: TIMEOUT, note: { kind: 'trouble', trouble: TIMEOUT } },
+    {
+      name: 'a timeout',
+      given: TIMEOUT,
+      note: { kind: 'trouble', action: 'pause', trouble: TIMEOUT },
+    },
   ])('is out through the answer and the reading after it: $name', async ({ given, note }) => {
     const { work, commands, readings, answer, give } = await running();
     expect(work.sending).toBeNull();
@@ -113,7 +117,7 @@ describe('act()', () => {
     await give(1, TIMEOUT);
 
     expect(work.sending).toBeNull();
-    expect(work.note).toBeNull();
+    expect(work.note).toEqual({ kind: 'received' });
     expect(work.snapshot).toMatchObject({ step: 'shown', stale: TIMEOUT });
   });
 
@@ -136,7 +140,7 @@ describe('act()', () => {
     work.act('pause');
     await answer(0, TIMEOUT);
     await give(1, reading('running'));
-    expect(work.note).toEqual({ kind: 'trouble', trouble: TIMEOUT });
+    expect(work.note).toEqual({ kind: 'trouble', action: 'pause', trouble: TIMEOUT });
 
     work.act('pause');
 

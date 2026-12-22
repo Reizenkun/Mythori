@@ -338,7 +338,7 @@ describe('a command', () => {
     await good(2, snapshotOf('running'));
 
     expect(alertLines('control-note')).toEqual([
-      'The command did not go through',
+      'The command may not have gone through',
       'The data service did not answer in 30 seconds',
     ]);
     expect(words(probe('work-status'))).toBe('Work is running');

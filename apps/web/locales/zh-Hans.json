@@ -106,7 +106,7 @@
   },
   "src/routes/work/+page.svelte": {
     "Loading the progress": "正在加载工作进度",
-    "Sending the command": "正在发送请求",
+    "Sending the command": "正在提交操作",
     "The progress did not load": "无法加载工作进度",
     "Try again": "重试",
     "What is shown may be out of date": "显示的内容可能已过时",
@@ -118,7 +118,8 @@
     "Resume": "继续",
     "Start work": "开始工作",
     "Stop": "停止",
-    "The command did not go through": "操作未成功",
+    "The command may not have gone through": "操作可能未成功",
+    "The command was received": "操作已提交",
     "The work has already ended": "工作已经结束"
   },
   "src/routes/work/components/stream-note.svelte": {

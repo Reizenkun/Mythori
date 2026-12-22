@@ -127,11 +127,18 @@ describe('the note', () => {
     expect(probe('technical-details')).toBeNull();
   });
 
+  test('of a command that was received is one line', () => {
+    showStill(['pause', 'stop'], { kind: 'received' });
+
+    expect(alertLines('control-note')).toEqual(['The command was received']);
+    expect(probe('technical-details')).toBeNull();
+  });
+
   test('of a trouble holds its reason and its details', () => {
-    showStill(['pause', 'stop'], { kind: 'trouble', trouble: REFUSED });
+    showStill(['pause', 'stop'], { kind: 'trouble', action: 'pause', trouble: REFUSED });
 
     expect(alertLines('control-note')).toEqual([
-      'The command did not go through',
+      'The command may not have gone through',
       'The data service ran into an error',
     ]);
     expect(words(probe('technical-detail'))).toBe('server.unexpected');
@@ -144,10 +151,13 @@ describe('the note', () => {
     showStill([], { kind: 'no_run' });
     const lines = alertLines('control-note');
     await takeAway();
-    showStill([], { kind: 'trouble', trouble: REFUSED });
+    showStill([], { kind: 'received' });
+    lines.push(...alertLines('control-note'));
+    await takeAway();
+    showStill([], { kind: 'trouble', action: 'pause', trouble: REFUSED });
     lines.push(...alertLines('control-note'));
 
-    expect(new Set(lines).size).toBe(3);
+    expect(new Set(lines).size).toBe(4);
     for (const line of lines) {
       expect(isInScript(language, line ?? '')).toBe(true);
     }

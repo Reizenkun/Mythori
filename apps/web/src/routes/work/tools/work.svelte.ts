@@ -1,6 +1,11 @@
 import { RUN_NONE } from '@mythori/shared/contract/run-api.ts';
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
-import type { RunAction, RunSnapshot, RunStateAnswer } from '@mythori/shared/types/runs.ts';
+import type {
+  RunAction,
+  RunSnapshot,
+  RunState,
+  RunStateAnswer,
+} from '@mythori/shared/types/runs.ts';
 import { createRereader } from '../../../lib/tools/events/index.ts';
 import type { ApiAnswer } from '../../../lib/types/api.ts';
 import type {
@@ -22,15 +27,54 @@ function afterReading(before: SnapshotState, answer: ApiAnswer<RunSnapshot>): Sn
   return { step: 'failed', trouble: answer };
 }
 
-function afterCommand(answer: ApiAnswer<RunStateAnswer>): ControlNote | null {
+function afterCommand(action: RunAction, answer: ApiAnswer<RunStateAnswer>): ControlNote {
   if (answer.status === 'ok') {
-    return null;
+    return { kind: 'received' };
   }
   const hadNoRun =
     answer.status === 'refused' &&
     answer.refusal.httpStatus === 409 &&
     answer.refusal.code === RUN_NONE;
-  return hadNoRun ? { kind: 'no_run' } : { kind: 'trouble', trouble: answer };
+  return hadNoRun ? { kind: 'no_run' } : { kind: 'trouble', action, trouble: answer };
+}
+
+function isLive(state: RunState | null): boolean {
+  return state === 'running' || state === 'paused' || state === 'stopping';
+}
+
+// The run is in the state that the command asks for.
+function isReached(action: RunAction, state: RunState | null): boolean {
+  switch (action) {
+    case 'start':
+      return isLive(state);
+    case 'pause':
+      return state === 'paused';
+    case 'resume':
+      return state === 'running';
+    case 'stop':
+      return state === 'stopping' || state === 'ended';
+    default:
+      return action satisfies never;
+  }
+}
+
+// What is left of the note beside what is shown now. Only a good reading takes it away: a state
+// that is out of date says nothing of the command.
+function settled(note: ControlNote, shown: SnapshotState): ControlNote | null {
+  if (shown.step !== 'shown' || shown.stale !== null) {
+    return note;
+  }
+  const state = shown.snapshot.run?.state ?? null;
+  switch (note.kind) {
+    case 'received':
+      return null;
+    case 'no_run':
+      return isLive(state) ? null : note;
+    case 'trouble':
+      return isReached(note.action, state) ? null : note;
+    default:
+      return note satisfies never;
+  }
 }
 
 // An event with no id is a fleeting one, or one that may be stored or not: what it told may never
@@ -94,8 +138,8 @@ class WorkState implements Work {
     if (this.#stopped.signal.aborted) {
       return;
     }
-    // Told together with the state that the reading brought.
-    this.note = afterCommand(answer);
+    // Told together with the state that the reading brought, and judged against it.
+    this.note = settled(afterCommand(action, answer), this.snapshot);
     this.sending = null;
   }
 
@@ -123,6 +167,11 @@ class WorkState implements Work {
     }
     this.isReading = false;
     this.snapshot = afterReading(this.snapshot, answer);
+    // A good reading can settle what the last command left to say; a note that went does not come
+    // back.
+    if (this.note !== null) {
+      this.note = settled(this.note, this.snapshot);
+    }
     if (answer.status === 'ok') {
       this.#follower?.snapshotAt(answer.value.lastEventId);
     }

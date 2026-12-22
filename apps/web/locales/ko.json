@@ -118,7 +118,8 @@
     "Resume": "계속",
     "Start work": "작업 시작",
     "Stop": "중지",
-    "The command did not go through": "명령이 처리되지 않았습니다",
+    "The command may not have gone through": "명령이 처리되지 않았을 수 있습니다",
+    "The command was received": "명령이 전달되었습니다",
     "The work has already ended": "작업이 이미 끝났습니다"
   },
   "src/routes/work/components/stream-note.svelte": {

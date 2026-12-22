@@ -45,8 +45,10 @@
   <div role="alert" data-probe="control-note">
     {#if work.note.kind === 'no_run'}
       <p>{t('The work has already ended')}</p>
+    {:else if work.note.kind === 'received'}
+      <p>{t('The command was received')}</p>
     {:else}
-      <p>{t('The command did not go through')}</p>
+      <p>{t('The command may not have gone through')}</p>
       <p>{troubleText(work.note.trouble)}</p>
       <TechnicalDetails detail={troubleDetail(work.note.trouble)} isEnglish={true} />
     {/if}
