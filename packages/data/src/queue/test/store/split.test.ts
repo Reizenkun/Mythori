@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs, runs, users } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
 import { createQueue } from '../../store/queue.ts';
 import { SPLIT_REASON } from '../../tools/split-reason.ts';
@@ -34,8 +34,6 @@ const START_MS = 1_000_000;
 // How long an attempt works on its job before it splits it.
 const WORK_MS = 500;
 const EVERY_JOB: JobFilter = {};
-// Longer than the queue's wait for a row, so that the wait's own limit ends it first.
-const HELD_TEST_TIMEOUT_MS = 15_000;
 // The versions the job to split is made from, and the ones a later requeue gives.
 const BASIS: JobBasis = { card: '1' };
 const CHANGED_BASIS: JobBasis = { card: '2' };

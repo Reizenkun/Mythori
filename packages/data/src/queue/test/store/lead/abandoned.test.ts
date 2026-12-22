@@ -2,7 +2,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
 import { databaseOn, jobAttempts, jobs, ownConnection } from '../../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import {
   limitReturn,
   RETURN_STATEMENT_LIMIT_MS,
@@ -38,8 +38,6 @@ const SHORT_LEASE_MS = 1000;
 // How far the clock moves between the claims and the return: less than the usual lease.
 const RETURN_AFTER_MS = 2000;
 const EVERY_JOB: JobFilter = {};
-// Longer than the queue's wait for a row, so that the wait's own limit ends it first.
-const HELD_TEST_TIMEOUT_MS = 15_000;
 const MANY_JOBS = 200;
 // Two hundred enqueues and claims, one transaction each.
 const MANY_JOBS_TIMEOUT_MS = 60_000;

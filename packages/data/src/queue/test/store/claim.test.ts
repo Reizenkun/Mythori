@@ -8,7 +8,11 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobAttempts, jobs, runs, workspaces } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
 import { claim, nextJob } from '../../store/claim.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
 import { createQueue } from '../../store/queue.ts';
@@ -18,12 +22,12 @@ import {
   attemptRows,
   closeQueueDatabase,
   emptyQueue,
+  heldRun,
   jobRow,
   LEASE_MS,
   LOCK_NOT_AVAILABLE,
   openQueueDatabase,
   planOf,
-  untilLockWait,
 } from '../queue-database.ts';
 
 const START_MS = 1_000_000;
@@ -40,10 +44,6 @@ const CONNECTION_WAIT_POLL_MS = 5;
 const CONNECTION_WAIT_LIMIT_MS = 2000;
 /** PostgreSQL's code for a row that names a row that is not there. */
 const FOREIGN_KEY_VIOLATION = '23503';
-// The longest a held run's row stays held: past the claim's own limit on a wait for it, so that
-// the limit ends the wait first, and short of a held test's timeout.
-const RUN_HOLD_LIMIT_MS = 10_000;
-const HELD_TEST_TIMEOUT_MS = 15_000;
 // How far the clock moves while a claim waits for a run's row.
 const RUN_WAIT_MS = 1000;
 
@@ -95,41 +95,6 @@ async function newRun(workspaceId: string, state: RunState = 'running'): Promise
     throw new Error('the run was not written');
   }
   return run.id;
-}
-
-/** A run's row another connection holds locked as an end locks it. */
-interface HeldRun {
-  locked: Promise<void>;
-  /** Lets the holder commit with nothing written. */
-  release: () => void;
-  /** Lets the holder write the run ended, then commit. */
-  end: () => void;
-  done: Promise<void>;
-}
-
-/**
- * The run's row locked for update, as an end locks it, by a transaction of another connection,
- * until released or ended and for RUN_HOLD_LIMIT_MS at most. Release it in a finally.
- */
-function heldRun(runId: number): HeldRun {
-  const locked = Promise.withResolvers<void>();
-  const letGo = Promise.withResolvers<{ isEnded: boolean }>();
-  const holdLimit = setTimeout(() => letGo.resolve({ isEnded: false }), RUN_HOLD_LIMIT_MS);
-  const done = db.transaction(async (transaction) => {
-    await transaction.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).for('update');
-    locked.resolve();
-    const { isEnded } = await letGo.promise;
-    if (isEnded) {
-      await transaction.update(runs).set({ state: 'ended' }).where(eq(runs.id, runId));
-    }
-  });
-  // A failed lock ends the wait for it with its own error, not with the test's timeout.
-  done.catch((error: unknown) => locked.reject(error));
-  const letGoWith = (isEnded: boolean) => (): void => {
-    clearTimeout(holdLimit);
-    letGo.resolve({ isEnded });
-  };
-  return { locked: locked.promise, release: letGoWith(false), end: letGoWith(true), done };
 }
 
 /** Expects the job to wait as it was before any claim: no run, no attempt. */
@@ -402,19 +367,23 @@ describe('claim for a run', () => {
     await expectUntaken(id);
   });
 
-  test('a claim that waited for the run’s end takes nothing', async () => {
+  test('a claim that waited for the run’s end takes nothing', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
     const runId = await newRun(database.workspaceId);
     const id = await queue.enqueue(database.job('translate', 's'));
-    const held = heldRun(runId);
+    const held = heldRun(db, runId);
+    let claiming: Promise<Claimed | null> | undefined;
     try {
       await held.locked;
-      const claiming = queue.claim('w', EVERY_JOB, LEASE_MS, runId);
-      await untilLockWait(db);
+      claiming = queue.claim('w', EVERY_JOB, LEASE_MS, runId);
+      await untilWaiting(held, claiming);
       held.end();
       expect(await claiming).toBeNull();
     } finally {
       held.release();
       await held.done;
+      await claiming?.catch(() => undefined);
     }
     await expectUntaken(id);
   });
@@ -424,7 +393,7 @@ describe('claim for a run', () => {
   }, async () => {
     const runId = await newRun(database.workspaceId);
     const id = await queue.enqueue(database.job('translate', 's'));
-    const held = heldRun(runId);
+    const held = heldRun(db, runId);
     try {
       await held.locked;
       const startedMs = performance.now();
@@ -440,14 +409,17 @@ describe('claim for a run', () => {
     await expectUntaken(id);
   });
 
-  test('the lease counts from after the wait for the run’s row', async () => {
+  test('the lease counts from after the wait for the run’s row', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
     const runId = await newRun(database.workspaceId);
     await queue.enqueue(database.job('translate', 's'));
-    const held = heldRun(runId);
+    const held = heldRun(db, runId);
+    let claiming: Promise<Claimed | null> | undefined;
     try {
       await held.locked;
-      const claiming = queue.claim('w', EVERY_JOB, LEASE_MS, runId);
-      await untilLockWait(db);
+      claiming = queue.claim('w', EVERY_JOB, LEASE_MS, runId);
+      await untilWaiting(held, claiming);
       clock += RUN_WAIT_MS;
       held.release();
       const taken = await claiming;
@@ -455,6 +427,7 @@ describe('claim for a run', () => {
     } finally {
       held.release();
       await held.done;
+      await claiming?.catch(() => undefined);
     }
   });
 

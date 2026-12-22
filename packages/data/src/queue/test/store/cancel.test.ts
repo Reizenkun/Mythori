@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { JobFilter, Queue } from '../../types/queue.ts';
@@ -21,8 +21,6 @@ import {
 
 const NOW_MS = 1_000_000;
 const EVERY_JOB: JobFilter = {};
-// Longer than the queue's wait for a row, so that the wait's own limit ends it first.
-const HELD_TEST_TIMEOUT_MS = 15_000;
 
 let database: QueueDatabase;
 let db: Database;
