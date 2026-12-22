@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { buildApp, escapedErrorAnswer } from '../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
+import { readyBacking } from './location/fake-data.ts';
 
 const TOKEN = 'c'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
@@ -50,7 +51,7 @@ describe('an unexpected error on a real port', { timeout: TEST_LIMIT_MS }, () =>
 
   beforeAll(async () => {
     const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
-    const app = buildApp(local, write)
+    const app = buildApp(local, readyBacking(), write)
       .get('/api/throws', () => {
         throw new Error(MARKER);
       })
@@ -144,7 +145,7 @@ describe('the journal of an app built without one', () => {
   test('is standard error', async () => {
     const stderrWrite = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: HANDLE_PORT };
-    const app = buildApp(local).get('/api/throws', () => {
+    const app = buildApp(local, readyBacking()).get('/api/throws', () => {
       throw new Error(MARKER);
     });
     const host = `${LOOPBACK_HOST}:${HANDLE_PORT}`;

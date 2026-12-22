@@ -15,12 +15,18 @@ import type {
   PostgresPrograms,
   RunningServer,
 } from '../types/database.ts';
-import { connect, localPoolConfig } from './connect.ts';
+import { connect, endPool, localPoolConfig } from './connect.ts';
 import { ensureFirstAccount } from './first-account.ts';
 import { applyMigrations, MIGRATIONS_FOLDER } from './migrate.ts';
 
 /** The encoding a database must keep its text in, as PostgreSQL names it. */
 const TEXT_ENCODING = 'UTF8';
+
+/**
+ * How long a close of the database waits for the connections still taken, being opened or being
+ * closed.
+ */
+export const CLOSE_WAIT_MS = 2_000;
 
 /** A close that runs once: every later call returns the first call's promise. */
 function closeOnce(close: () => Promise<void>): () => Promise<void> {
@@ -59,6 +65,28 @@ async function connectToLocalServer(
   }
 }
 
+/**
+ * Ends the pool by the close's limit, then stops the local server whatever the end's outcome: a
+ * connection still taken does not keep the server running. When both fail, both reasons are said.
+ */
+async function closeLocal(
+  programs: PostgresPrograms,
+  server: RunningServer,
+  pool: Pool,
+): Promise<void> {
+  try {
+    await endPool(pool, CLOSE_WAIT_MS);
+  } catch (endError) {
+    try {
+      await stopServer(programs, server);
+    } catch (stopError) {
+      throw new Error(`${reasonOf(endError)}; and ${reasonOf(stopError)}`, { cause: endError });
+    }
+    throw endError;
+  }
+  await stopServer(programs, server);
+}
+
 /** The local database's one user and workspace; when they cannot be made, the database is closed. */
 async function firstAccountOrClose(
   db: Database,
@@ -94,13 +122,7 @@ export async function openLocalDatabase(setup: LocalDatabaseSetup): Promise<Loca
     onLog: setup.onLog,
   });
   const pool = await connectToLocalServer(programs, server, password, setup.onLog);
-  const close = closeOnce(async () => {
-    try {
-      await pool.end();
-    } finally {
-      await stopServer(programs, server);
-    }
-  });
+  const close = closeOnce(() => closeLocal(programs, server, pool));
   const db = drizzle({ client: pool });
   const account = await firstAccountOrClose(db, close);
   return { db, close, account };
@@ -135,6 +157,6 @@ export async function openServerDatabase(
     await pool.end();
     throw error;
   }
-  const close = closeOnce(() => pool.end());
+  const close = closeOnce(() => endPool(pool, CLOSE_WAIT_MS));
   return { db: drizzle({ client: pool }), close };
 }

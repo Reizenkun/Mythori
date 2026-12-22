@@ -1,6 +1,16 @@
+import { openLocalDatabase } from '@mythori/data/database/index.ts';
+import {
+  checkDataFolder,
+  lookAtFolder,
+  readRecord,
+  recordChoice,
+} from '@mythori/machine/src/data-folder/index.ts';
 import { buildApp, escapedErrorAnswer } from './app.ts';
+import { startLocalData } from './location/tools/local-data.ts';
+import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
+import { dataOpener } from './tools/open-data.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
 import type { LocalAddress } from './types/launch.ts';
@@ -21,7 +31,17 @@ watchProcessFaults({
 async function start(): Promise<void> {
   const launch = await readLaunchLine(process.stdin);
   const local: LocalAddress = { token: launch.token, windowOrigin: launch.windowOrigin, port: 0 };
-  const server = await listenLoopback(buildApp(local), escapedErrorAnswer(local));
+  // Awaited before the listen, so that no request is answered before the record of the data
+  // folder is read; a database the record names goes on opening after the port line.
+  const data = await startLocalData({
+    serviceFolder: launch.serviceFolder,
+    programFolder: launch.programFolder,
+    journal: writeJournal,
+    open: dataOpener({ open: openLocalDatabase }),
+    folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
+  });
+  const backing = { data, masterKey: launch.masterKey };
+  const server = await listenLoopback(buildApp(local, backing), escapedErrorAnswer(local));
   local.port = server.port;
   process.stderr.write(`backend: listening on ${LOOPBACK_HOST}:${server.port}\n`);
   process.stdout.write(portLine(server.port));

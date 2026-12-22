@@ -1,8 +1,12 @@
 import { type ChildProcessWithoutNullStreams, type StdioOptions, spawn } from 'node:child_process';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PORT_LINE_PREFIX } from '../src/tools/port-line.ts';
 
 const ENTRY_PATH = fileURLToPath(new URL('../src/main.ts', import.meta.url));
+const FOLDERS_PREFIX = 'mythori-entry-';
 
 /** A backend entry a test started, with all it has printed so far. */
 interface EntryRun {
@@ -19,7 +23,15 @@ interface EntryOptions {
   preload?: string;
 }
 
+/** The two folders a launch line names, as full paths. */
+interface EntryFolders {
+  serviceFolder: string;
+  programFolder: string;
+}
+
 const runs = new Set<EntryRun>();
+// The temporary folders entryFolders made and removeEntryFolders has not removed yet.
+const folders = new Set<string>();
 
 /** Starts the backend's entry the way the shell does: Node running the TypeScript source. */
 export function spawnEntry(options: EntryOptions = {}): EntryRun {
@@ -96,6 +108,35 @@ export async function stopEntries(): Promise<void> {
     await run.exited;
   }
   runs.clear();
+}
+
+/**
+ * Makes a fresh temporary folder that holds an empty service folder and an empty program folder.
+ * No record lies in them, so an entry given them starts no database.
+ */
+export async function entryFolders(): Promise<EntryFolders> {
+  const root = await mkdtemp(join(tmpdir(), FOLDERS_PREFIX));
+  // Noted before the next wait, so a failure below still leaves it to removeEntryFolders.
+  folders.add(root);
+  const serviceFolder = join(root, 'service');
+  const programFolder = join(root, 'program');
+  await mkdir(serviceFolder);
+  await mkdir(programFolder);
+  return { serviceFolder, programFolder };
+}
+
+/** Removes the folders entryFolders made; rejects naming a folder it could not remove. */
+export async function removeEntryFolders(): Promise<void> {
+  // Taken before the first wait: a folder made meanwhile stays noted for the next removal.
+  for (const root of [...folders]) {
+    try {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`the temporary folder ${root} could not be removed: ${reason}`);
+    }
+    folders.delete(root);
+  }
 }
 
 function waitForOutput(run: EntryRun, stream: 'stdout' | 'stderr', text: string): Promise<void> {

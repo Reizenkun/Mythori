@@ -427,12 +427,15 @@ async function givenUp(attempt: Attempt): Promise<void> {
 
 /**
  * Whether what the work threw after its abort is the abort itself: the signal's reason, as
- * throwIfAborted and fetch throw it, or an Error named AbortError, as Node's own functions throw
- * it. A value that throws when it is read is not.
+ * throwIfAborted and fetch throw it, compared as the same value, so that a reason of NaN is itself;
+ * or an Error named AbortError, as Node's own functions throw it. A value that throws when it is
+ * read is not.
  */
 function isAbortOf(thrown: unknown, signal: AbortSignal): boolean {
   try {
-    return thrown === signal.reason || (thrown instanceof Error && thrown.name === 'AbortError');
+    return (
+      Object.is(thrown, signal.reason) || (thrown instanceof Error && thrown.name === 'AbortError')
+    );
   } catch {
     return false;
   }

@@ -1,8 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { portLine } from '../../src/tools/port-line.ts';
+import { entryFolders, removeEntryFolders } from '../start-entry.ts';
 import {
   MADE_UP_SERVICE_KEY,
   runServiceKeyProgram,
@@ -34,9 +35,11 @@ interface Output {
 }
 
 const folders: string[] = [];
+// Made once for the file, before the first test; every launch line names them.
+let launchFolders: { serviceFolder: string; programFolder: string };
 
 function launchLine(masterKey: string): string {
-  return `${JSON.stringify({ token: TOKEN, windowOrigin: WINDOW_ORIGIN, masterKey })}\n`;
+  return `${JSON.stringify({ token: TOKEN, windowOrigin: WINDOW_ORIGIN, masterKey, ...launchFolders })}\n`;
 }
 
 async function newCipherPath(): Promise<string> {
@@ -60,11 +63,18 @@ async function runWith(masterKey: string, cipherPath: string): Promise<Output> {
 }
 
 describe('a service key across two starts of a backend', { timeout: RESTART_TIMEOUT_MS }, () => {
+  beforeAll(async () => {
+    launchFolders = await entryFolders();
+  });
   afterEach(async () => {
     await stopServiceKeyPrograms();
     for (const folder of folders.splice(0)) {
       await rm(folder, { recursive: true, force: true });
     }
+  });
+  afterAll(async () => {
+    await stopServiceKeyPrograms();
+    await removeEntryFolders();
   });
 
   test('a service key stored on the first start is read on the second with the same key', async () => {
@@ -114,7 +124,7 @@ describe('a service key across two starts of a backend', { timeout: RESTART_TIME
   });
 
   test('a line without the master key ends the start with code 1 and the reason', async () => {
-    const line = `${JSON.stringify({ token: TOKEN, windowOrigin: WINDOW_ORIGIN })}\n`;
+    const line = `${JSON.stringify({ token: TOKEN, windowOrigin: WINDOW_ORIGIN, ...launchFolders })}\n`;
     const run = await runServiceKeyProgram({ launchLine: line, cipherPath: await newCipherPath() });
     expect(run.code).toBe(1);
     expect(run.stderr).toContain(

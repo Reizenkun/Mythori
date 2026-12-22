@@ -1,6 +1,13 @@
 import { node } from '@elysiajs/node';
+import { type EventsAccess, eventsRoutes } from '@mythori/data/events/index.ts';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
 import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
+import { modelChoicesRoutes } from '@mythori/data/model-choices/index.ts';
+import {
+  type ModelServicesAccess,
+  modelServicesRoutes,
+} from '@mythori/data/model-services/index.ts';
+import { type RunsAccess, runsRoutes } from '@mythori/data/runs/index.ts';
 import {
   type JournalWrite,
   unexpectedErrorAnswer,
@@ -8,17 +15,28 @@ import {
 } from '@mythori/data/unexpected-error/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { type AnyElysia, Elysia } from 'elysia';
+import { locationGate, locationRoutes } from './location/routes.ts';
+import type { AppBacking } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
 import { judgeRequest } from './tools/local-guard.ts';
 import type { EscapedErrorAnswer, LocalAddress, RequestFacts } from './types/launch.ts';
+import type { OpenData } from './types/open-data.ts';
 
 // How long the window may reuse a preflight's answer; 7200 is the most Chromium keeps.
 const PREFLIGHT_MAX_AGE_SECONDS = 7200;
 
 type HeaderSet = Record<string, string>;
 
-/** The backend's routes behind the guard of the local address. */
-export function buildApp(local: LocalAddress, journal: JournalWrite = writeJournal): AnyElysia {
+/**
+ * The backend's routes behind the guard of the local address and the gate of the data folder,
+ * which keeps every route that is not open until the database of the chosen folder is ready.
+ */
+export function buildApp(
+  local: LocalAddress,
+  backing: AppBacking,
+  journal: JournalWrite = writeJournal,
+): AnyElysia {
+  const access = (): ModelServicesAccess => modelsAccessOf(backing);
   // The answers to an unexpected error and to a rejected request come before the guard and every
   // route, because a hook covers only the routes added after it. Elysia's own answers send the
   // error's text and the rejected part back.
@@ -40,8 +58,40 @@ export function buildApp(local: LocalAddress, journal: JournalWrite = writeJourn
       }
       Object.assign(set.headers, cors);
     })
+    .use(locationGate(backing.data))
     .get('/api/health', () => ({ status: 'ok' }))
-    .use(machineLinkRoutes());
+    .use(locationRoutes(backing.data))
+    .use(machineLinkRoutes())
+    .use(modelServicesRoutes(access))
+    .use(modelChoicesRoutes(access))
+    .use(eventsRoutes(() => eventsAccessOf(backing)))
+    .use(runsRoutes(() => runsAccessOf(backing)));
+}
+
+// Read on each request: the database opens after the app is built, and close() takes it away. The
+// gate lets a request by only when it is ready, so it is missing here only when close() ran
+// between the gate and the route.
+function openDataOf(backing: AppBacking): OpenData {
+  const database = backing.data.database();
+  if (database === null) {
+    throw new Error('the database is not open');
+  }
+  return database;
+}
+
+function modelsAccessOf(backing: AppBacking): ModelServicesAccess {
+  const { db, account } = openDataOf(backing);
+  return { db, workspaceId: account.workspaceId, masterKey: backing.masterKey };
+}
+
+function eventsAccessOf(backing: AppBacking): EventsAccess {
+  const { hub, account } = openDataOf(backing);
+  return { hub, workspaceId: account.workspaceId };
+}
+
+function runsAccessOf(backing: AppBacking): RunsAccess {
+  const { db, control, hub, account } = openDataOf(backing);
+  return { db, control, hub, workspaceId: account.workspaceId, userId: account.userId };
 }
 
 /** The answer to an error that escaped the app, with the window's CORS headers. */

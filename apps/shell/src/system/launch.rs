@@ -46,6 +46,8 @@ pub struct LaunchPlan<'a> {
     pub journal: &'a Journal,
     pub window_origin: &'a str,
     pub master_key: &'a MasterKey,
+    pub service_folder: &'a str,
+    pub program_folder: &'a str,
     pub port_deadline: Duration,
 }
 
@@ -157,6 +159,8 @@ fn write_launch_line(stdin: &mut ChildStdin, token: &str, plan: &LaunchPlan<'_>)
         "token": token,
         "windowOrigin": plan.window_origin,
         "masterKey": plan.master_key.to_text(),
+        "serviceFolder": plan.service_folder,
+        "programFolder": plan.program_folder,
     });
     stdin.write_all(format!("{line}\n").as_bytes())?;
     stdin.flush()
@@ -207,6 +211,10 @@ mod tests {
     use crate::tools::program::development_program;
 
     const WINDOW_ORIGIN: &str = "http://tauri.localhost";
+    // Full paths with a backslash, a space and a letter outside ASCII, so that the line's JSON
+    // escaping is tried; the backend's own reader takes them as they are.
+    const SERVICE_FOLDER: &str = r"C:\Users\Zoë Ann\AppData\Local\app.mythori.desktop.debug";
+    const PROGRAM_FOLDER: &str = r"C:\Program Files\Mythori 神話";
     const SILENCE_DEADLINE: Duration = Duration::from_millis(300);
     const END_LIMIT: Duration = Duration::from_secs(5);
     const STAND_IN_PORT: u16 = 49152;
@@ -270,6 +278,8 @@ mod tests {
             journal,
             window_origin: WINDOW_ORIGIN,
             master_key,
+            service_folder: SERVICE_FOLDER,
+            program_folder: PROGRAM_FOLDER,
             port_deadline,
         })
     }
@@ -356,10 +366,10 @@ mod tests {
         );
     }
 
-    // The stand-in tells only the names of the line's fields and whether the key has its shape,
-    // so neither the key nor the token reaches the journal through it.
+    // The stand-in tells the names of the line's fields, whether the key has its shape and the two
+    // folders, so neither the key nor the token reaches the journal through it.
     #[test]
-    fn the_launch_line_holds_the_token_the_origin_and_the_master_key() {
+    fn the_launch_line_holds_the_token_the_origin_the_master_key_and_the_folders() {
         let folder = TestFolder::new();
         let job = new_job();
         let journal = open_journal(&folder);
@@ -372,6 +382,8 @@ mod tests {
                  const isHex = /^[0-9a-f]{64}$/.test(fields.masterKey);\
                  process.stderr.write(`fields: ${names}\\n`);\
                  process.stderr.write(`master key of 64 lower-case hex: ${isHex}\\n`);\
+                 process.stderr.write(`service folder: ${fields.serviceFolder}\\n`);\
+                 process.stderr.write(`program folder: ${fields.programFolder}\\n`);\
                  process.stdout.write('MYTHORI_PORT=49152\\n');\
                  setInterval(() => {}, 1000);\
              });",
@@ -385,11 +397,19 @@ mod tests {
         let holds_master_key = text.contains(&master_key.to_text());
         assert!(!holds_master_key, "the journal holds the master key");
         assert!(
-            text.contains("fields: masterKey,token,windowOrigin\n"),
+            text.contains("fields: masterKey,programFolder,serviceFolder,token,windowOrigin\n"),
             "{text}"
         );
         assert!(
             text.contains("master key of 64 lower-case hex: true\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("service folder: {SERVICE_FOLDER}\n")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("program folder: {PROGRAM_FOLDER}\n")),
             "{text}"
         );
 
@@ -539,6 +559,8 @@ mod tests {
             journal: &journal,
             window_origin: WINDOW_ORIGIN,
             master_key: &master_key,
+            service_folder: SERVICE_FOLDER,
+            program_folder: PROGRAM_FOLDER,
             port_deadline: PORT_DEADLINE,
         };
 

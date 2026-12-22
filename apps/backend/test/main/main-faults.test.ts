@@ -1,10 +1,15 @@
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
-import { exitWithin, startEntry, stopEntries } from '../start-entry.ts';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import {
+  entryFolders,
+  exitWithin,
+  removeEntryFolders,
+  startEntry,
+  stopEntries,
+} from '../start-entry.ts';
 
 const TOKEN = 'd'.repeat(64);
 const MASTER_KEY = 'c'.repeat(64);
-const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost', masterKey: MASTER_KEY })}\n`;
 const PRELOAD = fileURLToPath(new URL('./fault-preload.ts', import.meta.url));
 
 // The texts test/main/fault-preload.ts throws. It is not imported here: loading it makes the
@@ -21,11 +26,23 @@ const EXIT_LIMIT_MS = 10_000;
 // Node starting the entry from its sources takes a few seconds on a busy machine.
 const TEST_LIMIT_MS = 30_000;
 
+// Made once for the file, before the first test, with the file's own folders.
+let launchLine = '';
+
 describe('a fault nothing in the entry catches', { timeout: TEST_LIMIT_MS }, () => {
+  beforeAll(async () => {
+    const folders = await entryFolders();
+    const launch = { token: TOKEN, windowOrigin: 'http://tauri.localhost', masterKey: MASTER_KEY };
+    launchLine = `${JSON.stringify({ ...launch, ...folders })}\n`;
+  });
   afterEach(stopEntries);
+  afterAll(async () => {
+    await stopEntries();
+    await removeEntryFolders();
+  });
 
   test("an uncaught exception ends the entry with 70 and its record, without Node's own report", async () => {
-    const { run } = await startEntry(LAUNCH_LINE, { preload: PRELOAD });
+    const { run } = await startEntry(launchLine, { preload: PRELOAD });
     run.child.send('exception');
     expect(await exitWithin(run, EXIT_LIMIT_MS)).toBe(70);
     expect(run.stderr).toContain('backend: ended by an uncaught exception at ');
@@ -34,7 +51,7 @@ describe('a fault nothing in the entry catches', { timeout: TEST_LIMIT_MS }, () 
   });
 
   test('an unhandled rejection ends the entry with 70 and its record', async () => {
-    const { run } = await startEntry(LAUNCH_LINE, { preload: PRELOAD });
+    const { run } = await startEntry(launchLine, { preload: PRELOAD });
     run.child.send('rejection');
     expect(await exitWithin(run, EXIT_LIMIT_MS)).toBe(70);
     expect(run.stderr).toContain('backend: ended by an unhandled rejection at ');
@@ -42,7 +59,7 @@ describe('a fault nothing in the entry catches', { timeout: TEST_LIMIT_MS }, () 
   });
 
   test('a thrown null ends the entry with 70 and a record of its kind', async () => {
-    const { run } = await startEntry(LAUNCH_LINE, { preload: PRELOAD });
+    const { run } = await startEntry(launchLine, { preload: PRELOAD });
     run.child.send('null');
     expect(await exitWithin(run, EXIT_LIMIT_MS)).toBe(70);
     expect(run.stderr).toContain('backend: ended by an uncaught exception at ');
@@ -50,7 +67,7 @@ describe('a fault nothing in the entry catches', { timeout: TEST_LIMIT_MS }, () 
   });
 
   test("an error's other fields stay out of the record", async () => {
-    const { run } = await startEntry(LAUNCH_LINE, { preload: PRELOAD });
+    const { run } = await startEntry(launchLine, { preload: PRELOAD });
     run.child.send('secret');
     expect(await exitWithin(run, EXIT_LIMIT_MS)).toBe(70);
     expect(run.stderr).toContain('backend: ended by an uncaught exception at ');
@@ -58,7 +75,7 @@ describe('a fault nothing in the entry catches', { timeout: TEST_LIMIT_MS }, () 
   });
 
   test('a journal whose reader has left ends the entry with 74', async () => {
-    const { run } = await startEntry(LAUNCH_LINE, { preload: PRELOAD });
+    const { run } = await startEntry(launchLine, { preload: PRELOAD });
     run.child.stderr.destroy();
     run.child.send('journal');
     expect(await exitWithin(run, EXIT_LIMIT_MS)).toBe(74);
