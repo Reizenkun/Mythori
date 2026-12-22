@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import type { RunControl } from '../../../../../runs/index.ts';
 import {
   ASIDE_LIMIT,
-  openKinds,
   openRoles,
   readWaits,
   withoutWaiting,
@@ -322,6 +321,10 @@ describe('the kinds without those whose role waits', () => {
 
 describe('the kinds open to a workspace', () => {
   const ALL = ['first', 'second', 'plain', 'unregistered'];
+
+  async function openKinds(...asked: Parameters<typeof openRoles>): Promise<string[]> {
+    return (await openRoles(...asked)).kinds;
+  }
 
   test('the registered kinds whose role does not wait, read once for the workspace', async () => {
     const asked: string[] = [];

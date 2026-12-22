@@ -149,11 +149,11 @@ export interface PassSetup {
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
   /**
-   * The holds of the workspace's roles as they are now. The pass asks before each look for a job
-   * that must run alone and before each ordinary claim, and leaves out the kinds of the roles that
-   * wait. A role whose hold no longer waits is tried by one job at a time, one whose call has not
-   * failed while the hold stands when it has one. A job the look found is claimed on the look's
-   * answer. When no kind in question has a role it does not ask.
+   * The holds of the workspace's roles as they are now. The pass asks before the looks for a job
+   * that must run alone of each run and before each ordinary claim, and leaves out the kinds of the
+   * roles that wait. A role whose hold no longer waits is tried by one job at a time, one whose call
+   * has not failed while the hold stands when it has one. A job the look found is claimed on the
+   * look's answer. When no kind in question has a role it does not ask.
    */
   waiting: WaitingRoles;
   /**
@@ -182,11 +182,11 @@ export interface LoopSetup {
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
   /**
-   * The holds of the workspace's roles as they are now. The loop asks before each look for a job
-   * that must run alone and before each ordinary claim, and on that answer claims no job of a role
-   * that waits. A role whose hold no longer waits is tried by one job at a time, one whose call has
-   * not failed while the hold stands when it has one. A job the look found is claimed on the look's
-   * answer. When no kind in question has a role it does not ask.
+   * The holds of the workspace's roles as they are now. The loop asks before the looks for a job
+   * that must run alone of each run and before each ordinary claim, and on that answer claims no job
+   * of a role that waits. A role whose hold no longer waits is tried by one job at a time, one whose
+   * call has not failed while the hold stands when it has one. A job the look found is claimed on
+   * the look's answer. When no kind in question has a role it does not ask.
    */
   waiting: WaitingRoles;
   /** The worker the jobs are claimed for: one name for one start of the program. */

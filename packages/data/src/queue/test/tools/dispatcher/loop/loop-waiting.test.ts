@@ -1,9 +1,13 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
+import { jobs } from '../../../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import { aloneTurn } from '../../../../tools/dispatcher/pass/alone-turn.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
+import type { RoleWait } from '../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
-import type { Job } from '../../../../types/queue.ts';
+import type { Job, JobFilter } from '../../../../types/queue.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import {
   attemptRows,
@@ -12,6 +16,7 @@ import {
   openQueueDatabase,
 } from '../../../queue-database.ts';
 import {
+  callsOf,
   countingKind,
   emptyWork,
   gate,
@@ -19,6 +24,7 @@ import {
   PASS_WAIT_MS,
   passBench,
   runRow,
+  standInQueue,
   until,
   waitOf,
 } from '../work-bench.ts';
@@ -28,6 +34,8 @@ import { LOOP_TEST_TIMEOUT_MS, loopBench } from './loop-bench.ts';
 const JOBS_EACH = 3;
 // How many more passes the loop makes before a test says that they claimed nothing.
 const MORE_PASSES = 5;
+// The worker deaths in a row from which a job must run alone.
+const DEATHS = 2;
 
 let database: QueueDatabase;
 let db: Database;
@@ -257,4 +265,266 @@ describe('the passes while a role is on trial', { timeout: PASS_TEST_TIMEOUT_MS 
     expect(claims).toEqual([...ids, null, null]);
     expect(faults).toEqual([]);
   });
+});
+
+describe('a job that must run alone while its role is on trial', {
+  timeout: PASS_TEST_TIMEOUT_MS,
+}, () => {
+  /** Two kinds of the junior role's and the middle role's works, and what a pass of them claims. */
+  async function started() {
+    const made = await startedPasses([heldKind('of junior'), heldKind('of middle', 'middle')]);
+    const enqueue = (kind: string, scope: string): Promise<number> =>
+      made.queue.enqueue(database.job(kind, scope));
+    return {
+      ...made,
+      enqueue,
+      /** Adds a job whose worker died so often that it must run alone. */
+      enqueueAlone: async (kind: string, scope: string): Promise<number> => {
+        const id = await enqueue(kind, scope);
+        await db.update(jobs).set({ workerDeaths: DEATHS }).where(eq(jobs.id, id));
+        return id;
+      },
+      /** The jobs one pass claims while the roles' holds are these. */
+      claimedWith: async (...waits: RoleWait[]): Promise<number[]> => {
+        made.setup.waiting = async () => waits;
+        await pass(made.setup, made.term);
+        return made.claims.filter((id) => id !== null);
+      },
+    };
+  }
+
+  test('a listed one is passed over for another job of its role, and stays as it was', async () => {
+    const { enqueue, enqueueAlone, claimedWith, faults } = await started();
+    const listed = await enqueueAlone('of junior', 'listed');
+    const another = await enqueue('of junior', 'another');
+    const before = await rowsOf([listed]);
+    expect(before).toMatchObject([{ status: 'queued', attempts: 0, workerDeaths: DEATHS }]);
+
+    expect(await claimedWith(waitOf('junior', { failedJobIds: [listed] }))).toEqual([another]);
+    expect(await rowsOf([listed])).toEqual(before);
+    expect(faults).toEqual([]);
+  });
+
+  test('a listed one is claimed when only other roles have another job, which waits for it', async () => {
+    const { enqueue, enqueueAlone, claimedWith, faults } = await started();
+    const listed = await enqueueAlone('of junior', 'listed');
+    const ofOtherRole = await enqueue('of middle', 'another');
+
+    expect(await claimedWith(waitOf('junior', { failedJobIds: [listed] }))).toEqual([listed]);
+    await expectUntouched([ofOtherRole]);
+    expect(faults).toEqual([]);
+  });
+
+  test('a listed one is claimed when the other jobs of its role are listed too', async () => {
+    const { enqueue, enqueueAlone, claimedWith, faults } = await started();
+    const listed = await enqueueAlone('of junior', 'listed');
+    const another = await enqueue('of junior', 'another');
+
+    const failedJobIds = [listed, another];
+    expect(await claimedWith(waitOf('junior', { failedJobIds }))).toEqual([listed]);
+    expect(faults).toEqual([]);
+  });
+
+  test('a listed one is passed over for one that must run alone too and is not listed', async () => {
+    const { enqueueAlone, claimedWith, faults } = await started();
+    const listed = await enqueueAlone('of junior', 'listed');
+    const another = await enqueueAlone('of junior', 'another');
+
+    expect(await claimedWith(waitOf('junior', { failedJobIds: [listed] }))).toEqual([another]);
+    expect(faults).toEqual([]);
+  });
+
+  test('a listed one is claimed when the given-up work of the only other job still runs', async () => {
+    const { setup, enqueue, enqueueAlone, claimedWith, faults } = await started();
+    const listed = await enqueueAlone('of junior', 'listed');
+    const another = await enqueue('of junior', 'another');
+    setup.busy.add(another);
+    try {
+      expect(await claimedWith(waitOf('junior', { failedJobIds: [listed] }))).toEqual([listed]);
+    } finally {
+      setup.busy.delete(another);
+    }
+    expect(faults).toEqual([]);
+  });
+
+  test('of two roles that each list the job of the other the first job is claimed', async () => {
+    const { enqueueAlone, claimedWith, faults } = await started();
+    const ofJunior = await enqueueAlone('of junior', 'alone');
+    const ofMiddle = await enqueueAlone('of middle', 'alone');
+
+    const claimed = await claimedWith(
+      waitOf('junior', { failedJobIds: [ofMiddle] }),
+      waitOf('middle', { failedJobIds: [ofJunior] }),
+    );
+    expect(claimed).toEqual([ofJunior]);
+    expect(faults).toEqual([]);
+  });
+});
+
+describe('the looks for a job that must run alone while roles are on trial', {
+  timeout: PASS_TEST_TIMEOUT_MS,
+}, () => {
+  /** What a look asks beside its workspace. */
+  type Asked = Omit<JobFilter, 'workspaceId'>;
+
+  const JUNIOR = ['of junior'];
+  const MIDDLE = ['of middle'];
+  const alone = (kinds: string[], ...exceptIds: number[]): Asked => ({
+    kinds,
+    exceptIds,
+    minWorkerDeaths: DEATHS,
+  });
+  const whole = alone([...JUNIOR, ...MIDDLE]);
+  const otherOfJunior: Asked = { kinds: JUNIOR, exceptIds: [7] };
+  const refusal = new Error('the look was refused');
+  const junior = waitOf('junior', { failedJobIds: [7] });
+  const middle = waitOf('middle', { failedJobIds: [8] });
+
+  test.each<{
+    case: string;
+    waits?: RoleWait[];
+    /** What the looks are answered, in order; one beyond them is refused. */
+    answers: (boolean | Error)[];
+    /** The looks of the first run. */
+    looks: Asked[];
+    /** The looks of a second run, whose workspace has no hold; none when it is not given. */
+    ofSecond?: Asked[];
+    /** What the claim asks, for the last run; null when none is made. */
+    claim: Asked | null;
+    mayFollow: boolean;
+    /** The pass is over once so many looks are answered. */
+    overAfter?: number;
+  }>([
+    {
+      case: 'with no job that must run alone there is one look',
+      answers: [false],
+      looks: [whole],
+      claim: null,
+      mayFollow: true,
+    },
+    {
+      case: 'with a listed one alone, and another job of its role, the ordinary claims may follow',
+      answers: [true, true, false, false],
+      looks: [whole, otherOfJunior, alone(MIDDLE), alone(JUNIOR, 7)],
+      claim: null,
+      mayFollow: true,
+    },
+    {
+      case: 'with no other job of the role the claim asks what the first look asked',
+      answers: [true, false],
+      looks: [whole, otherOfJunior],
+      claim: whole,
+      mayFollow: false,
+    },
+    {
+      case: 'the kinds of the roles with no other job come first',
+      answers: [true, true, true],
+      looks: [whole, otherOfJunior, alone(MIDDLE)],
+      claim: alone(MIDDLE),
+      mayFollow: false,
+    },
+    {
+      case: 'a look for another job that fails is told and ends the looks',
+      answers: [true, refusal],
+      looks: [whole, otherOfJunior],
+      claim: null,
+      mayFollow: false,
+    },
+    {
+      case: 'a later look that fails is told and ends the looks',
+      answers: [true, true, refusal],
+      looks: [whole, otherOfJunior, alone(MIDDLE)],
+      claim: null,
+      mayFollow: false,
+    },
+    {
+      case: 'a pass that is over once the first look is answered makes no other',
+      answers: [true],
+      looks: [whole],
+      claim: null,
+      mayFollow: false,
+      overAfter: 1,
+    },
+    {
+      case: 'a pass that is over once another job is found makes no later look',
+      answers: [true, true],
+      looks: [whole, otherOfJunior],
+      claim: null,
+      mayFollow: false,
+      overAfter: 2,
+    },
+    {
+      case: 'a run whose listed ones all step aside does not end the looks of the next',
+      waits: [junior, middle],
+      answers: [true, true, true, false, false, true],
+      looks: [
+        whole,
+        otherOfJunior,
+        { kinds: MIDDLE, exceptIds: [8] },
+        alone(JUNIOR, 7),
+        alone(MIDDLE, 8),
+      ],
+      ofSecond: [whole],
+      claim: whole,
+      mayFollow: false,
+    },
+  ])(
+    '$case',
+    async ({
+      waits = [junior],
+      answers,
+      looks,
+      ofSecond,
+      claim,
+      mayFollow,
+      overAfter = Infinity,
+    }) => {
+      const { setup, term, startRun, faults } = passBench(database, [
+        heldKind('of junior'),
+        heldKind('of middle', 'middle'),
+      ]);
+      const { queue, calls } = standInQueue({
+        anyClaimable: async () => {
+          const answer = answers[callsOf(calls, 'anyClaimable').length - 1];
+          if (typeof answer !== 'boolean') {
+            throw answer ?? new Error('the row gives no answer to this look');
+          }
+          return answer;
+        },
+        claim: async () => null,
+      });
+      setup.queue = queue;
+      setup.waiting = async (workspaceId) => (workspaceId === database.workspaceId ? waits : []);
+      const runs = [await startRun(database.workspaceId)];
+      if (ofSecond !== undefined) {
+        runs.push(await startRun(database.otherWorkspaceId));
+      }
+      const told: unknown[][] = [];
+
+      const answer = await aloneTurn(setup, term, runs, {
+        goesOn: () => callsOf(calls, 'anyClaimable').length < overAfter,
+        onFailed: (...failure) => told.push(failure),
+      });
+
+      const inWorkspace = (asked: Asked, workspaceId: string): JobFilter => ({
+        ...asked,
+        workspaceId,
+      });
+      expect(callsOf(calls, 'anyClaimable').map((call) => call.args[0])).toStrictEqual([
+        ...looks.map((asked) => inWorkspace(asked, database.workspaceId)),
+        ...(ofSecond ?? []).map((asked) => inWorkspace(asked, database.otherWorkspaceId)),
+      ]);
+      const last = runs.at(-1);
+      expect(callsOf(calls, 'claim').map(({ args }) => [args[1], args[3]])).toStrictEqual(
+        claim === null ? [] : [[inWorkspace(claim, last?.workspaceId ?? ''), last?.id]],
+      );
+      expect(answer).toBe(mayFollow);
+      expect(told).toEqual(
+        answers.includes(refusal)
+          ? [[runs[0], 'the look for a job that must run alone failed', refusal]]
+          : [],
+      );
+      expect(faults).toEqual([]);
+    },
+  );
 });

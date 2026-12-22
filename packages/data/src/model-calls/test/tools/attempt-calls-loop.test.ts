@@ -74,7 +74,7 @@ const POLL_MS = 20;
 /** Past the longest stop of the loop: its drain limit of 45 s and two margins of 10 s. */
 const STOP_TIMEOUT_MS = 70_000;
 /**
- * Past the eight waits of the test that has the most, and past five and a stop of the loop, with
+ * Past the eight waits of the test that has the most, and past five and two stops of the loop, with
  * the steps between them: a wait that runs out says what for.
  */
 const TEST_TIMEOUT_MS = 8 * WAIT_MS + STOP_TIMEOUT_MS;
@@ -428,6 +428,12 @@ async function untilAsked(work: StartedRun, requests: string[], count: number): 
   });
 }
 
+/** Sets how often in a row the worker of the job of the scope died. */
+async function setWorkerDeaths({ jobIds }: StartedRun, scope: string, workerDeaths: number) {
+  const ofScope = and(inArray(jobs.id, jobIds), eq(jobs.scope, scope));
+  await bench.db.update(jobs).set({ workerDeaths }).where(ofScope);
+}
+
 /** Moves the clock past the pause of the junior role's hold. */
 async function passPause(): Promise<void> {
   const hold = await bench.holdOfField('junior');
@@ -437,55 +443,67 @@ async function passPause(): Promise<void> {
   bench.clock.now = hold.retryAt.getTime() + 1;
 }
 
-test('a job its service refuses every time while it answers the others is closed at its third failure after such an answer, and the others are done', {
-  timeout: TEST_TIMEOUT_MS,
-}, async () => {
-  const { requests, call } = await standIn((scope) => (scope === 'J' ? REFUSED : ANSWERED));
-  const work = await startRun(['J', 'K1', 'K2', 'K3']);
-  const before = startProgram({ call, atOnce: 1 });
-  await untilAsked(work, requests, 1);
-  await passPause();
-  await untilAsked(work, requests, 3);
-  // What the next start needs to know is in the database.
-  await before.stop();
-  const after = startProgram({ call, atOnce: 1 });
-  await passPause();
-  await untilAsked(work, requests, 5);
-  await passPause();
-  await untilAsked(work, requests, 7);
-  await until('the run to end', async () => (await runState(work.runId)) === 'ended');
+test.each([0, 2])(
+  'a job with %i worker deaths in a row that its service refuses every time while it answers the others is closed at its third failure after such an answer, and the others are done',
+  {
+    timeout: TEST_TIMEOUT_MS,
+  },
+  async (workerDeaths) => {
+    const { requests, call } = await standIn((scope) => (scope === 'J' ? REFUSED : ANSWERED));
+    const work = await startRun(['J', 'K1', 'K2', 'K3']);
+    await setWorkerDeaths(work, 'J', workerDeaths);
+    const first = startProgram({ call, atOnce: 1 });
+    await untilAsked(work, requests, 1);
+    const waiting = { status: 'queued', attempts: 0, workerDeaths };
+    expect((await jobsByScope(work)).get('J')).toMatchObject(waiting);
+    // The clock moves while no loop runs: a pass reads the holds twice, and the look for a job that
+    // must run alone and the ordinary claim must both see the pause over.
+    await first.stop();
+    await passPause();
+    const before = startProgram({ call, atOnce: 1 });
+    await untilAsked(work, requests, 3);
+    // What the next start needs to know is in the database.
+    await before.stop();
+    const after = startProgram({ call, atOnce: 1 });
+    await passPause();
+    await untilAsked(work, requests, 5);
+    await passPause();
+    await untilAsked(work, requests, 7);
+    await until('the run to end', async () => (await runState(work.runId)) === 'ended');
 
-  expect(requests).toEqual(['J', 'K1', 'J', 'K2', 'J', 'K3', 'J']);
-  const stored = await jobsByScope(work);
-  const refused = stored.get('J');
-  expect(refused).toMatchObject({
-    status: 'failed',
-    errorClass: 'transient',
-    closedReason: expect.stringContaining(WORDS),
-  });
-  expect(holdsPieceOf(refused, KEY)).toBe(false);
-  for (const scope of ['K1', 'K2', 'K3']) {
-    expect(stored.get(scope)).toMatchObject({ status: 'done' });
-  }
-  const failure = { id: refused?.id, kind: KIND, scope: 'J', code: 'transient' };
-  expect(await failuresOf(work)).toEqual([
-    { ...failure, isFinal: false },
-    { ...failure, isFinal: false },
-    { ...failure, isFinal: true },
-  ]);
-  const [run] = await bench.db
-    .select({ report: runs.report })
-    .from(runs)
-    .where(eq(runs.id, work.runId));
-  const reason = refused?.closedReason;
-  expect(run?.report).toMatchObject({
-    jobs: 4,
-    done: 3,
-    failed: 1,
-    reasons: [{ of: 'failed', errorClass: 'transient', reason, count: 1 }],
-  });
-  expect([...before.loopFaults, ...after.loopFaults, ...bench.faults]).toEqual([]);
-});
+    expect(requests).toEqual(['J', 'K1', 'J', 'K2', 'J', 'K3', 'J']);
+    const stored = await jobsByScope(work);
+    const refused = stored.get('J');
+    expect(refused).toMatchObject({
+      status: 'failed',
+      errorClass: 'transient',
+      closedReason: expect.stringContaining(WORDS),
+    });
+    expect(holdsPieceOf(refused, KEY)).toBe(false);
+    for (const scope of ['K1', 'K2', 'K3']) {
+      expect(stored.get(scope)).toMatchObject({ status: 'done' });
+    }
+    const failure = { id: refused?.id, kind: KIND, scope: 'J', code: 'transient' };
+    expect(await failuresOf(work)).toEqual([
+      { ...failure, isFinal: false },
+      { ...failure, isFinal: false },
+      { ...failure, isFinal: true },
+    ]);
+    const [run] = await bench.db
+      .select({ report: runs.report })
+      .from(runs)
+      .where(eq(runs.id, work.runId));
+    const reason = refused?.closedReason;
+    expect(run?.report).toMatchObject({
+      jobs: 4,
+      done: 3,
+      failed: 1,
+      reasons: [{ of: 'failed', errorClass: 'transient', reason, count: 1 }],
+    });
+    const loopFaults = [first, before, after].flatMap((program) => program.loopFaults);
+    expect([...loopFaults, ...bench.faults]).toEqual([]);
+  },
+);
 
 test('while the service answers nobody its jobs try the role in turn and none of them pays', {
   timeout: TEST_TIMEOUT_MS,

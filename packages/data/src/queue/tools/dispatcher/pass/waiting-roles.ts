@@ -104,12 +104,3 @@ export async function openRoles(
     .map(({ field, failedJobIds }) => ({ field, jobIds: failedJobIds.slice(-ASIDE_LIMIT) }));
   return { kinds: withoutWaiting(registry, asked, waiting), trials };
 }
-
-/** The kinds of openRoles alone. */
-export async function openKinds(
-  setup: PassSetup,
-  workspaceId: string,
-  kinds: readonly string[],
-): Promise<string[]> {
-  return (await openRoles(setup, workspaceId, kinds)).kinds;
-}
