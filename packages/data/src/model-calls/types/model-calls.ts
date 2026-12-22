@@ -102,7 +102,7 @@ export interface RoleCall<S extends z.ZodType> {
    * Reads an answer that could not be read as asked, from its text as it came; null when it reads
    * nothing. The text is as the service sent it and may hold the service's key, and what this
    * throws is thrown on by `call` as it is: it quotes no part of the text. `JSON.parse` quotes
-   * the text in its error, so that error is caught here.
+   * the text in its error. The reader catches it itself.
    */
   readLines?: (raw: string) => z.infer<S> | null;
 }
@@ -122,7 +122,8 @@ export interface AttemptCalls {
    * `readLines` threw, which is thrown on once the call's row is written. The rows and the sum of
    * the calls made before stand. A job kind catches a rejection and ends its attempt with an
    * outcome that carries `usage()`: an attempt whose work throws is recorded with no spending,
-   * though its calls were paid.
+   * though its calls were paid. The kind tells the reason of the failure itself, because the
+   * outcome carries only a class.
    */
   call<S extends z.ZodType>(request: RoleCall<S>): Promise<RoleCallResult<z.infer<S>>>;
   /**
