@@ -379,7 +379,7 @@ describe('the form', () => {
     services.load();
     await lists.give(0, ok([card()]));
     const onclose = vi.fn();
-    const props = { services, service: card(), nameid: 'name', onclose };
+    const props = { services, service: card(), nameid: 'name', openerid: 'opener', onclose };
     mounted = mount(KeyForm, { target: document.body, props });
     flushSync();
 

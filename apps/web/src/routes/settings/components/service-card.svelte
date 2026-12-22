@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../../lib/tools/failure-text/index.ts';
+  import { handOverFocus } from '../../../lib/tools/focus/index.ts';
   import { fieldName } from '../../../lib/tools/model-fields/index.ts';
   import {
     busyText,
@@ -17,11 +17,9 @@
   interface Props {
     services: Services;
     service: ServiceCard;
-    /** Gives the focus to the heading of the list. */
-    tohead: () => void;
   }
 
-  let { services, service, tohead }: Props = $props();
+  let { services, service }: Props = $props();
 
   const uid = $props.id();
 
@@ -31,8 +29,8 @@
 
   // The block that is open under the buttons: one at a time.
   let block = $state<'key' | 'question' | null>(null);
-  let keyButton = $state<HTMLButtonElement>();
-  let deleteButton = $state<HTMLButtonElement>();
+
+  handOverFocus(() => void block);
 
   function check(): void {
     if (isBusy) {
@@ -46,48 +44,29 @@
       return;
     }
     if (block === pressed) {
-      void close();
+      close();
     } else {
       block = pressed;
     }
   }
 
-  // The focus stays where the user put it; one that left the page with the block goes to the button
-  // that opened it.
-  async function close(): Promise<void> {
-    const opener = block === 'key' ? keyButton : deleteButton;
+  function close(): void {
     block = null;
-    await tick();
-    if (isFocusLost()) {
-      opener?.focus();
-    }
   }
 
   function cancel(): void {
     if (isBusy) {
       return;
     }
-    void close();
+    close();
   }
 
-  // A deleted card leaves the page with its buttons: the heading of the list takes the focus.
-  async function remove(): Promise<void> {
+  function remove(): void {
     if (isBusy) {
       return;
     }
-    const { id } = service;
-    await close();
-    await services.remove(id);
-    await tick();
-    if (isFocusLost()) {
-      tohead();
-    }
-  }
-
-  // A browser gives the focus of a removed element to the body.
-  function isFocusLost(): boolean {
-    const focused = document.activeElement;
-    return focused === null || focused === document.body || !focused.isConnected;
+    close();
+    void services.remove(service.id);
   }
 </script>
 
@@ -145,7 +124,6 @@
     aria-labelledby="{uid}-name {uid}-key"
     aria-expanded={block === 'key' ? 'true' : 'false'}
     aria-disabled={isBusy ? 'true' : undefined}
-    bind:this={keyButton}
     onclick={() => toggle('key')}
   >
     {service.hasKey ? t('Replace key') : t('Add key')}
@@ -156,15 +134,14 @@
     aria-labelledby="{uid}-name {uid}-delete"
     aria-expanded={block === 'question' ? 'true' : 'false'}
     aria-disabled={isBusy ? 'true' : undefined}
-    bind:this={deleteButton}
     onclick={() => toggle('question')}
   >
     {t('Delete')}
   </button>
   {#if block === 'key'}
-    <KeyForm {services} {service} nameid="{uid}-name" onclose={close} />
+    <KeyForm {services} {service} nameid="{uid}-name" openerid="{uid}-key" onclose={close} />
   {:else if block === 'question'}
-    <fieldset aria-labelledby="{uid}-name {uid}-question">
+    <fieldset aria-labelledby="{uid}-name {uid}-question" data-focus-to="{uid}-delete">
       <p id="{uid}-question" data-probe="delete-question">
         {service.hasKey ? t('Delete this service and its key?') : t('Delete this service?')}
       </p>

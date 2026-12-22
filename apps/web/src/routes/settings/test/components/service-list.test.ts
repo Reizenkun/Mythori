@@ -141,7 +141,7 @@ function retry(): HTMLButtonElement | null {
 }
 
 function emptyLine(): Element | null {
-  return document.querySelector('body > p:not([data-probe])');
+  return document.querySelector('section > p:not([data-probe])');
 }
 
 beforeEach(() => {
@@ -257,7 +257,7 @@ describe('the focus', () => {
     expect(document.activeElement).toBe(retry());
 
     retry()?.click();
-    flushSync();
+    await settle();
 
     expect(retry()).toBeNull();
     expect(document.activeElement).toBe(heading());

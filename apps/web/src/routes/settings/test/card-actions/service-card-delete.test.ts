@@ -34,6 +34,8 @@ async function showReady() {
 async function showAsking(index = 0) {
   const held = await showReady();
   pressFocused(deleteButton(index));
+  // A person's next press comes when the page has settled.
+  await settle();
   return held;
 }
 

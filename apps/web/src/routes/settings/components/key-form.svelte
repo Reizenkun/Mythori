@@ -8,10 +8,12 @@
     service: ServiceCard;
     /** The id of the element that holds the service's name. */
     nameid: string;
+    /** The id of the button that opened the form: it takes the focus when the form leaves. */
+    openerid: string;
     onclose: () => void;
   }
 
-  let { services, service, nameid, onclose }: Props = $props();
+  let { services, service, nameid, openerid, onclose }: Props = $props();
 
   // The only place of the page that holds the new key: it goes from here to the call that sends it.
   let key = $state('');
@@ -48,7 +50,7 @@
   }
 </script>
 
-<form aria-labelledby={nameid} onsubmit={submit}>
+<form aria-labelledby={nameid} data-focus-to={openerid} onsubmit={submit}>
   <label>
     {t('New key')}
     <input
