@@ -17,7 +17,8 @@ export class EventHub {
   // Stored publishes run one at a time. Two inserts at once may be answered in either order,
   // and a client that got id 2 before id 1 asks after a reconnect for what follows 2: event 1
   // is lost for good. An insert whose outcome is unknown can still commit after a later event's:
-  // a client that reconnects may be sent it twice or never.
+  // a client that reconnects may be sent it twice or never, or, while it is still being replayed,
+  // after a newer event.
   #previousPublish: Promise<unknown> = Promise.resolve();
 
   constructor(store: EventStore) {

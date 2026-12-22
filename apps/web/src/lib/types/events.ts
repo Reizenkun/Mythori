@@ -1,7 +1,10 @@
 import type { EventPayload, EventsResetReason, EventType } from '@mythori/shared/types/events.ts';
 import type { ShellFailure } from './shell.ts';
 
-/** An event of the stream, its payload read by its type's schema: `id` is null for a fleeting one. */
+/**
+ * An event of the stream, its payload read by its type's schema: `id` is null for a fleeting one
+ * and for one that may be stored or not.
+ */
 export type ServerEvent = {
   [T in EventType]: {
     id: number | null;

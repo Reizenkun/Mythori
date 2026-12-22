@@ -90,7 +90,7 @@ In `main`:
 
 As of 22 December 2026 these parts are built and tested one by one, and the program does not join most of them:
 
-- no code takes jobs from the queue or runs a job's work;
+- of the job queue the program calls nothing: it takes no jobs and runs no job's work;
 - of the user-machine part the program calls the data folder's check and record, and not the part's client of the border.
 
 ## To do
