@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { encryptServiceKey, KeyUnreadableError, randomMasterKey } from '../../../keys/index.ts';
-import { holdsPieceOf } from '../../../model-layer/test/key-pieces.ts';
+import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import { providerConfigOf } from '../../tools/provider-config.ts';
 import type { ServiceRow } from '../../types/model-services.ts';
 

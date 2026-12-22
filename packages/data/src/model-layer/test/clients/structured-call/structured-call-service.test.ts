@@ -1,5 +1,6 @@
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer } from '../../../../test-service/index.ts';
 import { STUB_TOKENS, startServiceStub } from '../../../../test-service/index.ts';
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
@@ -8,7 +9,6 @@ import { linesRead } from '../../../tools/answer-lines.ts';
 import { KEY_MARK } from '../../../tools/key-free.ts';
 import { gateOf, resetGates } from '../../../tools/service-gate.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
-import { holdsPieceOf } from '../../key-pieces.ts';
 import { between, passes } from './gate-passes.ts';
 
 // The call against a service over real HTTP: the stub answers as a test orders, and the model
@@ -23,6 +23,10 @@ const MODEL_ID = 'model-a';
 // How long a call waits for an answer that comes; a silent service is waited for less.
 const CALL_LIMIT_MS = 3000;
 const SILENT_LIMIT_MS = 300;
+
+// The call's own limit ends first, so a call that hangs fails by its class and not by the test's.
+const PATIENT_CALL_LIMIT_MS = 30_000;
+const PATIENT_TEST_TIMEOUT_MS = 40_000;
 
 // What a wait for a request to reach the stub may take at most.
 const ARRIVAL_LIMIT_MS = 2000;
@@ -216,7 +220,9 @@ describe('the call against a service over HTTP', () => {
     expect(stub.requests.map((request) => request.authorization)).toEqual([`Bearer ${WRONG_KEY}`]);
   });
 
-  test('gives a refusal that repeats the key without the key', async () => {
+  test('gives a refusal that repeats the key without the key', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
     const stub = await startServiceStub({
       apiKey: KEY,
       models: [{ id: MODEL_ID }],
@@ -227,7 +233,7 @@ describe('the call against a service over HTTP', () => {
       }),
     });
     started.push(stub);
-    const result = await translate(modelAt(stub));
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
     expect(result).toMatchObject({
       kind: 'failed',
       classified: { errorClass: 'fatal_config', detail: expect.stringContaining(KEY_MARK) },

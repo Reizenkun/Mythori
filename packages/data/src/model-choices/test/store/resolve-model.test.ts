@@ -19,9 +19,9 @@ import {
   resetGates,
   structuredCall,
 } from '../../../model-layer/index.ts';
-import { holdsPieceOf } from '../../../model-layer/test/key-pieces.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import { startServiceStub } from '../../../test-service/index.ts';
 import { setChoice } from '../../store/choices.ts';
 import { resolveModel } from '../../store/resolve-model.ts';
@@ -29,6 +29,9 @@ import type { ResolvedModel } from '../../types/model-choices.ts';
 
 // Shaped like a service's key, so a gate's key that holds one shows.
 const SERVICE_KEY = 'sk-test-0123456789abcdefghij-wxyz';
+// The call's own limit ends first, so a call that hangs fails by its class and not by the test's:
+// it is under the timeout of the describe below.
+const PATIENT_CALL_LIMIT_MS = 30_000;
 const masterKey = randomMasterKey();
 const ciphers: string[] = [];
 
@@ -279,7 +282,7 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
         system: 'Translate each line.',
         user: '1. one',
         schema: translationChunkOutput,
-        timeoutMs: 3000,
+        timeoutMs: PATIENT_CALL_LIMIT_MS,
       });
       expect(result).toMatchObject({
         kind: 'failed',

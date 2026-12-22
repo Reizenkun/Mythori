@@ -2,13 +2,13 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import { beforeEach, describe, expect, test } from 'vitest';
+import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
 import { structuredCall } from '../../../clients/structured-call.ts';
 import { KEY_MARK, rememberKey } from '../../../tools/key-free.ts';
 import { resetGates } from '../../../tools/service-gate.ts';
 import type { ProviderKind } from '../../../types/provider-factory.ts';
 import type { StructuredCallOptions } from '../../../types/structured-call.ts';
-import { holdsPieceOf } from '../../key-pieces.ts';
 
 // A failed call leaves without the service's key, whatever the service or the connection said of
 // it. The service here is a fetch that writes the key it was sent into its answer.

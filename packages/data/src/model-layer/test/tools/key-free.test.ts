@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import { KEY_MARK, rememberKey, withoutKey, withoutKeyOf } from '../../tools/key-free.ts';
-import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
-import { holdsPieceOf } from '../key-pieces.ts';
+import { HOSTILE_LIMIT_MS } from '../elapsed.ts';
+import { processorMs } from '../processor-time.ts';
 
 // Made-up keys: one shaped like a service's, and one with every character an encoder may escape.
 const PLAIN = 'sk-canary-4f9a1c7e2b8d6a3f5c0e';
@@ -9,6 +10,9 @@ const AWKWARD = `mk/9+pr~f="q\\<&>7f!3e(8d)1*c5'b2a`;
 
 const HOSTILE_CHARACTERS = 400_000;
 const LONGEST_KEY_CHARACTERS = 4096;
+const HOSTILE_TEST_TIMEOUT_MS = 60_000;
+// Windows counts a thread's time in steps of about 16 ms; five readings took 437 ms in a trial.
+const COUNTED_MS = 50;
 
 /** Cleans the text of the key; a second pass must find nothing left to clean. */
 function cleaned(text: string, key: string | null | undefined): string {
@@ -188,8 +192,13 @@ describe('the key remembered for a model', () => {
   });
 });
 
-describe('a long text is read in time', () => {
+// The limit is on the processor time of the test's own thread, not on the clock: beside busy loops
+// the clock counted 848 ms for a reading of 60 ms, while the thread's own time stays near the
+// reading's, and a reading that tries every piece at every place takes seconds of it on any
+// machine. The runner fails a test that returns after its timeout, so the rows have a long one.
+describe('a long text is read in time', { timeout: HOSTILE_TEST_TIMEOUT_MS }, () => {
   const longKey = mixedCharacters(LONGEST_KEY_CHARACTERS, 1);
+  const mixedText = mixedCharacters(HOSTILE_CHARACTERS, 2) + longKey;
 
   test.each([
     ['whole keys', PLAIN.repeat(HOSTILE_CHARACTERS / PLAIN.length), PLAIN, KEY_MARK],
@@ -197,20 +206,32 @@ describe('a long text is read in time', () => {
   ])('of %s', (_, text, key, expected) => {
     expect(text.length).toBeGreaterThan(HOSTILE_CHARACTERS - PLAIN.length);
     let result = '';
-    const elapsed = elapsedMs(() => {
+    const spent = processorMs(() => {
       result = withoutKey(text, key);
     });
     expect(result).toBe(expected);
-    expect(elapsed).toBeLessThan(HOSTILE_LIMIT_MS);
+    expect(spent).toBeLessThan(HOSTILE_LIMIT_MS);
   });
 
   test('of mixed characters, against a long key', () => {
-    const text = mixedCharacters(HOSTILE_CHARACTERS, 2) + longKey;
     let result = '';
-    const elapsed = elapsedMs(() => {
-      result = withoutKey(text, longKey);
+    const spent = processorMs(() => {
+      result = withoutKey(mixedText, longKey);
     });
     expect(result.endsWith(KEY_MARK)).toBe(true);
-    expect(elapsed).toBeLessThan(HOSTILE_LIMIT_MS);
+    expect(spent).toBeLessThan(HOSTILE_LIMIT_MS);
+  });
+
+  test("the measure counts the processor's work, and only the reading's", () => {
+    let counter = 0;
+    const spentOnNothing = processorMs(() => {
+      counter++;
+    });
+    expect(counter).toBe(1);
+    expect(spentOnNothing).toBeLessThan(COUNTED_MS);
+    const spentOnReadings = processorMs(() => {
+      for (let i = 0; i < 5; i++) withoutKey(mixedText, longKey);
+    });
+    expect(spentOnReadings).toBeGreaterThanOrEqual(COUNTED_MS);
   });
 });
