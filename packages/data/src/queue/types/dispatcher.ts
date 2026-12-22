@@ -209,9 +209,10 @@ export interface Loop {
   stop(): Promise<void>;
   /**
    * The ids of the jobs whose runs have not resolved, of every term of this loop: the oldest term
-   * first, each term's in the order they were started. A new array at each call. Not among them: a
-   * job whose work was given up, and a job claimed as its pass ended, which is handed back without
-   * a run.
+   * first, each term's in the order they were started. A new array at each call. A job whose work
+   * was given up stays among them while its hand-back or its end is being written, and leaves once
+   * its run has resolved, though the work itself may still go on. Not among them: a job claimed as
+   * its pass ended, which is handed back without a run.
    */
   inHand(): number[];
 }
