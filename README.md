@@ -84,7 +84,7 @@ In `main`:
 - **Events.** The data part's event stream, with replay after a reconnect, its route and its tests; the interface's client that follows a stream and reconnects.
 - **Backend.** It starts from the shell's launch line, listens on the loopback address and guards it with a token. It answers a rejected request without what the request sent, and an unexpected error with a code while the error's text goes to the journal. It serves a health route and the data part's side of the border: a greeting that compares contract versions, and a stream of pings.
 - **Desktop shell.** The window; the backend runs inside a Windows job object, so everything dies with the shell; one copy of the program at a time; a development bridge that a build for users does not hold.
-- **Interface.** Clients for the shell, the connection, the API and the event stream; a probe page that shows whether the shell is there and what the backend's health route answers. The interface's texts are in English, Russian, Simplified Chinese and Korean: a first start follows the system's language, and a list at the top of the page changes it.
+- **Interface.** Clients for the shell, the connection, the API and the event stream; a probe page that shows whether the shell is there and what the backend's health route answers.
 - **User machine.** The check and the record of a chosen data folder; the client that greets the data part and follows its stream, tried against it across two processes.
 - **Processes.** Starting a program and stopping its whole process tree, in a package of its own that the database server uses.
 
@@ -112,6 +112,7 @@ The rest of the Foundation stage, as of 20 December 2026:
 - [ ] the border between the data part and the user-machine part, used by the program
 - [ ] the state snapshot, and run control through the API
 - [ ] a temporary work screen and settings
+- [ ] interface languages
 - [ ] an orderly stop and restart of the backend, with a limit on closing the database
 - [ ] the installer
 - [ ] a check on a clean Windows
