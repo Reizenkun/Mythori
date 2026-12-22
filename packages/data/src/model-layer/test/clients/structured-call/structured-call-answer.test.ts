@@ -213,7 +213,9 @@ function serviceOf(
 /** Ends a call from inside a pull of its answer's body. */
 type Ending = (body: ReadableStreamDefaultController<Uint8Array>, stop: AbortController) => void;
 
-const lostConnection: Ending = (body) => body.error(new TypeError('terminated'));
+// As Node's fetch fails a body whose connection was closed.
+const lostConnection: Ending = (body) =>
+  body.error(new TypeError('terminated', { cause: new Error('other side closed') }));
 const stoppedByCaller: Ending = (_body, stop) => stop.abort(STOP_REASON);
 const endOfLimit: Ending = () => {
   vi.advanceTimersByTime(LIMIT_MS);
@@ -371,7 +373,9 @@ describe.each(['prompt', 'native'] as const)(
     test.each(kinds)('of %s: by a lost connection, the text is kept', async (kind) => {
       const cut = { hasEvent: false, end: lostConnection };
       const result = await callCutShort(kind, cut, { structured });
-      expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'transient' } });
+      const detail = expect.stringMatching(/: terminated: other side closed$/);
+      const classified = { errorClass: 'transient', detail };
+      expect(result).toMatchObject({ kind: 'failed', classified });
       expectTextKept(result, cut);
       expect(result).not.toHaveProperty('errorBody');
     });
