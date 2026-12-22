@@ -54,6 +54,9 @@ home_names_before=''
 steps_pid=''
 packages_before_install=''
 distribution_changes=()
+# What read_home_mounts read last.
+home_mount_options=''
+mounts_inside=()
 
 fail() {
   local code=$1
@@ -427,9 +430,102 @@ prove_install_complete() {
     "Linux), or npm's answer changed with a new Node: compare it with INSTALL_COMPLETE."
 }
 
-# The three commands and the proof that the install is whole, inside the run's systemd
-# scope. HOME already points into the run's folder here, so $WORK is not that folder: the
-# run starts the steps in it, and the path below is relative to it.
+# Runs a command where the home folder cannot be written, apart from the run's folder.
+# Arguments: the home folder, the run's folder, the command. It takes two user namespaces, one
+# inside the other: mount wants uid 0, so in the first the user is root and changes the
+# mounts; in the second he has his own ids again, because PostgreSQL refuses to run as uid 0
+# and root writes through the rights of a folder.
+enter_sandbox() {
+  exec unshare --user --map-root-user --mount -- \
+    bash "$SCRIPT" mounts "$(id -u)" "$(id -g)" "$@"
+}
+
+# The first namespace's part: the mounts, then the second namespace with the command.
+close_home() {
+  local user=$1
+  local group=$2
+  local home=$3
+  local work=$4
+  shift 4
+  # --rbind, because in a user namespace the kernel refuses a plain bind of a folder that has
+  # mounts inside. The run's folder is bound before the home turns read-only: a bind made
+  # afterwards would copy the read-only flag.
+  mount --rbind -- "$home" "$home" && mount --bind -- "$work" "$work" &&
+    mount -o remount,bind,ro -- "$home" ||
+    fail 1 "could not make $home read-only for the steps; mount said why above"
+  # A folder entered before the mounts still leads to the writable home underneath them.
+  cd -P -- "$work" || fail 1 "could not enter $work"
+  exec unshare --user --map-user="$user" --map-group="$group" -- "$@"
+}
+
+# Prints the path as the kernel's mount table writes it. The backslash goes first, because the
+# other three bring backslashes of their own.
+table_path() {
+  local path=$1
+  path=${path//\\/\\134}
+  path=${path// /\\040}
+  path=${path//$'\t'/\\011}
+  path=${path//$'\n'/\\012}
+  printf '%s' "$path"
+}
+
+# Reads from the mount table how the home folder is mounted and what is mounted inside it, as
+# the table writes both. Fails when the table cannot be opened or holds no line.
+read_home_mounts() {
+  local table=${2:-/proc/self/mountinfo}
+  local at id parent device root point options rest
+  local lines=0
+  at=$(table_path "$1")
+  home_mount_options=''
+  mounts_inside=()
+  while read -r id parent device root point options rest; do
+    lines=$((lines + 1))
+    if [[ $point == "$at" ]]; then
+      # The last line wins: a later mount at the same place lies on top of the earlier one.
+      home_mount_options=$options
+    elif [[ $point == "$at"/* ]]; then
+      mounts_inside+=("$point")
+    fi
+  done < "$table" || return 1
+  ((lines > 0))
+}
+
+# Proves that whoever runs it cannot write the home folder outside the run's folder. It reads
+# the kernel's table and not the status of the mount commands, because mount can exit 0 and
+# change nothing: its `ro=recursive` does so in this distribution. The table comes before the
+# try, so where the sandbox is not up nothing is made in the home folder.
+prove_home_closed() {
+  local label='home folder closed to the steps:'
+  local home work probe
+  home=$(realpath -e -- "$1") && work=$(realpath -e -- "$2") ||
+    fail 1 "$label NOT PROVEN, $1 or $2 is not there"
+  read_home_mounts "$home" || fail 1 "$label NOT PROVEN, the mount table could not be read"
+  if [[ -z $home_mount_options ]]; then
+    fail 1 "$label NO, nothing is mounted at $home"
+  fi
+  if [[ $home_mount_options != ro && $home_mount_options != ro,* ]]; then
+    fail 1 "$label NO, $home is mounted for writing ($home_mount_options)"
+  fi
+  # A mount inside the home folder has rights of its own, so it can be writable still.
+  if [[ ${#mounts_inside[@]} -ne 1 || ${mounts_inside[0]} != "$(table_path "$work")" ]]; then
+    fail 1 "$label NO, the mounts inside $home are not the run's folder alone: ${mounts_inside[*]:-none}"
+  fi
+  # A name already taken refuses the folder whether or not the home can be written.
+  probe=$home/.mythori-check-probe.$$
+  if [[ -e $probe || -L $probe ]]; then
+    fail 1 "$label NOT PROVEN, $probe is already there"
+  fi
+  if mkdir -- "$probe" 2> /dev/null; then
+    rmdir -- "$probe"
+    fail 1 "$label NO, a folder was made in $home"
+  fi
+  echo "check-linux: $label yes"
+}
+
+# The three commands and the proof that the install is whole, inside the run's systemd scope
+# and where the home folder cannot be written. HOME points into the run's folder here, so the
+# real home folder and the run's folder come as arguments. The sandbox starts the steps in the
+# run's folder, and the path below is relative to it.
 run_steps() {
   local cgroup
   cgroup=$(< /proc/self/cgroup)
@@ -437,6 +533,7 @@ run_steps() {
   if [[ $cgroup != */"$SCOPE" ]]; then
     fail 1 "the steps are not inside $SCOPE (cgroup $cgroup): their processes could not be told from others"
   fi
+  prove_home_closed "$1" "$2"
   cd repo
   run_step npm ci
   prove_install_complete
@@ -737,6 +834,13 @@ main() {
     trap "fail 1 'interrupted by $signal'" "$signal"
   done
   cd "$WORK"
+  # Tried once before anything is installed: where the steps could not run closed off, the run
+  # ends without a change to the distribution.
+  bash "$SCRIPT" sandbox "$REAL_HOME" "$WORK" bash "$SCRIPT" prove "$REAL_HOME" "$WORK" \
+    < /dev/null > /dev/null ||
+    fail 2 'the run cannot close the home folder to its steps here; the reason is above.' \
+      'It needs user and mount namespaces that an ordinary user may make, and a home folder' \
+      'with nothing mounted inside it'
   ensure_node
   ensure_postgres
   mkdir "$WORK/home" "$WORK/tmp"
@@ -744,7 +848,9 @@ main() {
   copy_commit
   # In the background: during `wait` bash handles a trapped signal at once, while a
   # foreground command would hold it until the command ends.
-  systemd-run --user --scope --quiet --collect --unit="$SCOPE" -- bash "$SCRIPT" steps < /dev/null &
+  systemd-run --user --scope --quiet --collect --unit="$SCOPE" -- \
+    bash "$SCRIPT" sandbox "$REAL_HOME" "$WORK" \
+    bash "$SCRIPT" steps "$REAL_HOME" "$WORK" < /dev/null &
   steps_pid=$!
   wait "$steps_pid" || status=$?
   steps_pid=''
@@ -757,10 +863,14 @@ main() {
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
   return 0
 fi
-# The run starts this script again inside its systemd scope with the one argument
-# `steps`, to run the three commands there; nobody else passes it.
-if [[ $# -eq 1 && $1 == steps ]]; then
-  run_steps
-else
-  main
-fi
+# The run starts this script again with one of the four words: `sandbox` to close the home
+# folder to a command, `mounts` for the part of that inside the first namespace, `prove` to try
+# the closed home folder once, `steps` to run the three commands. The run and the script's test
+# pass them, nobody else. Nothing stands after the `case`, so no mode runs on into another.
+case ${1:-} in
+  sandbox) enter_sandbox "${@:2}" ;;
+  mounts) close_home "${@:2}" ;;
+  prove) prove_home_closed "${@:2}" ;;
+  steps) run_steps "${@:2}" ;;
+  *) main ;;
+esac
