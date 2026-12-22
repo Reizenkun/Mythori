@@ -80,7 +80,9 @@ export async function closeTraces(traces: Traces): Promise<void> {
 export async function startRealProgram(traces: Traces): Promise<RealProgram> {
   // The program repeats its folder's path in answers, in the journal and in the database's files,
   // and mkdtemp adds six letters or digits to the name. With a fence on both sides of them, a
-  // piece of a key that held some of them would hold a fence too.
+  // piece of a key that held some of them would hold a fence too. One stretch escapes this: in the
+  // JSON form of a Windows path the separator is two characters, so the six and `\\` make 8 with
+  // no fence. No made-up key has such a piece.
   const made = await mkdtemp(join(tmpdir(), ROOT_NAME));
   traces.root = made;
   const root = join(made, FENCE);
