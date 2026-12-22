@@ -3,6 +3,7 @@ docs/
 specs/
 node_modules/
 .svelte-kit/
+.yapyak/
 apps/web/build/
 apps/shell/target/
 apps/shell/gen/

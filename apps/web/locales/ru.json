@@ -1,0 +1,17 @@
+{
+  "src/lib/components/language-select.svelte": {
+    "Interface language": "Язык интерфейса",
+    "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
+  },
+  "src/lib/tools/failure-text/api-failure.ts": {
+    "No connection to the data service": "Нет связи со службой данных",
+    "Something went wrong inside the program": "Внутри программы что-то пошло не так",
+    "The data service did not answer in {seconds, plural, one {# second} other {# seconds}}": "Служба данных не ответила за {seconds, plural, one {# секунду} few {# секунды} many {# секунд} other {# секунды}}",
+    "The data service gave an unreadable answer": "Служба данных дала нечитаемый ответ",
+    "The program could not start its data service": "Программа не смогла запустить службу данных"
+  },
+  "src/lib/tools/failure-text/refusal.ts": {
+    "The data service ran into an error": "В службе данных произошла ошибка",
+    "The data service refused the request": "Служба данных отклонила запрос"
+  }
+}
