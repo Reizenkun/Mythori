@@ -5,19 +5,20 @@
 mod dev_bridge;
 
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-use mythori_launch::system::job::KillOnCloseJob;
-use mythori_launch::system::journal::{Journal, LOGS_FOLDER};
-use mythori_launch::system::launch::{
-    BackendAddress, LaunchPlan, PORT_DEADLINE, RunningBackend, exit_detail, launch,
+use mythori_launch::system::backend::{
+    Backend, LaunchParts, Limits, StopOutcome, note_failed_launch,
 };
+use mythori_launch::system::journal::{Journal, LOGS_FOLDER};
+use mythori_launch::system::launch::BackendAddress;
 use mythori_launch::system::master_key::load_or_create;
+use mythori_launch::tools::closing::{AfterStop, Closing};
 use mythori_launch::tools::failure::{FailureCode, LaunchFailure};
 use mythori_launch::tools::program::{BackendProgram, folder_text, plain_folder};
 use mythori_launch::tools::service_folder::default_service_folder;
-use tauri::{AppHandle, Manager, Url};
+use tauri::{AppHandle, Manager, Url, Window, WindowEvent};
 
 const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npm run dev:window -- --config tauri.dev-bridge.conf.json`";
 const GLOBAL_API_WITHOUT_BRIDGE: &str = "this build gives the page the Tauri API object without the development bridge: remove withGlobalTauri from its configuration";
@@ -26,16 +27,21 @@ const DEV_SERVER_VARIABLE: &str = "MYTHORI_DEV_SERVER";
 const DEV_ADDRESS_WITHOUT_ITS_SERVER: &str = "this build opens a development address that no launcher vouches for: start the window with `npm run dev:window`";
 // The origin of the interface the program carries; the backend answers no other browser page.
 const EMBEDDED_ORIGIN: &str = "http://tauri.localhost";
-const BACKEND_THREAD: &str = "backend";
+const STOP_THREAD: &str = "backend-stop";
+const SHOW_THREAD: &str = "window-show";
 const MAIN_WINDOW: &str = "main";
 
-type BackendSlot = OnceLock<Result<BackendAddress, LaunchFailure>>;
-
-// The launch's outcome and the open journal, which the window's command and other threads read
-// while the launch runs on its own thread.
 struct Shell {
-    backend: Arc<BackendSlot>,
-    journal: Arc<OnceLock<Journal>>,
+    backend: Backend,
+    closing: Mutex<Closing>,
+}
+
+impl Shell {
+    // Taken before any lock of the backend's keeper, never after it. Its flags stay whole also when
+    // a thread panics with it.
+    fn closing(&self) -> MutexGuard<'_, Closing> {
+        self.closing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 // The bridge and the page's global API object come together or not at all. A build for users
@@ -83,14 +89,34 @@ fn main() {
 
     // Registered first, so that a second copy leaves before it starts anything of its own.
     let single_instance = tauri_plugin_single_instance::init(|app, _arguments, _folder| {
-        show_main_window(app);
+        let shell = app.try_state::<Shell>();
+        if shell.is_none_or(|shell| shell.closing().reopen()) {
+            show_from_own_thread(app);
+        } else {
+            let text = "a second start came while the program was exiting; nothing was opened";
+            note_if_open(app, text);
+        }
     });
     let builder = tauri::Builder::default()
         .plugin(single_instance)
         .invoke_handler(tauri::generate_handler![backend_address])
         .setup(|app| {
+            let handle = app.handle().clone();
+            let prepare = Box::new(move || prepare_launch(&handle));
+            app.manage(Shell {
+                backend: Backend::new(prepare, Limits::default()),
+                closing: Mutex::default(),
+            });
             start_backend(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == MAIN_WINDOW
+                && hold_close(window)
+            {
+                api.prevent_close();
+            }
         });
     #[cfg(feature = "dev-bridge")]
     let builder = builder.plugin(dev_bridge::plugin());
@@ -103,14 +129,78 @@ fn main() {
 // happens on a blocking thread so the command's async thread stays free.
 #[tauri::command]
 async fn backend_address(shell: tauri::State<'_, Shell>) -> Result<BackendAddress, LaunchFailure> {
-    let slot = Arc::clone(&shell.backend);
-    let waited = tauri::async_runtime::spawn_blocking(move || slot.wait().clone()).await;
+    let backend = shell.backend.clone();
+    let waited = tauri::async_runtime::spawn_blocking(move || backend.address()).await;
     waited.unwrap_or_else(|error| {
         Err(LaunchFailure {
             code: FailureCode::Start,
             detail: format!("the wait for the backend failed: {error}"),
         })
     })
+}
+
+// The window goes at once, and the program follows it when the backend has stopped. Says whether
+// the close is held back for that.
+fn hold_close(window: &Window) -> bool {
+    let app = window.app_handle();
+    let shell = app.state::<Shell>();
+    // Before the hide, so that a second start handled during it finds a closing to turn round. The
+    // lock is not held over the hide: while Windows hides the window it may run the handler of a
+    // second start on this very thread, and that one takes the lock too.
+    let has_begun = shell.closing().begin();
+    if let Err(error) = window.hide() {
+        note_if_open(
+            app,
+            &format!("the main window could not be hidden: {error}"),
+        );
+    }
+    if !has_begun {
+        return true;
+    }
+    let handle = app.clone();
+    let spawned = thread::Builder::new()
+        .name(STOP_THREAD.to_owned())
+        .spawn(move || stop_and_leave(&handle));
+    if let Err(error) = spawned {
+        shell.closing().cancel();
+        note_if_open(app, &format!("the backend's stop could not begin: {error}"));
+        return false;
+    }
+    true
+}
+
+fn stop_and_leave(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let outcome = shell.backend.stop();
+    // Held over what follows from it: a second start of the program finds either a closing it can
+    // still turn round, or a program that is leaving.
+    let mut closing = shell.closing();
+    match closing.finish() {
+        AfterStop::Exit => app.exit(0),
+        AfterStop::StartAgain => {
+            if let StopOutcome::NotEnded { detail } = outcome {
+                let text = "the window is back, and the backend's stop had not ended";
+                note_if_open(app, &format!("{text}: {detail}"));
+            }
+            // The keeper refuses a start that cannot be, and the refusal is noted there.
+            start_backend(app);
+        }
+    }
+}
+
+// The single-instance plugin tells of a second start inside a window message, which may arrive while
+// the main thread hides the window. A show made there would leave the window hidden for good; one
+// from another thread waits for the event loop's turn.
+fn show_from_own_thread(app: &AppHandle) {
+    let handle = app.clone();
+    let spawned = thread::Builder::new()
+        .name(SHOW_THREAD.to_owned())
+        .spawn(move || show_main_window(&handle));
+    if let Err(error) = spawned {
+        let text = "the main window is shown at once, without a thread of its own";
+        note_if_open(app, &format!("{text}: {error}"));
+        show_main_window(app);
+    }
 }
 
 // A second start of the program brings the first copy's window forward instead.
@@ -128,98 +218,53 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-// Before the journal opens there is no place to tell a failure.
+// The keeper has the journal once a launch's preparation has succeeded. Before that, and after a
+// preparation that failed, these notes have no place.
 fn note_if_open(app: &AppHandle, text: &str) {
     let Some(shell) = app.try_state::<Shell>() else {
         return;
     };
-    if let Some(journal) = shell.journal.get() {
+    if let Some(journal) = shell.backend.journal() {
         journal.note(text);
     }
 }
 
-// Without the job nothing would take the backend down with the shell, so no backend starts.
+// The window's call for the address answers with the reason of a start that is refused.
 fn start_backend(app: &AppHandle) {
-    let shell = Shell {
-        backend: Arc::default(),
-        journal: Arc::default(),
-    };
-    let backend = Arc::clone(&shell.backend);
-    app.manage(shell);
-    let job = match KillOnCloseJob::create() {
-        Ok(job) => job,
-        Err(error) => {
-            let detail = format!("the job object could not be created: {error}");
-            settle(&backend, Err(launch_failure(FailureCode::Job, detail)));
-            return;
-        }
-    };
-    app.manage(job);
-    let handle = app.clone();
-    let spawned = thread::Builder::new()
-        .name(BACKEND_THREAD.to_owned())
-        .spawn(move || run_backend(handle));
-    if let Err(error) = spawned {
-        let detail = format!("the backend's thread could not start: {error}");
-        settle(&backend, Err(launch_failure(FailureCode::Start, detail)));
+    if let Err(failure) = app.state::<Shell>().backend.start() {
+        let detail = failure.detail;
+        note_if_open(app, &format!("the backend was not started: {detail}"));
     }
 }
 
-fn run_backend(app: AppHandle) {
-    let shell = app.state::<Shell>();
-    let job = app.state::<KillOnCloseJob>();
-    let journal = match open_journal(&app) {
-        Ok(journal) => shell.journal.get_or_init(|| journal),
-        Err(failure) => {
-            settle(&shell.backend, Err(failure));
-            return;
-        }
-    };
-    let launched = service_folder(&app).and_then(|service| {
-        // The key is read from its file at every launch and kept nowhere after it.
-        let master_key = load_or_create(&service)?;
-        // Both texts exist before the launch: a folder the line cannot name starts no backend.
-        let service_text = folder_text(&service, "service folder", FailureCode::Journal)?;
-        let installed = program_folder(&app)?;
-        let program_text = folder_text(&installed, "program's folder", FailureCode::Program)?;
-        let program = backend_program(&app)?;
-        let dev_url = app.config().build.dev_url.as_ref();
-        let origin = window_origin(tauri::is_dev(), dev_url);
-        launch(&LaunchPlan {
-            program: &program,
-            job: &job,
-            journal,
-            window_origin: &origin,
-            master_key: &master_key,
-            service_folder: &service_text,
-            program_folder: &program_text,
-            port_deadline: PORT_DEADLINE,
-        })
-    });
-    match launched {
-        Ok(backend) => {
-            settle(&shell.backend, Ok(backend.address.clone()));
-            wait_for_exit(backend, journal);
-        }
-        Err(failure) => {
-            journal.note(&format!(
-                "launch failed: {:?}: {}",
-                failure.code, failure.detail
-            ));
-            settle(&shell.backend, Err(failure));
-        }
+// Runs at every start of the backend. The keeper has the journal only once this has succeeded, so
+// a failure after the journal is open is noted here.
+fn prepare_launch(app: &AppHandle) -> Result<LaunchParts, LaunchFailure> {
+    let journal = Arc::new(open_journal(app)?);
+    let parts = launch_parts(app, Arc::clone(&journal));
+    if let Err(failure) = &parts {
+        note_failed_launch(&journal, failure);
     }
+    parts
 }
 
-fn wait_for_exit(backend: RunningBackend, journal: &Journal) {
-    let RunningBackend {
-        mut child, stdin, ..
-    } = backend;
-    match child.wait() {
-        Ok(status) => journal.note(&exit_detail(status)),
-        Err(error) => journal.note(&format!("the backend's exit could not be read: {error}")),
-    }
-    drop(stdin);
+fn launch_parts(app: &AppHandle, journal: Arc<Journal>) -> Result<LaunchParts, LaunchFailure> {
+    let service = service_folder(app)?;
+    // The key is read from its file at every launch and kept nowhere after it.
+    let master_key = load_or_create(&service)?;
+    // Both texts exist before the launch: a folder the line cannot name starts no backend.
+    let service_text = folder_text(&service, "service folder", FailureCode::Journal)?;
+    let installed = program_folder(app)?;
+    let program_text = folder_text(&installed, "program's folder", FailureCode::Program)?;
+    let dev_url = app.config().build.dev_url.as_ref();
+    Ok(LaunchParts {
+        program: backend_program(app)?,
+        journal,
+        window_origin: window_origin(tauri::is_dev(), dev_url),
+        master_key,
+        service_folder: service_text,
+        program_folder: program_text,
+    })
 }
 
 // Under `tauri dev` the window loads the interface from the development server, so its requests
@@ -292,17 +337,19 @@ fn backend_program(app: &AppHandle) -> Result<BackendProgram, LaunchFailure> {
     mythori_launch::tools::program::installed_program(&program_folder(app)?)
 }
 
-// Only one launch runs, and it settles the slot once, so a second value never comes.
-fn settle(slot: &BackendSlot, outcome: Result<BackendAddress, LaunchFailure>) {
-    let _ = slot.set(outcome);
-}
-
 fn launch_failure(code: FailureCode, detail: String) -> LaunchFailure {
     LaunchFailure { code, detail }
 }
 
 #[cfg(test)]
+mod test {
+    pub mod test_folder;
+}
+
+#[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use serde_json::{Value, json};
     use tauri::WebviewWindowBuilder;
     use tauri::ipc::{CallbackFn, InvokeBody};
@@ -310,10 +357,16 @@ mod tests {
     use tauri::webview::InvokeRequest;
 
     use super::*;
+    use crate::test::test_folder::TestFolder;
 
     const DEV_URL: &str = "http://localhost:5173/";
     const DEV_ORIGIN: &str = "http://localhost:5173";
     const PORT: u16 = 49152;
+    // Gives its port at once and leaves in order on the stop line.
+    const STAND_IN: &str = "\
+        const lines = require('readline').createInterface({ input: process.stdin });\
+        lines.on('line', (line) => { if (line === 'stop') process.exit(0); });\
+        process.stdout.write('MYTHORI_PORT=49152\\n');";
 
     #[test]
     fn a_build_for_users_starts_without_the_global_api() {
@@ -441,13 +494,11 @@ mod tests {
     }
 
     // Asks the command through the mock runtime, the way the window's call reaches it.
-    fn answer_of(outcome: Result<BackendAddress, LaunchFailure>) -> Result<Value, Value> {
-        let backend = Arc::new(BackendSlot::new());
-        settle(&backend, outcome);
+    fn answer_of(backend: &Backend) -> Result<Value, Value> {
         let app = mock_builder()
             .manage(Shell {
-                backend,
-                journal: Arc::default(),
+                backend: backend.clone(),
+                closing: Mutex::default(),
             })
             .invoke_handler(tauri::generate_handler![backend_address])
             .build(mock_context(noop_assets()))
@@ -468,26 +519,47 @@ mod tests {
             .map(|body| body.deserialize().expect("the answer is not JSON"))
     }
 
+    fn stand_in_parts(folder: &Path) -> LaunchParts {
+        LaunchParts {
+            program: BackendProgram {
+                program: PathBuf::from("node"),
+                arguments: vec!["-e".into(), STAND_IN.into()],
+            },
+            journal: Arc::new(Journal::open(folder).expect("the journal could not be opened")),
+            window_origin: EMBEDDED_ORIGIN.to_owned(),
+            master_key: load_or_create(folder).expect("no master key"),
+            service_folder: r"C:\service".to_owned(),
+            program_folder: r"C:\program".to_owned(),
+        }
+    }
+
     #[test]
     fn the_command_gives_the_address() {
-        let token = "ab".repeat(32);
-        let address = BackendAddress {
-            port: PORT,
-            token: token.clone(),
-        };
+        let folder = TestFolder::new();
+        let path = folder.path().to_owned();
+        let prepare = Box::new(move || Ok(stand_in_parts(&path)));
+        let backend = Backend::new(prepare, Limits::default());
+        backend.start().expect("the start was refused");
 
-        let answer = answer_of(Ok(address));
+        let answer = answer_of(&backend).expect("no address");
 
-        assert_eq!(answer, Ok(json!({ "port": PORT, "token": token })));
+        let address = backend.address().expect("the stand-in did not start");
+        assert_eq!(answer, json!({ "port": PORT, "token": address.token }));
+        assert_eq!(backend.stop(), StopOutcome::InOrder);
     }
 
     #[test]
     fn the_command_gives_the_failure() {
-        let silent = launch_failure(FailureCode::Silent, "no port line came".to_owned());
+        let prepare = Box::new(|| {
+            let detail = "the key file is damaged".to_owned();
+            Err(launch_failure(FailureCode::MasterKey, detail))
+        });
+        let backend = Backend::new(prepare, Limits::default());
+        backend.start().expect("the start was refused");
 
-        let answer = answer_of(Err(silent));
+        let answer = answer_of(&backend);
 
-        let expected = json!({ "code": "silent", "detail": "no port line came" });
+        let expected = json!({ "code": "master_key", "detail": "the key file is damaged" });
         assert_eq!(answer, Err(expected));
     }
 }
