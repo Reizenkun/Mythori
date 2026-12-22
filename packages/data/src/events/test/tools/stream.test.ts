@@ -12,7 +12,8 @@ const WORKSPACE_ID = 'workspace-a';
 const SCOPE: EventScope = { workspaceId: WORKSPACE_ID, channels: [WORK_CHANNEL] };
 const job = { id: 7, kind: 'translate', scope: 'scene' };
 
-// How long old events are kept: the backend prunes them at start.
+// The age in days past which the memory store's removal takes a row. The program itself removes no
+// old events yet.
 const KEEP_DAYS = 7;
 
 function stored(
