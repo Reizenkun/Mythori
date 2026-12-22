@@ -371,7 +371,10 @@ describe('checkService', () => {
     }
   });
 
+  // The check's deadline is fake here and never advanced, so only the request's own signal can end
+  // it: a test that runs into its timeout says that signal was not heard.
   test("a request's own signal still ends it", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const own = new AbortController();
     listing.replacement = async (_provider, fetchImpl) => {
       const request = fetchImpl(`${ADDRESS}/models`, { signal: own.signal });
