@@ -41,7 +41,10 @@ export interface Work {
    * of the run whose event could not be stored sends none.
    */
   act(action: RunAction): Promise<void>;
-  /** Reads the snapshot again; resolves when a reading sent after the call has ended. */
+  /**
+   * Reads the snapshot again. Resolves when a reading sent after the call has ended; at once before
+   * start(), and at stop() or after it, when no reading is awaited.
+   */
   reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;

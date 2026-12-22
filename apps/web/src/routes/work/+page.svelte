@@ -7,7 +7,6 @@
   import type { Trouble } from '../../lib/types/trouble.ts';
   import RunControls from './components/run-controls.svelte';
   import StreamNote from './components/stream-note.svelte';
-  import { isFocusLost } from './tools/focus.ts';
   import { createWork } from './tools/work.svelte.ts';
   import { windowWorkDoors } from './tools/work-doors.ts';
   import { controlsOf, runStateText } from './tools/work-text.ts';
@@ -29,22 +28,30 @@
     }
   });
 
-  // Takes the focus when the button that had it is gone.
+  // Takes the focus when the control that had it leaves the page.
   let head = $state<HTMLHeadingElement>();
+
+  // A reading can take a control off the page while it has the focus: the heading takes it then.
+  // Read before the page changes, while that control is still known. A focus that something else
+  // took meanwhile, or that was on nothing before, is left where it is.
+  $effect.pre(() => {
+    void work.snapshot;
+    const held = document.activeElement;
+    void tick().then(() => {
+      if (held?.isConnected === false && document.activeElement === document.body) {
+        head?.focus();
+      }
+    });
+  });
 
   onMount(() => {
     work.start();
     return () => work.stop();
   });
 
-  async function readAgain(): Promise<void> {
-    if (work.isReading) {
-      return;
-    }
-    await work.reread();
-    await tick();
-    if (isFocusLost()) {
-      head?.focus();
+  function readAgain(): void {
+    if (!work.isReading) {
+      void work.reread();
     }
   }
 </script>
