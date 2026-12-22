@@ -1,0 +1,97 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Database } from '@mythori/data/database/index.ts';
+import { sql } from 'drizzle-orm';
+import type { FilesRead, RowsRead } from './types/scans.ts';
+
+// How the proof looks for a service's key. It is code of its own: nothing of the program's
+// cleaning is imported, so a fault there does not hide itself here.
+
+const PIECE_CHARACTERS = 8;
+
+/** The form of a stored key: `v1:` and at least 38 base64 characters. */
+export const CIPHER_FORM = /v1:[A-Za-z0-9+/]{38,}/;
+
+/**
+ * Every stretch of 8 characters of the key as it is, of its JSON string form without the outer
+ * quotes and of its percent-encoded form, each once. Throws for a key under 8 characters, in
+ * which no piece could be found.
+ */
+export function piecesOfKey(key: string): string[] {
+  if (key.length < PIECE_CHARACTERS) {
+    throw new Error(`a key of ${key.length} characters has no piece of ${PIECE_CHARACTERS}`);
+  }
+  const forms = [key, JSON.stringify(key).slice(1, -1), encodeURIComponent(key)];
+  return [...new Set(forms.flatMap(windowsOf))];
+}
+
+function windowsOf(text: string): string[] {
+  const starts = Array.from({ length: text.length - PIECE_CHARACTERS + 1 }, (_, start) => start);
+  return starts.map((start) => text.slice(start, start + PIECE_CHARACTERS));
+}
+
+/** Reads every row of every table outside PostgreSQL's own schemas. */
+export async function readEveryRow(db: Database): Promise<RowsRead> {
+  const tables = await db.execute<{ schema: string; name: string }>(sql`
+    select table_schema as schema, table_name as name
+    from information_schema.tables
+    where table_type = 'BASE TABLE' and table_schema not in ('pg_catalog', 'information_schema')
+    order by table_schema, table_name`);
+  const read: RowsRead = { tables: [], text: '' };
+  for (const { schema, name } of tables.rows) {
+    const table = sql`${sql.identifier(schema)}.${sql.identifier(name)}`;
+    const found = await db.execute<{ line: string }>(
+      sql`select row_to_json(t)::text as line from ${table} as t`,
+    );
+    read.tables.push({ name: `${schema}.${name}`, rows: found.rows.length });
+    read.text += found.rows.map((row) => `${row.line}\n`).join('');
+  }
+  return read;
+}
+
+/**
+ * Looks for every needle, as UTF-8, in every regular file under the folder; links are not
+ * followed. Throws on no needles, an empty needle, and a folder or a file it cannot read, named
+ * with the reason: what was not read is no evidence.
+ */
+export async function searchFiles(folder: string, needles: readonly string[]): Promise<FilesRead> {
+  if (needles.length === 0 || needles.includes('')) {
+    throw new Error('a search needs needles, none of them empty');
+  }
+  // Read before the first wait: the caller's list may change while the files are read.
+  const sought = needles.map((needle) => ({ needle, bytes: Buffer.from(needle) }));
+  const read: FilesRead = { files: 0, bytes: 0, hits: [] };
+  for (const file of await filesUnder(folder)) {
+    // One at a time: a cluster holds files of 16 MB.
+    const content = await readOrName(file, () => readFile(file));
+    read.files += 1;
+    read.bytes += content.length;
+    const found = sought.filter(({ bytes }) => content.includes(bytes));
+    read.hits.push(...found.map(({ needle }) => ({ file, needle })));
+  }
+  return read;
+}
+
+async function filesUnder(folder: string): Promise<string[]> {
+  const entries = await readOrName(folder, () => readdir(folder, { withFileTypes: true }));
+  const files: string[] = [];
+  for (const entry of entries) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await filesUnder(path)));
+    }
+    if (entry.isFile()) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+// An error of a read that began names no path by itself.
+async function readOrName<T>(path: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    throw new Error(`cannot read ${path}: ${String(error)}`, { cause: error });
+  }
+}
