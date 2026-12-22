@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import {
@@ -19,16 +19,25 @@ import {
   listServices,
   removeService,
 } from '../../store/services.ts';
-import type { NewService, ServiceChange, ServiceRow } from '../../types/model-services.ts';
-import { counts, HELD_TEST_TIMEOUT_MS, heldNow, holder } from '../services-database.ts';
+import type {
+  ChangeOutcome,
+  NewService,
+  ServiceChange,
+  ServiceRow,
+} from '../../types/model-services.ts';
+import {
+  counts,
+  HELD_TEST_TIMEOUT_MS,
+  heldNow,
+  holder,
+  openConnections,
+  waitForLockWaiter,
+} from '../services-database.ts';
 
 // The character of a UUID's text that names its version.
 const UUID_VERSION_INDEX = 14;
 const FIRST_KEY: EncryptedServiceKey = { cipher: 'v1:first-cipher', hint: 'irst' };
 const SECOND_KEY: EncryptedServiceKey = { cipher: 'v1:second-cipher', hint: 'cond' };
-// How often the lock row looks for the change waiting on the locked row, and for how long.
-const LOCK_POLL_MS = 10;
-const LOCK_WAITER_LIMIT_MS = 5000;
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
 const HOUR_MS = 3_600_000;
@@ -96,23 +105,6 @@ async function heldFields(serviceId: string): Promise<void> {
       retryAt,
     })),
   );
-}
-
-/** Waits until a request of this database waits on a lock: the change behind a locked row. */
-async function waitForLockWaiter(): Promise<void> {
-  const deadline = Date.now() + LOCK_WAITER_LIMIT_MS;
-  while (Date.now() < deadline) {
-    const result = await db.execute(
-      sql`select count(*) as waiting from pg_stat_activity
-          where datname = current_database() and wait_event_type = 'Lock'`,
-    );
-    const waiting = Number(result.rows[0]?.waiting ?? 0);
-    if (waiting > 0) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
-  }
-  throw new Error(`no request waited on a lock within ${LOCK_WAITER_LIMIT_MS} ms`);
 }
 
 beforeAll(async () => {
@@ -284,13 +276,13 @@ describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     });
     await isRowLocked.promise;
     let isChangeSettled = false;
-    const change = changeService(db, workspaceId, keyless.id, { baseUrl: NEW_ADDRESS }).finally(
-      () => {
-        isChangeSettled = true;
-      },
-    );
+    let change: Promise<ChangeOutcome>;
     try {
-      await waitForLockWaiter();
+      await openConnections(db);
+      change = changeService(db, workspaceId, keyless.id, { baseUrl: NEW_ADDRESS }).finally(() => {
+        isChangeSettled = true;
+      });
+      await waitForLockWaiter(db);
       expect(isChangeSettled).toBe(false);
     } finally {
       release.resolve();

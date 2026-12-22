@@ -1,7 +1,11 @@
 import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { EventStore, NewEvent } from '../../../../events/index.ts';
-import { EventHub } from '../../../../events/index.ts';
+import {
+  EventHub,
+  EventNotStoredError,
+  EventOutcomeUnknownError,
+} from '../../../../events/index.ts';
 import {
   createHoldChanges,
   HOLD_EVENT_WAIT_MS,
@@ -30,7 +34,7 @@ const RELEASED_ROW: NewEvent = {
 };
 
 const LATE_WORDS =
-  'the event role.hold of middle was not stored within 15000 ms; it may still be stored later';
+  'the event role.hold of middle may not have been stored: no answer came within 15000 ms; it may still be stored later';
 const TURN_WORDS = `the hold of middle of workspace ${WORKSPACE} did not get its turn within 30000 ms`;
 
 function unused(): never {
@@ -230,16 +234,32 @@ describe('the order of changes', () => {
   });
 });
 
-describe('an event that is not stored', () => {
-  test('because the store refuses it: one fault, and the next change runs', async () => {
+describe('an event not known to be stored', () => {
+  test.each([
+    {
+      name: 'the store refuses it',
+      error: new EventNotStoredError('the table is full', new Error('the table is full')),
+      told: 'was not stored: the table is full',
+    },
+    {
+      name: 'the store gives its insert up',
+      error: new Error("the event's insert did not answer within 4000 ms"),
+      told: "was not stored: the event's insert did not answer within 4000 ms",
+    },
+    {
+      name: 'its commit brings no success',
+      error: new EventOutcomeUnknownError('its commit did not answer within 4000 ms'),
+      told: 'may not have been stored: its commit did not answer within 4000 ms',
+    },
+  ])('because $name: one fault with its reason once, and the next change runs', async (row) => {
+    const { error, told } = row;
     const { store, faults, changes } = bench();
-    const error = new Error('the table is full');
     const insert = store.hold();
     const change = changes.change(ROLE, async () => HELD);
     await turn();
     insert.reject(error);
     expect(await change).toEqual(DONE);
-    const message = 'the event role.hold of middle was not stored: the table is full';
+    const message = `the event role.hold of middle ${told}`;
     expect(faults).toStrictEqual([{ message, cause: error }]);
     expect(await changes.change(ROLE, async () => RELEASED)).toEqual(DONE);
     expect(store.stored).toEqual([RELEASED_ROW]);

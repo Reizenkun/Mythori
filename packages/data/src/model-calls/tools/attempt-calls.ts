@@ -112,7 +112,7 @@ interface End<T> {
  * same. Once the time has come, one call tries the role, and an answer releases the hold. A save of
  * the role's settings removes the hold too, and a call that read them before the save writes none.
  * A check of the role's service that passes also removes the hold, but it counts as no save: a call
- * under way when it passes still writes its hold if it fails.
+ * under way when it passes may still write its hold.
  */
 export function createModelCalls(setup: ModelCallsSetup): ModelCalls {
   // One for all the attempts: the changes of a role keep their order whichever attempt asks them.

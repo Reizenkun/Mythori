@@ -19,7 +19,10 @@ import type {
  * for ever, with nothing on the screen.
  *
  * The save of a check waits for the service's own row with no limit. When the check passed, it then
- * waits as long as this at most for each row of a field's choice or hold.
+ * waits with this limit for the rows of the fields' choices and holds.
+ *
+ * The limit holds for each lock such a save waits for: behind several holders it can wait longer
+ * than this in all.
  */
 export const SERVICE_LOCK_WAIT_LIMIT_MS = 5_000;
 

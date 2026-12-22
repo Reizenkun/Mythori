@@ -1,6 +1,7 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { reasonOf } from '../../errors/index.ts';
 import type { EventHub, HubEvent } from '../../events/index.ts';
+import { EventNotStoredError, EventOutcomeUnknownError } from '../../events/index.ts';
 import type { ChangeEnd, HoldChanges, HoldEvent, Role } from '../types/role-holds.ts';
 
 /** How long a change waits for its event to be stored before it goes on without it. */
@@ -96,14 +97,24 @@ async function tellEvent(setup: HoldChangesSetup, role: Role, event: HoldEvent):
     // The race handles a rejection that comes after the limit: nothing else hears it.
     const end = await Promise.race([published.then(() => 'stored' as const), late.promise]);
     if (end === 'late') {
-      const words = `was not stored within ${HOLD_EVENT_WAIT_MS} ms; it may still be stored later`;
-      tellFault(setup, `${what} ${words}`, undefined);
+      const why = `no answer came within ${HOLD_EVENT_WAIT_MS} ms; it may still be stored later`;
+      tellFault(setup, `${what} may not have been stored: ${why}`, undefined);
     }
   } catch (error) {
-    tellFault(setup, `${what} was not stored: ${reasonOf(error)}`, error);
+    tellFault(setup, `${what} ${outcomeOf(error)}`, error);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** What became of an event whose publish rejected, and why. */
+function outcomeOf(error: unknown): string {
+  if (error instanceof EventOutcomeUnknownError) {
+    return `may not have been stored: ${error.why}`;
+  }
+  // The message of the store's refusal names the outcome too: its reason alone is taken.
+  const why = error instanceof EventNotStoredError ? error.why : reasonOf(error);
+  return `was not stored: ${why}`;
 }
 
 function publish(

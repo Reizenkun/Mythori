@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
-import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database, Transaction } from '../../../database/index.ts';
 import {
   modelChoices,
@@ -23,7 +23,14 @@ import type {
   SaveCheckOutcome,
   ServiceRow,
 } from '../../types/model-services.ts';
-import { counts, HELD_TEST_TIMEOUT_MS, heldNow, holder } from '../services-database.ts';
+import {
+  counts,
+  HELD_TEST_TIMEOUT_MS,
+  heldNow,
+  holder,
+  openConnections,
+  waitForLockWaiter,
+} from '../services-database.ts';
 
 // More than two chunks of an insert, the last one short.
 const LONG_LIST_MODELS = 2_500;
@@ -32,8 +39,6 @@ const ID_DIGITS = 4;
 const SERVICE_KEY = { cipher: 'v1:first-cipher', hint: 'irst' };
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
-/** How long a check may take to come to a held row: less than the row stays held. */
-const LOCK_WAIT_SEEN_LIMIT_MS = 20_000;
 const HOUR_MS = 3_600_000;
 /** How often each choice of these tests was saved before its test. */
 const SAVES = 3;
@@ -130,20 +135,6 @@ async function givesUpBehind(
     held.release();
     await held.done;
   }
-}
-
-/** Resolves once a statement of this file's database waits on a lock: the check behind a held row. */
-async function untilLockWait(): Promise<void> {
-  await vi.waitFor(
-    async () => {
-      const waiting = await db.execute(
-        sql`select pid from pg_stat_activity
-            where datname = current_database() and wait_event_type = 'Lock'`,
-      );
-      expect(waiting.rows).toHaveLength(1);
-    },
-    { timeout: LOCK_WAIT_SEEN_LIMIT_MS },
-  );
 }
 
 async function modelRowsOf(serviceId: string) {
@@ -418,9 +409,10 @@ describe('what a check does to the holds of the fields that chose the service', 
     let first: 'waits' | 'ended';
     try {
       await moving.locked;
+      await openConnections(db);
       checking = saveCheck(db, workspaceId, service, GOOD);
       first = await Promise.race([
-        untilLockWait().then(() => 'waits' as const),
+        waitForLockWaiter(db).then(() => 'waits' as const),
         checking.then(() => 'ended' as const),
       ]);
     } finally {
