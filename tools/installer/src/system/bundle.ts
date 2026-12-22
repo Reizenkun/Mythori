@@ -112,7 +112,15 @@ function absentPackages({ metafile }: Bundle): string[] {
 
 const THREADS = ['node:worker_threads', 'worker_threads'];
 
-/** Why the bundle could load code past its guard. */
+/**
+ * Why the bundle could load code past its guard, as far as esbuild's list shows: a package imported
+ * by a statement, which runs before the guard, and Node's threads module under a name written out
+ * in an import. Not seen here: the threads module reached another way (`process.getBuiltinModule`,
+ * a `require` the code made for itself, an `import()` of a computed name), and a child process
+ * that runs Node, such as `fork()`. A thread or a child that runs another file does not carry the
+ * guard. Today's bundle starts no thread, and the only programs it starts are PostgreSQL's and
+ * Windows' own: `taskkill`, PowerShell and `icacls`.
+ */
 function waysPastGuard({ metafile }: Bundle): string[] {
   const reasons = new Set<string>();
   for (const output of Object.values(metafile.outputs)) {
@@ -131,9 +139,11 @@ function waysPastGuard({ metafile }: Bundle): string[] {
 }
 
 /**
- * The program that begins at the entry file, as one file of JavaScript. Every package its sources
- * name is inside the file, except PostgreSQL's and those of `ABSENT_AT_RUN`. The names of its
- * sources stand in it as seen from the working folder.
+ * The program that begins at the entry file, as one file of JavaScript. Every package esbuild found
+ * in its sources is inside the file, except PostgreSQL's and those of `ABSENT_AT_RUN`. A package
+ * looked for in a way esbuild does not see is not inside: the comment on `absentPackages` names
+ * those ways and today's packages. The names of its sources stand in it as seen from the working
+ * folder.
  */
 export async function bundleBackend(
   entry: string,
