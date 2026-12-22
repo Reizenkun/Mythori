@@ -129,6 +129,18 @@ test('the counts and the cost are left out when the service gave no count', () =
   });
 });
 
+test('a model that costs nothing has a known cost when the service gave no count', () => {
+  const model = { ...MODEL, pricing: { input: 0, output: 0, cacheRead: 0 } };
+  expect(sumOf([aCall({ model, usage: { ms: 1 } })])).toStrictEqual({
+    serviceId: MODEL.serviceId,
+    modelId: MODEL.modelId,
+    costUsd: 0,
+    calls: 1,
+    unreadable: 0,
+    repaired: 0,
+  });
+});
+
 const KNOWN_CALL = aCall();
 const UNKNOWN_CALL = aCall({ model: { ...MODEL, pricing: null }, usage: { ms: 1 } });
 
