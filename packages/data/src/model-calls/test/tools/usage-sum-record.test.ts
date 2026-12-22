@@ -18,6 +18,7 @@ const PRICED = {
   pricing: { input: 3, output: 15, cacheRead: 0.5 },
 };
 const UNPRICED = { ...PRICED, pricing: null };
+const FREE = { ...PRICED, pricing: { input: 0, output: 0, cacheRead: 0 } };
 
 let db: Database;
 let claimNew: () => Promise<Claimed>;
@@ -81,6 +82,18 @@ test('counts and a cost no call gave are recorded as unknown', async () => {
     cachedInputTokens: null,
     outputTokens: null,
     costUsd: null,
+    calls: 1,
+  });
+});
+
+test('a cost of 0 is recorded beside counts that are unknown', async () => {
+  const call = aCall({ model: FREE, usage: { ms: 1 } });
+  expect(await recordOf([call])).toMatchObject({
+    status: 'ok',
+    inputTokens: null,
+    cachedInputTokens: null,
+    outputTokens: null,
+    costUsd: 0,
     calls: 1,
   });
 });

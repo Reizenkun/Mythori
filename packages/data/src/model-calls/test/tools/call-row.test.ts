@@ -169,6 +169,62 @@ describe('what a call spent', () => {
     const pricing = { input: 0, output: 0, cacheRead: 0 };
     expect(spentOf(usage, pricing)).toStrictEqual({ ...counts, costUsd: 0 });
   });
+
+  const NONE = { ms: 1 };
+  const NO_INPUT = { cachedInputTokens: 400, outputTokens: 200, ms: 1 };
+  const NO_OUTPUT = { inputTokens: 1000, cachedInputTokens: 400, ms: 1 };
+  const INPUT = { inputTokens: 1000, cachedInputTokens: 400 };
+  const OUTPUT = { outputTokens: 200 };
+  const FREE = { input: 0, output: 0, cacheRead: 0 };
+
+  test.each([
+    ['a free model gave no count', FREE, NONE, { costUsd: 0 }],
+    [
+      'a free model has no cache price and gave no count',
+      { ...FREE, cacheRead: null },
+      NONE,
+      { costUsd: 0 },
+    ],
+    ['a free model gave no input', FREE, NO_INPUT, { ...OUTPUT, costUsd: 0 }],
+    ['a free model gave no output', FREE, NO_OUTPUT, { ...INPUT, costUsd: 0 }],
+    [
+      'only the output costs, and no input was given',
+      { ...FREE, output: 15 },
+      NO_INPUT,
+      { ...OUTPUT, costUsd: 0.003 },
+    ],
+    [
+      'only the input costs, and no output was given',
+      { ...PRICING, output: 0 },
+      NO_OUTPUT,
+      { ...INPUT, costUsd: 0.002 },
+    ],
+  ])('has a known cost when %s', (_name, pricing, given, known) => {
+    expect(spentOf(given, pricing)).toStrictEqual(known);
+  });
+
+  test.each([
+    ['the missing output costs', { ...FREE, output: 15 }, NO_OUTPUT, INPUT],
+    ['the cached part of the missing input costs', { ...FREE, cacheRead: 0.5 }, NO_INPUT, OUTPUT],
+    [
+      'the input is missing and the output price is NaN',
+      { ...FREE, output: Number.NaN },
+      NO_INPUT,
+      OUTPUT,
+    ],
+    ['the price of the missing output is NaN', { ...FREE, output: Number.NaN }, NO_OUTPUT, INPUT],
+    ['the price of the missing output is negative', { ...FREE, output: -1 }, NO_OUTPUT, INPUT],
+    [
+      'the cache price of the missing input is NaN',
+      { ...FREE, cacheRead: Number.NaN },
+      NO_INPUT,
+      OUTPUT,
+    ],
+    ['the price of the missing input is NaN', { ...FREE, input: Number.NaN }, NO_INPUT, OUTPUT],
+    ['no count is given and the prices are unknown', null, NONE, {}],
+  ])('has no known cost when %s', (_name, pricing, given, known) => {
+    expect(spentOf(given, pricing)).toStrictEqual(known);
+  });
 });
 
 describe("a call's row", () => {
