@@ -50,6 +50,12 @@ impl Closing {
         }
     }
 
+    // From the closing's begin on, also when a reopen will turn it round: the stop is still under
+    // way then.
+    pub fn is_closing(&self) -> bool {
+        self.stage != Stage::Open
+    }
+
     // The backend's stop is over.
     pub fn finish(&mut self) -> AfterStop {
         if self.is_reopened {
@@ -115,6 +121,30 @@ mod tests {
 
         assert!(!closing.reopen());
         assert!(!closing.begin());
+    }
+
+    #[test]
+    fn a_program_is_closing_from_the_begin_until_it_starts_again() {
+        let mut closing = Closing::default();
+        assert!(!closing.is_closing());
+
+        closing.begin();
+        assert!(closing.is_closing());
+        closing.reopen();
+        assert!(closing.is_closing(), "the stop is not over yet");
+
+        assert_eq!(closing.finish(), AfterStop::StartAgain);
+        assert!(!closing.is_closing());
+    }
+
+    #[test]
+    fn an_exiting_program_is_closing_for_good() {
+        let mut closing = Closing::default();
+        closing.begin();
+
+        assert_eq!(closing.finish(), AfterStop::Exit);
+
+        assert!(closing.is_closing());
     }
 
     #[test]
