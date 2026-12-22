@@ -23,7 +23,15 @@ import {
   startRealProgram,
   TOKEN,
 } from './real-program.ts';
-import { CIPHER_FORM, piecesOfKey, readEveryRow, searchFiles } from './scans.ts';
+import {
+  CIPHER_FORM,
+  jsonOf,
+  keysIn,
+  nameOfKey,
+  piecesOfKey,
+  readEveryRow,
+  searchFiles,
+} from './scans.ts';
 import type { EchoMode, EchoService } from './types/echo-service.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
 import type { FilesRead, RowsRead } from './types/scans.ts';
@@ -52,7 +60,8 @@ const POLL_MS = 100;
 
 // Made up, never real ones. No two share 8 characters, so a piece tells whose key it is. No piece
 // is all hexadecimal digits, so a row's random id cannot repeat one, and none holds the fence of
-// the folder's name.
+// the folder's name. A failure's message gives a key's name from here, never a piece of a key and
+// never a body, which may hold one.
 const KEYS = {
   plain: 'sk-plain-Hq7Zt2Wm9Xv4Kp6Lr8Nj',
   // Holds characters that JSON or an address writes otherwise.
@@ -219,7 +228,9 @@ async function eventsUntil(answer: Response, wanted: string): Promise<string> {
     }
   } catch (error) {
     const what = wanted === '' ? 'its first event' : `an event with "${wanted}"`;
-    throw new Error(`${what} did not come: ${String(error)}; it sent "${text}"`, { cause: error });
+    const names = [...text.matchAll(/^event: (.*)$/gm)].map(([, name]) => name).join(', ');
+    const came = `it sent ${text.length} characters, with the events: ${names}`;
+    throw new Error(`${what} did not come: ${String(error)}; ${came}`, { cause: error });
   }
   await reader?.cancel();
   return text;
@@ -233,7 +244,8 @@ async function ask(
   options?: SendOptions,
 ): Promise<Asked> {
   const asked = await send(method, route, options);
-  expect(asked.status, `${method} ${route} answered ${asked.body}`).toBe(status);
+  const answered = `answered ${asked.status} with ${asked.body.length} characters`;
+  expect(asked.status, `${method} ${route} ${answered}`).toBe(status);
   return asked;
 }
 
@@ -267,16 +279,16 @@ function chooseFolder(status: number): Promise<Asked> {
 async function untilReady(): Promise<void> {
   const deadline = Date.now() + SERVER_PATIENCE_MS;
   for (;;) {
-    const { body } = await ask(200, 'GET', '/api/location');
-    const { state } = locationAnswer.parse(JSON.parse(body));
+    const { route, body } = await ask(200, 'GET', '/api/location');
+    const { state } = locationAnswer.parse(jsonOf(body, route));
     if (state === 'ready') {
       return;
     }
     if (state !== 'opening') {
-      throw new Error(`the database did not open: ${body}`);
+      throw new Error(`the database did not open: its state is ${state}`);
     }
     if (Date.now() >= deadline) {
-      throw new Error(`the database still opens after ${SERVER_PATIENCE_MS} ms: ${body}`);
+      throw new Error(`the database still opens after ${SERVER_PATIENCE_MS} ms`);
     }
     await delay(POLL_MS);
   }
@@ -293,7 +305,7 @@ async function addServices(): Promise<Record<ServiceKind, string>> {
 }
 
 function cardOf(asked: Asked): ModelService {
-  return JSON.parse(asked.body) as ModelService;
+  return jsonOf(asked.body, asked.route) as ModelService;
 }
 
 async function askRefusedAdditions(): Promise<void> {
@@ -357,13 +369,13 @@ async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
   await ask(200, 'GET', '/api/events', replay);
   // Read after the report, so that it holds the run as the loop ended it.
   const run = await ask(200, 'GET', '/api/run');
-  expect(runSnapshot.parse(JSON.parse(run.body)).run?.state).toBe('ended');
+  expect(runSnapshot.parse(jsonOf(run.body, run.route)).run?.state).toBe('ended');
 }
 
 async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {
   echo.mode = { kind: 'models' };
   const params = { id: ids['openai-compatible'] };
-  expect(cardOf(await ask(200, 'POST', CHECK, { params }))).toMatchObject({ status: 'ok' });
+  expect(cardOf(await ask(200, 'POST', CHECK, { params })).status).toBe('ok');
 }
 
 /** A request without a key follows the redirect: the other service would have got a followed key. */
@@ -417,8 +429,9 @@ function refuseClash(clashing: string[], withWhat: string): void {
   if (clashing.length === 0) {
     return;
   }
+  const names = new Set(clashing.map((piece) => nameOfKey(piece, KEYS)));
   throw new Error(
-    `${withWhat} holds or may hold pieces of the made-up keys: ${clashing.join(', ')}. The ` +
+    `${withWhat} holds or may hold pieces of the made-up keys: ${[...names].join(', ')}. The ` +
       "program repeats its folder's path in answers, in the journal and in the database's files, " +
       'and the search would report that as a leak, in some runs only where the random part of the ' +
       'name is involved. Change the made-up key, or FENCE and ROOT_NAME in real-program.ts; do ' +
@@ -441,7 +454,7 @@ async function journey(): Promise<void> {
     program = await startRealProgram(traces);
     refuseClash(
       PIECES.filter((piece) => program.root.includes(piece)),
-      program.root,
+      "the path of the proof's folder",
     );
     await askWithoutServices();
     const ids = await addServices();
@@ -453,7 +466,7 @@ async function journey(): Promise<void> {
     await probeRedirect();
     await chooseAndRemove(ids);
     const events = await ask(200, 'GET', '/machine/events', { stream: true });
-    expect(events.body).toContain(MACHINE_PING_EVENT);
+    expect(events.body.includes(MACHINE_PING_EVENT), 'the first event is a ping').toBe(true);
     countedUntil = answers.length;
     await failAndReadRows();
     await stopAndReadFiles();
@@ -464,17 +477,16 @@ async function journey(): Promise<void> {
 
 beforeAll(journey, JOURNEY_LIMIT_MS);
 
-/** The pieces of keys the text holds, and the first text of a stored key's form. */
+/** The names of the keys the text holds a piece of, and whether it holds a stored key's form. */
 function foundIn(text: string): string[] {
-  const pieces = PIECES.filter((piece) => text.includes(piece));
-  return [...pieces, ...(text.match(CIPHER_FORM) ?? [])];
+  return [...keysIn(text, KEYS), ...(CIPHER_FORM.test(text) ? ['the form of a stored key'] : [])];
 }
 
 test('what the process printed was captured', () => {
   const printed = capture.text();
-  expect(printed).toContain(ERROR_MARK);
-  expect(printed).toContain(CAUSE_MARK);
-  expect(printed).toContain(BYTES_MARK);
+  expect(printed.includes(ERROR_MARK), 'an error given to the console').toBe(true);
+  expect(printed.includes(CAUSE_MARK), "that error's cause").toBe(true);
+  expect(printed.includes(BYTES_MARK), 'bytes written to a stream').toBe(true);
 });
 
 test('every route of the backend was asked', () => {
@@ -505,7 +517,7 @@ test('no answer holds a key or the text of a stored one', () => {
     found: foundIn(text),
   }));
   expect(holding.filter(({ found }) => found.length > 0)).toEqual([]);
-  expect(answers).toHaveLength(sent);
+  expect(answers.length).toBe(sent);
 });
 
 test('neither the journal nor the output holds a key or the text of a stored one', () => {
@@ -516,15 +528,16 @@ test('neither the journal nor the output holds a key or the text of a stored one
   const records = journal.split('backend: unexpected error').length - 1;
   expect(records).toBeGreaterThanOrEqual(2);
   // Only PostgreSQL writes these lines, and the clusters are made with `--locale=C`.
-  expect(journal).toContain('database system is ready to accept connections');
-  expect(journal).toContain('STATEMENT:');
+  const ready = 'database system is ready to accept connections';
+  expect(journal.includes(ready), "PostgreSQL's line of its start").toBe(true);
+  expect(journal.includes('STATEMENT:'), "PostgreSQL's line of a failed query").toBe(true);
 });
 
 test('no row of the database holds a key', () => {
-  expect(PIECES.filter((piece) => rows.text.includes(piece))).toEqual([]);
-  expect(rows.text).toMatch(CIPHER_FORM);
+  expect(keysIn(rows.text, KEYS)).toEqual([]);
+  expect(CIPHER_FORM.test(rows.text), 'the rows hold a stored key').toBe(true);
   // The rows are read as an echoing refusal left them: google, openrouter and anthropic.
-  expect(rows.text.split('bad_response')).toHaveLength(3 + 1);
+  expect(rows.text.split('bad_response').length - 1).toBe(3);
   const filledTables = rows.tables.filter((table) => table.rows > 0).map((table) => table.name);
   expect(filledTables).toEqual(
     expect.arrayContaining([
@@ -539,7 +552,8 @@ test('no row of the database holds a key', () => {
 });
 
 test('no byte the program stored holds a key', () => {
-  expect(files.hits.filter(({ needle }) => needle !== storedCipher)).toEqual([]);
+  const leaks = files.hits.filter(({ needle }) => needle !== storedCipher);
+  expect(leaks.map(({ file, needle }) => ({ file, key: nameOfKey(needle, KEYS) }))).toEqual([]);
   // The stored key's own text is found, so the search does read the database's files.
   expect(files.hits.length).toBeGreaterThan(0);
   expect(files.files).toBeGreaterThan(0);
@@ -548,8 +562,8 @@ test('no byte the program stored holds a key', () => {
 
 test('the keys travelled and the service wrote them back', () => {
   const echoed = echo.requests.filter(({ mode, wasEchoed }) => mode === 'fail' && wasEchoed);
-  expect(new Set(echoed.map(({ key }) => key))).toEqual(
-    new Set([KEYS.plain, KEYS.awkward, KEYS.changed]),
+  expect(new Set(echoed.map(({ key }) => nameOfKey(key, KEYS)))).toEqual(
+    new Set(['plain', 'awkward', 'changed']),
   );
   expect(new Set(echoed.map(({ header }) => header))).toEqual(
     new Set(['authorization', 'x-api-key', 'x-goog-api-key']),
@@ -557,6 +571,8 @@ test('the keys travelled and the service wrote them back', () => {
 });
 
 test('no key reached the other service', () => {
-  expect(other.requests).toHaveLength(1);
-  expect(other.requests[0]).toMatchObject({ path: `/v1${LANDING_PATH}`, header: null });
+  expect(other.requests.length).toBe(1);
+  const [landed] = other.requests;
+  expect(landed?.path).toBe(`/v1${LANDING_PATH}`);
+  expect(landed?.header).toBe(null);
 });

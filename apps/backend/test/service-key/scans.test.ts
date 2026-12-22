@@ -3,9 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encryptServiceKey, masterKeyFromText } from '@mythori/data/keys/index.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { CIPHER_FORM, piecesOfKey, searchFiles } from './scans.ts';
+import { CIPHER_FORM, jsonOf, keysIn, nameOfKey, piecesOfKey, searchFiles } from './scans.ts';
 
 const MASTER_KEY = masterKeyFromText('6'.repeat(64));
+
+// Made up; the second one is written otherwise by JSON and in an address.
+const TWO_KEYS = { first: 'made-up-key-0123456789', second: '"/"/"/"/"/' };
 
 function cipherOf(characters: number): string {
   return encryptServiceKey(MASTER_KEY, 'k'.repeat(characters)).cipher;
@@ -29,6 +32,42 @@ describe('piecesOfKey', () => {
 
   test('refuses a key of 7 characters', () => {
     expect(() => piecesOfKey('1234567')).toThrow('a key of 7 characters has no piece of 8');
+  });
+});
+
+describe('keysIn', () => {
+  const { first, second } = TWO_KEYS;
+  test.each([
+    { name: 'a piece of one key', text: `a ${first.slice(3, 11)} b`, found: ['first'] },
+    { name: 'a key as JSON writes it', text: JSON.stringify({ second }), found: ['second'] },
+    { name: 'a key in an address', text: `/${encodeURIComponent(second)}`, found: ['second'] },
+    { name: 'both keys', text: `${second} ${first}`, found: ['first', 'second'] },
+    { name: 'less than a piece', text: `a ${first.slice(0, 7)} b`, found: [] },
+  ])('$name: $found', ({ text, found }) => {
+    expect(keysIn(text, TWO_KEYS)).toEqual(found);
+  });
+});
+
+describe('nameOfKey', () => {
+  test.each([
+    { name: 'a whole key', value: TWO_KEYS.second, found: 'second' },
+    { name: 'a piece of a key', value: TWO_KEYS.first.slice(3, 11), found: 'first' },
+    { name: 'another text', value: 'another text', found: 'unknown' },
+    { name: 'null', value: null, found: 'none' },
+  ])('$name: $found', ({ value, found }) => {
+    expect(nameOfKey(value, TWO_KEYS)).toBe(found);
+  });
+});
+
+describe('jsonOf', () => {
+  test('reads a text that is JSON', () => {
+    expect(jsonOf('{"state":"ready"}', 'a route')).toEqual({ state: 'ready' });
+  });
+
+  test('tells a text that is no JSON by its length alone', () => {
+    const { first } = TWO_KEYS;
+    const told = new Error(`a route gave ${first.length} characters that are no JSON`);
+    expect(() => jsonOf(first, 'a route')).toThrow(told);
   });
 });
 
