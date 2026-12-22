@@ -2,9 +2,8 @@
 # Runs the typecheck and the tests of the backend packages on Linux, for one commit.
 # `npm run check:linux` pipes `git archive HEAD` into this script inside WSL. Everything
 # the run makes lies in one folder of the home folder; it is removed at the end, and the
-# script proves that no process is left and that nothing else in the home folder changed,
-# except where GitHub Actions runners and installs by bun write at any time: a change there is
-# printed and not counted.
+# script proves that no process is left. `npm ci`, the typecheck and the tests run where the
+# rest of the home folder cannot be written, and prove that before they start.
 set -euo pipefail
 
 readonly NODE_VERSION=24.21.0
@@ -34,6 +33,10 @@ SCRIPT=$(realpath "${BASH_SOURCE[0]}")
 readonly SCRIPT
 readonly SETTLE_TENTHS=20
 readonly STOP_WAIT_TENTHS=50
+readonly TRIAL_SECONDS=60
+readonly TRIAL_KILL_SECONDS=10
+# The kernel's number for "read-only file system" on Linux, the same on x86-64 and arm64.
+readonly READ_ONLY_ERROR=30
 readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @mythori/system -w @mythori/backend -w @mythori/lint)
 # What the npm of NODE_VERSION answers to a dry run of the install when nothing is left
 # to add, change or remove. A new npm with another answer fails a complete install here;
@@ -49,11 +52,12 @@ readonly INSTALL_COMPLETE='{
   "removed": 0
 }'
 
-start_time=''
-home_names_before=''
 steps_pid=''
 packages_before_install=''
 distribution_changes=()
+# What read_home_mounts read last.
+home_mount_options=''
+mounts_inside=()
 
 fail() {
   local code=$1
@@ -72,31 +76,6 @@ print_each() {
   while IFS= read -r line; do
     echo "check-linux: $label: $line"
   done <<< "$lines"
-}
-
-# One line for each path; nothing for none. It reads its arguments, so unlike print_each it
-# needs no temporary file however long the list is.
-print_paths() {
-  local label=$1
-  local path
-  shift
-  for path in "$@"; do
-    printf 'check-linux: %s: %s\n' "$label" "$path"
-  done
-}
-
-# One line for each folder of the array named: how many paths changed there. Nothing for none.
-print_counts() {
-  local label=$1
-  local -n folders=$2
-  local folder
-  for folder in "${!folders[@]}"; do
-    printf 'check-linux: %s: %s changed in %s\n' "$label" "${folders[$folder]}" "$folder"
-  done
-}
-
-home_names() {
-  find "$REAL_HOME" -mindepth 1 -maxdepth 1 ! -name mythori-check -printf '%f\n' | LC_ALL=C sort
 }
 
 scope_state() {
@@ -427,16 +406,122 @@ prove_install_complete() {
     "Linux), or npm's answer changed with a new Node: compare it with INSTALL_COMPLETE."
 }
 
-# The three commands and the proof that the install is whole, inside the run's systemd
-# scope. HOME already points into the run's folder here, so $WORK is not that folder: the
-# run starts the steps in it, and the path below is relative to it.
-run_steps() {
+# Runs a command where the home folder cannot be written, apart from the run's folder.
+# Arguments: the home folder, the run's folder, the command. It takes two user namespaces, one
+# inside the other: mount wants uid 0, so in the first the user is root and changes the
+# mounts; in the second he has his own ids again, because PostgreSQL refuses to run as uid 0
+# and root writes through the rights of a folder.
+enter_sandbox() {
+  exec unshare --user --map-root-user --mount -- \
+    bash "$SCRIPT" mounts "$(id -u)" "$(id -g)" "$@"
+}
+
+# The first namespace's part: the mounts, then the second namespace with the command.
+close_home() {
+  local user=$1
+  local group=$2
+  local home=$3
+  local work=$4
+  shift 4
+  # --rbind, because in a user namespace the kernel refuses a plain bind of a folder that has
+  # mounts inside. The run's folder is bound before the home turns read-only: a bind made
+  # afterwards would copy the read-only flag.
+  mount --rbind -- "$home" "$home" && mount --bind -- "$work" "$work" &&
+    mount -o remount,bind,ro -- "$home" ||
+    fail 1 "could not make $home read-only for the steps; mount said why above"
+  # A folder entered before the mounts still leads to the writable home underneath them.
+  cd -P -- "$work" || fail 1 "could not enter $work"
+  exec unshare --user --map-user="$user" --map-group="$group" -- "$@"
+}
+
+# Prints the path as the kernel's mount table writes it. The backslash goes first, because the
+# other three bring backslashes of their own.
+table_path() {
+  local path=$1
+  path=${path//\\/\\134}
+  path=${path// /\\040}
+  path=${path//$'\t'/\\011}
+  path=${path//$'\n'/\\012}
+  printf '%s' "$path"
+}
+
+# Reads from the mount table how the home folder is mounted and what is mounted inside it, as
+# the table writes both. Fails when the table cannot be opened or holds no line.
+read_home_mounts() {
+  local table=${2:-/proc/self/mountinfo}
+  local at id parent device root point options rest
+  local lines=0
+  at=$(table_path "$1")
+  home_mount_options=''
+  mounts_inside=()
+  while read -r id parent device root point options rest; do
+    lines=$((lines + 1))
+    if [[ $point == "$at" ]]; then
+      # The last line wins: a later mount at the same place lies on top of the earlier one.
+      home_mount_options=$options
+    elif [[ $point == "$at"/* ]]; then
+      mounts_inside+=("$point")
+    fi
+  done < "$table" || return 1
+  ((lines > 0))
+}
+
+# Proves that whoever runs it cannot write the home folder outside the run's folder. It reads
+# the kernel's table and not the status of the mount commands, because mount can exit 0 and
+# change nothing: its `ro=recursive` does so in this distribution. The table comes before the
+# try, so where the sandbox is not up nothing is made in the home folder. The try is made by
+# perl, which hands back the kernel's error number: a try that never ran, or was refused for
+# another reason than a read-only place, is not a proof.
+prove_home_closed() {
+  local label='home folder closed to the steps:'
+  local home work probe
+  local try_status=0
+  home=$(realpath -e -- "$1") && work=$(realpath -e -- "$2") ||
+    fail 1 "$label NOT PROVEN, $1 or $2 is not there"
+  read_home_mounts "$home" || fail 1 "$label NOT PROVEN, the mount table could not be read"
+  if [[ -z $home_mount_options ]]; then
+    fail 1 "$label NO, nothing is mounted at $home"
+  fi
+  if [[ $home_mount_options != ro && $home_mount_options != ro,* ]]; then
+    fail 1 "$label NO, $home is mounted for writing ($home_mount_options)"
+  fi
+  # A mount inside the home folder has rights of its own, so it can be writable still.
+  if [[ ${#mounts_inside[@]} -ne 1 || ${mounts_inside[0]} != "$(table_path "$work")" ]]; then
+    fail 1 "$label NO, the mounts inside $home are not the run's folder alone: ${mounts_inside[*]:-none}"
+  fi
+  # A name already taken refuses the folder whether or not the home can be written.
+  probe=$home/.mythori-check-probe.$$
+  if [[ -e $probe || -L $probe ]]; then
+    fail 1 "$label NOT PROVEN, $probe is already there"
+  fi
+  perl -e 'exit(mkdir($ARGV[0]) ? 0 : $! + 0)' -- "$probe" || try_status=$?
+  if [[ $try_status -eq 0 ]]; then
+    rmdir -- "$probe"
+    fail 1 "$label NO, a folder was made in $home"
+  fi
+  if [[ $try_status -ne $READ_ONLY_ERROR ]]; then
+    fail 1 "$label NOT PROVEN, the try at a folder in $home ended with $try_status," \
+      "and only $READ_ONLY_ERROR is the kernel's refusal of a read-only place"
+  fi
+  echo "check-linux: $label yes"
+}
+
+refuse_outside_scope() {
   local cgroup
   cgroup=$(< /proc/self/cgroup)
   cgroup=${cgroup#0::}
   if [[ $cgroup != */"$SCOPE" ]]; then
     fail 1 "the steps are not inside $SCOPE (cgroup $cgroup): their processes could not be told from others"
   fi
+}
+
+# The three commands and the proof that the install is whole, inside the run's systemd scope
+# and where the home folder cannot be written. HOME points into the run's folder here, so the
+# real home folder and the run's folder come as arguments. The sandbox starts the steps in the
+# run's folder, and the path below is relative to it.
+run_steps() {
+  refuse_outside_scope
+  prove_home_closed "$1" "$2"
   cd repo
   run_step npm ci
   prove_install_complete
@@ -445,23 +530,36 @@ run_steps() {
 }
 
 # The kernel's list of the scope's processes: whatever the steps started, in any folder
-# and under any name, stays in it.
+# and under any name, stays in it. Fails when the list could not be read, which is not the
+# same as an empty one.
 scope_pids() {
   local cgroup=$1
-  if [[ -n $cgroup ]]; then
-    cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2> /dev/null
+  if [[ -z $cgroup ]]; then
+    return 1
   fi
+  cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2> /dev/null
 }
 
-# Prints "<pid> <command line>" for each process of the scope.
+# Prints "<pid> <command line>" for each process of the scope. Fails when scope_pids does.
 scope_processes() {
-  local pid
+  local pids pid
   local -a args
-  for pid in $(scope_pids "$1"); do
+  pids=$(scope_pids "$1") || return 1
+  for pid in $pids; do
     args=()
-    mapfile -d '' -t args 2> /dev/null < "/proc/$pid/cmdline" || continue
-    echo "$pid ${args[*]}"
+    if mapfile -d '' -t args 2> /dev/null < "/proc/$pid/cmdline"; then
+      echo "$pid ${args[*]}"
+    else
+      echo "$pid (ended before its command line was read)"
+    fi
   done
+}
+
+# The processes of a scope that is still active, one a line. A list that could not be read gives
+# a line that says so: an empty answer would read as "none".
+left_processes() {
+  scope_processes "$1" ||
+    echo "processes of $SCOPE, still active, that could not be listed"
 }
 
 wait_for_inactive_scope() {
@@ -505,167 +603,9 @@ prove_no_processes() {
   echo "check-linux: processes left by the run: not proven" \
     "(systemctl said: $state for $SCOPE, $unit_state for $INSTALL_UNIT)"
   if [[ $state != inactive ]]; then
-    print_each 'processes still running after the kill' "$(scope_processes "$(scope_cgroup)")"
+    print_each 'processes still running after the kill' "$(left_processes "$(scope_cgroup)")"
   fi
   return 1
-}
-
-# A GitHub Actions runner kept in the home folder writes its own logs into the folder _diag
-# of its folder at any time, so a change there, or of that folder itself, is not the run's. A
-# file or a link named _diag is no such folder and is counted. Arguments: the path as find
-# prints it and its type as find's %y gives it. The home is matched as bytes, from the start
-# of the path; find adds no slash after a start that ends in one, so the home's own slash at
-# its end is dropped before the one the pattern adds.
-is_runner_log() {
-  local LC_ALL=C
-  [[ $1 =~ ^"${REAL_HOME%/}"/actions-runner-[^/]*/_diag/ ]] ||
-    [[ $2 == d && $1 =~ ^"${REAL_HOME%/}"/actions-runner-[^/]*/_diag$ ]]
-}
-
-# Other programs install into two folders of the home folder at any time: the jobs of a GitHub
-# Actions runner check out and install in the folder _work of the runner's folder, and bun
-# keeps the packages it has installed in ~/.bun/install/cache. A change inside such a folder,
-# or of the folder itself, is not the run's: its steps start no bun and write into no runner's
-# folder. A file or a link of that name is no such folder and is counted. Arguments as for
-# is_runner_log. On success it sets install_kind (work or cache) and install_root, the folder
-# as find prints it.
-is_install_folder() {
-  local LC_ALL=C
-  local kind
-  if [[ $1 =~ ^("${REAL_HOME%/}"/actions-runner-[^/]*/_work)(/|$) ]]; then
-    kind=work
-  elif [[ $1 =~ ^("${REAL_HOME%/}/.bun/install/cache")(/|$) ]]; then
-    kind=cache
-  else
-    return 1
-  fi
-  if [[ -z ${BASH_REMATCH[2]} && $2 != d ]]; then
-    return 1
-  fi
-  install_kind=$kind
-  install_root=${BASH_REMATCH[1]}
-}
-
-# bun installs a package by giving its cached files a second name (a hard link) in the
-# project, under node_modules/.bun/<package>/. A link made or removed anywhere changes the
-# record of the file under all its names, so an install in a runner's work folder shows as a
-# change in every project of the home folder that holds the same package. True when the path
-# lies in such a package folder.
-in_bun_install() {
-  local LC_ALL=C
-  [[ $1 =~ /node_modules/\.bun/[^/]+/. ]]
-}
-
-# Sorts the records of the scan, one a line in $changed, into the caller's arrays: counted and
-# runner_logs hold paths; work_counts, cache_counts and name_counts hold, for each folder, how
-# many paths are not counted there. One install changes over a hundred thousand paths, so
-# those are counted and not listed. The first pass takes the folders of installs and the
-# runners' logs, and keeps the device and inode of each regular file of bun's cache. The second
-# pass does not count a regular file in a package folder of an install by bun that is one of
-# those cached files under another name and has no newer time of writing. That time is what
-# the file says: a write that puts the old time back is not seen. A change of such a file's
-# rights or owner touches the record alone, as a link does, so it is not counted either. A link
-# made while find walks, after it passed the cached file, leaves the other name counted. For
-# speed the folders are tried before the logs, because most records lie in them, and the locale
-# is set once here.
-sort_changes() {
-  local LC_ALL=C
-  local line flag type rest id path top_folder install_kind install_root
-  local -a pending=()
-  local -A cache_files=()
-  # Split in memory, by line breaks alone and with no globbing, so a space, a tab or a `*` in
-  # a name stays as it is, and no empty word comes out. A here-string of a list this long
-  # would be a temporary file, and one that cannot be written would leave the paths unread.
-  local -
-  set -f
-  local IFS=$'\n'
-  for line in $changed; do
-    type=${line:1:1}
-    rest=${line:2}
-    path=${rest#* }
-    if is_install_folder "$path" "$type"; then
-      if [[ $install_kind == work ]]; then
-        work_counts[$install_root]=$((${work_counts[$install_root]:-0} + 1))
-      else
-        cache_counts[$install_root]=$((${cache_counts[$install_root]:-0} + 1))
-        if [[ $type == f ]]; then
-          id=${rest%% *}
-          cache_files[$id]=1
-        fi
-      fi
-    elif is_runner_log "$path" "$type"; then
-      runner_logs+=("$path")
-    else
-      pending+=("$line")
-    fi
-  done
-  for line in "${pending[@]}"; do
-    flag=${line:0:1}
-    type=${line:1:1}
-    rest=${line:2}
-    id=${rest%% *}
-    path=${rest#* }
-    if [[ $flag == r && $type == f && -n ${cache_files[$id]:-} ]] && in_bun_install "$path" &&
-      [[ $path =~ ^"${REAL_HOME%/}"/[^/]* ]]; then
-      top_folder=${BASH_REMATCH[0]}
-      name_counts[$top_folder]=$((${name_counts[$top_folder]:-0} + 1))
-    else
-      counted+=("$path")
-    fi
-  done
-}
-
-prove_home_unchanged() {
-  local names_after gone changed
-  local -a counted=() runner_logs=()
-  local -A work_counts=() cache_counts=() name_counts=()
-  local names_status=0
-  local scan_status=0
-  local verdict=0
-  # The cleanup goes on after a failed command, so the listing's status is read here: names
-  # that could not all be read are not a home folder that kept its names.
-  names_after=$(home_names) || names_status=$?
-  gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
-  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line: a
-  # letter for what is newer than the start (w: the time of writing, r: the record alone), a
-  # letter for its type, its device and inode, a space, the path. A line break inside a name is
-  # shown as `?`, so one name cannot pass for several paths.
-  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" \
-    \( -newermt "$start_time" -printf 'w%y%D:%i %p\0' -o -printf 'r%y%D:%i %p\0' \) |
-    tr '\n\0' '?\n') || scan_status=$?
-  sort_changes
-  if [[ $names_status -eq 0 && $scan_status -eq 0 && $names_after == "$home_names_before" &&
-    ${#counted[@]} -eq 0 ]]; then
-    if ((${#runner_logs[@]} + ${#work_counts[@]} + ${#cache_counts[@]} +
-      ${#name_counts[@]} == 0)); then
-      echo 'check-linux: home folder unchanged: yes'
-      return 0
-    fi
-    echo 'check-linux: home folder unchanged: yes, apart from the folders of GitHub Actions' \
-      'runners and of installs by bun, which are not counted'
-  else
-    verdict=1
-    echo 'check-linux: home folder unchanged: NO'
-    if [[ $names_status -ne 0 ]]; then
-      echo "check-linux: could not list the home folder (exit $names_status)"
-    fi
-    if [[ $scan_status -ne 0 ]]; then
-      echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
-    fi
-    # A name that a failed listing did not print is not known to be gone.
-    if [[ $names_status -eq 0 ]]; then
-      print_each 'gone from the home folder' "$gone"
-    fi
-    print_paths 'changed in the home folder' "${counted[@]}"
-  fi
-  print_paths 'not counted, a runner writes its own logs in ~/actions-runner-*/_diag' \
-    "${runner_logs[@]}"
-  print_counts "not counted, a runner's jobs write in its work folder ~/actions-runner-*/_work" \
-    work_counts
-  print_counts 'not counted, bun keeps its packages in ~/.bun/install/cache' cache_counts
-  print_counts "not counted, another name under node_modules/.bun of a file in bun's cache, with no newer time of writing" \
-    name_counts
-  return "$verdict"
 }
 
 clean_up() {
@@ -687,7 +627,7 @@ clean_up() {
   wait_for_inactive_scope "$SETTLE_TENTHS"
   if [[ $(scope_state) != inactive ]]; then
     cgroup=$(scope_cgroup)
-    found=$(scope_processes "$cgroup")
+    found=$(left_processes "$cgroup")
     print_each 'stopping a process left by the run' "$found"
     stop_scope "$cgroup"
   fi
@@ -706,7 +646,6 @@ clean_up() {
   rm -rf "$WORK"
   prove_folder_removed || is_clean=no
   prove_no_processes "$found" || is_clean=no
-  prove_home_unchanged || is_clean=no
   if [[ $status -eq 0 && $is_clean == yes ]]; then
     echo 'check-linux: result: passed'
     exit 0
@@ -725,8 +664,6 @@ main() {
     fail 2 'standard input is a terminal: start the check with npm run check:linux'
   fi
   refuse_live_scope
-  start_time="@$(date +%s.%N)"
-  home_names_before=$(home_names) || fail 2 "could not list the home folder $REAL_HOME"
   if ! mkdir "$WORK"; then
     fail 2 "$WORK exists: another run is going, or one was killed." \
       "If no run is going, remove it: wsl.exe -d ${WSL_DISTRO_NAME:-<distribution>} -- rm -rf $WORK"
@@ -737,6 +674,19 @@ main() {
     trap "fail 1 'interrupted by $signal'" "$signal"
   done
   cd "$WORK"
+  # Tried once before anything is installed: where the steps could not run closed off, the run
+  # ends without a change to the distribution.
+  timeout --kill-after="$TRIAL_KILL_SECONDS" "$TRIAL_SECONDS" \
+    bash "$SCRIPT" sandbox "$REAL_HOME" "$WORK" bash "$SCRIPT" prove "$REAL_HOME" "$WORK" \
+    < /dev/null > /dev/null || status=$?
+  if [[ $status -eq 124 || $status -eq 137 ]]; then
+    fail 2 "the trial of the closed home folder did not end in $TRIAL_SECONDS seconds"
+  fi
+  if [[ $status -ne 0 ]]; then
+    fail 2 'the run cannot close the home folder to its steps here; the reason is above.' \
+      'It needs user and mount namespaces that an ordinary user may make, and a home folder' \
+      'with nothing mounted inside it'
+  fi
   ensure_node
   ensure_postgres
   mkdir "$WORK/home" "$WORK/tmp"
@@ -744,7 +694,9 @@ main() {
   copy_commit
   # In the background: during `wait` bash handles a trapped signal at once, while a
   # foreground command would hold it until the command ends.
-  systemd-run --user --scope --quiet --collect --unit="$SCOPE" -- bash "$SCRIPT" steps < /dev/null &
+  systemd-run --user --scope --quiet --collect --unit="$SCOPE" -- \
+    bash "$SCRIPT" sandbox "$REAL_HOME" "$WORK" \
+    bash "$SCRIPT" steps "$REAL_HOME" "$WORK" < /dev/null &
   steps_pid=$!
   wait "$steps_pid" || status=$?
   steps_pid=''
@@ -757,10 +709,14 @@ main() {
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
   return 0
 fi
-# The run starts this script again inside its systemd scope with the one argument
-# `steps`, to run the three commands there; nobody else passes it.
-if [[ $# -eq 1 && $1 == steps ]]; then
-  run_steps
-else
-  main
-fi
+# The run starts this script again with one of the four words: `sandbox` to close the home
+# folder to a command, `mounts` for the part of that inside the first namespace, `prove` to try
+# the closed home folder once, `steps` to run the three commands. The run and the script's test
+# pass them, nobody else. Nothing stands after the `case`, so no mode runs on into another.
+case ${1:-} in
+  sandbox) enter_sandbox "${@:2}" ;;
+  mounts) close_home "${@:2}" ;;
+  prove) prove_home_closed "${@:2}" ;;
+  steps) run_steps "${@:2}" ;;
+  *) main ;;
+esac
