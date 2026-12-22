@@ -16,7 +16,7 @@ import { DETAIL_MAX_CHARACTERS, RESPONSE_MAX_CHARACTERS } from '../../tools/call
 import { CUT_MARK } from '../../tools/logged-text.ts';
 import type { CallsBench } from '../../types/calls-bench.ts';
 import type { CallFault, RoleCall } from '../../types/model-calls.ts';
-import { closeCallsBench, openCallsBench } from '../calls-bench.ts';
+import { CLOCK_START_MS, closeCallsBench, openCallsBench } from '../calls-bench.ts';
 
 // What is written of a call, and a write the database refuses. A stand-in answers in place of
 // the call, so no request leaves.
@@ -33,7 +33,7 @@ const FOREIGN_KEY_VIOLATION = '23503';
 const NOT_WRITTEN = 'a model call was made, and its record could not be written: ';
 
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the choices in the database. */
+/** The limit of the hook that clears the holds and the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
 
 /** How much of the key stands before the cut of a long text: over the shortest piece taken out. */
@@ -59,6 +59,9 @@ beforeAll(async () => {
 afterAll(closeCallsBench, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
+  bench.clock.now = CLOCK_START_MS;
+  bench.events.splice(0);
+  await bench.clearHolds();
   await bench.clearChoices();
   claimed = await bench.claimNew();
   await bench.choose('strong', await bench.aServiceAt(ADDRESS, KEY), 'model-a');
@@ -83,10 +86,10 @@ function failed(
   return { kind: 'failed', classified: { errorClass, detail }, usage: { ms: 1 }, ...answered };
 }
 
-/** The one row a call that ended so leaves. */
-async function rowOf(result: StructuredCallResult<unknown>) {
+/** The one row a call that ended so leaves; its role waits unless the answer itself failed. */
+async function rowOf(result: StructuredCallResult<unknown>, kind: 'waits' | 'failed' = 'waits') {
   const point = bench.calls(answering(() => result)).ofAttempt(claimed);
-  expect(await point.call(REQUEST)).toMatchObject({ kind: 'failed' });
+  expect(await point.call(REQUEST)).toMatchObject({ kind });
   const rows = await bench.rowsOf(claimed.attemptId);
   expect(rows).toHaveLength(1);
   return rows[0];
@@ -137,7 +140,7 @@ describe('the texts of a row', { timeout: TEST_TIMEOUT_MS }, () => {
   test('a long text cut inside the key is stored without the piece before the cut', async () => {
     const cutAt = RESPONSE_MAX_CHARACTERS - CUT_MARK.length;
     const raw = `${'a'.repeat(cutAt - KEY_HEAD_CHARACTERS)}${KEY}${'a'.repeat(100)}`;
-    const row = await rowOf(failed('invalid_json', { raw }));
+    const row = await rowOf(failed('invalid_json', { raw }), 'failed');
     const response = row?.response ?? '';
     // Only the end is compared: a failure would print the whole text.
     expect(response.slice(-KEY_MARK.length - CUT_MARK.length)).toBe(`${KEY_MARK}${CUT_MARK}`);
@@ -167,10 +170,7 @@ describe('a row the database refuses', { timeout: TEST_TIMEOUT_MS }, () => {
     const faults: CallFault[] = [];
     const calls = bench.calls(answeringWithoutJob, (fault) => faults.push(fault));
     const point = calls.ofAttempt(claimed);
-    expect(await point.call(REQUEST)).toMatchObject({
-      kind: 'failed',
-      classified: { errorClass: 'transient' },
-    });
+    expect(await point.call(REQUEST)).toEqual({ kind: 'waits', reason: 'transient' });
     expect(faults).toHaveLength(1);
     expect(faults[0]?.message.startsWith(NOT_WRITTEN)).toBe(true);
     expect(faults[0]?.cause).toHaveProperty('cause.code', FOREIGN_KEY_VIOLATION);
@@ -179,14 +179,14 @@ describe('a row the database refuses', { timeout: TEST_TIMEOUT_MS }, () => {
 
   test('is told for a second point of one attempt, whose numbers begin again', async () => {
     const faults: CallFault[] = [];
-    const answers = [failed('transient'), failed('truncated')];
+    const answers = [failed('refusal'), failed('truncated')];
     const call = answering(() => answers.shift() ?? failed('fatal_config'));
     const calls = bench.calls(call, (fault) => faults.push(fault));
     const first = calls.ofAttempt(claimed);
     const second = calls.ofAttempt(claimed);
-    expect(await first.call(REQUEST)).toMatchObject({ classified: { errorClass: 'transient' } });
+    expect(await first.call(REQUEST)).toMatchObject({ classified: { errorClass: 'refusal' } });
     expect(await second.call(REQUEST)).toMatchObject({ classified: { errorClass: 'truncated' } });
-    expect(await bench.rowsOf(claimed.attemptId)).toMatchObject([{ seq: 1, outcome: 'transient' }]);
+    expect(await bench.rowsOf(claimed.attemptId)).toMatchObject([{ seq: 1, outcome: 'refusal' }]);
     expect(faults).toHaveLength(1);
     expect(faults[0]?.cause).toHaveProperty('cause.code', UNIQUE_VIOLATION);
   });
@@ -213,7 +213,7 @@ describe('a row the database refuses', { timeout: TEST_TIMEOUT_MS }, () => {
         told += 1;
         return refuse();
       });
-      expect(await calls.ofAttempt(claimed).call(REQUEST)).toMatchObject({ kind: 'failed' });
+      expect(await calls.ofAttempt(claimed).call(REQUEST)).toMatchObject({ kind: 'waits' });
       // A rejection nobody handles is told after the turn it was made in.
       await turn();
       expect(told).toBe(1);

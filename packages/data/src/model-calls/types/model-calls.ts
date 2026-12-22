@@ -1,10 +1,11 @@
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { z } from 'zod';
 import type { Database } from '../../database/index.ts';
+import type { EventHub } from '../../events/index.ts';
 import type { MasterKey } from '../../keys/index.ts';
 import type { ResolvedModel } from '../../model-choices/index.ts';
 import type { CallUsage, Classified, ErrorClass, structuredCall } from '../../model-layer/index.ts';
-import type { AttemptUsage, Claimed } from '../../queue/index.ts';
+import type { AttemptUsage, Claimed, Clock } from '../../queue/index.ts';
 
 /** How a call ended: its answer was read, its own caller stopped it, or the class it failed with. */
 export type CallOutcome = 'ok' | 'aborted' | ErrorClass;
@@ -71,7 +72,7 @@ export type CallFacts = {
   | { outcome: 'aborted' | ErrorClass; isRepaired?: never }
 );
 
-/** A call was made and something about it could not be kept. */
+/** Something of a call could not be kept: its row, its role's hold, or the event of the hold. */
 export interface CallFault {
   message: string;
   cause: unknown;
@@ -81,6 +82,10 @@ export interface ModelCallsSetup {
   db: Database;
   masterKey: MasterKey;
   onFault: (fault: CallFault) => void;
+  /** Where a hold's events go. */
+  hub: Pick<EventHub, 'publish'>;
+  /** The time in milliseconds; Date.now when left out. A test sets its own. */
+  now?: Clock;
   /** For tests: the call in place of structuredCall. */
   call?: typeof structuredCall;
 }
@@ -107,23 +112,33 @@ export interface RoleCall<S extends z.ZodType> {
   readLines?: (raw: string) => z.infer<S> | null;
 }
 
+/**
+ * How a job kind reads it: `waits` and `aborted` become a hand-back with `usage()`, `failed` a
+ * failed outcome with the class and `usage()`.
+ */
 export type RoleCallResult<T> =
   | { kind: 'ok'; data: T; isRepaired: boolean }
+  /** The service answered, and the answer could not be used: an answer class only. */
   | { kind: 'failed'; classified: Classified }
   /** The caller stopped it. */
   | { kind: 'aborted' }
-  /** The field has no model. */
-  | { kind: 'unset' };
+  /**
+   * The role waits: its hold stands, or this call wrote it. No attempt is paid for it. After a
+   * hold that could not be written, which `onFault` is told, there may be none: the next call of
+   * the role is then made with no pause.
+   */
+  | { kind: 'waits'; reason: string };
 
 export interface AttemptCalls {
   /**
-   * Calls the field's model and writes the call's row. Rejects in three cases: the service's key
-   * cannot be read (`KeyUnreadableError`); the database refused the reading of the field's model;
-   * `readLines` threw, which is thrown on once the call's row is written. The rows and the sum of
-   * the calls made before stand. A job kind catches a rejection and ends its attempt with an
-   * outcome that carries `usage()`: an attempt whose work throws is recorded with no spending,
-   * though its calls were paid. The kind tells the reason of the failure itself, because the
-   * outcome carries only a class.
+   * Calls the field's model and writes the call's row; a role that waits answers `waits` with no
+   * request. Rejects in these cases: the database refused the reading of the role's hold or of
+   * the field's model, or the taking of a trial; the hold of a field with no model or with an
+   * unreadable key could not be written; `readLines` threw, which is thrown on once the call's
+   * row and its hold's step are written. The rows and the sum of the calls made before stand. A
+   * job kind catches a rejection, tells its reason itself (a failed outcome carries a class and
+   * no words) and ends its attempt with an outcome that carries `usage()`: an attempt whose work
+   * throws is recorded with no spending, though its calls were paid.
    */
   call<S extends z.ZodType>(request: RoleCall<S>): Promise<RoleCallResult<z.infer<S>>>;
   /**
