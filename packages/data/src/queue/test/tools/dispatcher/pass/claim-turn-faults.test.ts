@@ -2,19 +2,28 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { Database } from '../../../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
-import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
-import type { Fault, RoleLimits } from '../../../../types/dispatcher.ts';
+import { newTerm, pass } from '../../../../tools/dispatcher/pass/pass.ts';
+import type { Fault, PassSetup, RoleLimits } from '../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
-import type { Queue } from '../../../../types/queue.ts';
+import type { Claimed, Queue } from '../../../../types/queue.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
-import { closeQueueDatabase, jobRow, openQueueDatabase } from '../../../queue-database.ts';
 import {
+  attemptOf,
+  claimOne,
+  closeQueueDatabase,
+  jobRow,
+  openQueueDatabase,
+} from '../../../queue-database.ts';
+import {
+  callsOf,
   countingKind,
   emptyWork,
+  gate,
   PASS_TEST_TIMEOUT_MS,
   PASS_WAIT_MS,
   passBench,
   runRow,
+  standInQueue,
   until,
 } from '../work-bench.ts';
 
@@ -83,6 +92,52 @@ async function passWithOwnLimits(ownLimits: () => Promise<RoleLimits>): Promise<
   return faults[0] as Fault;
 }
 
+/**
+ * Makes the hand-back of the setup's queue reject with the error, and its failure answer from a
+ * stand-in queue: as an attempt that owns its job, or rejecting with failError when one is given.
+ * Gives the stand-in's calls.
+ */
+function handBackRejects(
+  setup: PassSetup,
+  handBackError: Error,
+  failError?: Error,
+): ReturnType<typeof standInQueue>['calls'] {
+  const failing: Partial<Queue> =
+    failError === undefined ? {} : { fail: () => Promise.reject(failError) };
+  const { queue: standIn, calls } = standInQueue({
+    handBack: () => Promise.reject(handBackError),
+    ...failing,
+  });
+  setup.queue = { ...setup.queue, handBack: standIn.handBack, fail: standIn.fail };
+  return calls;
+}
+
+/** Makes the bench's claims lose the lead once answered: the pass is over when a job is given. */
+function claimAsLeadIsLost(made: ReturnType<typeof passBench>): void {
+  const { setup, lead } = made;
+  const claim = setup.queue.claim;
+  setup.queue = {
+    ...setup.queue,
+    claim: async (...args) => {
+      const claimed = await claim(...args);
+      lead.isLeading = false;
+      return claimed;
+    },
+  };
+}
+
+/** The failure a turn asks for a claimed job it could not hand back: always tried again. */
+function failOf(id: number): { operation: string; args: unknown[] } {
+  const claimed = expect.objectContaining({ job: expect.objectContaining({ id }) });
+  return { operation: 'fail', args: [claimed, 'internal', { retry: true }] };
+}
+
+/** The fault of a claimed job that was not started and could not be handed back. */
+function handBackFault(id: number, cause: Error): Fault {
+  const message = `job ${id} was not started and could not be handed back: ${cause.message}`;
+  return { where: 'pass', message, cause, jobId: id };
+}
+
 describe('limits that are not an object', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
   test.each<{ given: string; answer: unknown; word: string }>([
     { given: 'null', answer: null, word: 'null' },
@@ -143,7 +198,7 @@ describe('limits that are not an object', { timeout: PASS_TEST_TIMEOUT_MS }, () 
 });
 
 describe('a claim turn that fails', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
-  test('a job whose place cannot be taken and that cannot be handed back is two faults, and stays running', async () => {
+  test('a job whose place cannot be taken and that cannot be handed back is failed to be tried again, and the turn throws the place error', async () => {
     const { kind } = countingKind(KIND);
     const { setup, term, faults, startRun } = benchOf([kind]);
     const placeError = new Error('the job is already in hand');
@@ -154,27 +209,22 @@ describe('a claim turn that fails', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
         throw placeError;
       },
     };
-    setup.queue = { ...setup.queue, handBack: () => Promise.reject(handBackError) };
+    const calls = handBackRejects(setup, handBackError);
     const id = await enqueue('scope-1');
     const run = await startRun(database.workspaceId);
 
     await pass(setup, term);
 
+    expect(callsOf(calls, 'fail')).toEqual([failOf(id)]);
     // The hand-back's fault comes first: the turn writes it before it throws the place's error.
     expect(faults).toEqual([
-      {
-        where: 'pass',
-        message: expect.stringContaining(`job ${id} was not started and could not be handed back`),
-        cause: handBackError,
-        jobId: id,
-      },
+      handBackFault(id, handBackError),
       {
         where: 'pass',
         message: expect.stringContaining(`run ${run.id} of workspace ${database.workspaceId}`),
         cause: placeError,
       },
     ]);
-    expect(await jobRow(db, id)).toMatchObject({ status: 'running' });
     expect(setup.busy.size).toBe(0);
     expect(term.inHand.size).toBe(0);
   });
@@ -249,5 +299,128 @@ describe('a claim turn that fails', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
       [second, 1],
     ]);
     expect(faults).toHaveLength(1);
+  });
+});
+
+describe('a claim that answers when its pass is over', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+  test('its job is handed back without a run, and stays busy under the later term that claimed it', async () => {
+    const answered = gate();
+    const working = gate();
+    try {
+      const { kind, written } = countingKind(KIND, working);
+      const { setup, term: earlier, faults, startRun } = benchOf([kind]);
+      const later = newTerm(setup.registry);
+      // The first claim waits at a gate once the queue has answered it; every job given is kept.
+      const claim = setup.queue.claim;
+      const given: Claimed[] = [];
+      let calls = 0;
+      setup.queue = {
+        ...setup.queue,
+        claim: async (...args) => {
+          calls += 1;
+          const call = calls;
+          const claimed = await claim(...args);
+          if (claimed !== null) {
+            given.push(claimed);
+          }
+          if (call === 1) {
+            await answered.pass();
+          }
+          return claimed;
+        },
+      };
+      const id = await enqueue('scope-1');
+      await startRun(database.workspaceId);
+
+      const earlierPass = pass(setup, earlier);
+      await until(() => answered.isEntered(), 'the first claim to be answered', PASS_WAIT_MS);
+      earlier.abort.abort(new Error('the lead was lost'));
+      expect(await queue.returnAbandoned()).toBe(1);
+      await pass(setup, later);
+      await until(() => working.isEntered(), "the later term's work to begin", PASS_WAIT_MS);
+      answered.open();
+      await earlierPass;
+      // A run the earlier term had started would end now: its signal is aborted.
+      await Promise.all(earlier.inHand.values());
+
+      expect(faults).toEqual([]);
+      expect(given.map((claimed) => claimed.job.id)).toEqual([id, id]);
+      expect(setup.busy.has(id)).toBe(true);
+      expect(await jobRow(db, id)).toMatchObject({
+        status: 'running',
+        attemptId: given[1]?.attemptId,
+      });
+
+      working.open();
+      await Promise.all(later.inHand.values());
+
+      expect(await jobRow(db, id)).toMatchObject({ status: 'done' });
+      expect([...written]).toEqual([[id, 1]]);
+      expect(faults).toEqual([]);
+    } finally {
+      answered.open();
+      working.open();
+    }
+  });
+});
+
+describe('a claimed job that is not started and cannot be handed back', {
+  timeout: PASS_TEST_TIMEOUT_MS,
+}, () => {
+  test('when its claim answers after the pass is over, it is failed to be tried again, takes no place and is not busy', async () => {
+    const made = benchOf([countingKind(KIND).kind]);
+    const { setup, term, faults, startRun } = made;
+    const handBackError = new Error('the job could not be handed back');
+    claimAsLeadIsLost(made);
+    const calls = handBackRejects(setup, handBackError);
+    const id = await enqueue('scope-1');
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    expect(callsOf(calls, 'fail')).toEqual([failOf(id)]);
+    expect(faults).toEqual([handBackFault(id, handBackError)]);
+    expect(term.slots.countOf(run.id)).toBe(0);
+    expect(setup.busy.size).toBe(0);
+    expect(term.inHand.size).toBe(0);
+  });
+
+  test('when its failure cannot be recorded either, that is a second fault, and the turn does not throw', async () => {
+    const made = benchOf([countingKind(KIND).kind]);
+    const { setup, term, faults, startRun } = made;
+    const handBackError = new Error('the job could not be handed back');
+    const failError = new Error('the failure could not be recorded');
+    claimAsLeadIsLost(made);
+    handBackRejects(setup, handBackError, failError);
+    const id = await enqueue('scope-1');
+    await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    // No fault of the run's turn: the turn returned.
+    expect(faults).toEqual([
+      handBackFault(id, handBackError),
+      {
+        where: 'pass',
+        message: `job ${id}: its failure could not be recorded either: ${failError.message}`,
+        cause: failError,
+        jobId: id,
+      },
+    ]);
+  });
+
+  test('a failure asked by an attempt that handed its job back is lost, and the job stays with the attempt that claimed it next', async () => {
+    const id = await enqueue('scope-1');
+    const first = await claimOne(queue);
+    expect(await queue.handBack(first)).toBe(true);
+    const second = await claimOne(queue);
+
+    expect(await queue.fail(first, 'internal', { retry: true })).toBe('lost');
+
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'running',
+      attemptId: second.attemptId,
+    });
+    expect(await attemptOf(db, first.attemptId)).toMatchObject({ status: 'ok' });
   });
 });

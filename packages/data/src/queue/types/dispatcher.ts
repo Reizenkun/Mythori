@@ -49,7 +49,8 @@ export interface JobRun {
 export interface JobRunEnd {
   /**
    * Resolves when a work that was given up has ended, however it ended, and never rejects; null
-   * when the work was heard to its end or never begun.
+   * when the work was heard to its end or never begun. It stays pending for as long as the work
+   * runs, for ever when the work never ends.
    */
   unheard: Promise<void> | null;
 }
@@ -62,11 +63,14 @@ export interface DispatcherTiming {
   lookAgainMs: number;
   /** How long the loop rests before it tries again to take the lead. */
   leadRetryMs: number;
-  /** Given to every job's run as its abort limit; 0 is allowed. */
+  /** Given to every job's run as its abort limit; 0 is allowed. Shorter than the drain limit. */
   abortLimitMs: number;
   /** How long a pass waits for the limits of one workspace. */
   limitsWaitMs: number;
-  /** How long a stop waits for the jobs in hand to end; longer than the abort limit. */
+  /**
+   * How long a stop waits for the jobs in hand to end; longer than the abort limit, and at most
+   * 2,147,473,647 ms: the stop waits for it and STOP_MARGIN_MS more, and no timer waits longer.
+   */
   drainLimitMs: number;
 }
 
@@ -124,4 +128,45 @@ export interface PassSetup {
   isLeading(): boolean;
   /** Asks the loop for another pass. */
   nudge(): void;
+}
+
+/** What the loop that leads the queue works with. */
+export interface LoopSetup {
+  queue: Queue;
+  control: RunControl;
+  registry: KindRegistry;
+  hub: EventHub;
+  /** The calls at once each role may make in the workspace. */
+  limits: (workspaceId: string) => Promise<RoleLimits>;
+  /** The worker the jobs are claimed for: one name for one start of the program. */
+  worker: string;
+  onFault: FaultSink;
+  timing?: Partial<DispatcherTiming>;
+}
+
+/** The loop that leads the queue for this program. */
+export interface Loop {
+  /**
+   * True while this program holds the lead, has returned the jobs left running, and its term is
+   * not aborted.
+   */
+  isLeading(): boolean;
+  /**
+   * Asks for another pass without waiting for the rest between passes to end. It does not shorten
+   * a wait for the lead.
+   */
+  nudge(): void;
+  /**
+   * Asks the loop to stop and waits for its end. The current term is aborted, so its jobs in hand
+   * hand themselves back; the term waits for them no longer than the drain limit, counted from
+   * when it sees the abort, and gives the lead up. If its cycle throws before it has begun to give
+   * the lead up, which takes a fault in the program itself, the term waits for its jobs anew, no
+   * longer than the drain limit counted from the failure, and then gives the lead up. The stop
+   * itself waits no longer than the drain limit and STOP_MARGIN_MS for the loop's end, whatever
+   * the term does. Past that it writes a 'stop' fault and gives the lead up itself when nobody
+   * has, waiting for that no longer than STOP_MARGIN_MS more, and resolves, though the loop may
+   * still be running. It does not wait for the jobs of an earlier term that did not drain, nor for
+   * a work that was given up. Never rejects; a second call returns the first call's promise.
+   */
+  stop(): Promise<void>;
 }

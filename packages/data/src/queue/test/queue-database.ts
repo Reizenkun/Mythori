@@ -5,6 +5,7 @@ import type { Database } from '../../database/index.ts';
 import { jobAttempts, jobs, workspaces } from '../../database/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
 import { openTestDatabase } from '../../test-database/index.ts';
+import { LEAD_LOCK_KEY } from '../store/lead/lead-lock.ts';
 import type { Claimed, Job, NewJob, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 
@@ -167,4 +168,27 @@ export async function untilLockWait(db: Database): Promise<void> {
     await delay(LOCK_WAIT_POLL_MS);
   }
   throw new Error(`no statement came to wait for a lock within ${LOCK_WAIT_LIMIT_MS} ms`);
+}
+
+/** What PostgreSQL says to a session that pg_terminate_backend ends. */
+export const SERVER_ENDED = 'terminating connection due to administrator command';
+
+/** The process ids of the sessions that hold the lead's advisory lock, as the server lists them. */
+export async function leadSessions(db: Database): Promise<number[]> {
+  // A lock of a bigint key is listed with its high half as classid and its low half as objid.
+  const result = await db.execute<{ pid: number }>(
+    sql`select pid from pg_locks where locktype = 'advisory' and granted and objsubid = 1
+      and ((classid::bigint << 32) | objid::bigint) = ${LEAD_LOCK_KEY}::bigint`,
+  );
+  return result.rows.map((row) => row.pid);
+}
+
+/** The process id of the one session that holds the lead; throws unless exactly one does. */
+export async function leadSession(db: Database): Promise<number> {
+  const sessions = await leadSessions(db);
+  const [session] = sessions;
+  if (sessions.length !== 1 || session === undefined) {
+    throw new Error(`the lead is held by ${sessions.length} sessions, not by one`);
+  }
+  return session;
 }

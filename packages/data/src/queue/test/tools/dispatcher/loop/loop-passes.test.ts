@@ -1,0 +1,236 @@
+import type { RunReport } from '@mythori/shared/types/runs.ts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import type { Database } from '../../../../../database/index.ts';
+import type { Run } from '../../../../../runs/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import type { JobKind } from '../../../../types/kinds.ts';
+import type { QueueDatabase } from '../../../../types/queue-database.ts';
+import {
+  attemptRows,
+  claimOne,
+  closeQueueDatabase,
+  jobRow,
+  openQueueDatabase,
+} from '../../../queue-database.ts';
+import {
+  countingKind,
+  emptyWork,
+  gate,
+  kindOf,
+  PASS_WAIT_MS,
+  runRow,
+  until,
+} from '../work-bench.ts';
+import { LOOP_TEST_TIMEOUT_MS, loopBench } from './loop-bench.ts';
+
+const KIND = 'check';
+const JOBS = 20;
+// A rest between passes no test outlives: a pass after the first comes only when asked for.
+const ENDLESS_REST_MS = 600_000;
+// The jobs a gate holds in hand at once; their role has as many places.
+const HELD_JOBS = 10;
+
+let database: QueueDatabase;
+let db: Database;
+let bench: ReturnType<typeof loopBench> | undefined;
+
+beforeAll(async () => {
+  database = await openQueueDatabase();
+  db = database.db;
+}, TEST_DATABASE_TIMEOUT_MS);
+
+afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
+
+beforeEach(async () => {
+  await emptyWork(db);
+});
+
+// Every loop stops, and every job's run ends, before the next test empties the tables.
+afterEach(async () => {
+  await bench?.stopAll();
+  bench = undefined;
+}, LOOP_TEST_TIMEOUT_MS);
+
+function benchOf(
+  kinds: readonly JobKind[],
+  more?: Parameters<typeof loopBench>[2],
+): ReturnType<typeof loopBench> {
+  bench = loopBench(database, kinds, more);
+  return bench;
+}
+
+async function enqueue(made: ReturnType<typeof loopBench>, scope: string): Promise<number> {
+  return await made.queue.enqueue(database.job(KIND, scope));
+}
+
+async function enqueueMany(made: ReturnType<typeof loopBench>, count: number): Promise<number[]> {
+  const ids: number[] = [];
+  for (let scope = 0; scope < count; scope += 1) {
+    ids.push(await enqueue(made, `scope-${scope}`));
+  }
+  return ids;
+}
+
+async function untilEnded(run: Run): Promise<void> {
+  await until(
+    async () => (await runRow(db, run.id)).state === 'ended',
+    'the run to end',
+    PASS_WAIT_MS,
+  );
+}
+
+/** A kind of the junior role whose works count themselves in, wait at the gate, and are done. */
+function heldKind(held: ReturnType<typeof gate>): { kind: JobKind; entered: () => number } {
+  let entered = 0;
+  const kind = kindOf(
+    KIND,
+    async () => {
+      entered += 1;
+      await held.pass();
+      return { kind: 'done', write: async () => {} };
+    },
+    { role: 'junior' },
+  );
+  return { kind, entered: () => entered };
+}
+
+describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
+  test("a started run's jobs are each written once, the run ends with its report, and the loop still leads", async () => {
+    const { kind, written } = countingKind(KIND);
+    const made = benchOf([kind]);
+    const ids = await enqueueMany(made, JOBS);
+    const run = await made.startRun(database.workspaceId);
+    const loop = made.start();
+
+    await untilEnded(run);
+
+    for (const id of ids) {
+      expect(await jobRow(db, id)).toMatchObject({ status: 'done', runId: run.id });
+      expect(written.get(id)).toBe(1);
+    }
+    const { report } = (await runRow(db, run.id)) as { report: RunReport };
+    expect(report).toMatchObject({ jobs: JOBS, done: JOBS });
+    expect(loop.isLeading()).toBe(true);
+    expect(made.faults).toEqual([]);
+  });
+
+  test('a job another worker left running, its lease still ahead, is returned before the first claim and done', async () => {
+    const { kind, written } = countingKind(KIND);
+    const made = benchOf([kind]);
+    const id = await enqueue(made, 'scope-1');
+    await claimOne(made.queue, 'dead');
+    const run = await made.startRun(database.workspaceId);
+    made.start();
+
+    await untilEnded(run);
+
+    expect(made.claims).toEqual([id]);
+    expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 2 });
+    const attempts = await attemptRows(db);
+    expect(attempts.map((attempt) => [attempt.worker, attempt.status])).toEqual([
+      ['dead', 'discarded'],
+      ['loop-1', 'ok'],
+    ]);
+    expect(written.get(id)).toBe(1);
+  });
+
+  test('one nudge makes exactly one more pass', async () => {
+    const made = benchOf([countingKind(KIND).kind], { timing: { lookAgainMs: ENDLESS_REST_MS } });
+    const loop = made.start();
+    await until(() => loop.isLeading(), 'the loop to lead', PASS_WAIT_MS);
+    const before = await made.standing(made.passes, 'the passes to stand still');
+
+    loop.nudge();
+    await until(() => made.passes() > before, 'the nudged pass', PASS_WAIT_MS);
+
+    expect(await made.standing(made.passes, 'the passes to stand still')).toBe(before + 1);
+  });
+
+  test("with one place, three jobs are all done: a job's end asks for the next pass", async () => {
+    const { kind, written } = countingKind(KIND, undefined, { role: 'junior' });
+    const made = benchOf([kind], {
+      timing: { lookAgainMs: ENDLESS_REST_MS },
+      limits: async () => ({ junior: 1 }),
+    });
+    const ids = await enqueueMany(made, 3);
+    const run = await made.startRun(database.workspaceId);
+    made.start();
+
+    await untilEnded(run);
+
+    for (const id of ids) {
+      expect(written.get(id)).toBe(1);
+    }
+  });
+
+  test('a job enqueued while the loop rests is claimed after a nudge', async () => {
+    const held = gate();
+    const { kind } = countingKind(KIND, held);
+    const made = benchOf([kind], { timing: { lookAgainMs: ENDLESS_REST_MS } });
+    const first = await enqueue(made, 'scope-1');
+    const run = await made.startRun(database.workspaceId);
+    const loop = made.start();
+    try {
+      await until(() => made.claims.includes(first), 'the first job to be claimed', PASS_WAIT_MS);
+      // The pass's last claim found nothing: after it the pass asks the database nothing more.
+      await until(
+        () => made.claims.includes(first) && made.nones() >= 1,
+        "the first pass's last claim to find nothing",
+        PASS_WAIT_MS,
+      );
+      const second = await enqueue(made, 'scope-2');
+      await made.roundTrips();
+      expect(made.claims).not.toContain(second);
+
+      loop.nudge();
+
+      await until(() => made.claims.includes(second), 'the second job to be claimed', PASS_WAIT_MS);
+    } finally {
+      held.open();
+    }
+    await untilEnded(run);
+  });
+
+  test('ten jobs held in hand ask for no pass', async () => {
+    const held = gate();
+    const { kind, entered } = heldKind(held);
+    const made = benchOf([kind], {
+      timing: { lookAgainMs: ENDLESS_REST_MS },
+      limits: async () => ({ junior: HELD_JOBS }),
+    });
+    await enqueueMany(made, HELD_JOBS);
+    await made.startRun(database.workspaceId);
+    made.start();
+    try {
+      await until(() => entered() === HELD_JOBS, 'every job to come to the gate', PASS_WAIT_MS);
+      const passes = await made.standing(made.passes, 'the passes to stand still');
+
+      await made.roundTrips();
+
+      expect(made.passes()).toBe(passes);
+    } finally {
+      held.open();
+    }
+  });
+
+  test('a setup changed after the start changes nothing the loop does', async () => {
+    const { kind, written } = countingKind(KIND);
+    const made = benchOf([kind]);
+    const id = await enqueue(made, 'scope-1');
+    const run = await made.startRun(database.workspaceId);
+    made.start();
+    const [setup] = made.setups;
+    if (setup === undefined) {
+      throw new Error('the bench kept no setup');
+    }
+
+    setup.worker = 'changed';
+    setup.limits = () => Promise.reject(new Error('the limits were changed after the start'));
+    await untilEnded(run);
+
+    expect(written.get(id)).toBe(1);
+    const attempts = await attemptRows(db);
+    expect(attempts.map((attempt) => attempt.worker)).toEqual(['loop-1']);
+    expect(made.faults).toEqual([]);
+  });
+});

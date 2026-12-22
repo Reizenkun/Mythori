@@ -7,6 +7,9 @@ import { runJob } from '../run-job.ts';
 /** Marks limits that did not come within the wait: no answer of a provider can be it. */
 const LATE = Symbol('late');
 
+// The class of the failure a job falls back to when it cannot be handed back, as a run's does.
+const INTERNAL = 'internal';
+
 /** The word for the kind of a value, for a message that does not show the value itself. */
 function typeWord(value: unknown): string {
   if (value === null) {
@@ -91,7 +94,12 @@ function start(setup: PassSetup, term: Term, claimed: Claimed, runId: number): v
   term.inHand.set(job.id, ended);
 }
 
-/** Hands back a claimed job whose run was not started; a hand-back that fails is a fault. */
+/**
+ * Hands back a claimed job whose run was not started. A hand-back that fails is a fault, and the
+ * job is then failed to be tried again, whatever its attempts, as a run's hand-back falls back; a
+ * failure that fails too is a second fault, and the job stays running until its lease runs out.
+ * Never throws.
+ */
 async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<void> {
   const { id } = claimed.job;
   try {
@@ -103,16 +111,26 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
       cause: error,
       jobId: id,
     });
+    try {
+      await setup.queue.fail(claimed, INTERNAL, { retry: true });
+    } catch (failError) {
+      setup.runner.onFault({
+        where: 'pass',
+        message: `job ${id}: its failure could not be recorded either: ${reasonOf(failError)}`,
+        cause: failError,
+        jobId: id,
+      });
+    }
   }
 }
 
 /**
  * One running run's claims in a pass: the jobs of its workspace, of the kinds that still have a
  * place under the workspace's limits, until a claim finds none or the pass is over. A job the
- * claim gave is started even when the pass turns out to be over: its aborted signal hands it back
- * unstarted. Throws when the limits fail, are not an object or do not come in time, when a claim
- * fails, and when a job's run cannot be started, which hands the job back first rather than leave
- * it running.
+ * claim gave when the pass turns out to be over is handed back with no run: it takes no place and
+ * is not put into busy. Throws when the limits fail, are not an object or do not come in time,
+ * when a claim fails, and when a job's run cannot be started, which hands the job back first
+ * rather than leave it running.
  */
 export async function claimTurn(
   setup: PassSetup,
@@ -135,18 +153,20 @@ export async function claimTurn(
   while (kinds.length > 0) {
     const filter = { workspaceId, kinds, exceptIds: [...setup.busy] };
     const claimed = await setup.queue.claim(setup.worker, filter, setup.runner.leaseMs, runId);
-    // Read before the job starts: a lead found gone aborts the term, and the job's signal with it.
-    const isOn = goesOn();
-    if (claimed !== null) {
-      try {
-        start(setup, term, claimed, runId);
-      } catch (error) {
-        await handBackUnstarted(setup, claimed);
-        throw error;
-      }
-    }
-    if (claimed === null || !isOn) {
+    if (claimed === null) {
       return;
+    }
+    // Not started once the pass is over: a later term may have claimed the job again after a
+    // return, and a run of this term would take it out of busy when it ends.
+    if (!goesOn()) {
+      await handBackUnstarted(setup, claimed);
+      return;
+    }
+    try {
+      start(setup, term, claimed, runId);
+    } catch (error) {
+      await handBackUnstarted(setup, claimed);
+      throw error;
     }
     kinds = term.slots.freeKinds(workspaceId, limits);
   }
