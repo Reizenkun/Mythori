@@ -3,12 +3,16 @@ import type { ReasoningEffort } from '@mythori/shared/schemas/api.ts';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
 import { createLanguageModel, providerOptionsFor } from '../../../clients/provider-factory.ts';
-import { structuredCall } from '../../../clients/structured-call.ts';
+import { STOPPED_DETAIL, structuredCall } from '../../../clients/structured-call.ts';
 import { sleep } from '../../../tools/service-gate.ts';
 import type { CallParams } from '../../../types/provider-factory.ts';
 import { EARLY_TIMER_MS } from '../../elapsed.ts';
 import { chatAnswer, claudeAnswer, geminiAnswer, responsesAnswer } from './chat-answer.ts';
 import { between, passes } from './gate-passes.ts';
+
+// The limit of a call that a test stops: it ends first, so a stop that is not heard fails by its class.
+const STOP_CALL_LIMIT_MS = 30_000;
+const STOP_TEST_TIMEOUT_MS = 40_000;
 
 // The flex tier must reach the HTTP body through the AI SDK.
 test('the service tier from the step profile is sent in the request body', async () => {
@@ -183,6 +187,54 @@ test('the reasoning effort reaches the request body, and a model that refuses it
 });
 
 const TRANSLATED = '{"items":[{"n":1,"text":"Привет"}]}';
+
+test('a stop whose reason reads like a refused option turns no option down', {
+  timeout: STOP_TEST_TIMEOUT_MS,
+}, async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const asked = Promise.withResolvers<void>();
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    bodies.push(body);
+    if (bodies.length > 1) return chatAnswer(body, TRANSLATED);
+    // The first request is held until it is stopped, and fails with the reason, as fetch does.
+    return new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      asked.resolve();
+    });
+  };
+  const provider = {
+    kind: 'openai-compatible' as const,
+    name: 'nano-gpt',
+    apiKey: 'k',
+    baseUrl: 'https://example.invalid/v1',
+  };
+  const model = createLanguageModel(randomUUID(), provider, 'some/model', fetch);
+  const call = (signal?: AbortSignal) =>
+    structuredCall({
+      model,
+      system: 'Translate.',
+      user: '1. こんにちは',
+      schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
+      structured: 'prompt',
+      providerOptions: providerOptionsFor(provider, 'some/model', { reasoning: 'none' }),
+      timeoutMs: STOP_CALL_LIMIT_MS,
+      signal,
+    });
+  const stop = new AbortController();
+  const pending = call(stop.signal);
+  await asked.promise;
+  stop.abort(
+    Object.assign(new Error('This model does not support reasoning_effort.'), { statusCode: 400 }),
+  );
+  const result = await pending;
+  expect((await call()).kind).toBe('ok');
+  expect(bodies.map((body) => body.reasoning_effort ?? null)).toEqual(['none', 'none']);
+  expect(result).toMatchObject({
+    kind: 'failed',
+    classified: { errorClass: 'transient', detail: STOPPED_DETAIL },
+  });
+});
 
 /** A Claude or Gemini endpoint that answers, and turns down a request that carries thinking with `refusal`. */
 function thinkingEndpoint(
