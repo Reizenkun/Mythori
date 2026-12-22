@@ -18,8 +18,9 @@ pub const EXIT_WITHOUT_PORT: i32 = 3;
 const NOTE_LIMIT: Duration = Duration::from_secs(60);
 
 // The backend's stand-in. It gives a port at once, exits with code 0 on the stop line and with
-// code 9 when its input ends without it. The fields of its plan, a JSON object, change that. Every
-// wait of it is for a file of the test's folder, named in the plan, never for a time:
+// code 9 when its input ends without it. The fields of its plan, a JSON object, change that. It
+// waits for a line of its input or for a file of the test's folder, named in the plan, never for a
+// time:
 //   helper       starts a process of its own, which runs until this file is there. It starts on the
 //                input's first line: the shell writes that one, the launch line, only once the job
 //                holds the stand-in, so the job takes the helper in too

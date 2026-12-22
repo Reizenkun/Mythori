@@ -1078,7 +1078,12 @@ mod tests {
 
     #[test]
     fn a_killed_backend_is_noticed_and_can_be_started_again() {
-        let trial = Trial::running(json!({ "helper": GO }), Limits::default());
+        // The stop at the end may come before the second helper, a node process, has even started.
+        let limits = Limits {
+            leftover_grace: Duration::from_secs(30),
+            ..Limits::default()
+        };
+        let trial = Trial::running(json!({ "helper": GO }), limits);
         let first = trial.backend.address().expect("no address while running");
         let helper = trial.helper();
 
@@ -1504,6 +1509,7 @@ mod tests {
         let over_the_limit = Instant::now() + limits.stop + Duration::from_secs(1);
         assert_ended(&process, "the backend");
         thread::sleep(over_the_limit.saturating_duration_since(Instant::now()));
+        assert!(!stopping.is_finished(), "the stop did not wait for it");
 
         trial.make(GO);
 
