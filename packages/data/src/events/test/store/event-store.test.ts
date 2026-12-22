@@ -3,12 +3,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';
+import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { events, ownConnection, takenConnections, workspaces } from '../../../database/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createEventStore, EVENT_INSERT_LIMIT_MS } from '../../store/event-store.ts';
+import { EventOutcomeUnknownError } from '../../tools/outcome-unknown.ts';
 import type { EventStore, NewEvent } from '../../types/events.ts';
 
 // How long a test waits for the server's sessions to come to a state, and for an insert to be
@@ -102,6 +104,17 @@ async function withEventsLocked(work: (holder: PoolClient) => Promise<void>): Pr
     await holder.query('rollback');
     holder.release();
   }
+}
+
+/** Lets the test answer each commit, given the call that sends it; every other query passes. */
+function answerCommits(answer: (send: () => Promise<unknown>) => Promise<unknown>): void {
+  const query: (...given: never[]) => unknown = pg.Client.prototype.query;
+  function answered(this: pg.Client, ...given: never[]): unknown {
+    const send = (): unknown => Reflect.apply(query, this, given);
+    const isCommit = Object.is(given[0], 'commit');
+    return isCommit ? answer(send as () => Promise<unknown>) : send();
+  }
+  vi.spyOn(pg.Client.prototype, 'query').mockImplementation(answered as never);
 }
 
 beforeAll(async () => {
@@ -226,6 +239,54 @@ describe('the limit of an insert', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
     expect(await store.bounds()).toBeNull();
     const { id } = await store.insert(jobFailed());
     expect(await store.bounds()).toEqual({ oldest: id, newest: id });
+  });
+});
+
+describe('an insert whose commit was not answered', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
+  test('a commit that fails leaves the outcome unknown, with its reason, and ends its session', async () => {
+    const broken = new Error('Connection terminated unexpectedly');
+    answerCommits(() => Promise.reject(broken));
+    const taken = takenConnections(db);
+    const refusal = await refusalOf(store.insert(jobFailed()));
+    expect(refusal).toBeInstanceOf(EventOutcomeUnknownError);
+    expect(refusal.message).toBe(
+      'the event may be stored or not: its commit failed: Connection terminated unexpectedly',
+    );
+    expect(refusal.cause).toBe(broken);
+    expect(takenConnections(db)).toBe(taken);
+
+    const watcher = await ownConnection(db);
+    try {
+      await untilSessions(watcher, IS_AT_WORK, 0);
+    } finally {
+      watcher.release();
+    }
+  });
+
+  test('a commit whose answer does not come within the limit leaves the outcome unknown, though the row is stored', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const committed = Promise.withResolvers<void>();
+    answerCommits(async (send) => {
+      await send();
+      committed.resolve();
+      return new Promise(() => undefined);
+    });
+    const taken = takenConnections(db);
+    const refused = refusalOf(store.insert(jobFailed()));
+    // The refusal's own limit ends a wait for a commit that never came.
+    await Promise.race([committed.promise, refused]);
+    vi.advanceTimersByTime(EVENT_INSERT_LIMIT_MS);
+    const refusal = await refused;
+    expect(refusal).toBeInstanceOf(EventOutcomeUnknownError);
+    expect(refusal.message).toBe(
+      `the event may be stored or not: its commit did not answer within ${EVENT_INSERT_LIMIT_MS} ms`,
+    );
+    expect(refusal.cause).toBeUndefined();
+    expect(takenConnections(db)).toBe(taken);
+
+    vi.restoreAllMocks();
+    const page = await store.page({ workspaceId, channels: null }, 0, PAGE_LIMIT);
+    expect(page).toMatchObject([jobFailed()]);
   });
 });
 

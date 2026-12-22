@@ -5,6 +5,7 @@ import type {
 } from '@mythori/shared/types/events.ts';
 import { reasonOf } from '../../errors/index.ts';
 import type { EventInput, EventListener, EventStore, HubEvent, NewEvent } from '../types/events.ts';
+import { EventOutcomeUnknownError } from './outcome-unknown.ts';
 
 /**
  * Sends events to the listeners of the moment. A stored event is written to the store first,
@@ -15,7 +16,8 @@ export class EventHub {
   readonly #listeners = new Set<EventListener>();
   // Stored publishes run one at a time. Two inserts at once may be answered in either order,
   // and a client that got id 2 before id 1 asks after a reconnect for what follows 2: event 1
-  // is lost for good.
+  // is lost for good. An insert whose outcome is unknown can still commit after a later event's:
+  // a client that reconnects may be sent it twice or never.
   #previousPublish: Promise<unknown> = Promise.resolve();
 
   constructor(store: EventStore) {
@@ -48,10 +50,25 @@ export class EventHub {
   }
 
   async #insertAndFanOut(event: NewEvent): Promise<HubEvent> {
-    const { id, createdAt } = await this.store.insert(event);
+    const { id, createdAt } = await this.#insert(event);
     const stored: HubEvent = { ...event, id, createdAt };
     this.#fanOut(stored);
     return stored;
+  }
+
+  /**
+   * An event that may be stored is sent at once and without an id: a listener that heard nothing
+   * would not know of a change that may have been kept, and there is no id to go on from.
+   */
+  async #insert(event: NewEvent): Promise<{ id: number; createdAt: number }> {
+    try {
+      return await this.store.insert(event);
+    } catch (error) {
+      if (error instanceof EventOutcomeUnknownError) {
+        this.#fanOut({ ...event, id: null, createdAt: Date.now() });
+      }
+      throw error;
+    }
   }
 
   #fanOut(event: HubEvent): void {

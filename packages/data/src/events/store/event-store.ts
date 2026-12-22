@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import type { Database } from '../../database/index.ts';
 import { events, ownConnection } from '../../database/index.ts';
 import { reasonOf } from '../../errors/index.ts';
+import { EventOutcomeUnknownError } from '../tools/outcome-unknown.ts';
 import type { EventBounds, EventScope, EventStore, HubEvent, NewEvent } from '../types/events.ts';
 
 /**
@@ -15,10 +16,12 @@ export const EVENT_INSERT_LIMIT_MS = 4_000;
 const QUERY_CANCELED = '57014';
 
 const LIMIT_PASSED = `the event's insert did not answer within ${EVENT_INSERT_LIMIT_MS} ms`;
+const COMMIT_NOT_ANSWERED = `its commit did not answer within ${EVENT_INSERT_LIMIT_MS} ms`;
 
 // The server's own limit: a session that waits for a lock does not see that its client is gone.
-// It is the transaction's alone, so the connection goes back to the pool without it. The command
-// refuses a bound parameter: its text is built from the constant alone.
+// It ends the insert's statement and not the commit. It is the transaction's alone, so the
+// connection goes back to the pool without it. The command refuses a bound parameter: its text is
+// built from the constant alone.
 const BEGIN = `begin; set local statement_timeout = ${EVENT_INSERT_LIMIT_MS}`;
 
 const INSERT = `insert into events (workspace_id, channel, type, payload)
@@ -30,6 +33,11 @@ type Inserted = Awaited<ReturnType<EventStore['insert']>>;
 interface InsertedRow {
   id: string;
   created_at: Date;
+}
+
+/** How far an insert has come: a failure once its commit is sent does not say what is stored. */
+interface InsertProgress {
+  isCommitSent: boolean;
 }
 
 /** The events of the database. An insert ends within its limit and leaves no connection taken. */
@@ -56,16 +64,21 @@ async function insertEvent(db: Database, event: NewEvent): Promise<Inserted> {
 
 /** The insert on the connection taken for it, which it gives back or, on a failure, destroys. */
 async function insertOn(client: PoolClient, values: string[]): Promise<Inserted> {
+  const progress: InsertProgress = { isCommitSent: false };
   const givenUp = new AbortController();
   const late = Promise.withResolvers<never>();
   const timer = setTimeout(() => {
     givenUp.abort();
-    late.reject(new Error(LIMIT_PASSED));
+    const isUnknown = progress.isCommitSent;
+    late.reject(
+      isUnknown ? new EventOutcomeUnknownError(COMMIT_NOT_ANSWERED) : new Error(LIMIT_PASSED),
+    );
   }, EVENT_INSERT_LIMIT_MS);
   let inserted: Inserted;
   try {
     // The race hears a rejection of the statements that comes after the limit, and drops it.
-    inserted = await Promise.race([sendInsert(client, values, givenUp.signal), late.promise]);
+    const sent = sendInsert(client, values, progress, givenUp.signal);
+    inserted = await Promise.race([sent, late.promise]);
   } catch (error) {
     // Destroyed, not given back: it may be inside a failed transaction or still wait for its
     // statement. Its closing is not waited for.
@@ -82,6 +95,7 @@ async function insertOn(client: PoolClient, values: string[]): Promise<Inserted>
 async function sendInsert(
   client: PoolClient,
   values: string[],
+  progress: InsertProgress,
   givenUp: AbortSignal,
 ): Promise<Inserted> {
   try {
@@ -93,11 +107,23 @@ async function sendInsert(
     if (row === undefined) {
       throw new Error('the insert gave no row back');
     }
+    const inserted = { id: Number(row.id), createdAt: row.created_at.getTime() };
+    progress.isCommitSent = true;
     await client.query('commit');
-    return { id: Number(row.id), createdAt: row.created_at.getTime() };
+    return inserted;
   } catch (error) {
-    throw isCanceled(error) ? new Error(LIMIT_PASSED, { cause: error }) : notStored(error);
+    throw insertFailure(error, progress);
   }
+}
+
+function insertFailure(error: unknown, progress: InsertProgress): Error {
+  if (progress.isCommitSent) {
+    return new EventOutcomeUnknownError(`its commit failed: ${reasonOf(error)}`, error);
+  }
+  if (isCanceled(error)) {
+    return new Error(LIMIT_PASSED, { cause: error });
+  }
+  return notStored(error);
 }
 
 function isCanceled(error: unknown): boolean {

@@ -2,6 +2,7 @@ import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { settle } from '../../../test-stream/index.ts';
 import { EventHub } from '../../tools/hub.ts';
+import { EventOutcomeUnknownError } from '../../tools/outcome-unknown.ts';
 import type { EventInput, HubEvent } from '../../types/events.ts';
 import { MemoryEventStore } from '../memory-store.ts';
 
@@ -107,6 +108,44 @@ describe('EventHub.publish', () => {
     await published;
     expect(seen.map((heard) => heard.payload)).toEqual([jobFailed('timeout').payload]);
   });
+
+  test('an event that may be stored is heard once without an id, its publish rejects, and the next one is stored', async () => {
+    const { store, hub, seen } = heldHub();
+    const unknown = hub.publish(jobFailed('timeout'));
+    const next = hub.publish(jobFailed('refused'));
+    await settle();
+    const error = new EventOutcomeUnknownError('its commit did not answer');
+    const before = Date.now();
+    store.failNewest(error);
+    await expect(unknown).rejects.toBe(error);
+    expect(seen).toEqual([{ ...jobFailed('timeout'), id: null, createdAt: expect.any(Number) }]);
+    expect(seen[0]?.createdAt).toBeGreaterThanOrEqual(before);
+    expect(seen[0]?.createdAt).toBeLessThanOrEqual(Date.now());
+
+    await settle();
+    store.releaseNewest();
+    await expect(next).resolves.toMatchObject({ id: 2 });
+    expect(seen.map((event) => event.id)).toEqual([null, 2]);
+  });
+
+  test.each([
+    { name: 'null', thrown: null },
+    { name: 'a string', thrown: 'the insert failed' },
+    {
+      name: 'a plain object',
+      thrown: { message: 'the event may be stored or not: it is not said' },
+    },
+  ])(
+    'an insert that rejects with $name rejects its publish with it, and no listener hears the event',
+    async ({ thrown }) => {
+      const { store, hub, seen } = heldHub();
+      const published = hub.publish(jobFailed('timeout'));
+      await settle();
+      store.failNewest(thrown as unknown as Error);
+      await expect(published).rejects.toBe(thrown);
+      expect(seen).toEqual([]);
+    },
+  );
 
   test.each(UNWRITABLE)(
     'with $name rejects at once, never reaches the store and holds no other publish',
