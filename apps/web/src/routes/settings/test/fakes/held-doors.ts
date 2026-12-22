@@ -2,8 +2,8 @@ import type { ApiAnswer } from '../../../../lib/types/api.ts';
 import type { ServiceCard, ServiceDoors } from '../../types/services.ts';
 import { settle } from './on-screen.ts';
 
-// The calls of one door: each waits until the test gives its answer, in any order.
-function heldCalls<T>() {
+/** The calls of one door: each waits until the test gives its answer, in any order. */
+export function heldCalls<T>() {
   const calls: PromiseWithResolvers<ApiAnswer<T>>[] = [];
   return {
     get count(): number {

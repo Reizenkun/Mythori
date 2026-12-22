@@ -2,14 +2,20 @@ import { describe, expect, test } from 'vitest';
 import { createServices } from '../../tools/services.svelte.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
+import { settle } from '../fakes/on-screen.ts';
 import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
+import { watched } from '../fakes/watched.ts';
 
 const TIMEOUT = failed({ kind: 'timeout' });
+const REFUSED = refused(500, 'server.unexpected');
 const CHANGED = refused(409, 'service.changed');
 const NOT_FOUND = refused(404, 'service.not_found');
 
+const THIRD_ID = '5b7d2c90-1e3a-4f46-9c08-7a6e4d1b3f33';
+
 const FIRST = card({ id: FIRST_ID, name: 'First' });
 const SECOND = card({ id: SECOND_ID, name: 'Second' });
+const THIRD = card({ id: THIRD_ID, name: 'Third' });
 const FIRST_WORKS = card({ id: FIRST_ID, name: 'First', status: 'ok' });
 const NOT_CHECKED = { kind: 'trouble', action: 'check', trouble: TIMEOUT };
 
@@ -37,7 +43,9 @@ describe('load()', () => {
     await lists.give(0, ok([card()]));
 
     expect(services.list).toEqual({ step: 'ready', services: [card()] });
-    expect(services.isGone).toBe(false);
+    expect(services.gone).toEqual([]);
+    expect(services.stale).toBeNull();
+    expect(services.isReading).toBe(false);
   });
 
   test('a list that did not come is failed, and the next load asks again', async () => {
@@ -175,14 +183,14 @@ describe('check()', () => {
     expect(lists.count).toBe(2);
   });
 
-  test('a service that is no longer there goes at once, and the list is read again', async () => {
+  test('a service that is no longer there goes at once by its name, and the list is read again', async () => {
     const { checks, lists, services } = await ready();
     services.check(FIRST_ID);
 
     await checks.give(0, NOT_FOUND);
 
     expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
-    expect(services.isGone).toBe(true);
+    expect(services.gone).toEqual(['First']);
     expect(services.notes).toEqual({});
     expect(services.busy).toEqual({});
     expect(lists.count).toBe(2);
@@ -217,15 +225,41 @@ describe('check()', () => {
     expect(services.notes).toEqual({ [SECOND_ID]: NOT_CHECKED });
   });
 
-  test('a new check drops the word of a service that is gone', async () => {
+  test('services that are gone are named in the order of their answers', async () => {
     const { checks, services } = await ready();
     services.check(FIRST_ID);
-    await checks.give(0, NOT_FOUND);
-    expect(services.isGone).toBe(true);
-
     services.check(SECOND_ID);
 
-    expect(services.isGone).toBe(false);
+    await checks.give(1, NOT_FOUND);
+    await checks.give(0, NOT_FOUND);
+
+    expect(services.gone).toEqual(['Second', 'First']);
+    expect(services.list).toEqual({ step: 'ready', services: [] });
+  });
+
+  test('a check that starts drops the names of the gone, and one that does not start keeps them', async () => {
+    const { checks, services } = await ready([FIRST, SECOND, THIRD]);
+    services.check(FIRST_ID);
+    services.check(SECOND_ID);
+    await checks.give(0, NOT_FOUND);
+
+    services.check(SECOND_ID);
+    expect(services.gone).toEqual(['First']);
+    services.check(THIRD_ID);
+
+    expect(services.gone).toEqual([]);
+  });
+
+  test('a service that a reading took off during its check is named all the same', async () => {
+    const { checks, lists, services } = await ready();
+    services.check(FIRST_ID);
+    services.reread();
+    await lists.give(1, ok([SECOND]));
+    expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+
+    await checks.give(0, NOT_FOUND);
+
+    expect(services.gone).toEqual(['First']);
   });
 });
 
@@ -278,17 +312,102 @@ describe('the list read again', () => {
     expect(lists.count).toBe(2);
   });
 
-  test('that fails leaves the cards, and the next one is asked for as before', async () => {
+  test('that was sent before a service was found gone does not put its card back', async () => {
+    const { checks, lists, services } = await ready();
+    services.check(FIRST_ID);
+    services.reread();
+    await checks.give(0, NOT_FOUND);
+    expect(lists.count).toBe(2);
+
+    await lists.give(1, ok([FIRST, SECOND]));
+    expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+    expect(lists.count).toBe(3);
+    await lists.give(2, ok([SECOND]));
+
+    expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+  });
+
+  test('that fails leaves the cards and says so, until the next good one', async () => {
     const { checks, lists, services } = await ready();
     services.check(FIRST_ID);
     await checks.give(0, TIMEOUT);
 
-    await lists.give(1, TIMEOUT);
+    await lists.give(1, REFUSED);
     expect(services.list).toEqual({ step: 'ready', services: [FIRST, SECOND] });
+    expect(services.stale).toEqual(REFUSED);
     services.check(FIRST_ID);
     await checks.give(1, TIMEOUT);
-
+    expect(services.stale).toEqual(REFUSED);
     expect(lists.count).toBe(3);
+    await lists.give(2, ok([SECOND]));
+
+    expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+    expect(services.stale).toBeNull();
+  });
+
+  test('is told as under way through a dropped reading and the one after it', async () => {
+    const { checks, lists, services } = await ready();
+    services.check(FIRST_ID);
+    services.reread();
+    expect(services.isReading).toBe(true);
+    await checks.give(0, ok(FIRST_WORKS));
+
+    await lists.give(1, ok([FIRST]));
+    expect(services.isReading).toBe(true);
+    await lists.give(2, ok([FIRST_WORKS]));
+
+    expect(services.isReading).toBe(false);
+  });
+
+  test('that fails is no longer under way', async () => {
+    const { lists, services } = await ready();
+    services.reread();
+
+    await lists.give(1, TIMEOUT);
+
+    expect(services.isReading).toBe(false);
+  });
+});
+
+describe('reread()', () => {
+  test('ends with the answer of its reading, and asks for no second one meanwhile', async () => {
+    const { lists, services } = await ready();
+    const first = watched(services.reread());
+    services.reread();
+    await settle();
+    expect(lists.count).toBe(2);
+    expect(first.isSettled).toBe(false);
+
+    await lists.give(1, ok([SECOND]));
+
+    expect(first.isSettled).toBe(true);
+    expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+    expect(lists.count).toBe(2);
+  });
+
+  test('ends too when the reading fails', async () => {
+    const { lists, services } = await ready();
+    const reading = watched(services.reread());
+
+    await lists.give(1, TIMEOUT);
+
+    expect(reading.isSettled).toBe(true);
+    expect(services.stale).toEqual(TIMEOUT);
+  });
+
+  test('asks nothing before the list is ready, nor after stop()', async () => {
+    const { lists, services } = fresh();
+    services.reread();
+    expect(lists.count).toBe(0);
+    expect(services.isReading).toBe(false);
+    services.load();
+    await lists.give(0, ok([FIRST]));
+
+    services.stop();
+    services.reread();
+
+    expect(lists.count).toBe(1);
+    expect(services.isReading).toBe(false);
   });
 });
 
@@ -307,7 +426,7 @@ describe('stop() and a check', () => {
     expect(services.list).toEqual({ step: 'ready', services: [FIRST, SECOND] });
     expect(services.busy).toEqual({ [FIRST_ID]: 'check' });
     expect(services.notes).toEqual({});
-    expect(services.isGone).toBe(false);
+    expect(services.gone).toEqual([]);
     expect(lists.count).toBe(1);
   });
 
@@ -325,15 +444,22 @@ describe('stop() and a check', () => {
     expect(lists.count).toBe(2);
   });
 
-  test('the answer of the only reading that comes after it is dropped', async () => {
-    const { checks, lists, services } = await ready();
-    services.check(FIRST_ID);
-    await checks.give(0, TIMEOUT);
+  test.each([
+    { name: 'a list', answer: ok([]) },
+    { name: 'a failure', answer: TIMEOUT },
+  ])('$name that a reading brings after it is dropped, and nothing waits', async ({ answer }) => {
+    const { lists, services } = await ready();
+    const reading = watched(services.reread());
 
     services.stop();
-    await lists.give(1, ok([]));
+    expect(services.isReading).toBe(false);
+    await settle();
+    expect(reading.isSettled).toBe(true);
+    await lists.give(1, answer);
 
     expect(services.list).toEqual({ step: 'ready', services: [FIRST, SECOND] });
+    expect(services.stale).toBeNull();
+    expect(services.isReading).toBe(false);
   });
 
   test('no check starts after it', async () => {

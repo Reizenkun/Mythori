@@ -59,7 +59,6 @@
     "Use this folder": "使用此文件夹"
   },
   "src/routes/settings/+page.svelte": {
-    "Model services": "模型服务",
     "Settings": "设置"
   },
   "src/routes/settings/components/service-card.svelte": {
@@ -68,10 +67,13 @@
     "No key": "没有密钥"
   },
   "src/routes/settings/components/service-list.svelte": {
+    "Loading the list again": "正在重新加载列表",
     "Loading the model services": "正在加载模型服务",
+    "Model services": "模型服务",
     "No model services yet": "还没有模型服务",
+    "The list may be out of date": "列表可能已过时",
     "The model services did not load": "无法加载模型服务",
-    "This service is no longer there": "该服务已不存在",
+    "The service {name} is no longer there": "服务 {name} 已不存在",
     "Try again": "重试"
   },
   "src/routes/settings/tools/service-text.ts": {
@@ -79,6 +81,7 @@
     "Data sent to this address is not protected": "发往此地址的数据未受保护",
     "Not checked yet": "尚未检查",
     "Other service": "其他服务",
+    "The check gave no result. Check again": "检查没有得到结果，请再检查一次",
     "The saved key cannot be read": "无法读取已保存的密钥",
     "The service account has run out of funds": "服务账户余额不足",
     "The service changed during the check. Check it again": "检查期间服务已更改，请再检查一次",

@@ -59,7 +59,6 @@
     "Use this folder": "이 폴더 사용"
   },
   "src/routes/settings/+page.svelte": {
-    "Model services": "모델 서비스",
     "Settings": "설정"
   },
   "src/routes/settings/components/service-card.svelte": {
@@ -68,10 +67,13 @@
     "No key": "키가 없습니다"
   },
   "src/routes/settings/components/service-list.svelte": {
+    "Loading the list again": "목록을 다시 불러오는 중입니다",
     "Loading the model services": "모델 서비스를 불러오는 중입니다",
+    "Model services": "모델 서비스",
     "No model services yet": "아직 모델 서비스가 없습니다",
+    "The list may be out of date": "목록이 최신이 아닐 수 있습니다",
     "The model services did not load": "모델 서비스를 불러오지 못했습니다",
-    "This service is no longer there": "이 서비스는 더 이상 없습니다",
+    "The service {name} is no longer there": "{name} 서비스는 더 이상 없습니다",
     "Try again": "다시 시도"
   },
   "src/routes/settings/tools/service-text.ts": {
@@ -79,6 +81,7 @@
     "Data sent to this address is not protected": "이 주소로 보내는 데이터는 보호되지 않습니다",
     "Not checked yet": "아직 점검하지 않았습니다",
     "Other service": "기타 서비스",
+    "The check gave no result. Check again": "점검 결과를 받지 못했습니다. 다시 점검하세요",
     "The saved key cannot be read": "저장된 키를 읽을 수 없습니다",
     "The service account has run out of funds": "서비스 계정의 잔액이 부족합니다",
     "The service changed during the check. Check it again": "점검하는 동안 서비스가 변경되었습니다. 다시 점검하세요",

@@ -6,7 +6,7 @@ import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
 import Card from '../../components/service-card.svelte';
 import { createServices } from '../../tools/services.svelte.ts';
 import type { ServiceCard } from '../../types/services.ts';
-import { ok, refused } from '../fakes/api-answers.ts';
+import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
 import { probe, wordsOf } from '../fakes/on-screen.ts';
 import { card } from '../fakes/service-cards.ts';
@@ -20,16 +20,46 @@ function show(service: ServiceCard, services = createServices(heldDoors().doors)
   flushSync();
 }
 
-// The card over stand-in doors, in a list that is ready, with its check under way.
-async function showChecking() {
+// The card of the only service of a list that is ready, over stand-in doors: it follows the list.
+async function showReady() {
   const { doors, lists, checks } = heldDoors();
   const services = createServices(doors);
   services.load();
   await lists.give(0, ok([card()]));
-  show(card(), services);
+  mounted = mount(Card, {
+    target: document.body,
+    props: {
+      services,
+      get service() {
+        const [service] = services.list.step === 'ready' ? services.list.services : [];
+        return service ?? card();
+      },
+    },
+  });
+  flushSync();
+  return { lists, checks };
+}
+
+// The same card with its check under way.
+async function showChecking() {
+  const held = await showReady();
+  press();
+  return held;
+}
+
+function press(): void {
   checkButton()?.click();
   flushSync();
-  return checks;
+}
+
+function region(): Element | null {
+  return document.querySelector('article > [role=status]');
+}
+
+// The elements whose words name this one, in their order.
+function namedBy(element: Element | null): (Element | null)[] {
+  const ids = element?.getAttribute('aria-labelledby')?.split(' ') ?? [];
+  return ids.map((id) => document.getElementById(id));
 }
 
 async function takeAway(): Promise<void> {
@@ -49,7 +79,8 @@ function noteLines(): (string | null)[] {
 }
 
 function lines(): (string | null)[] {
-  return [...document.querySelectorAll('article > h3, article > p')].map(wordsOf);
+  const found = document.querySelectorAll('article > h3, article > p, article > [role=status] > p');
+  return [...found].map(wordsOf);
 }
 
 beforeEach(() => {
@@ -96,26 +127,72 @@ test('a service without a key, at an address that protects nothing', () => {
   expect(probe('service-key')?.dataset.value).toBe('none');
 });
 
-test('a check is told in a region that was there before it and stays after it', async () => {
-  const checks = await showChecking();
-  const region = probe('service-busy')?.parentElement ?? null;
-  expect(region?.getAttribute('role')).toBe('status');
+test.each([
+  {
+    end: 'a key that is not accepted',
+    found: card({ status: 'error', statusDetail: 'key_rejected' }),
+    words: 'The service did not accept the key',
+  },
+  { end: 'a service that works', found: card({ status: 'ok' }), words: 'The service works' },
+])('one region tells a check from before its start to its end: $end', async ({ found, words }) => {
+  const { checks } = await showReady();
+  const before = region();
+  expect(wordsOf(before)).toBe('Not checked yet');
+
+  press();
+  expect(region()).toBe(before);
+  expect(wordsOf(before)).toBe('Checking the service');
   expect(probe('service-busy')?.dataset.value).toBe('check');
-  expect(wordsOf(region)).toBe('Checking the service');
-  expect(checkButton()?.disabled).toBe(true);
+  expect(probe('service-status')).toBeNull();
+  await checks.give(0, ok(found));
 
-  await checks.give(0, ok(card({ status: 'ok' })));
-  expect(region?.isConnected).toBe(true);
-  expect(region?.childElementCount).toBe(0);
+  expect(region()).toBe(before);
+  expect(wordsOf(before)).toBe(words);
+  expect(probe('service-busy')).toBeNull();
+});
+
+test('the button keeps the focus through its check, and a press meanwhile asks nothing', async () => {
+  const { checks } = await showReady();
+  expect(checkButton()?.getAttribute('aria-disabled')).toBeNull();
+
+  press();
   expect(checkButton()?.disabled).toBe(false);
-  checkButton()?.click();
-  flushSync();
+  expect(checkButton()?.getAttribute('aria-disabled')).toBe('true');
+  press();
+  expect(checks.count).toBe(1);
+  await checks.give(0, ok(card({ status: 'ok' })));
 
-  expect(wordsOf(region)).toBe('Checking the service');
+  expect(checkButton()?.getAttribute('aria-disabled')).toBeNull();
+  press();
+  expect(checks.count).toBe(2);
+});
+
+test('the card is named by its service, and the button by the service and its own word', () => {
+  show(card({ name: 'Main service' }));
+
+  const heading = document.querySelector('h3');
+  expect(wordsOf(heading)).toBe('Main service');
+  expect(namedBy(document.querySelector('article'))).toEqual([heading]);
+  expect(namedBy(checkButton())).toEqual([heading, checkButton()]);
+});
+
+test('a check with no result is not called a failed one beside a status that came anew', async () => {
+  const { lists, checks } = await showChecking();
+  await checks.give(0, failed({ kind: 'timeout' }));
+  expect(wordsOf(probe('service-status'))).toBe('Not checked yet');
+
+  await lists.give(1, ok([card({ status: 'ok' })]));
+
+  expect(wordsOf(probe('service-status'))).toBe('The service works');
+  expect(noteLines()).toEqual([
+    'The check gave no result. Check again',
+    'The data service did not answer in 30 seconds',
+  ]);
+  expect(document.body.textContent).not.toContain('The service could not be checked');
 });
 
 test('a check that was refused leaves a note with its reason and the code', async () => {
-  const checks = await showChecking();
+  const { checks } = await showChecking();
   expect(probe('service-note')).toBeNull();
 
   await checks.give(0, refused(500, 'server.unexpected'));
@@ -133,7 +210,7 @@ test('a check that was refused leaves a note with its reason and the code', asyn
 });
 
 test('a service that changed during its check is told in one line', async () => {
-  const checks = await showChecking();
+  const { checks } = await showChecking();
 
   await checks.give(0, refused(409, 'service.changed'));
 

@@ -70,7 +70,10 @@ export function noteTitle(note: CardNote): string {
   }
   switch (note.action) {
     case 'check':
-      return t('The service could not be checked');
+      // Without an answer nobody knows whether the check was made; a refusal says it was not.
+      return note.trouble.status === 'failed'
+        ? t('The check gave no result. Check again')
+        : t('The service could not be checked');
     default:
       return note.action satisfies never;
   }

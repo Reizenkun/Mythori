@@ -11,7 +11,7 @@ import {
   unprotectedText,
 } from '../../tools/service-text.ts';
 import type { CardNote, ServiceCard } from '../../types/services.ts';
-import { failed } from '../fakes/api-answers.ts';
+import { failed, refused } from '../fakes/api-answers.ts';
 import { card } from '../fakes/service-cards.ts';
 
 const TRANSLATED = ['ru', 'zh-Hans', 'ko'] as const;
@@ -50,7 +50,12 @@ const KINDS: { kind: ServiceKind; name: string }[] = [
   { kind: 'openai-compatible', name: 'Other service' },
 ];
 
-const NOT_CHECKED: CardNote = {
+const REFUSED: CardNote = {
+  kind: 'trouble',
+  action: 'check',
+  trouble: refused(500, 'server.unexpected'),
+};
+const NO_RESULT: CardNote = {
   kind: 'trouble',
   action: 'check',
   trouble: failed({ kind: 'timeout' }),
@@ -112,18 +117,20 @@ describe('unprotectedText', () => {
 describe('a check', () => {
   test('is told while it runs, and by its end', () => {
     expect(busyText('check')).toBe('Checking the service');
-    expect(noteTitle(NOT_CHECKED)).toBe('The service could not be checked');
+    expect(noteTitle(REFUSED)).toBe('The service could not be checked');
+    expect(noteTitle(NO_RESULT)).toBe('The check gave no result. Check again');
     expect(noteTitle({ kind: 'changed' })).toBe(
       'The service changed during the check. Check it again',
     );
   });
 
-  test.each(TRANSLATED)('in %s its three texts differ and are of its script', (language) => {
+  test.each(TRANSLATED)('in %s its four texts differ and are of its script', (language) => {
     setLocale(language);
 
-    const texts = [busyText('check'), noteTitle(NOT_CHECKED), noteTitle({ kind: 'changed' })];
+    const notes: CardNote[] = [REFUSED, NO_RESULT, { kind: 'changed' }];
+    const texts = [busyText('check'), ...notes.map(noteTitle)];
 
-    expect(new Set(texts).size).toBe(3);
+    expect(new Set(texts).size).toBe(4);
     for (const text of texts) {
       expect(isInScript(language, text)).toBe(true);
     }

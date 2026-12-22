@@ -59,7 +59,6 @@
     "Use this folder": "Использовать эту папку"
   },
   "src/routes/settings/+page.svelte": {
-    "Model services": "Сервисы моделей",
     "Settings": "Настройки"
   },
   "src/routes/settings/components/service-card.svelte": {
@@ -68,10 +67,13 @@
     "No key": "Ключа нет"
   },
   "src/routes/settings/components/service-list.svelte": {
+    "Loading the list again": "Загружаем список заново",
     "Loading the model services": "Загружаем сервисы моделей",
+    "Model services": "Сервисы моделей",
     "No model services yet": "Сервисов моделей пока нет",
+    "The list may be out of date": "Список мог устареть",
     "The model services did not load": "Не получилось загрузить сервисы моделей",
-    "This service is no longer there": "Этого сервиса уже нет",
+    "The service {name} is no longer there": "Сервиса {name} уже нет",
     "Try again": "Повторить"
   },
   "src/routes/settings/tools/service-text.ts": {
@@ -79,6 +81,7 @@
     "Data sent to this address is not protected": "Данные на этот адрес передаются без защиты",
     "Not checked yet": "Ещё не проверен",
     "Other service": "Другой сервис",
+    "The check gave no result. Check again": "Проверка не дала результата. Проверьте ещё раз",
     "The saved key cannot be read": "Сохранённый ключ не читается",
     "The service account has run out of funds": "На счёте сервиса закончились средства",
     "The service changed during the check. Check it again": "Сервис изменился во время проверки. Проверьте ещё раз",

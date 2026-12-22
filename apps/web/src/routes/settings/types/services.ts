@@ -48,11 +48,17 @@ export interface Services {
   readonly busy: Readonly<Record<string, CardAction>>;
   /** By the service's id. */
   readonly notes: Readonly<Record<string, CardNote>>;
-  /** A service the page acted on was no longer there. */
-  readonly isGone: boolean;
+  /** The names of the services the page acted on and found no longer there. */
+  readonly gone: readonly string[];
+  /** Why the newest quiet reading of the list failed: what is shown may be old. */
+  readonly stale: Trouble | null;
+  /** A quiet reading of the list is out. */
+  readonly isReading: boolean;
   /** Reads the list, or reads it again after a failure. */
   load(): Promise<void>;
   check(id: string): Promise<void>;
+  /** Reads the ready list again behind what is shown; resolves when that has ended, well or not. */
+  reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;
 }
