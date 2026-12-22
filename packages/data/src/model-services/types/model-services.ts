@@ -17,8 +17,8 @@ export interface ModelServicesAccess {
   workspaceId: string;
   masterKey: MasterKey;
   /**
-   * Told the fields whose holds a save removed, after its commit. Returns at once and never throws:
-   * the save's answer does not wait for the event.
+   * Told the fields whose holds a change of a service or a check that passed removed, after its
+   * commit. Returns at once and never throws: the request's answer does not wait for the event.
    */
   holdsLifted: (workspaceId: string, fields: readonly ModelField[]) => void;
 }

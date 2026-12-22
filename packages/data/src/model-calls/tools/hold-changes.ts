@@ -8,7 +8,7 @@ export const HOLD_EVENT_WAIT_MS = 15_000;
 /** How long a change waits for the role's changes before it to end. */
 export const HOLD_TURN_WAIT_MS = 30_000;
 
-/** Where a role's events go, and who hears of one that was not stored. */
+/** Where a role's events go, and who hears of one that is not known to be stored. */
 interface HoldChangesSetup {
   hub: Pick<EventHub, 'publish'>;
   onFault: (fault: { message: string; cause: unknown }) => void;
@@ -55,10 +55,10 @@ export function createHoldChanges(setup: HoldChangesSetup): HoldChanges {
 }
 
 /**
- * Tells `role.released` of a role whose hold a save of its settings removed. It is told beside
- * the role's line of changes: against a call's event of the same role the order is not kept, and
- * a client reads the snapshot again. Waits HOLD_EVENT_WAIT_MS at most; an event not stored is a
- * fault. Never rejects.
+ * Tells `role.released` of a role whose hold a save of its settings removed, or a check of its
+ * service that passed. It is told beside the role's line of changes: against a call's event of the
+ * same role the order is not kept, and a client reads the snapshot again. Waits HOLD_EVENT_WAIT_MS
+ * at most; an event not known to be stored by then is a fault. Never rejects.
  */
 export function tellReleased(setup: HoldChangesSetup, role: Role): Promise<void> {
   return tellEvent(setup, role, { type: 'role.released' });
@@ -82,7 +82,11 @@ async function run(
   return { kind: 'done' };
 }
 
-/** Publishes the event, waiting for HOLD_EVENT_WAIT_MS at most: one not stored is a fault. */
+/**
+ * Publishes the event, waiting for HOLD_EVENT_WAIT_MS at most. One not known to be stored by then is
+ * a fault: the store refused it, its commit brought no success, or no answer came in time. After
+ * the last two it may be stored all the same.
+ */
 async function tellEvent(setup: HoldChangesSetup, role: Role, event: HoldEvent): Promise<void> {
   const what = `the event ${event.type} of ${role.field}`;
   const late = Promise.withResolvers<'late'>();

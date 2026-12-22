@@ -17,6 +17,9 @@ import type {
  * a field's choice of it or that of the field's hold, before it gives up with PostgreSQL's error
  * 55P03. Without a limit, a transaction that holds the row and never ends would hold the request
  * for ever, with nothing on the screen.
+ *
+ * The save of a check waits for the service's own row with no limit. When the check passed, it then
+ * waits as long as this at most for each row of a field's choice or hold.
  */
 export const SERVICE_LOCK_WAIT_LIMIT_MS = 5_000;
 
