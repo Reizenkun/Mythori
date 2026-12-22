@@ -266,6 +266,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       attemptId: null,
       leaseUntil: null,
       attempts: 0,
+      workerDeaths: 0,
       errorClass: null,
       closedReason: null,
       basis: null,
