@@ -30,7 +30,7 @@ const MIXED = component(
   "<p>{t('D')}{text}{ONE}{TWO}</p>",
 );
 
-describe('a text read once, when the component is made', () => {
+describe('a text read once, when the component or its block is made', () => {
   test.each([
     { name: 'a constant', source: component("const LABEL = t('A');"), lines: [3] },
     { name: 'a state', source: component("let label = $state(t('A'));"), lines: [3] },
@@ -76,6 +76,41 @@ describe('a text read once, when the component is made', () => {
       lines: [4],
     },
     { name: 'a file with CRLF', source: MIXED.replaceAll('\n', '\r\n'), lines: [4, 6] },
+    {
+      name: 'a constant declared in a block',
+      source: "{#if true}\n  {const label = t('A')}\n  {label}\n{/if}\n",
+      lines: [2],
+    },
+    {
+      name: 'a state declared in a block',
+      source: "{#if true}\n  {let label = $state(t('A'))}\n  {label}\n{/if}\n",
+      lines: [2],
+    },
+    {
+      name: 'a constant declared at the top of the markup',
+      source: "{const label = t('A')}\n<p>{label}</p>\n",
+      lines: [1],
+    },
+    {
+      name: 'a constant declared in an element of a snippet',
+      source:
+        "{#snippet row()}<div><p>\n  {const label = t('A')}\n  {label}\n</p></div>{/snippet}\n",
+      lines: [2],
+    },
+    {
+      name: 'one of three declarations of a block',
+      source:
+        "{#if true}\n  {const a = $derived(t('A'))}\n  {const b = () => t('B')}\n  {const c = t('C')}\n  {a}{b()}{c}\n{/if}\n",
+      lines: [4],
+    },
+    {
+      name: 'a constant of the script and one of a block, but not the markup beside them',
+      source: component(
+        "const ONE = t('A');",
+        "{#if true}\n  {const two = t('B')}\n  {t('C')}\n{/if}",
+      ),
+      lines: [3, 6],
+    },
   ])('$name', ({ source, lines }) => {
     expect(readOnceFaults(FILE, source, sitesOf(source))).toEqual(faultsAt(lines));
   });
@@ -95,6 +130,12 @@ describe('a text read again after a switch', () => {
       ),
     },
     { name: 'a derived value', source: component("const text = $derived(t('A'));") },
+    {
+      name: 'the default of a destructured derived value',
+      source: component(
+        "let row: { label?: string } = $state({});\nconst { label = t('A') } = $derived(row);",
+      ),
+    },
     { name: 'a derived function', source: component("const text = $derived.by(() => t('A'));") },
     {
       name: 'a function',

@@ -9,15 +9,19 @@ interface SyntaxNode {
 
 const FUNCTIONS = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'];
 
-/** The call sites of a component that run once, when it is made. */
+/**
+ * The call sites of a component that run once: in its script when the component is made, in a
+ * declaration tag of the markup when the tag's block is made.
+ */
 export function readOnceFaults(
   fileId: string,
   source: string,
   sites: readonly { offset: number; line: number }[],
 ): string[] {
-  let script: unknown;
+  let runOnce: SyntaxNode[];
   try {
-    script = parse(source, { modern: true, filename: fileId }).instance?.content;
+    const { instance, fragment } = parse(source, { modern: true, filename: fileId });
+    runOnce = [instance?.content, ...declarationTags(fragment)].filter(isNode);
   } catch (error) {
     const cause = error instanceof Error ? error.message : String(error);
     return [`${fileId} cannot be read as a component: ${cause}`];
@@ -30,13 +34,30 @@ export function readOnceFaults(
       );
       continue;
     }
-    // Outside the instance script stand the markup, which is read again at each change, and the
-    // module script, which the tool's own check covers.
-    if (isNodeAt(script, offset) && !isReadAgain(script, offset)) {
+    // Outside these places stand the markup's expressions, which Svelte reads again at each change
+    // ({@const} too), and the module script, which the tool's own check covers. A declaration tag
+    // runs once each time its block is made, like the script.
+    const place = runOnce.find((node) => isNodeAt(node, offset));
+    if (place !== undefined && !isReadAgain(place, offset)) {
       faults.push(`${fileId}:${line} reads its text once, so it keeps its language after a switch`);
     }
   }
   return faults;
+}
+
+// The {const …} and {let …} tags of the markup. A Fragment has no place in the file, so the walk
+// goes through any object.
+function declarationTags(value: unknown): SyntaxNode[] {
+  if (Array.isArray(value)) {
+    return value.flatMap(declarationTags);
+  }
+  if (typeof value !== 'object' || value === null) {
+    return [];
+  }
+  if (isNode(value) && value.type === 'DeclarationTag') {
+    return [value];
+  }
+  return Object.values(value).flatMap(declarationTags);
 }
 
 // Walks from a node down to the call at the offset and stops at the first place that runs again.
@@ -44,12 +65,12 @@ function isReadAgain(node: SyntaxNode, offset: number): boolean {
   if (FUNCTIONS.includes(node.type) || isCallOf(node, '$derived')) {
     return true;
   }
-  // Svelte reads the default of a prop again whenever the prop has no value of its own.
-  const isPropsDefault =
+  // Svelte reads the default of a prop, or of a destructured $derived, again.
+  const isPropsOrDerivedDefault =
     node.type === 'VariableDeclarator' &&
-    isCallOf(node.init, '$props') &&
+    (isCallOf(node.init, '$props') || isCallOf(node.init, '$derived')) &&
     isNodeAt(node.id, offset);
-  if (isPropsDefault) {
+  if (isPropsOrDerivedDefault) {
     return true;
   }
   const child = Object.values(node)
