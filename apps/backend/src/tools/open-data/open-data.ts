@@ -16,6 +16,14 @@ import { loopFaultJournal } from './loop-faults.ts';
  */
 export const LOOP_STOP_LIMIT_MS = 20_000;
 
+/**
+ * How long the loop waits at a stop for its jobs in hand before it names in the journal those
+ * still out. Longer than the 10 s after which a work that ignores its abort is given up, and 5 s
+ * inside LOOP_STOP_LIMIT_MS, the most the release of the lead takes after it: the names are
+ * written before the loop is passed by.
+ */
+const LOOP_DRAIN_LIMIT_MS = 15_000;
+
 /** The stop of one loop. */
 interface LoopStop {
   /** Asks the loop to stop, once, and resolves at its end. Never rejects. */
@@ -47,7 +55,17 @@ export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) =>
       const control = createRunControl({ db, hub });
       const queue = createQueue(db);
       const onFault = faults.sink;
-      const loop = startLoop({ queue, control, registry, hub, limits, waiting, worker, onFault });
+      const loop = startLoop({
+        queue,
+        control,
+        registry,
+        hub,
+        limits,
+        waiting,
+        worker,
+        onFault,
+        timing: { drainLimitMs: LOOP_DRAIN_LIMIT_MS },
+      });
       const loopStop = stopOf(loop, tell);
       let closing: Promise<void> | null = null;
       const close = (): Promise<void> => {
