@@ -5,6 +5,7 @@ import { format } from 'node:util';
 import { openLocalDatabase } from '@mythori/data/database/index.ts';
 import { removeOldEvents } from '@mythori/data/events/index.ts';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
+import type { JobKind } from '@mythori/data/queue/index.ts';
 import { startLoop } from '@mythori/data/queue/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import {
@@ -19,6 +20,7 @@ import { startLocalData } from '../../src/location/tools/local-data.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
 import { dataOpener } from '../../src/tools/open-data/open-data.ts';
 import type { LocalAddress } from '../../src/types/launch.ts';
+import type { OpenData } from '../../src/types/open-data.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
 
 /** The launch token of the program: a request without it is refused. */
@@ -33,8 +35,10 @@ export const FENCE = '_';
 /** The fixed part of the temporary folder's name. */
 export const ROOT_NAME = `mythori-key-proof${FENCE}`;
 
+/** The key the program keeps the services' keys under. */
+export const MASTER_KEY = '7'.repeat(64);
+
 const WINDOW_ORIGIN = 'http://tauri.localhost';
-const MASTER_KEY = '7'.repeat(64);
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
 
 /** What a test leaves on the machine until it is cleaned up. */
@@ -77,10 +81,15 @@ export async function closeTraces(traces: Traces): Promise<void> {
 
 /**
  * Starts the real holder of the local data over a temporary root of its own, with no data folder
- * chosen yet, and the app in front of it on a loopback port. Every folder and closer is noted in
- * the traces as soon as it exists.
+ * chosen yet, and the app in front of it on a loopback port. The queue's loop works the kinds of
+ * job given. Every folder and closer is noted in the traces as soon as it exists.
  */
-export async function startRealProgram(traces: Traces): Promise<RealProgram> {
+export async function startRealProgram(
+  traces: Traces,
+  kinds: readonly JobKind[],
+): Promise<RealProgram> {
+  // Copied before the first wait: the caller's list may change while the folders are made.
+  const worked = [...kinds];
   // The program repeats its folder's path in answers, in the journal and in the database's files,
   // and mkdtemp adds six letters or digits to the name. With a fence on both sides of them, a
   // piece of a key that held some of them would hold a fence too. One stretch escapes this: in the
@@ -105,7 +114,7 @@ export async function startRealProgram(traces: Traces): Promise<RealProgram> {
       open: openLocalDatabase,
       removeOldEvents,
       startLoop,
-      kinds: [],
+      kinds: worked,
       limits: async () => ({}),
       journal: write,
     }),
@@ -118,6 +127,15 @@ export async function startRealProgram(traces: Traces): Promise<RealProgram> {
   traces.closers.push(() => server.close());
   local.port = server.port;
   return { base: `http://${LOOPBACK_HOST}:${server.port}`, app, server, data, journal, root };
+}
+
+/** The program's open database and what works on it. Throws when none is open. */
+export function openDataOf({ data }: RealProgram): OpenData {
+  const database = data.database();
+  if (database === null) {
+    throw new Error('the database is not open');
+  }
+  return database;
 }
 
 /**
