@@ -82,7 +82,7 @@ In `main`:
 - **Model calls.** The structured call on the AI SDK; an unreadable answer read line by line; classes of a service's errors; the pace of requests; limits for hostile answers. Model services are kept and checked, their key and their model list; the five model fields are stored and resolved to a model; the data part has routes for both, with their tests. A stub model service over HTTP, and tests of the call against it: an unreadable answer; a server's 500 or 503, classed as transient; a refused key; a refusal for content; a rate limit told in a 429 answer, which the pace of requests waits out; a time limit; and an answer cut off by its length.
 - **Keys.** A service key is stored encrypted with a master key. The desktop shell keeps the master key, protected by Windows for the user's account, and hands it to the backend at start, by neither the environment nor the command line.
 - **Events.** The data part's event stream, with replay after a reconnect, its route and its tests; the interface's client that follows a stream and reconnects.
-- **Backend.** It starts from the shell's launch line, listens on the loopback address and guards it with a token. It answers a rejected request without what the request sent, and an unexpected error with a code while the error's text goes to the journal. It serves a health route and the data part's side of the border: a greeting that compares contract versions, and a stream of pings.
+- **Backend.** It starts from the shell's launch line, listens on the loopback address and guards it with a token. It answers a rejected request without what the request sent, and an unexpected error with a code while the error's text goes to the journal. It serves a health route and the data part's side of the border: a greeting that compares contract versions, and a stream of pings. At a line `stop` on its standard input it closes its listener and its database, each under a limit, writes to the journal how each ended, and exits; nothing in the program sends that line yet.
 - **Desktop shell.** The window; the backend runs inside a Windows job object, so everything dies with the shell; one copy of the program at a time; a development bridge that a build for users does not hold.
 - **Interface.** Clients for the shell, the connection, the API and the event stream; a probe page that shows whether the shell is there and what the backend's health route answers.
 - **User machine.** The check and the record of a chosen data folder; the client that greets the data part and follows its stream, tried against it across two processes. The program links its own user-machine part to its data part this way at start, tries again after a break, and writes the link's state to its journal.
@@ -90,7 +90,6 @@ In `main`:
 
 As of 20 December 2026 these parts are built and tested one by one, and the program does not join most of them:
 
-- the backend opens no database;
 - the backend does not serve the routes of the model services, the model fields and the event stream;
 - no code takes jobs from the queue, runs a job's work or controls a run.
 
