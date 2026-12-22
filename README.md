@@ -107,7 +107,6 @@ The rest of the Foundation stage, as of 20 December 2026:
 - [ ] the log of model calls: its table is there, without a writer
 - [ ] a model role waiting for its service: its table is there
 - [ ] proof that no key reaches a log or an API answer; tests already check the answers of the model-service routes and the row they store
-- [ ] the data folder in the program: the backend opens the database in the chosen folder and serves nothing that needs the database before it is open; the screen that asks for the folder
 - [ ] the backend serving the model services, the model fields and the event stream
 - [ ] the border between the data part and the user-machine part, used by the program
 - [ ] the state snapshot, and run control through the API
