@@ -53,6 +53,11 @@
     background-color: var(--bg-elevated);
   }
 
+  /* Two buttons with no blank between them in the markup would touch and read as one control. */
+  button + button {
+    margin-inline-start: 0.25rem;
+  }
+
   /* Every input that takes text: the kinds that draw themselves are left out. So is a file field,
      which does not: the reset strips its button too, and no screen has one. */
   select,
@@ -75,6 +80,12 @@
     border: 1px solid var(--text-dimmed);
     border-radius: 9px;
     background-color: var(--field-bg);
+  }
+
+  /* A label goes to the next line whole, with the control inside it: a field never stands alone
+     at the start of a line, beside the label of the next one. */
+  label {
+    display: inline-block;
   }
 
   :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]) {
