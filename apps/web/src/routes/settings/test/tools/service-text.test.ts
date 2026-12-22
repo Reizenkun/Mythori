@@ -55,7 +55,7 @@ const STATUSES: { found: Partial<ServiceCard>; text: string }[] = [
   },
   {
     found: { status: 'error', statusDetail: 'redirected', hasKey: false },
-    text: 'The service sent the program to another address',
+    text: 'The service did not send its list of models',
   },
   { found: { status: 'error', statusDetail: null }, text: 'The service did not pass the check' },
 ];
@@ -102,17 +102,20 @@ describe('statusText', () => {
     expect(statusText(card(found))).toBe(text);
   });
 
-  test.each(TRANSLATED)('in %s the twelve states have twelve texts of its script', (language) => {
-    const english = statusTexts();
-    setLocale(language);
+  test.each(TRANSLATED)(
+    'in %s the twelve states have eleven texts of its script: a redirect without a key shares that of a missing list',
+    (language) => {
+      const english = statusTexts();
+      setLocale(language);
 
-    const texts = statusTexts();
+      const texts = statusTexts();
 
-    expect(new Set([...texts, ...english]).size).toBe(24);
-    for (const text of texts) {
-      expect(isInScript(language, text)).toBe(true);
-    }
-  });
+      expect(new Set([...texts, ...english]).size).toBe(22);
+      for (const text of texts) {
+        expect(isInScript(language, text)).toBe(true);
+      }
+    },
+  );
 });
 
 describe('kindName', () => {

@@ -170,8 +170,7 @@
     "The service does not answer at this address": "Сервис не отвечает по этому адресу",
     "The service may have been added. See the list": "Возможно, сервис добавлен. Посмотрите список",
     "The service may not have been deleted. See the list": "Возможно, сервис не удалён. Посмотрите список",
-    "The service sent the program to another address": "Сервис отправил программу на другой адрес",
-    "The service sent the program to another address. The key was not sent there": "Сервис отправил программу на другой адрес. Ключ туда не отправлен",
+    "The service sent the program to another address. The key was not sent there": "Сервис перенаправил программу на другой адрес. Ключ туда не отправлен",
     "The service was not added": "Сервис не добавлен",
     "The service was not deleted": "Сервис не удалён",
     "The service works": "Сервис работает"
