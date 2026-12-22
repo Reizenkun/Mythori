@@ -16,6 +16,7 @@ import {
 const TOKEN = 'e'.repeat(64);
 const MASTER_KEY = '7'.repeat(64);
 const PRELOAD = fileURLToPath(new URL('./stop-preload.ts', import.meta.url));
+const LAST_LINE_PRELOAD = fileURLToPath(new URL('./last-line-preload.ts', import.meta.url));
 // The text test/main/stop-preload.ts fails the close with. It is not imported here: loading it
 // breaks the close of every server of the process that loads it.
 const CLOSE_FAILURE = 'close-failure-2b7d';
@@ -23,10 +24,9 @@ const CLOSE_FAILURE = 'close-failure-2b7d';
 const UNKNOWN_LINE = 'backend: a line on standard input that is not the stop line was ignored\n';
 const INPUT_ENDED = 'backend: standard input ended; a stop can no longer be asked\n';
 const STOP_ASKED = 'backend: stop asked\n';
-const STOPPED_IN_ORDER =
-  'backend: stop: the listener is closed\n' +
-  'backend: stop: the database is closed\n' +
-  'backend: stopped in order\n';
+const BOTH_CLOSED =
+  'backend: stop: the listener is closed\n' + 'backend: stop: the database is closed\n';
+const STOPPED_IN_ORDER = `${BOTH_CLOSED}backend: stopped in order\n`;
 const STOPPED_NOT_IN_ORDER =
   `backend: stop: the listener failed: ${CLOSE_FAILURE}\n` +
   'backend: stop: the database is closed\n' +
@@ -137,5 +137,12 @@ describe('a stop asked on standard input of the backend entry', { timeout: TEST_
     const { run } = await startEntry(PRELOAD);
     run.child.stdin.write('stop\n');
     await expectStopped(run, 75, STOPPED_NOT_IN_ORDER);
+  });
+
+  // The stream tells of no error here, so the code can come only from the write's own callback.
+  test("exits with 74 when the journal fails at the stop's last line", async () => {
+    const { run } = await startEntry(LAST_LINE_PRELOAD);
+    run.child.stdin.write('stop\n');
+    await expectStopped(run, 74, BOTH_CLOSED);
   });
 });
