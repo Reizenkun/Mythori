@@ -7,7 +7,10 @@ export interface StopStep {
   run: () => Promise<void>;
 }
 
-/** How the stop ended: the process's exit code and the journal's last line. */
+/**
+ * How the stop ended: its own exit code and the journal's last line. When the journal loses that
+ * line, the process exits with the lost journal's code in place of this one.
+ */
 export interface StopEnd {
   exitCode: number;
   lastLine: string;

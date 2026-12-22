@@ -139,7 +139,9 @@ describe('a stop asked on standard input of the backend entry', { timeout: TEST_
     await expectStopped(run, 75, STOPPED_NOT_IN_ORDER);
   });
 
-  // The stream tells of no error here, so the code can come only from the write's own callback.
+  // The stream tells of no error here, so the code does not come from its `error` event. The
+  // write's callback and its limit both end with this code: the unit rows of stop.test.ts tell
+  // the two apart.
   test("exits with 74 when the journal fails at the stop's last line", async () => {
     const { run } = await startEntry(LAST_LINE_PRELOAD);
     run.child.stdin.write('stop\n');

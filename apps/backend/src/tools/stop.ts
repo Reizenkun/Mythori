@@ -78,7 +78,7 @@ export async function runStop(steps: readonly StopStep[], journal: JournalWrite)
  * Writes the stop's last line to the journal and ends the process: with the stop's own code once
  * the journal took the line, which every line before it has then reached too. A journal that
  * failed, or did not take the line in time, ends it with the lost journal's code whatever the
- * stop's own, as for any other line of the journal. The limit ends only a write the stream takes
+ * stop's own, as for a fault's record. The limit ends only a write the stream takes
  * asynchronously: a write made inside the call holds the process until it returns.
  */
 export function exitAfterLastLine(
