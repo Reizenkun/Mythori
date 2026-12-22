@@ -339,7 +339,10 @@ describe('readEvents: stops', () => {
     expect(calls).toHaveLength(0);
   });
 
+  // The code's connect and silence limits are fake in the next two tests and never advanced, so
+  // only the stop can end the reading: a test that runs into its timeout says it was not heard.
   test('a stop while the headers are awaited ends without an error', async () => {
+    useFakeTimers();
     const calls = neverAnswering();
     const controller = new AbortController();
     const reading = startReading(readEvents(ADDRESS, controller.signal));
@@ -351,6 +354,7 @@ describe('readEvents: stops', () => {
   });
 
   test('a stop while a frame is awaited ends without an error and closes the connection', async () => {
+    useFakeTimers();
     const data = streaming();
     const controller = new AbortController();
     const reading = startReading(readEvents(ADDRESS, controller.signal));
