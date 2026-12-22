@@ -133,8 +133,10 @@ export interface PassSetup {
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
   /**
-   * The model fields of the workspace that wait now. The pass asks before each look and each claim
-   * that names a kind of a role, and leaves the kinds of those fields out.
+   * The model fields of the workspace that wait now. The pass asks before each look for a job that
+   * must run alone and before each ordinary claim, and leaves the kinds of those fields out. A job
+   * the look found is claimed on the look's answer. When no kind in question has a role it does not
+   * ask.
    */
   waiting: WaitingRoles;
   /**
@@ -163,8 +165,10 @@ export interface LoopSetup {
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
   /**
-   * The model fields of the workspace that wait now: the loop asks before each look and each claim,
-   * and claims no job of their kinds on that answer.
+   * The model fields of the workspace that wait now. The loop asks before each look for a job that
+   * must run alone and before each ordinary claim, and claims no job of their kinds on that answer.
+   * A job the look found is claimed on the look's answer. When no kind in question has a role it
+   * does not ask.
    */
   waiting: WaitingRoles;
   /** The worker the jobs are claimed for: one name for one start of the program. */

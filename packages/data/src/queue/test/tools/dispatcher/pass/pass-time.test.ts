@@ -195,7 +195,8 @@ describe('a pass with a thousand jobs waiting', { timeout: PASS_TEST_TIMEOUT_MS 
     bench = passes;
     passes.setup.limits = async () => ({ junior: AT_ONCE });
     let readings = 0;
-    // As the program reads them: a query of the table of holds. No role waits.
+    // Reads the workspace's holds that are not yet due from their table, so that each reading costs
+    // a round trip to the database. The table is empty: no role waits.
     passes.setup.waiting = async (workspaceId) => {
       readings += 1;
       const rows = await database.db
@@ -226,8 +227,10 @@ describe('a pass with a thousand jobs waiting', { timeout: PASS_TEST_TIMEOUT_MS 
       console.log(summary('steady passes', steady));
     }
     expect(passes.faults).toEqual([]);
-    // The measured passes did read: before the look, and before each claim of a filling pass.
-    expect(readings).toBeGreaterThanOrEqual((ROUNDS + 1) * (AT_ONCE + 1));
+    // Every pass read before its look, and each filling pass once more before each of its claims.
+    // The looks alone give fewer: without a reading before each claim this fails.
+    const looks = 1 + STEADY_PASSES;
+    expect(readings).toBeGreaterThanOrEqual((ROUNDS + 1) * (looks + AT_ONCE));
     expect(percentile(filling, 0.5), 'the median filling pass, in ms').toBeLessThan(
       FILLING_PASS_LIMIT_MS,
     );
