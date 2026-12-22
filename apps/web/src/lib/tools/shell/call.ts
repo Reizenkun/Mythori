@@ -16,7 +16,11 @@ export function hasShell(): boolean {
  * Calls one command of the shell and never throws. Without the desktop program the call is not
  * made; a call with no answer within the limit fails as no_answer, and a later answer is dropped.
  */
-export async function callShell(command: string, limitMs: number): Promise<ShellAnswer<unknown>> {
+export async function callShell(
+  command: string,
+  limitMs: number,
+  args?: Record<string, unknown>,
+): Promise<ShellAnswer<unknown>> {
   if (!hasShell()) {
     return { status: 'needs_program' };
   }
@@ -28,15 +32,18 @@ export async function callShell(command: string, limitMs: number): Promise<Shell
     }, limitMs);
   });
   try {
-    return await Promise.race([answerOf(command), limit]);
+    return await Promise.race([answerOf(command, args), limit]);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function answerOf(command: string): Promise<ShellAnswer<unknown>> {
+async function answerOf(
+  command: string,
+  args: Record<string, unknown> | undefined,
+): Promise<ShellAnswer<unknown>> {
   try {
-    return { status: 'done', value: await invoke(command) };
+    return { status: 'done', value: await invoke(command, args) };
   } catch (reason) {
     return { status: 'failed', failure: failureOf(reason) };
   }
@@ -55,7 +62,8 @@ function failureOf(reason: unknown): ShellFailure {
   return { code: CALL_FAILED, detail: '' };
 }
 
-function isShellFailure(reason: unknown): reason is ShellFailure {
+/** Whether the value is a failure as the shell writes it: a text code and a text detail. */
+export function isShellFailure(reason: unknown): reason is ShellFailure {
   if (typeof reason !== 'object' || reason === null) {
     return false;
   }

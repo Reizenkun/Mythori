@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from 'vitest';
 import { locales, setLocale } from 'yapyak';
-import { apiFailureText, noAnswerText } from '../../tools/failure-text/index.ts';
+import {
+  apiFailureText,
+  backendFailureText,
+  noAnswerText,
+} from '../../tools/failure-text/index.ts';
 import type { ApiFailure } from '../../types/api.ts';
 import { isInScript } from '../languages/is-in-script.ts';
 
@@ -19,7 +23,7 @@ const SAMPLES: { name: string; failure: ApiFailure; english: string }[] = [
   {
     name: 'no_backend',
     failure: { kind: 'no_backend', failure: { code: 'exited', detail: 'exited with code 3' } },
-    english: 'The program could not start its data service',
+    english: 'The data service stopped before it was ready',
   },
   {
     name: 'unreadable',
@@ -42,6 +46,10 @@ const SAMPLES: { name: string; failure: ApiFailure; english: string }[] = [
     english: 'Something went wrong inside the program',
   },
 ];
+
+function noBackend(code: string): ApiFailure {
+  return { kind: 'no_backend', failure: { code, detail: 'a detail' } };
+}
 
 function textsOf(failures: ApiFailure[]): (string | null)[] {
   return failures.map((failure) => apiFailureText(failure));
@@ -106,6 +114,26 @@ describe('apiFailureText', () => {
     });
 
     expect(new Set(texts).size).toBe(locales.length);
+  });
+
+  test.each([
+    { code: 'master_key', english: 'The program could not read its encryption key' },
+    { code: 'no_answer', english: 'The program did not answer' },
+    { code: 'bad_answer', english: 'The program gave an unreadable answer' },
+    { code: 'a_code_nobody_knows', english: 'Something went wrong with the data service' },
+  ])('no_backend with $code names the reason of the shell', ({ code, english }) => {
+    setLocale('en');
+
+    expect(apiFailureText(noBackend(code))).toBe(english);
+  });
+
+  test.each(locales)('in %s no_backend reads as the reason of the shell', (language) => {
+    setLocale(language);
+
+    const text = apiFailureText(noBackend('master_key')) ?? '';
+
+    expect(text).toBe(backendFailureText('master_key'));
+    expect(isInScript(language, text)).toBe(true);
   });
 
   test('a request the page itself stopped has no text', () => {
