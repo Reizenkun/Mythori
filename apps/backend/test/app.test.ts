@@ -7,7 +7,7 @@ import {
 } from '@mythori/shared/contract/machine-link.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { t } from 'elysia';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../src/app.ts';
 import { listenLoopback } from '../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
@@ -188,10 +188,25 @@ describe('closing the server', () => {
 
   test('cuts an event stream that is open', { timeout: CLOSE_TEST_LIMIT_MS }, async () => {
     const { server } = await startApp();
+    let isCloseAsked = false;
+    // The test closes its server only after the stream is open: a failure before that would leave
+    // it listening. A hook and no `finally`, so that a close that fails too is shown beside the
+    // test's own failure and does not replace it.
+    onTestFinished(async () => {
+      if (isCloseAsked) {
+        return;
+      }
+      const closing = server.close().then(() => 'closed');
+      const limit = delay(CLOSE_LIMIT_MS, 'limit', { ref: false });
+      if ((await Promise.race([closing, limit])) === 'limit') {
+        throw new Error(`the server did not close within ${CLOSE_LIMIT_MS} ms after the test`);
+      }
+    }, 2 * CLOSE_LIMIT_MS);
     const stream = await openEventStream(server.port, TOKEN, ANSWER_LIMIT_MS);
     try {
       expect(stream.status).toBe(200);
       expect(stream.isClosed()).toBe(false);
+      isCloseAsked = true;
       const closing = server.close().then(() => 'closed');
       const limit = delay(CLOSE_LIMIT_MS, 'not closed in time', { ref: false });
       expect(await Promise.race([closing, limit])).toBe('closed');

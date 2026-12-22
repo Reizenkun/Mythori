@@ -2,7 +2,9 @@ import { reasonOf } from '@mythori/data/errors/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import type { LocalData } from '../location/types/location.ts';
 import type { ListeningServer } from '../types/launch.ts';
+import type { JournalStream } from '../types/process-faults.ts';
 import type { StopEnd, StopStep } from '../types/stop.ts';
+import { JOURNAL_LOST_EXIT_CODE } from './process-faults.ts';
 
 // The shell's own limit for the whole stop, its STOP_LIMIT, is to hold the sum of the steps'
 // limits, the 2 s the journal's last line may take and 3 s more: a limit changed or a step added
@@ -20,6 +22,12 @@ export const LISTENER_CLOSE_LIMIT_MS = 5_000;
  * process tree.
  */
 export const DATABASE_CLOSE_LIMIT_MS = 20_000;
+
+/**
+ * How long the journal may take the last line before the process exits without it. As with a
+ * fault's record, the limit ends only a write the stream takes asynchronously, a pipe on Linux.
+ */
+export const LAST_LINE_LIMIT_MS = 2_000;
 
 /** The exit code of a stop in which something failed to close or did not close in time. */
 export const STOP_NOT_IN_ORDER_EXIT_CODE = 75;
@@ -64,6 +72,41 @@ export async function runStop(steps: readonly StopStep[], journal: JournalWrite)
     return { exitCode: STOP_NOT_IN_ORDER_EXIT_CODE, lastLine: STOPPED_NOT_IN_ORDER_LINE };
   }
   return { exitCode: 0, lastLine: STOPPED_IN_ORDER_LINE };
+}
+
+/**
+ * Writes the stop's last line to the journal and ends the process: with the stop's own code once
+ * the journal took the line, which every line before it has then reached too. A journal that
+ * failed, or did not take the line in time, ends it with the lost journal's code whatever the
+ * stop's own, as for a fault's record. The limit ends only a write the stream takes
+ * asynchronously: a write made inside the call holds the process until it returns.
+ */
+export function exitAfterLastLine(
+  end: StopEnd,
+  journal: Pick<JournalStream, 'write'>,
+  exit: (code: number) => void,
+): void {
+  // Read before the write: the caller's object may change until it calls back.
+  const { exitCode, lastLine } = end;
+  let hasExited = false;
+  const exitOnce = (code: number): void => {
+    if (hasExited) {
+      return;
+    }
+    hasExited = true;
+    clearTimeout(timer);
+    exit(code);
+  };
+  // Armed before the write, which may never call back, and never unref'd: with everything closed
+  // the timer may be all that keeps the process alive until it exits with its code.
+  const timer = setTimeout(() => exitOnce(JOURNAL_LOST_EXIT_CODE), LAST_LINE_LIMIT_MS);
+  try {
+    journal.write(lastLine, (error) => {
+      exitOnce(error ? JOURNAL_LOST_EXIT_CODE : exitCode);
+    });
+  } catch {
+    exitOnce(JOURNAL_LOST_EXIT_CODE);
+  }
 }
 
 /** Runs the step and waits for its end at most its limit; an end that comes first clears the timer. */

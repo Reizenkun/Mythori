@@ -17,15 +17,9 @@ import { readLaunchLine } from './tools/launch-line.ts';
 import { linkJournal } from './tools/link-journal.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
-import { runStop, stopSteps } from './tools/stop.ts';
+import { exitAfterLastLine, runStop, stopSteps } from './tools/stop.ts';
 import { whenStopAsked } from './tools/stop-line.ts';
 import type { ListeningServer, LocalAddress } from './types/launch.ts';
-
-/**
- * How long the journal may take the last line before the process exits without it. As with a
- * fault's record, the limit ends only a write the stream takes asynchronously, a pipe on Linux.
- */
-const LAST_LINE_LIMIT_MS = 2_000;
 
 /** What a start leaves running, for the stop to close. */
 interface StartedBackend {
@@ -100,14 +94,8 @@ async function stopWhenAsked({ server, data, follower, stopAsked }: StartedBacke
   // Before the listener closes: a follower still at work would take that close for a break,
   // journal it and try again.
   follower.stop();
-  const { exitCode, lastLine } = await runStop(stopSteps(server, data), writeJournal);
-  const exit = (): void => {
-    process.exit(exitCode);
-  };
-  // Armed before the write: a write that never calls back must not hold the process.
-  setTimeout(exit, LAST_LINE_LIMIT_MS);
-  // Every earlier line has arrived too once the stream has taken the last one.
-  process.stderr.write(lastLine, exit);
+  const end = await runStop(stopSteps(server, data), writeJournal);
+  exitAfterLastLine(end, process.stderr, (code) => process.exit(code));
 }
 
 async function run(): Promise<void> {

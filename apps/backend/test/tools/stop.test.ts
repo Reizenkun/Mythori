@@ -1,7 +1,9 @@
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, type Mock, test, vi } from 'vitest';
 import {
   DATABASE_CLOSE_LIMIT_MS,
+  exitAfterLastLine,
+  LAST_LINE_LIMIT_MS,
   LISTENER_CLOSE_LIMIT_MS,
   runStop,
   STOP_NOT_IN_ORDER_EXIT_CODE,
@@ -10,7 +12,7 @@ import {
   stopSteps,
 } from '../../src/tools/stop.ts';
 import type { ListeningServer } from '../../src/types/launch.ts';
-import type { StopStep } from '../../src/types/stop.ts';
+import type { StopEnd, StopStep } from '../../src/types/stop.ts';
 import { fakeData } from '../location/fake-data.ts';
 
 const LIMIT_MS = 1_000;
@@ -173,6 +175,81 @@ describe('runStop', { timeout: TEST_LIMIT_MS }, () => {
       'backend: stop: the door is closed\n',
       'backend: stop: the well is closed\n',
     ]);
+  });
+});
+
+type WriteDone = (error?: Error | null) => void;
+
+/** A journal that keeps each text it was given with its callback, and calls none by itself. */
+function heldJournal() {
+  const writes: Array<{ text: string; done: WriteDone }> = [];
+  return {
+    writes,
+    write: (text: string, done: WriteDone): boolean => {
+      writes.push({ text, done });
+      return true;
+    },
+  };
+}
+
+describe('exitAfterLastLine', { timeout: TEST_LIMIT_MS }, () => {
+  // An exit that only notes its code goes on where the process would have ended: whatever still
+  // ends it after that shows as a second call.
+  function expectOneExit(exit: Mock<(code: number) => void>, code: number): void {
+    expect(exit.mock.calls).toEqual([[code]]);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(LAST_LINE_LIMIT_MS);
+    expect(exit.mock.calls).toEqual([[code]]);
+  }
+
+  test.each<[string, StopEnd, Parameters<WriteDone>]>([
+    ['in order', IN_ORDER, []],
+    ['not in order', NOT_IN_ORDER, [null]],
+  ])('ends a stop %s with its own code once the journal took the line', (_name, stopEnd, taken) => {
+    const held = heldJournal();
+    const exit = vi.fn<(code: number) => void>();
+    const end = { ...stopEnd };
+    exitAfterLastLine(end, held, exit);
+    // What becomes of the caller's object while the line is written changes nothing.
+    end.exitCode = 1;
+    expect(exit).not.toHaveBeenCalled();
+    expect(held.writes.map(({ text }) => text)).toEqual([stopEnd.lastLine]);
+    held.writes[0]?.done(...taken);
+    expectOneExit(exit, stopEnd.exitCode);
+  });
+
+  test.each<[string, StopEnd]>([
+    ['in order', IN_ORDER],
+    ['not in order', NOT_IN_ORDER],
+  ])("ends a stop %s with the lost journal's code when the write fails", (_name, stopEnd) => {
+    const held = heldJournal();
+    const exit = vi.fn<(code: number) => void>();
+    exitAfterLastLine(stopEnd, held, exit);
+    held.writes[0]?.done(new Error('the pipe broke'));
+    expectOneExit(exit, 74);
+  });
+
+  test("ends with the lost journal's code at the limit of a write that does not call back", () => {
+    const held = heldJournal();
+    const exit = vi.fn<(code: number) => void>();
+    exitAfterLastLine(NOT_IN_ORDER, held, exit);
+    vi.advanceTimersByTime(1_999);
+    expect(exit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(exit.mock.calls).toEqual([[74]]);
+    held.writes[0]?.done();
+    expectOneExit(exit, 74);
+  });
+
+  test("ends with the lost journal's code when the write throws", () => {
+    const exit = vi.fn<(code: number) => void>();
+    const broken = {
+      write: (): boolean => {
+        throw new Error('the stream is gone');
+      },
+    };
+    exitAfterLastLine(NOT_IN_ORDER, broken, exit);
+    expectOneExit(exit, 74);
   });
 });
 
