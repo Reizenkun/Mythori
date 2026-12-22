@@ -10,6 +10,14 @@
     "Interface language": "界面语言",
     "The language will not be kept after a restart": "重启后不会保留所选语言"
   },
+  "src/lib/components/page-links.svelte": {
+    "Sections": "导航",
+    "Settings": "设置",
+    "Work progress": "工作进度"
+  },
+  "src/lib/components/technical-details.svelte": {
+    "Technical details": "技术详情"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "无法连接到数据服务",
     "Something went wrong inside the program": "程序内部出现问题",
@@ -35,6 +43,9 @@
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "数据服务出现错误",
     "The data service refused the request": "数据服务拒绝了请求"
+  },
+  "src/lib/tools/failure-text/trouble.ts": {
+    "The request was stopped": "请求已停止"
   },
   "src/routes/components/first-run.svelte": {
     "Check again": "再次检查",

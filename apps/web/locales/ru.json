@@ -10,6 +10,14 @@
     "Interface language": "Язык интерфейса",
     "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
   },
+  "src/lib/components/page-links.svelte": {
+    "Sections": "Разделы",
+    "Settings": "Настройки",
+    "Work progress": "Ход работы"
+  },
+  "src/lib/components/technical-details.svelte": {
+    "Technical details": "Технические подробности"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "Нет связи со службой данных",
     "Something went wrong inside the program": "Внутри программы что-то пошло не так",
@@ -35,6 +43,9 @@
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "В службе данных произошла ошибка",
     "The data service refused the request": "Служба данных отклонила запрос"
+  },
+  "src/lib/tools/failure-text/trouble.ts": {
+    "The request was stopped": "Запрос остановлен"
   },
   "src/routes/components/first-run.svelte": {
     "Check again": "Проверить снова",

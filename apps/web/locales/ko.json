@@ -10,6 +10,14 @@
     "Interface language": "인터페이스 언어",
     "The language will not be kept after a restart": "다시 시작하면 언어 설정이 유지되지 않습니다"
   },
+  "src/lib/components/page-links.svelte": {
+    "Sections": "섹션",
+    "Settings": "설정",
+    "Work progress": "작업 진행"
+  },
+  "src/lib/components/technical-details.svelte": {
+    "Technical details": "기술 세부 정보"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "데이터 서비스에 연결할 수 없습니다",
     "Something went wrong inside the program": "프로그램 내부에 문제가 발생했습니다",
@@ -35,6 +43,9 @@
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "데이터 서비스에 오류가 발생했습니다",
     "The data service refused the request": "데이터 서비스가 요청을 거부했습니다"
+  },
+  "src/lib/tools/failure-text/trouble.ts": {
+    "The request was stopped": "요청이 중지되었습니다"
   },
   "src/routes/components/first-run.svelte": {
     "Check again": "다시 확인",
