@@ -2,7 +2,7 @@
   import type { RunReport } from '@mythori/shared/types/runs.ts';
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
-  import { reasonDetail, reasonText } from '../tools/work-text.ts';
+  import { isBareClass, reasonDetail, reasonText } from '../tools/work-text.ts';
 
   let { report }: { report: RunReport } = $props();
 </script>
@@ -16,7 +16,7 @@
       <li data-probe="reason">
         <p>{reasonText(reason)}</p>
         <p>{reason.count}</p>
-        <TechnicalDetails detail={reasonDetail(reason)} isEnglish={false} />
+        <TechnicalDetails detail={reasonDetail(reason)} isEnglish={isBareClass(reason)} />
       </li>
     {/each}
     {#if report.unlisted > 0}

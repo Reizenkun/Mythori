@@ -34,9 +34,10 @@
   let head = $state<HTMLHeadingElement>();
 
   // A reading, the stream or a command can take a control off the page while it has the focus: the
-  // heading takes it then. A control that only moved, with the row of its reason, loses the focus
-  // too and gets it back. Read before the page changes, while that control is still known. A focus
-  // that something else took meanwhile, or that was on nothing before, is left where it is.
+  // heading takes it then. Read before the page changes, while that control is still known. A focus
+  // that something else took meanwhile, or that was on nothing before, is left where it is. A
+  // control that was only moved on the page gets the focus back, and the page stays where it is: the
+  // user may be reading elsewhere.
   $effect.pre(() => {
     void work.snapshot;
     void work.stream;
@@ -49,7 +50,7 @@
       if (held?.isConnected === false) {
         head?.focus();
       } else if (held instanceof HTMLElement && held !== document.body) {
-        held.focus();
+        held.focus({ preventScroll: true });
       }
     });
   });

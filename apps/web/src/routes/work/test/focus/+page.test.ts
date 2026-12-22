@@ -264,9 +264,11 @@ describe('when a reading changes the reasons', () => {
     expect(document.activeElement).toBe(heading());
   });
 
-  test('the focus of the details of one that changes its place stays on them', async () => {
+  test('the focus of the details of one that changes its place is given back once, with no scroll', async () => {
     const { good, send } = await onReason();
     const held = summary();
+    expect(held).not.toBeNull();
+    const focus = vi.spyOn(held as HTMLElement, 'focus');
 
     await send(PING);
     const reasons = [
@@ -280,6 +282,7 @@ describe('when a reading changes the reasons', () => {
       ['The service did not answer in time', '3'],
     ]);
     expect(held?.closest('li')?.textContent).toContain('did not answer in time');
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
     expect(document.activeElement).toBe(held);
   });
 });

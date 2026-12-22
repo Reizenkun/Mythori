@@ -63,6 +63,21 @@ describe('the reasons', () => {
     expect(probe('technical-detail')?.hasAttribute('lang')).toBe(false);
   });
 
+  test('that are a bare code are marked as English [catches: no code is marked]', () => {
+    show({
+      reasons: [
+        { of: 'failed', errorClass: 'timeout', reason: null, count: 2 },
+        { of: 'failed', errorClass: 'timeout', reason: 'no answer', count: 1 },
+      ],
+    });
+
+    const details = [...document.querySelectorAll('[data-probe=technical-detail]')];
+    expect(details.map((detail) => [words(detail), detail.getAttribute('lang')])).toEqual([
+      ['timeout', 'en'],
+      ['timeout: no answer', null],
+    ]);
+  });
+
   test('with no class and no text have no details', () => {
     show({ reasons: [{ of: 'failed', errorClass: null, reason: null, count: 3 }] });
 
