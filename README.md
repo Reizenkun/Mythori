@@ -91,7 +91,7 @@ In `main`:
 As of 22 December 2026 these parts are built and tested one by one, and the program does not join most of them:
 
 - the backend opens no database;
-- no code takes jobs from the queue, runs a job's work or controls a run;
+- no code takes jobs from the queue or runs a job's work;
 - the program does not call the user-machine part: neither the data folder's check nor the part's client of the border.
 
 ## To do
@@ -108,7 +108,6 @@ The rest of the Foundation stage, as of 22 December 2026:
 - [ ] proof that no key reaches a log or an API answer; tests already check the answers of the model-service routes and the row they store
 - [ ] the data folder in the program: the backend opens the database in the chosen folder and serves nothing that needs the database before it is open; the screen that asks for the folder
 - [ ] the border between the data part and the user-machine part, used by the program
-- [ ] the state snapshot, and run control through the API
 - [ ] a temporary work screen and settings
 - [ ] interface languages
 - [ ] an orderly stop and restart of the backend, with a limit on closing the database
