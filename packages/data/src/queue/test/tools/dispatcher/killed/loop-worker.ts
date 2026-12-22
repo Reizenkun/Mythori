@@ -107,6 +107,7 @@ async function start(setup: WorkerSetup): Promise<Started> {
     registry,
     hub,
     limits: async () => ({ junior: setup.atOnce }),
+    waiting: async () => [],
     worker: setup.worker,
     onFault: (fault) => {
       const { where, message, jobId } = fault;
