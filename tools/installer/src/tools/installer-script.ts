@@ -13,8 +13,23 @@ const RESOURCE_LINE = /^File \/a "\/oname=([^"]+)" "([^"]*)"$/;
 const REMOVAL_LINE = /^Delete "\$INSTDIR\\([^"]+)"$/;
 const INCLUDE_LINE = /^!include "([^"]*)"$/;
 const PROGRAM_SOURCE_LINE = /^!define MAINBINARYSRCPATH "([^"]*)"$/;
-const MODE_LINE = '!define INSTALLMODE "currentUser"';
 const OUT_PATH_LINE = 'SetOutPath $INSTDIR';
+
+/** What the bundler fills in from the settings, each by one line that must read as here. */
+const SETTINGS = [
+  {
+    what: 'install_mode',
+    meaning: 'the install mode',
+    name: 'installmode',
+    line: '!define INSTALLMODE "currentUser"',
+  },
+  {
+    what: 'downgrades',
+    meaning: 'the refusal of an older version over a newer one',
+    name: 'allowdowngrades',
+    line: '!define ALLOWDOWNGRADES "false"',
+  },
+] as const;
 
 const FILE_WORDS = ['file', 'reservefile'];
 const SECTION_WORDS = ['section', 'sectionend'];
@@ -197,13 +212,16 @@ function programFindings(lines: readonly ScriptLine[], programFile: string): Fin
   return findings;
 }
 
-function modeFindings(lines: readonly ScriptLine[], ownLines: ReadonlySet<string>): Finding[] {
-  const modes = definitionsOf(lines, 'installmode').filter(({ text }) => !ownLines.has(text));
-  if (modes.length === 1 && modes[0]?.text === MODE_LINE) {
-    return [];
+function settingFindings(lines: readonly ScriptLine[], ownLines: ReadonlySet<string>): Finding[] {
+  const findings: Finding[] = [];
+  for (const { what, meaning, name, line } of SETTINGS) {
+    const found = definitionsOf(lines, name).filter(({ text }) => !ownLines.has(text));
+    if (found.length !== 1 || found[0]?.text !== line) {
+      const detail = `${meaning} is to be set by one line, ${line}; found: ${textsOf(found)}`;
+      findings.push({ what, detail });
+    }
   }
-  const detail = `the install mode is to be set by one line, ${MODE_LINE}; found: ${textsOf(modes)}`;
-  return [{ what: 'install_mode', detail }];
+  return findings;
 }
 
 /** A file goes to the folder set last before it, so the one setting must come before every file. */
@@ -308,7 +326,8 @@ function stageFindings(
  * What keeps the generated script from being the repository's template filled in for this stage:
  * our blocks as the template holds them, its sections, every staged file installed once, inside
  * the install section, from the stage's own folder to its place below the program's folder, and
- * removed again inside the uninstall section; the program the build made; one user.
+ * removed again inside the uninstall section; the program the build made; one user; no older
+ * version over a newer one.
  *
  * It reads lines, not NSIS. Not seen: an instruction after a label or written in quotes, a branch
  * never taken, an instruction that removes or copies files or asks for rights (`RMDir`, a `Delete`
@@ -338,7 +357,7 @@ export function checkInstallerScript(evidence: ScriptEvidence): Finding[] {
     ...programFindings(lines, programFile),
     ...resourceFindings(resources, stageFolder),
     ...outPathFindings(lines, resources),
-    ...modeFindings(lines, ownLines),
+    ...settingFindings(lines, ownLines),
     ...stageFindings(stage, resources, lines),
   ];
 }

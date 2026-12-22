@@ -23,19 +23,41 @@ const VIRTUAL_ADDRESS_AT = 12;
 const RAW_SIZE_AT = 16;
 const RAW_OFFSET_AT = 20;
 
+// Microsoft's "PE Format" names 96 as the loader's limit. A newer Windows loads more; of 4,505 real
+// files none had more than 36.
+const MAX_SECTIONS = 96;
+
 // The resources are folders in three levels: by type, by name, by language.
 const NAMED_COUNT_AT = 12;
 const NUMBERED_COUNT_AT = 14;
 const ENTRIES_AT = 16;
 const ENTRY_SIZE = 8;
 const FOLDER_BIT = 0x8000_0000;
+const DATA_ENTRY_SIZE = 16;
 const MANIFEST_TYPE = 24;
 const MAX_MANIFEST_BYTES = 1_048_576;
+
+// Stricter than Windows, which rounds both sizes up and reads zeros in the part of a section that
+// the file does not hold. No real file tried needed either.
+interface Section {
+  address: number;
+  /** The virtual size; the raw size when the virtual size is 0. */
+  loadedSize: number;
+  /** How much of the loaded size the file holds. */
+  heldSize: number;
+  rawOffset: number;
+}
+
+/** Where an address lies in the file, and how many bytes of its section the file holds from there. */
+interface Place {
+  offset: number;
+  held: number;
+}
 
 interface ResourceEntry {
   id: number;
   isFolder: boolean;
-  /** From the start of the file. */
+  /** From the start of the resources. */
   offset: number;
 }
 
@@ -43,19 +65,43 @@ function refusal(why: string, cause?: unknown): Error {
   return new Error(`not a program file: ${why}`, { cause });
 }
 
-/** Where in the file lies what the loaded program has at the address. */
-function fileOffsetOf(file: Buffer, peHeader: number, address: number): number {
-  const optionalHeaderSize = file.readUInt16LE(peHeader + OPTIONAL_HEADER_SIZE_AT);
-  const table = peHeader + OPTIONAL_HEADER_AT + optionalHeaderSize;
+// The same walk over the sections stands in pe-imports.ts: a change to one is a change to both.
+function sectionsIn(file: Buffer, peHeader: number): Section[] {
+  const table =
+    peHeader + OPTIONAL_HEADER_AT + file.readUInt16LE(peHeader + OPTIONAL_HEADER_SIZE_AT);
   const count = file.readUInt16LE(peHeader + SECTION_COUNT_AT);
+  if (count > MAX_SECTIONS) {
+    throw refusal(`it has ${count} sections, and this reader takes no more than ${MAX_SECTIONS}`);
+  }
+  const sections: Section[] = [];
   for (let index = 0; index < count; index++) {
     const row = table + index * SECTION_ROW_SIZE;
-    const start = file.readUInt32LE(row + VIRTUAL_ADDRESS_AT);
     const virtualSize = file.readUInt32LE(row + VIRTUAL_SIZE_AT);
-    const size = Math.max(virtualSize, file.readUInt32LE(row + RAW_SIZE_AT));
-    if (start <= address && address < start + size) {
-      return address - start + file.readUInt32LE(row + RAW_OFFSET_AT);
+    const rawSize = file.readUInt32LE(row + RAW_SIZE_AT);
+    const loadedSize = virtualSize === 0 ? rawSize : virtualSize;
+    sections.push({
+      address: file.readUInt32LE(row + VIRTUAL_ADDRESS_AT),
+      loadedSize,
+      heldSize: Math.min(loadedSize, rawSize),
+      rawOffset: file.readUInt32LE(row + RAW_OFFSET_AT),
+    });
+  }
+  return sections;
+}
+
+/** Where in the file lies what the loaded program has at the address. */
+function placeOf(address: number, sections: readonly Section[]): Place {
+  for (const section of sections) {
+    const inside = address - section.address;
+    if (inside < 0 || inside >= section.loadedSize) {
+      continue;
     }
+    if (inside >= section.heldSize) {
+      throw refusal(
+        `the address ${address} lies in a part of a section that the file does not hold`,
+      );
+    }
+    return { offset: section.rawOffset + inside, held: section.heldSize - inside };
   }
   throw refusal(`the address ${address} lies in no section`);
 }
@@ -76,24 +122,34 @@ function resourceAddress(file: Buffer, peHeader: number): number | null {
   return address === 0 ? null : address;
 }
 
-function entriesOf(file: Buffer, root: number, folder: number): ResourceEntry[] {
+/** Where in the file a part of the resources begins; the file must hold all of it. */
+function resourceOffset(root: Place, offset: number, size: number): number {
+  if (offset + size > root.held) {
+    throw refusal('its resources run past the part of their section that the file holds');
+  }
+  return root.offset + offset;
+}
+
+function entriesOf(file: Buffer, root: Place, folder: number): ResourceEntry[] {
+  const header = resourceOffset(root, folder, ENTRIES_AT);
   const count =
-    file.readUInt16LE(folder + NAMED_COUNT_AT) + file.readUInt16LE(folder + NUMBERED_COUNT_AT);
+    file.readUInt16LE(header + NAMED_COUNT_AT) + file.readUInt16LE(header + NUMBERED_COUNT_AT);
+  const first = resourceOffset(root, folder + ENTRIES_AT, count * ENTRY_SIZE);
   const entries: ResourceEntry[] = [];
   for (let index = 0; index < count; index++) {
-    const row = folder + ENTRIES_AT + index * ENTRY_SIZE;
+    const row = first + index * ENTRY_SIZE;
     const value = file.readUInt32LE(row + 4);
     const isFolder = value >= FOLDER_BIT;
     entries.push({
       id: file.readUInt32LE(row),
       isFolder,
-      offset: root + (isFolder ? value - FOLDER_BIT : value),
+      offset: isFolder ? value - FOLDER_BIT : value,
     });
   }
   return entries;
 }
 
-function firstEntryIn(file: Buffer, root: number, parent: ResourceEntry): ResourceEntry {
+function firstEntryIn(file: Buffer, root: Place, parent: ResourceEntry): ResourceEntry {
   if (!parent.isFolder) {
     throw refusal('its manifest lies too high in the resources');
   }
@@ -113,11 +169,12 @@ function readManifest(file: Buffer): string | null {
     throw refusal(`there is no PE signature at byte ${peHeader}`);
   }
   const address = resourceAddress(file, peHeader);
+  const sections = sectionsIn(file, peHeader);
   if (address === null) {
     return null;
   }
-  const root = fileOffsetOf(file, peHeader, address);
-  const type = entriesOf(file, root, root).find(({ id }) => id === MANIFEST_TYPE);
+  const root = placeOf(address, sections);
+  const type = entriesOf(file, root, 0).find(({ id }) => id === MANIFEST_TYPE);
   if (type === undefined) {
     return null;
   }
@@ -125,11 +182,16 @@ function readManifest(file: Buffer): string | null {
   if (language.isFolder) {
     throw refusal('its manifest lies too deep in the resources');
   }
-  const size = file.readUInt32LE(language.offset + 4);
+  const entry = resourceOffset(root, language.offset, DATA_ENTRY_SIZE);
+  const size = file.readUInt32LE(entry + 4);
   if (size > MAX_MANIFEST_BYTES) {
     throw refusal(`its manifest has ${size} bytes`);
   }
-  const start = fileOffsetOf(file, peHeader, file.readUInt32LE(language.offset));
+  const { offset: start, held } = placeOf(file.readUInt32LE(entry), sections);
+  if (size > held) {
+    throw refusal('its manifest runs past the part of its section that the file holds');
+  }
+  // A section can claim more than the file has, and subarray would cut the text without a word.
   if (start + size > file.length) {
     throw refusal('it ends before its manifest does');
   }

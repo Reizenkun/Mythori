@@ -24,6 +24,7 @@ export function filledTemplate(templateText: string, fill: Fill): string[] {
     // The bundler renders the two backslashes as one.
     ['Delete "$INSTDIR\\\\{{this.[1]}}"', places.map((place) => `Delete "$INSTDIR\\${place}"`)],
     ['!define INSTALLMODE "{{install_mode}}"', ['!define INSTALLMODE "currentUser"']],
+    ['!define ALLOWDOWNGRADES "{{allow_downgrades}}"', ['!define ALLOWDOWNGRADES "false"']],
     [
       '!define MAINBINARYSRCPATH "{{main_binary_path}}"',
       [`!define MAINBINARYSRCPATH "${programFile}"`],
