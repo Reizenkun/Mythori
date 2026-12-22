@@ -2,7 +2,12 @@ import { spawn } from 'node:child_process';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { killTree, reasonText, startError } from '@mythori/system/processes/index.ts';
+import {
+  killTree,
+  reasonText,
+  startError,
+  type TreeRoot,
+} from '@mythori/system/processes/index.ts';
 import type { TreeEntry } from '../types/stage.ts';
 import { listTree } from './stage-folder.ts';
 
@@ -12,16 +17,10 @@ export const TAURI_BUILD_LIMIT_MS = 1_800_000;
 const SETUP_FILE_END = '-setup.exe';
 const STDERR = 2;
 
-/** Why a build that ended by itself has failed, or null when it has not. */
-function endingFailure(code: number | null, signal: NodeJS.Signals | null): Error | null {
-  if (code === 0) {
-    return null;
-  }
-  const ending = code === null ? `was ended by the signal ${signal}` : `exited with code ${code}`;
-  return new Error(`the installer build ${ending}`);
-}
-
-/** Runs a program in a folder to its end, its output on this process's standard error. */
+/**
+ * Runs a program in a folder to its end, its output on this process's standard error. One that
+ * does not end in time is ended with every process it started, and on Windows one that fails too.
+ */
 export function runBuild(
   program: string,
   args: readonly string[],
@@ -37,57 +36,63 @@ export function runBuild(
       stdio: ['ignore', STDERR, STDERR],
       windowsHide: true,
     });
+    child.on('error', (error) => {
+      reject(startError(program, error));
+    });
+    const processId = child.pid;
+    if (processId === undefined) {
+      // It did not start, and the error above says why.
+      return;
+    }
+
     let exitSeenAtMs: number | null = null;
     let isPastLimit = false;
-
-    const settle = (failure: Error | null): void => {
-      clearTimeout(timer);
-      if (failure === null) {
-        resolve();
-        return;
-      }
-      reject(failure);
+    const root: TreeRoot = {
+      processId,
+      spawnedAtMs,
+      isRunning: () => exitSeenAtMs === null,
+      exitSeenAtMs: () => exitSeenAtMs,
     };
 
-    const endPastLimit = async (processId: number): Promise<void> => {
-      const late = `the installer build (process ${processId}) did not end within ${limitMs} ms`;
+    /** Ends what is left of the build and fails with the reason, or with why something is left. */
+    const failAfterKill = async (reason: string, left: string): Promise<void> => {
       try {
-        await killTree({
-          processId,
-          spawnedAtMs,
-          isRunning: () => exitSeenAtMs === null,
-          exitSeenAtMs: () => exitSeenAtMs,
-        });
+        await killTree(root);
       } catch (error) {
-        const why = `${late}, and could not all be ended: ${reasonText(error)}`;
-        settle(new Error(why, { cause: error }));
+        reject(new Error(`${left}: ${reasonText(error)}`, { cause: error }));
         return;
       }
-      settle(new Error(`${late} and its processes were ended`));
+      reject(new Error(reason));
     };
 
     const timer = setTimeout(() => {
-      // A program that did not start has no id, and its error comes before any timer.
-      if (child.pid !== undefined) {
-        isPastLimit = true;
-        endPastLimit(child.pid);
-      }
+      isPastLimit = true;
+      const late = `the installer build (process ${processId}) did not end within ${limitMs} ms`;
+      failAfterKill(`${late} and its processes were ended`, `${late}, and could not all be ended`);
     }, limitMs);
 
-    child.on('error', (error) => {
-      settle(startError(program, error));
-    });
     child.on('exit', (code, signal) => {
       exitSeenAtMs = Date.now();
-      // Past the limit the end of the program is the kill's work, and the kill settles.
-      if (!isPastLimit) {
-        settle(endingFailure(code, signal));
+      // Past the limit the end of the program is the kill's work, and that kill settles.
+      if (isPastLimit) {
+        return;
       }
+      // Before any wait, so that the limit starts no second kill.
+      clearTimeout(timer);
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const ending =
+        code === null ? `was ended by the signal ${signal}` : `exited with code ${code}`;
+      const reason = `the installer build ${ending}`;
+      failAfterKill(reason, `${reason}, and its processes could not all be ended`);
     });
   });
 }
 
-function readFailure(path: string, error: unknown): Error {
+/** The failure of a look at the path, with the reason it failed for. */
+export function readFailure(path: string, error: unknown): Error {
   return new Error(`${path} could not be read: ${reasonText(error)}`, { cause: error });
 }
 
@@ -154,7 +159,10 @@ export async function treeOrNull(folder: string): Promise<TreeEntry[] | null> {
   }
 }
 
-/** What %LOCALAPPDATA%\tauri holds; null when there is no such folder. */
+/**
+ * What %LOCALAPPDATA%\tauri holds; null when there is no such folder. The bundler asks Windows for
+ * this folder, and the variable names the same one unless someone changed it for this console.
+ */
 export async function profileTools(): Promise<TreeEntry[] | null> {
   const localAppData = process.env.LOCALAPPDATA;
   if (localAppData === undefined || localAppData === '') {

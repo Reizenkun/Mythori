@@ -25,9 +25,13 @@ const RUN_LIMIT_MS = 60_000;
 const RUN_TEST_LIMIT_MS = RUN_LIMIT_MS + 30_000;
 const SHORT_LIMIT_MS = 300;
 const KILL_TEST_LIMIT_MS = SHORT_LIMIT_MS + KILL_DEADLINE_MS + 30_000;
+const FAILED_END_TEST_LIMIT_MS = RUN_LIMIT_MS + KILL_DEADLINE_MS + 30_000;
+// Past the limit of its test, so a child that is gone before it was killed.
+const LEFT_CHILD_ENDS_MS = 300_000;
 // A few small files written, listed and removed.
 const FILES_LIMIT_MS = 60_000;
 const NEVER_ENDING = ['-e', 'setInterval(() => {}, 1000)'];
+const FAILING = ['-e', 'process.exit(7)'];
 
 const SINCE_MS = Date.UTC(2026, 0, 1);
 const APART_MS = 10_000;
@@ -56,7 +60,8 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
-  vi.clearAllMocks();
+  // Back to what each of them does by itself, a failure made for one test and not met included.
+  vi.resetAllMocks();
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }, FILES_LIMIT_MS);
 
@@ -106,6 +111,16 @@ describe('runBuild', { timeout: RUN_TEST_LIMIT_MS }, () => {
     expect(stderr).toContain('to the error');
   });
 
+  test('says that a program could not start and leaves no timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const program = join(root, 'no-such-program.exe');
+    const running = runBuild(program, [], root, RUN_LIMIT_MS);
+    await expect(running).rejects.toThrow(`could not start ${program}: not found`);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('runBuild after a failed end', { timeout: FAILED_END_TEST_LIMIT_MS }, () => {
   test('names the code of a program that failed', async () => {
     const running = runBuild(process.execPath, ['-e', 'process.exit(3)'], root, RUN_LIMIT_MS);
     await expect(running).rejects.toThrow('the installer build exited with code 3');
@@ -118,17 +133,67 @@ describe('runBuild', { timeout: RUN_TEST_LIMIT_MS }, () => {
     await expect(running).rejects.toThrow('the installer build was ended by the signal SIGKILL');
   });
 
-  test('says that a program could not start and leaves no timer', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const program = join(root, 'no-such-program.exe');
-    const running = runBuild(program, [], root, RUN_LIMIT_MS);
-    await expect(running).rejects.toThrow(`could not start ${program}: not found`);
-    expect(vi.getTimerCount()).toBe(0);
+  test.skipIf(process.platform !== 'win32')('ends what the program left running', async () => {
+    const startedAt = performance.now();
+    // Detached: a child that is not is ended by Windows together with the program.
+    const program = `
+      const { spawn } = require('node:child_process');
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${LEFT_CHILD_ENDS_MS})'], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      require('node:fs').writeFileSync('child.txt', String(child.pid));
+      process.exit(7);
+    `;
+    try {
+      const running = runBuild(process.execPath, ['-e', program], root, RUN_LIMIT_MS);
+      await expect(running).rejects.toThrow(/^the installer build exited with code 7$/);
+      expect(killTree).toHaveBeenCalledTimes(1);
+      expect(isProcessAlive(await leftChild())).toBe(false);
+      expect(performance.now() - startedAt).toBeLessThan(LEFT_CHILD_ENDS_MS);
+    } finally {
+      const processId = await leftChild();
+      if (isProcessAlive(processId)) {
+        process.kill(processId);
+      }
+    }
   });
+
+  test('says why what the program left could not all be ended', async () => {
+    const left = new Error('one is left');
+    vi.mocked(killTree).mockRejectedValueOnce(left);
+    const failure = await reasonOf(runBuild(process.execPath, FAILING, root, RUN_LIMIT_MS));
+    expect(failure.message).toBe(
+      'the installer build exited with code 7, and its processes could not all be ended: one is left',
+    );
+    expect(failure.cause).toBe(left);
+  });
+
+  test('stops its limit before it ends anything', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const timersAtKill: number[] = [];
+    vi.mocked(killTree).mockImplementationOnce(async () => {
+      timersAtKill.push(vi.getTimerCount());
+    });
+    const running = runBuild(process.execPath, FAILING, root, RUN_LIMIT_MS);
+    await expect(running).rejects.toThrow('exited with code 7');
+    expect(timersAtKill).toEqual([0]);
+  });
+
+  test('ends nothing after a program that ended well', async () => {
+    await runBuild(process.execPath, ['-e', ''], root, RUN_LIMIT_MS);
+    expect(killTree).not.toHaveBeenCalled();
+  });
+
+  /** The id of the child the program started, as the program wrote it. */
+  async function leftChild(): Promise<number> {
+    return Number(await readFile(join(root, 'child.txt'), 'utf8'));
+  }
 });
 
 describe('runBuild past its limit', { timeout: KILL_TEST_LIMIT_MS }, () => {
-  test('ends the program with all its processes and says so', async () => {
+  test('ends the program past its limit and says so', async () => {
     const running = runBuild(process.execPath, NEVER_ENDING, root, SHORT_LIMIT_MS);
     const { message } = await reasonOf(running);
     expect(message).toMatch(

@@ -36,8 +36,8 @@ export interface BuildEvidence {
   /** %LOCALAPPDATA%\tauri before and after; null for no such folder. */
   profileBefore: readonly TreeEntry[] | null;
   profileAfter: readonly TreeEntry[] | null;
-  /** What lies below the folder of the build's own tools; null for no such folder. */
-  localTools: readonly TreeEntry[] | null;
+  /** The folder the build's own tools must lie in: a full path that begins with a drive. */
+  toolsFolder: string;
 }
 
 /** What a finished build of the setup file made, and what its checks found. */
