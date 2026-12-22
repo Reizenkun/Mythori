@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { t } from 'yapyak';
   import PageLinks from '../../lib/components/page-links.svelte';
   import TechnicalDetails from '../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
-  import { PAGE_HEAD } from '../../lib/tools/focus/index.ts';
+  import { handOverFocus, PAGE_HEAD } from '../../lib/tools/focus/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
   import FailureReasons from './components/failure-reasons.svelte';
   import JobsAtWork from './components/jobs-at-work.svelte';
@@ -33,29 +33,11 @@
     }
   });
 
-  // Takes the focus when the control that had it leaves the page.
-  let head = $state<HTMLHeadingElement>();
-
-  // A reading, the stream or a command can take a control off the page while it has the focus: the
-  // heading takes it then. Read before the page changes, while that control is still known. A focus
-  // that something else took meanwhile, or that was on nothing before, is left where it is. A
-  // control that was only moved on the page gets the focus back, and the page stays where it is: the
-  // user may be reading elsewhere.
-  $effect.pre(() => {
+  // A reading, the stream or a command can take a control off the page while it has the focus.
+  handOverFocus(() => {
     void work.snapshot;
     void work.stream;
     void work.note;
-    const held = document.activeElement;
-    void tick().then(() => {
-      if (document.activeElement !== document.body) {
-        return;
-      }
-      if (held?.isConnected === false) {
-        head?.focus();
-      } else if (held instanceof HTMLElement && held !== document.body) {
-        held.focus({ preventScroll: true });
-      }
-    });
   });
 
   onMount(() => {
@@ -89,9 +71,9 @@
   </button>
 {/snippet}
 
-<main>
+<main data-focus-to={PAGE_HEAD}>
   <PageLinks current="work" />
-  <h1 id={PAGE_HEAD} tabindex="-1" bind:this={head}>{t('Work progress')}</h1>
+  <h1 id={PAGE_HEAD} tabindex="-1">{t('Work progress')}</h1>
   <!-- One region for the page's whole life: a screen reader tells what changes inside it, not a
     region that comes with its words. -->
   <div role="status" data-probe="work-status">

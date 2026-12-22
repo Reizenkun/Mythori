@@ -5,7 +5,7 @@ import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shel
 import { ANSWER_DEADLINE_MS } from '../../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
-import { PING, pausedFrame, releasedFrame } from '../fakes/backend.ts';
+import { endedFrame, PING, pausedFrame, releasedFrame } from '../fakes/backend.ts';
 import { pass } from '../fakes/clock.ts';
 import {
   alertLines,
@@ -298,9 +298,12 @@ describe('when a reading changes the models that wait and the jobs at work', () 
   // The page on a live stream over these; the function it gives brings the next reading by an event.
   async function over(more: Parameters<typeof snapshotOf>[3]) {
     const { readings, good, send } = await showing('running');
-    const read = async (later: Parameters<typeof snapshotOf>[3]): Promise<void> => {
+    const read = async (
+      later: Parameters<typeof snapshotOf>[3],
+      frame = releasedFrame(readings.length, 'junior'),
+    ): Promise<void> => {
       const next = readings.length;
-      await send(releasedFrame(next, 'junior'));
+      await send(frame);
       await good(next, snapshotOf('running', 0, {}, later));
       await pass(REREAD_GAP_MS);
     };
@@ -344,6 +347,30 @@ describe('when a reading changes the models that wait and the jobs at work', () 
     await read({ holds: [] });
 
     expect(probe('holds-settings')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test("the focus of the details of a model that leaves goes to the page's heading [catches: it is lost where a block names no home of its own]", async () => {
+    const read = await over({ holds: [JUNIOR, STRONG] });
+    focusIn('junior');
+
+    await read({ holds: [STRONG] });
+
+    expect(holdsShown().map(([name]) => name)).toEqual(['Strong model']);
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test("the focus of the details of a job that ends goes to the list's heading, and with the last job to the page's [catches: the user is taken to the top at the end of every job]", async () => {
+    const read = await over({ jobsAtWork: [THIRD, FIFTH] });
+    focusIn('3');
+
+    await read({ jobsAtWork: [FIFTH] }, endedFrame(THIRD));
+    expect(jobsShown()).toEqual(['Job 5']);
+    expect(document.activeElement?.tagName).toBe('H2');
+    expect(words(document.activeElement)).toBe('Jobs in progress');
+
+    await read({ jobsAtWork: [] }, endedFrame(FIFTH));
+    expect(jobsShown()).toEqual([]);
     expect(document.activeElement).toBe(heading());
   });
 

@@ -59,6 +59,16 @@ describe('the jobs at work', () => {
     expect(rows.map((row) => row.dataset.value)).toEqual(['7', '3', '12']);
   });
 
+  test('have a heading that can take the focus, and the block around them names it [catches: a home that takes no focus, or another one]', () => {
+    show([jobOf(7)]);
+
+    const heading = document.querySelector('h2');
+    expect(heading?.getAttribute('tabindex')).toBe('-1');
+    expect(heading?.id).not.toBe('');
+    const block = document.querySelector('li')?.closest('[data-focus-to]');
+    expect(block?.getAttribute('data-focus-to')).toBe(heading?.id);
+  });
+
   test.each(['en', 'ru', 'zh-Hans', 'ko'] as const)(
     'in %s a number of four digits is written with no mark in it',
     (language) => {

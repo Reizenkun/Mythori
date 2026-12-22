@@ -29,7 +29,7 @@ export function reportFrame(id: number, report: RunReport): string {
   return workFrame(id, 'run.report', { runId: 1, report });
 }
 
-// The three below go through the schema of their event: the page reads its snapshot again on a
+// The four below go through the schema of their event: the page reads its snapshot again on a
 // frame it cannot read too, so a wrong one would pass for a right one.
 
 /** The frame that tells of a model that began to wait, or whose wait was renewed. */
@@ -47,6 +47,11 @@ export function releasedFrame(id: number, field: ModelField): string {
 /** The frame of a job that started: its event is not stored and has no id. */
 export function startedFrame(job: RunSnapshot['jobsAtWork'][number]): string {
   return workFrame(null, 'job.started', eventKinds['job.started'].payload.parse(job));
+}
+
+/** The frame of a job that ended: not stored and with no id, as that of its start. */
+export function endedFrame(job: RunSnapshot['jobsAtWork'][number]): string {
+  return workFrame(null, 'job.ended', eventKinds['job.ended'].payload.parse(job));
 }
 
 // Calls that stay out until the test answers them.
