@@ -1,0 +1,241 @@
+import { describe, expect, test } from 'vitest';
+import { createChoices } from '../../tools/choices.svelte.ts';
+import type { FieldChoice } from '../../types/choices.ts';
+import { failed, ok, refused } from '../fakes/api-answers.ts';
+import { heldChoiceDoors } from '../fakes/held-choice-doors.ts';
+import { fiveChoices } from '../fakes/model-choices.ts';
+import { FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
+
+const TIMEOUT = failed({ kind: 'timeout' });
+const REFUSED = refused(422, 'request.invalid');
+
+const LARGE = { id: 'large', name: 'Large' };
+const SMALL = { id: 'small', name: null };
+
+const STORED: FieldChoice = {
+  field: 'strong',
+  serviceId: FIRST_ID,
+  modelId: LARGE.id,
+  params: { temperature: 0.4, callsAtOnce: 2 },
+};
+const CHANGED: FieldChoice = { ...STORED, modelId: SMALL.id, params: {} };
+const CLEARED: FieldChoice = { field: 'strong', serviceId: null, modelId: null, params: {} };
+
+// The strong model's editor open at its stored choice, the models not there yet.
+async function opened() {
+  const held = heldChoiceDoors();
+  const choices = createChoices(held.doors);
+  choices.load();
+  await held.lists.give(0, ok(fiveChoices(STORED)));
+  choices.open('strong');
+  return { ...held, choices };
+}
+
+async function editing(models = [LARGE, SMALL]) {
+  const all = await opened();
+  await all.models.give(0, ok(models));
+  return all;
+}
+
+describe('save()', () => {
+  test('of a model that left the list is not made', async () => {
+    const { choices, sets } = await editing([SMALL]);
+    expect(choices.isUnlisted).toBe(true);
+    expect(choices.canSave).toBe(false);
+
+    choices.save();
+
+    expect(sets.asked).toEqual([]);
+    expect(choices.editing?.isSaving).toBe(false);
+  });
+
+  test('without a model is not made', async () => {
+    const { choices, sets } = await editing();
+    choices.pickModel(null);
+    expect(choices.isUnlisted).toBe(false);
+    expect(choices.canSave).toBe(false);
+
+    choices.save();
+
+    expect(sets.asked).toEqual([]);
+  });
+
+  test('of the stored model sends its settings back', async () => {
+    const { choices, sets } = await editing();
+
+    choices.save();
+
+    expect(sets.asked).toEqual([STORED]);
+  });
+
+  test('of another model of the service sends no settings', async () => {
+    const { choices, sets } = await editing();
+
+    choices.pickModel(SMALL.id);
+    choices.save();
+
+    expect(sets.asked).toEqual([CHANGED]);
+  });
+
+  test('of a model with the stored id at another service sends no settings', async () => {
+    const { choices, models, sets } = await editing();
+    choices.pickService(SECOND_ID);
+    await models.give(1, ok([LARGE]));
+
+    choices.pickModel(LARGE.id);
+    choices.save();
+
+    expect(sets.asked).toEqual([{ ...STORED, serviceId: SECOND_ID, params: {} }]);
+  });
+
+  test('puts the stored choice in its row and closes the editor', async () => {
+    const { choices, sets } = await editing();
+    choices.pickModel(SMALL.id);
+    choices.save();
+    expect(choices.editing?.isSaving).toBe(true);
+    expect(choices.canSave).toBe(false);
+
+    await sets.give(0, ok(CHANGED));
+
+    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(CHANGED) });
+    expect(choices.editing).toBeNull();
+  });
+
+  test.each([
+    { name: 'a refusal', trouble: REFUSED },
+    { name: 'no answer', trouble: TIMEOUT },
+  ])('$name keeps the editor, and a second save drops the trouble', async ({ trouble }) => {
+    const { choices, sets } = await editing();
+    choices.pickModel(SMALL.id);
+    choices.filter('sm');
+    choices.save();
+
+    await sets.give(0, trouble);
+    expect(choices.editing).toMatchObject({
+      serviceId: FIRST_ID,
+      modelId: SMALL.id,
+      filter: 'sm',
+      isSaving: false,
+      trouble,
+    });
+    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(STORED) });
+
+    choices.save();
+    expect(choices.editing).toMatchObject({ isSaving: true, trouble: null });
+    expect(sets.asked).toEqual([CHANGED, CHANGED]);
+  });
+
+  test('leaves its trouble until a service is picked', async () => {
+    const { choices, sets } = await editing();
+    choices.save();
+    await sets.give(0, REFUSED);
+
+    choices.pickService(SECOND_ID);
+
+    expect(choices.editing?.trouble).toBeNull();
+  });
+});
+
+describe('clear()', () => {
+  test('sends neither a service nor a model nor settings, and empties the row', async () => {
+    const { choices, sets } = await editing();
+
+    choices.clear();
+    expect(sets.asked).toEqual([CLEARED]);
+    expect(choices.editing?.isSaving).toBe(true);
+    await sets.give(0, ok(CLEARED));
+
+    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices() });
+    expect(choices.editing).toBeNull();
+  });
+
+  test('that failed keeps the models that came while it was out', async () => {
+    const { choices, models, sets } = await opened();
+    choices.clear();
+    await models.give(0, ok([LARGE]));
+
+    await sets.give(0, TIMEOUT);
+
+    expect(choices.editing).toMatchObject({
+      models: { step: 'ready', models: [LARGE] },
+      isSaving: false,
+      trouble: TIMEOUT,
+    });
+  });
+
+  test('without an editor sends nothing', async () => {
+    const { choices, sets } = await editing();
+    choices.cancel();
+
+    choices.clear();
+
+    expect(sets.asked).toEqual([]);
+  });
+});
+
+describe('while a save is out', () => {
+  test.each([
+    { name: 'open', act: 'open' },
+    { name: 'pickService', act: 'pickService' },
+    { name: 'pickModel', act: 'pickModel' },
+    { name: 'filter', act: 'filter' },
+    { name: 'reloadModels', act: 'reloadModels' },
+    { name: 'save', act: 'save' },
+    { name: 'clear', act: 'clear' },
+    { name: 'cancel', act: 'cancel' },
+  ] as const)('$name does nothing', async ({ act }) => {
+    const { choices, models, sets } = await editing();
+    choices.pickModel(SMALL.id);
+    choices.save();
+    const before = choices.editing;
+    const acts = {
+      open: () => choices.open('junior'),
+      pickService: () => choices.pickService(SECOND_ID),
+      pickModel: () => choices.pickModel(LARGE.id),
+      filter: () => choices.filter('large'),
+      reloadModels: () => choices.reloadModels(),
+      save: () => choices.save(),
+      clear: () => choices.clear(),
+      cancel: () => choices.cancel(),
+    };
+
+    acts[act]();
+
+    expect(choices.editing).toBe(before);
+    expect(models.asked).toHaveLength(1);
+    expect(sets.asked).toHaveLength(1);
+  });
+});
+
+describe('stop()', () => {
+  test.each([
+    { name: 'a saved choice', answer: ok(CHANGED) },
+    { name: 'a refusal', answer: REFUSED },
+  ])('$name after it leaves the state as it was', async ({ answer }) => {
+    const { choices, sets } = await editing();
+    choices.pickModel(SMALL.id);
+    choices.save();
+    const before = choices.editing;
+
+    choices.stop();
+    await sets.give(0, answer);
+
+    expect(choices.editing).toBe(before);
+    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(STORED) });
+  });
+
+  test('nothing is sent after it', async () => {
+    const { choices, models, sets } = await editing();
+    const before = choices.editing;
+
+    choices.stop();
+    choices.save();
+    choices.clear();
+    choices.reloadModels();
+    choices.pickService(SECOND_ID);
+
+    expect(sets.asked).toEqual([]);
+    expect(models.asked).toHaveLength(1);
+    expect(choices.editing).toBe(before);
+  });
+});

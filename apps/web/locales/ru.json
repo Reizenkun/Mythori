@@ -47,6 +47,13 @@
   "src/lib/tools/failure-text/trouble.ts": {
     "The request was stopped": "Запрос остановлен"
   },
+  "src/lib/tools/model-fields/field-name.ts": {
+    "Extraction agent model": "Модель агента распаковки",
+    "Junior model": "Младшая модель",
+    "Middle model": "Средняя модель",
+    "Strong model": "Сильная модель",
+    "Uncensored model": "Модель без цензуры"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "Проверить снова",
     "Checking the data folder": "Проверяем папку данных",

@@ -1,12 +1,15 @@
+import { modelChoiceParams, modelField } from '@mythori/shared/schemas/model-choices.ts';
 import {
   serviceCheckFailure,
   serviceKind,
   serviceStatus,
 } from '@mythori/shared/schemas/model-services.ts';
 import { z } from 'zod';
+import type { FieldChoice, ModelOption } from '../types/choices.ts';
 import type { ServiceCard } from '../types/services.ts';
 
 export const SERVICES_PATH = '/api/model-services';
+export const CHOICES_PATH = '/api/model-choices';
 
 // The part of the backend's card the page uses. keyHint: the last characters of the key, an empty
 // text for a key too short to show, null when there is no key.
@@ -37,3 +40,18 @@ export const serviceCard: z.ZodType<ServiceCard> = BACKEND_CARD.transform((card)
 }));
 
 export const serviceCards: z.ZodType<ServiceCard[]> = z.array(serviceCard);
+
+/** Reads the backend's choice of a model for one field. */
+export const fieldChoice: z.ZodType<FieldChoice> = z.object({
+  field: modelField,
+  serviceId: z.uuid().nullable(),
+  modelId: z.string().nullable(),
+  params: modelChoiceParams,
+});
+
+export const fieldChoices: z.ZodType<FieldChoice[]> = z.array(fieldChoice);
+
+/** Reads a service's stored list. Of what the list says of a model the page takes its name alone. */
+export const modelOptions: z.ZodType<ModelOption[]> = z.array(
+  z.object({ id: z.string(), name: z.string().nullable() }),
+);

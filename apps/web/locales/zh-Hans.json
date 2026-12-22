@@ -47,6 +47,13 @@
   "src/lib/tools/failure-text/trouble.ts": {
     "The request was stopped": "请求已停止"
   },
+  "src/lib/tools/model-fields/field-name.ts": {
+    "Extraction agent model": "提取智能体模型",
+    "Junior model": "初级模型",
+    "Middle model": "中级模型",
+    "Strong model": "高级模型",
+    "Uncensored model": "无审查模型"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "再次检查",
     "Checking the data folder": "正在检查数据文件夹",

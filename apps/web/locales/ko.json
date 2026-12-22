@@ -47,6 +47,13 @@
   "src/lib/tools/failure-text/trouble.ts": {
     "The request was stopped": "요청이 중지되었습니다"
   },
+  "src/lib/tools/model-fields/field-name.ts": {
+    "Extraction agent model": "추출 에이전트 모델",
+    "Junior model": "초급 모델",
+    "Middle model": "중급 모델",
+    "Strong model": "고급 모델",
+    "Uncensored model": "무검열 모델"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "다시 확인",
     "Checking the data folder": "데이터 폴더를 확인하고 있습니다",
