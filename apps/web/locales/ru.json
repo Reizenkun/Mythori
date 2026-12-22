@@ -39,6 +39,7 @@
   "src/routes/components/first-run.svelte": {
     "Check again": "Проверить снова",
     "Checking the data folder": "Проверяем папку данных",
+    "Checking this folder": "Проверяем эту папку",
     "Folder for your data": "Папка для ваших данных",
     "Opening takes longer than usual": "Открытие идёт дольше обычного",
     "Opening the data folder": "Открываем папку данных",
@@ -47,12 +48,13 @@
     "Use this folder": "Использовать эту папку"
   },
   "src/routes/tools/setup-text.ts": {
-    "Choose a folder outside the program files": "Выберите папку вне файлов программы",
     "Choose a folder outside the program settings": "Выберите папку вне настроек программы",
     "Enter the full path, starting with the drive": "Введите полный путь, начиная с диска",
     "Mythori cannot write to this folder": "Mythori не может записывать в эту папку",
     "Mythori could not check this folder": "Mythori не удалось проверить эту папку",
     "Mythori could not save the choice": "Mythori не удалось сохранить выбор",
+    "Mythori keeps its own files here, choose another folder": "Здесь лежат собственные файлы Mythori, выберите другую папку",
+    "Part of this path is a file, not a folder": "Часть этого пути — файл, а не папка",
     "The data folder could not be checked": "Не удалось проверить папку данных",
     "The data in this folder did not open": "Данные в этой папке не открылись",
     "The earlier choice could not be read": "Не удалось прочитать прежний выбор папки",
@@ -60,6 +62,6 @@
     "The path holds a name Windows does not allow": "В пути есть имя, которое Windows не допускает",
     "The path is longer than {limit, plural, one {# character} other {# characters}}": "Путь длиннее {limit, plural, one {# символа} few {# символов} many {# символов} other {# символа}}",
     "The path is too long": "Путь слишком длинный",
-    "This path is a file, not a folder": "Это путь к файлу, а не к папке"
+    "This folder was not checked, try again": "Эта папка не была проверена, попробуйте ещё раз"
   }
 }

@@ -1,6 +1,6 @@
 import { t } from 'yapyak';
 import { apiFailureText, refusalText } from '../../lib/tools/failure-text/index.ts';
-import type { Refusal } from '../../lib/types/api.ts';
+import type { ApiFailure, Refusal } from '../../lib/types/api.ts';
 import type { SetupNote, SetupTrouble } from '../types/setup.ts';
 
 // The refusals that name a cause: the system's own word for why, as EPERM.
@@ -17,6 +17,10 @@ export function noteText(note: SetupNote): string {
       return t('The data in this folder did not open');
     case 'refused':
       return folderRefusalText(note.refusal) ?? refusalText(note.refusal);
+    case 'not_taken':
+      return t('This folder was not checked, try again');
+    case 'failure':
+      return apiFailureText(note.failure) ?? t('Mythori could not check this folder');
     default:
       return note satisfies never;
   }
@@ -26,12 +30,16 @@ export function noteText(note: SetupNote): string {
 export function noteDetail(note: SetupNote): string | null {
   switch (note.kind) {
     case 'earlier_missing':
-      return note.folder;
+      return said(note.folder);
     case 'earlier_unreadable':
     case 'open_failed':
-      return note.reason;
+      return said(note.reason);
     case 'refused':
       return refusalDetail(note.refusal);
+    case 'not_taken':
+      return null;
+    case 'failure':
+      return failureDetail(note.failure);
     default:
       return note satisfies never;
   }
@@ -48,16 +56,24 @@ export function troubleText(trouble: SetupTrouble): string {
 /** What the trouble holds beside its text, as it came; null when there is nothing more to say. */
 export function troubleDetail(trouble: SetupTrouble): string | null {
   if (trouble.kind === 'refused') {
-    return trouble.refusal.code;
+    return said(trouble.refusal.code);
   }
-  const { failure } = trouble;
+  return failureDetail(trouble.failure);
+}
+
+function failureDetail(failure: ApiFailure): string | null {
   if (failure.kind === 'no_backend') {
-    return failure.failure.detail;
+    return said(failure.failure.detail);
   }
   if (failure.kind === 'unreadable') {
     return String(failure.httpStatus);
   }
   return null;
+}
+
+// A detail that holds no words would stand on the screen as a heading with nothing under it.
+function said(text: string): string | null {
+  return text.trim() === '' ? null : text;
 }
 
 // The text of a refusal that is about the folder; null for any other code.
@@ -70,11 +86,11 @@ function folderRefusalText(refusal: Refusal): string | null {
     case 'location.too_long':
       return tooLongText(refusal.details.limit);
     case 'location.program_folder':
-      return t('Choose a folder outside the program files');
+      return t('Mythori keeps its own files here, choose another folder');
     case 'location.service_folder':
       return t('Choose a folder outside the program settings');
     case 'location.not_a_folder':
-      return t('This path is a file, not a folder');
+      return t('Part of this path is a file, not a folder');
     case 'location.not_writable':
       return t('Mythori cannot write to this folder');
     case 'location.not_checked':
@@ -98,9 +114,9 @@ function tooLongText(limit: unknown): string {
 function refusalDetail(refusal: Refusal): string | null {
   const hasOwnText = folderRefusalText(refusal) !== null;
   if (!hasOwnText) {
-    return refusal.code;
+    return said(refusal.code);
   }
   const { cause } = refusal.details;
   const isCauseNamed = CODES_WITH_CAUSE.includes(refusal.code) && typeof cause === 'string';
-  return isCauseNamed ? cause : null;
+  return isCauseNamed ? said(cause) : null;
 }

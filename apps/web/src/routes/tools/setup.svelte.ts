@@ -54,16 +54,19 @@ export function createSetup(doors: SetupDoors): Setup {
       return;
     }
     const ownRun = run;
-    state = { ...state, text, isSending: true };
+    state = { step: 'asking', text, note: null, isSending: true };
     const answer = await doors.choose(text);
     if (run !== ownRun) {
       return;
     }
-    if (isNotAsked(answer)) {
-      await readLocation(ownRun);
+    if (!isNotAsked(answer)) {
+      await take(ownRun, stateAfter(answer, text));
       return;
     }
-    await take(ownRun, stateAfter(answer, text));
+    const read = await doors.location();
+    if (run === ownRun) {
+      await take(ownRun, afterNotTaken(read, text));
+    }
   }
 
   async function take(ownRun: number, next: SetupState): Promise<void> {
@@ -112,19 +115,30 @@ function isNotAsked(answer: ApiAnswer<LocationAnswer>): boolean {
   return answer.status === 'refused' && answer.refusal.code === LOCATION_NOT_ASKED;
 }
 
-// sentText is the folder a choice sent, null for a read: a refused choice is asked for again with
-// what the user typed, a refused read leaves nothing to ask for.
+// Where the folder stands after a choice that was not taken: only an opening, begun or done, may
+// take what the user typed off the screen.
+function afterNotTaken(answer: ApiAnswer<LocationAnswer>, text: string): SetupState {
+  if (answer.status !== 'ok') {
+    return stateAfter(answer, text);
+  }
+  const location = answer.value;
+  if (location.state === 'needed' || location.state === 'failed') {
+    return asking(text, { kind: 'not_taken' });
+  }
+  return stateOf(location);
+}
+
+// sentText is the folder a choice sent, null for a read. A send that ends without an opening is
+// asked for again with what the user typed; a read that ends so leaves nothing to ask for.
 function stateAfter(answer: ApiAnswer<LocationAnswer>, sentText: string | null): SetupState {
   if (answer.status === 'ok') {
     return stateOf(answer.value);
   }
-  if (answer.status === 'failed') {
-    return stuck({ kind: 'failure', failure: answer.failure });
-  }
-  if (sentText === null) {
-    return stuck({ kind: 'refused', refusal: answer.refusal });
-  }
-  return asking(sentText, { kind: 'refused', refusal: answer.refusal });
+  const end: SetupTrouble =
+    answer.status === 'failed'
+      ? { kind: 'failure', failure: answer.failure }
+      : { kind: 'refused', refusal: answer.refusal };
+  return sentText === null ? stuck(end) : asking(sentText, end);
 }
 
 function stateOf(location: LocationAnswer): SetupState {

@@ -3,7 +3,7 @@ import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { describe, expect, test } from 'vitest';
 import type { ApiAnswer, ApiFailure, Refusal } from '../../lib/types/api.ts';
 import { createSetup, OPENING_LIMIT_MS, OPENING_STEP_MS } from '../tools/setup.svelte.ts';
-import type { SetupState } from '../types/setup.ts';
+import type { SetupNote, SetupState } from '../types/setup.ts';
 
 type Answer = ApiAnswer<LocationAnswer>;
 type Next = Answer | Promise<Answer>;
@@ -55,6 +55,10 @@ function failed(failure: ApiFailure): Answer {
 
 function asking(text: string): SetupState {
   return { step: 'asking', text, note: null, isSending: false };
+}
+
+function askingAgain(text: string, note: SetupNote): SetupState {
+  return { step: 'asking', text, note, isSending: false };
 }
 
 // Gives the answers one by one. A call past the last one is a fault, and it must not hang the test.
@@ -267,12 +271,94 @@ describe('choose()', () => {
     expect(asked).toEqual([`choose ${FOLDER}`, 'read']);
   });
 
-  test.each(FAILURES)('the failure $kind is kept as it came', async (failure) => {
-    const { setup } = await askingSetup(FOLDER, [failed(failure)]);
+  test.each([
+    { name: 'needed', read: NEEDED },
+    { name: 'not opened', read: NOT_OPENED },
+  ])(
+    'a choice that was not taken keeps the typed text and says so: the folder is $name',
+    async ({ read }) => {
+      const { setup, asked } = await askingSetup('D:\\mine', [refused(NOT_ASKED)], [read]);
+
+      await setup.choose();
+
+      expect(setup.state).toEqual(askingAgain('D:\\mine', { kind: 'not_taken' }));
+      expect(asked).toEqual(['choose D:\\mine', 'read']);
+    },
+  );
+
+  test('a choice that was not taken goes on to an opening that began meanwhile', async () => {
+    const { setup, asked } = await askingSetup('D:\\mine', [refused(NOT_ASKED)], [OPENING, READY]);
 
     await setup.choose();
 
-    expect(setup.state).toEqual({ step: 'stuck', trouble: { kind: 'failure', failure } });
+    expect(setup.state).toEqual({ step: 'ready' });
+    expect(asked).toEqual(['choose D:\\mine', 'read', WAIT, 'read']);
+  });
+
+  test.each<{ name: string; read: Answer; note: SetupNote }>([
+    {
+      name: 'failed',
+      read: failed({ kind: 'unreachable' }),
+      note: { kind: 'failure', failure: { kind: 'unreachable' } },
+    },
+    {
+      name: 'was refused',
+      read: refused(UNEXPECTED),
+      note: { kind: 'refused', refusal: UNEXPECTED },
+    },
+  ])(
+    'a choice that was not taken and a read that $name keep the typed text',
+    async ({ read, note }) => {
+      const { setup } = await askingSetup('D:\\mine', [refused(NOT_ASKED)], [read]);
+
+      await setup.choose();
+
+      expect(setup.state).toEqual(askingAgain('D:\\mine', note));
+    },
+  );
+
+  test('stop() drops the read that follows a choice not taken', async () => {
+    const held = Promise.withResolvers<Answer>();
+    const { setup, asked } = await askingSetup('D:\\mine', [refused(NOT_ASKED)], [held.promise]);
+    setup.choose();
+    await settle();
+    expect(asked).toEqual(['choose D:\\mine', 'read']);
+
+    setup.stop();
+    held.resolve(READY);
+    await settle();
+
+    expect(setup.state).toMatchObject({ step: 'asking', text: 'D:\\mine', isSending: true });
+  });
+
+  test.each(FAILURES)('the failure $kind keeps the text and is noted', async (failure) => {
+    const { setup } = await askingSetup('D:\\mine', [failed(failure)]);
+
+    await setup.choose();
+
+    expect(setup.state).toEqual(askingAgain('D:\\mine', { kind: 'failure', failure }));
+  });
+
+  test("a refusal's note stays while the user types, and goes with the next choice", async () => {
+    const refusal: Refusal = {
+      httpStatus: 422,
+      code: 'location.not_writable',
+      details: { cause: 'EPERM' },
+    };
+    const { setup } = await askingSetup('D:\\one', [refused(refusal), NEVER]);
+    await setup.choose();
+
+    setup.edit('D:\\two');
+    expect(setup.state).toEqual(askingAgain('D:\\two', { kind: 'refused', refusal }));
+
+    setup.choose();
+    await settle();
+    expect(setup.state).toEqual({
+      step: 'asking',
+      text: 'D:\\two',
+      note: null,
+      isSending: true,
+    });
   });
 
   test.each([

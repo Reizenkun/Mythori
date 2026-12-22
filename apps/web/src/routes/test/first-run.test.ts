@@ -13,6 +13,8 @@ const NEEDED = { state: 'needed', suggested: SUGGESTED, earlier: null };
 const OPENING = { state: 'opening', folder: SUGGESTED };
 const READY = { state: 'ready', folder: SUGGESTED };
 const TOO_LONG = { error: { code: 'location.too_long', limit: 180 } };
+const NOT_WRITABLE = { error: { code: 'location.not_writable', cause: 'EPERM' } };
+const NOT_ASKED = { error: { code: 'location.not_asked' } };
 
 type Reply = () => Response | Promise<Response>;
 
@@ -37,6 +39,10 @@ function json(status: number, body: unknown): Reply {
       status,
       headers: { 'content-type': 'application/json' },
     });
+}
+
+function noReply(): Promise<Response> {
+  return new Promise(() => {});
 }
 
 function noConnection(): Promise<Response> {
@@ -69,6 +75,12 @@ function probe(name: string): HTMLElement | null {
 
 function text(name: string): string | null {
   return probe(name)?.textContent?.trim() ?? null;
+}
+
+// A screen reader tells only what changes inside a region that was already there.
+function isStatusTold(): boolean {
+  const region = probe('setup-status')?.closest('[role="status"]') ?? null;
+  return region !== null;
 }
 
 function shownStep(): string | null {
@@ -135,6 +147,7 @@ describe('in the desktop program', () => {
     show();
     expect(shownStep()).toBe('loading');
     expect(text('setup-status')).toBe('Checking the data folder');
+    expect(isStatusTold()).toBe(true);
 
     await settle();
 
@@ -144,8 +157,8 @@ describe('in the desktop program', () => {
     expect(hasPage()).toBe(false);
   });
 
-  test('the form posts the typed folder, and neither the field nor the button works meanwhile', async () => {
-    const calls = inProgram(json(200, NEEDED), () => new Promise(() => {}));
+  test('the form posts the typed folder, and nothing can be changed or sent meanwhile', async () => {
+    const calls = inProgram(json(200, NEEDED), noReply);
     show();
     await settle();
 
@@ -160,8 +173,65 @@ describe('in the desktop program', () => {
       { method: 'GET', body: null },
       { method: 'POST', body: '{"folder":"D:\\\\mine"}' },
     ]);
-    expect(field().disabled).toBe(true);
+    // Not disabled: a field that becomes disabled loses the keyboard's focus.
+    expect(field().readOnly).toBe(true);
+    expect(field().disabled).toBe(false);
     expect(button().disabled).toBe(true);
+    expect(text('setup-status')).toBe('Checking this folder');
+  });
+
+  test('a folder is checked in words, and the refusal of the one before is gone', async () => {
+    inProgram(json(200, NEEDED), json(422, NOT_WRITABLE), noReply);
+    show();
+    await settle();
+    type('D:\\one');
+    await press();
+    expect(text('setup-note')).toBe('Mythori cannot write to this folder');
+    expect(text('setup-detail')).toBe('EPERM');
+    expect(field().readOnly).toBe(false);
+    const region = document.querySelector('[role="status"]');
+
+    type('D:\\two');
+    await press();
+
+    expect(region?.isConnected).toBe(true);
+    expect(region?.textContent?.trim()).toBe('Checking this folder');
+    expect(probe('setup-note')).toBeNull();
+    expect(probe('setup-detail')).toBeNull();
+    expect(field().value).toBe('D:\\two');
+  });
+
+  test('a choice that was not taken stays under its note, and a press sends it again', async () => {
+    const calls = inProgram(json(200, NEEDED), json(409, NOT_ASKED), json(200, NEEDED), noReply);
+    show();
+    await settle();
+    type('D:\\mine');
+    await press();
+    await settle();
+    expect(field().value).toBe('D:\\mine');
+    expect(text('setup-note')).toBe('This folder was not checked, try again');
+    expect(button().disabled).toBe(false);
+
+    await press();
+
+    expect(calls).toHaveLength(4);
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: '{"folder":"D:\\\\mine"}' });
+  });
+
+  test('a choice that got no answer stays in the field, and a press sends it again', async () => {
+    const calls = inProgram(json(200, NEEDED), noConnection, noReply);
+    show();
+    await settle();
+    type('D:\\mine');
+    await press();
+    expect(shownStep()).toBe('asking');
+    expect(field().value).toBe('D:\\mine');
+    expect(text('setup-note')).toBe('No connection to the data service');
+
+    await press();
+
+    expect(calls).toHaveLength(3);
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: '{"folder":"D:\\\\mine"}' });
   });
 
   test('a refused folder stays in the field, under a note with the limit', async () => {
@@ -228,7 +298,18 @@ describe('in the desktop program', () => {
     expect(text('setup-note')).toBe('The data in this folder did not open');
     expect(document.querySelector('dt')?.textContent).toBe('Technical details');
     expect(text('setup-detail')).toBe('the disk is full');
+    expect(probe('setup-detail')?.lang).toBe('en');
     expect(field().value).toBe('D:\\mine');
+  });
+
+  test('a folder beside the note is not marked as English', async () => {
+    const earlier = { problem: 'folder_missing', folder: 'D:\\папка' };
+    inProgram(json(200, { ...NEEDED, earlier }));
+    show();
+    await settle();
+
+    expect(text('setup-detail')).toBe('D:\\папка');
+    expect(probe('setup-detail')?.lang).toBe('');
   });
 
   test('another language changes the texts already shown', async () => {
@@ -256,6 +337,7 @@ describe('while the folder opens', () => {
     await vi.advanceTimersByTimeAsync(OPENING_STEP_MS);
     expect(shownStep()).toBe('opening');
     expect(text('setup-status')).toBe('Opening the data folder');
+    expect(isStatusTold()).toBe(true);
     expect(text('setup-path')).toBe(SUGGESTED);
     expect(calls).toHaveLength(2);
 
@@ -272,6 +354,7 @@ describe('while the folder opens', () => {
     await vi.advanceTimersByTimeAsync(OPENING_LIMIT_MS + OPENING_STEP_MS);
     expect(shownStep()).toBe('slow');
     expect(text('setup-status')).toBe('Opening takes longer than usual');
+    expect(isStatusTold()).toBe(true);
     expect(text('setup-path')).toBe(SUGGESTED);
     const askedAtLimit = calls.length;
 

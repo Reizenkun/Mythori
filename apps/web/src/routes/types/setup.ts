@@ -6,7 +6,11 @@ export type SetupNote =
   | { kind: 'earlier_missing'; folder: string }
   | { kind: 'earlier_unreadable'; reason: string }
   | { kind: 'open_failed'; folder: string; reason: string }
-  | { kind: 'refused'; refusal: Refusal };
+  | { kind: 'refused'; refusal: Refusal }
+  /** The backend did not take the choice: it was busy with another one. */
+  | { kind: 'not_taken' }
+  /** The choice got no answer that tells whether it was taken. */
+  | { kind: 'failure'; failure: ApiFailure };
 
 /** Why the screen does not know where the data folder stands. */
 export type SetupTrouble =
