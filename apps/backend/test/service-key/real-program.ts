@@ -1,0 +1,139 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { format } from 'node:util';
+import { openLocalDatabase } from '@mythori/data/database/index.ts';
+import { masterKeyFromText } from '@mythori/data/keys/index.ts';
+import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
+import {
+  checkDataFolder,
+  lookAtFolder,
+  RUNTIME_FOLDER,
+  readRecord,
+  recordChoice,
+} from '@mythori/machine/src/data-folder/index.ts';
+import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
+import { startLocalData } from '../../src/location/tools/local-data.ts';
+import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
+import type { LocalAddress } from '../../src/types/launch.ts';
+import type { OutputCapture, RealProgram } from './types/real-program.ts';
+
+/** The launch token of the program: a request without it is refused. */
+export const TOKEN = 'c'.repeat(64);
+
+const WINDOW_ORIGIN = 'http://tauri.localhost';
+const MASTER_KEY = '7'.repeat(64);
+const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
+
+/** What a test leaves on the machine until it is cleaned up. */
+interface Traces {
+  root: string | null;
+  closers: (() => Promise<void>)[];
+}
+
+export function createTraces(): Traces {
+  return { root: null, closers: [] };
+}
+
+/**
+ * Closes every closer in its order, whatever each ends as, then removes the root. Throws the
+ * first failure after all were tried.
+ */
+export async function closeTraces(traces: Traces): Promise<void> {
+  const failures: unknown[] = [];
+  const attempt = async (step: () => Promise<void>): Promise<void> => {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(error);
+    }
+  };
+  // Read as it stands at each turn: a journey past its limit may still note a closer.
+  for (const close of traces.closers) {
+    await attempt(close);
+  }
+  const { root } = traces;
+  if (root !== null) {
+    await attempt(() =>
+      rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    );
+  }
+  if (failures.length > 0) {
+    throw failures[0];
+  }
+}
+
+/**
+ * Starts the real holder of the local data over a temporary root of its own, with no data folder
+ * chosen yet, and the app in front of it on a loopback port. Every folder and closer is noted in
+ * the traces as soon as it exists.
+ */
+export async function startRealProgram(traces: Traces): Promise<RealProgram> {
+  const root = await mkdtemp(join(tmpdir(), 'mythori-key-proof-'));
+  traces.root = root;
+  const programFolder = join(root, 'program');
+  const serviceFolder = join(root, 'service');
+  await mkdir(join(programFolder, RUNTIME_FOLDER), { recursive: true });
+  await mkdir(serviceFolder);
+  const journal: string[] = [];
+  const write: JournalWrite = (text) => {
+    journal.push(text);
+  };
+  const data = await startLocalData({
+    serviceFolder,
+    programFolder,
+    journal: write,
+    open: openLocalDatabase,
+    folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
+  });
+  traces.closers.push(() => data.close());
+  const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
+  const app = buildApp(local, { data, masterKey: masterKeyFromText(MASTER_KEY) }, write);
+  const server = await listenLoopback(app, escapedErrorAnswer(local, write));
+  traces.closers.push(() => server.close());
+  local.port = server.port;
+  return { base: `http://${LOOPBACK_HOST}:${server.port}`, app, server, data, journal, root };
+}
+
+/**
+ * Records what goes to the process's two streams, which still get it, and to the console, whose
+ * methods are replaced: the test runner's own console never reaches the streams.
+ */
+export function captureOutput(): OutputCapture {
+  const pieces: string[] = [];
+  const restores = [
+    captureStream(process.stdout, pieces),
+    captureStream(process.stderr, pieces),
+    ...CONSOLE_METHODS.map((method) => captureConsole(method, pieces)),
+  ];
+  return {
+    text: () => pieces.join(''),
+    restore: () => {
+      for (const restore of restores) {
+        restore();
+      }
+    },
+  };
+}
+
+function captureStream(stream: NodeJS.WriteStream, pieces: string[]): () => void {
+  const original = stream.write;
+  const recording = (chunk: string | Uint8Array, ...rest: unknown[]): boolean => {
+    pieces.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+    return Reflect.apply(original, stream, [chunk, ...rest]);
+  };
+  stream.write = recording;
+  return () => {
+    stream.write = original;
+  };
+}
+
+function captureConsole(method: (typeof CONSOLE_METHODS)[number], pieces: string[]): () => void {
+  const original = console[method];
+  console[method] = (...values: unknown[]) => {
+    pieces.push(`${format(...values)}\n`);
+  };
+  return () => {
+    console[method] = original;
+  };
+}
