@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { catchEscapes, listenLoopback } from '../../src/system/listen.ts';
 import type { EscapedErrorAnswer, ListeningServer, LocalAddress } from '../../src/types/launch.ts';
+import { readyBacking } from '../location/fake-data.ts';
 
 const LOCAL: LocalAddress = {
   token: 'e'.repeat(64),
@@ -25,7 +26,7 @@ test('listening leaves the signals that end the process to Node', async () => {
   const sigintListeners = process.listenerCount('SIGINT');
   const sigtermListeners = process.listenerCount('SIGTERM');
   const local = { ...LOCAL };
-  server = await listenLoopback(buildApp(local), escapedErrorAnswer(local));
+  server = await listenLoopback(buildApp(local, readyBacking()), escapedErrorAnswer(local));
   expect(process.listenerCount('SIGINT')).toBe(sigintListeners);
   expect(process.listenerCount('SIGTERM')).toBe(sigtermListeners);
 });
@@ -34,7 +35,7 @@ test('listens on the loopback address only', async () => {
   // A connection to 127.0.0.1 also opens on a server bound to every address, so the socket's own
   // address is what shows the binding.
   const local = { ...LOCAL };
-  server = await listenLoopback(buildApp(local), escapedErrorAnswer(local));
+  server = await listenLoopback(buildApp(local, readyBacking()), escapedErrorAnswer(local));
   expect(server.address).toBe('127.0.0.1');
 });
 

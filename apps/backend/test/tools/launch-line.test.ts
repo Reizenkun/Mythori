@@ -1,7 +1,8 @@
+import { resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   MAX_LAUNCH_LINE_LENGTH,
   parseLaunchLine,
@@ -12,9 +13,30 @@ import type { LaunchLine } from '../../src/types/launch.ts';
 const TOKEN = '0123456789abcdef'.repeat(4);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
 const MASTER_KEY = '5be0c93a174f6d28e1b7a04c9f3d58e2a6c10b7f493e8d25c0a71f6b3e9d4c82';
-const LAUNCH = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, masterKey: MASTER_KEY };
+// Full paths of the system the test runs on, so the rows hold on Windows and on Linux.
+const SERVICE_FOLDER = resolve('service');
+const PROGRAM_FOLDER = resolve('program');
+const LAUNCH = {
+  token: TOKEN,
+  windowOrigin: WINDOW_ORIGIN,
+  masterKey: MASTER_KEY,
+  serviceFolder: SERVICE_FOLDER,
+  programFolder: PROGRAM_FOLDER,
+};
 const LINE = JSON.stringify(LAUNCH);
 const NO_MASTER_KEY = 'the launch line holds no master key of 64 hexadecimal characters';
+const NO_SERVICE_FOLDER = 'the launch line holds no service folder';
+const NO_PROGRAM_FOLDER = 'the launch line holds no program folder';
+
+// A folder that is not given is left out of the line: JSON.stringify drops a field of undefined.
+const BAD_FOLDERS: ReadonlyArray<[string, unknown]> = [
+  ['is missing', undefined],
+  ['is null', null],
+  ['is a number', 42],
+  ['is an object', { path: resolve('folder') }],
+  ['is an empty string', ''],
+  ['holds a null character', resolve('fol\0der')],
+];
 
 const TEN_MEGABYTES = 10 * 1024 * 1024;
 const QUICK_REFUSAL_MS = 1000;
@@ -37,11 +59,16 @@ function errorOf(action: () => unknown): Error {
   throw new Error('the action did not throw');
 }
 
-// A key object has no own properties, so toEqual would take any two keys for one: the token and
-// the origin are compared with toEqual, the key with its own equals.
+// A key object has no own properties, so toEqual would take any two keys for one: the other
+// fields are compared with toEqual, the key with its own equals.
 function expectLaunchOf(launch: LaunchLine, masterKeyText: string = MASTER_KEY): void {
   const { masterKey, ...rest } = launch;
-  expect(rest).toEqual({ token: TOKEN, windowOrigin: WINDOW_ORIGIN });
+  expect(rest).toEqual({
+    token: TOKEN,
+    windowOrigin: WINDOW_ORIGIN,
+    serviceFolder: SERVICE_FOLDER,
+    programFolder: PROGRAM_FOLDER,
+  });
   expect(masterKey.equals(masterKeyFromText(masterKeyText))).toBe(true);
 }
 
@@ -63,12 +90,13 @@ describe('readLaunchLine', () => {
     expectLaunchOf(await reading);
   });
 
-  test('drops the text that came after the newline in the same chunk', async () => {
+  test('leaves the text that came after the newline in the same chunk for the next reader', async () => {
     const input = new PassThrough();
     const reading = readLaunchLine(input);
     await feed(input, [`${LINE}\nnot a launch line\n`]);
     expectLaunchOf(await reading);
-    expect(input.read()).toBeNull();
+    expect(input.isPaused()).toBe(true);
+    expect(input.read()).toBe('not a launch line\n');
   });
 
   test('reads a line that ends with a carriage return and a newline', async () => {
@@ -82,7 +110,8 @@ describe('readLaunchLine', () => {
     // The line is exactly as long as the limit allows, so a split character read as two
     // replacement characters would push it over and the line would be refused.
     const euro = Buffer.from('€');
-    const head = `{"token":"${TOKEN}","windowOrigin":"${WINDOW_ORIGIN}","masterKey":"${MASTER_KEY}","note":"`;
+    // The whole line but its closing brace, then a field of one more text.
+    const head = `${LINE.slice(0, -1)},"note":"`;
     const tail = '"}';
     const padding = 'x'.repeat(MAX_LAUNCH_LINE_LENGTH - head.length - 1 - tail.length);
     const input = new PassThrough();
@@ -120,6 +149,72 @@ describe('readLaunchLine', () => {
     await feed(input, ['a'.repeat(TEN_MEGABYTES)]);
     await refusal;
     expect(performance.now() - startedAt).toBeLessThan(QUICK_REFUSAL_MS);
+  });
+});
+
+describe('the hand-over of readLaunchLine', () => {
+  test('comes once, before the promise goes on, on a paused stream with no listener left', async () => {
+    const input = new PassThrough();
+    const order: string[] = [];
+    const seen: unknown[] = [];
+    const reading = readLaunchLine(input, () => {
+      order.push('the hand-over');
+      seen.push({
+        isPaused: input.isPaused(),
+        data: input.listenerCount('data'),
+        end: input.listenerCount('end'),
+        error: input.listenerCount('error'),
+      });
+    }).then((launch) => {
+      order.push('the continuation');
+      return launch;
+    });
+    await feed(input, [`${LINE}\n`]);
+    expectLaunchOf(await reading);
+    expect(order).toEqual(['the hand-over', 'the continuation']);
+    expect(seen).toEqual([{ isPaused: true, data: 0, end: 0, error: 0 }]);
+  });
+
+  test('gives a reader attached there the text that came after the newline', async () => {
+    const input = new PassThrough();
+    const texts: string[] = [];
+    const reading = readLaunchLine(input, () => {
+      input.on('data', (text: string) => texts.push(text));
+      input.resume();
+    });
+    await feed(input, [`${LINE}\nnot a launch line\n`]);
+    expectLaunchOf(await reading);
+    expect(texts).toEqual(['not a launch line\n']);
+  });
+
+  test.each<[string, (input: PassThrough) => void, string]>([
+    [
+      'a line that does not parse',
+      (input) => input.write('not a launch line\n'),
+      'the launch line is not JSON',
+    ],
+    [
+      'a line too long',
+      (input) => input.write('a'.repeat(MAX_LAUNCH_LINE_LENGTH + 1)),
+      `the launch line is longer than ${MAX_LAUNCH_LINE_LENGTH} characters`,
+    ],
+    [
+      'an input that ends before a newline',
+      (input) => input.end(LINE),
+      'standard input ended before the launch line',
+    ],
+    [
+      'an input that fails',
+      (input) => input.destroy(new Error('the pipe broke')),
+      'the pipe broke',
+    ],
+  ])('does not come for %s', async (_name, act, message) => {
+    const input = new PassThrough();
+    const handOver = vi.fn();
+    const refusal = expect(readLaunchLine(input, handOver)).rejects.toThrow(message);
+    act(input);
+    await refusal;
+    expect(handOver).not.toHaveBeenCalled();
   });
 });
 
@@ -206,6 +301,23 @@ describe('parseLaunchLine', () => {
     const error = errorOf(() => parseLaunchLine(JSON.stringify({ ...LAUNCH, masterKey })));
     expect(performance.now() - startedAt).toBeLessThan(QUICK_REFUSAL_MS);
     expect(error.message).toBe(NO_MASTER_KEY);
+  });
+
+  test('reads the service folder and the program folder', () => {
+    expectLaunchOf(parseLaunchLine(LINE));
+  });
+
+  describe.each([
+    ['service folder', 'serviceFolder', NO_SERVICE_FOLDER],
+    ['program folder', 'programFolder', NO_PROGRAM_FOLDER],
+  ])('refuses a line whose %s', (_name, field, message) => {
+    test.each(BAD_FOLDERS)('%s, without quoting the line', (_case, folder) => {
+      const line = JSON.stringify({ ...LAUNCH, [field]: folder });
+      const error = errorOf(() => parseLaunchLine(line));
+      expect(error.message).toBe(message);
+      // A boolean, so a failure does not print the line, which holds the master key.
+      expect(String(error.stack).includes(line)).toBe(false);
+    });
   });
 
   test('ignores a field it does not know', () => {

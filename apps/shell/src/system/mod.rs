@@ -4,3 +4,4 @@ pub mod journal;
 pub mod launch;
 pub mod master_key;
 pub mod output;
+pub mod tree_end;

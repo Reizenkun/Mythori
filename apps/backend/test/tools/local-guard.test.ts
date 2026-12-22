@@ -2,6 +2,7 @@ import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { describe, expect, test } from 'vitest';
 import { buildApp } from '../../src/app.ts';
 import type { LocalAddress, RefusalCode } from '../../src/types/launch.ts';
+import { readyBacking } from '../location/fake-data.ts';
 
 const TOKEN = 'a'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
@@ -222,7 +223,7 @@ const ROWS: Row[] = [
 function guardedApp() {
   const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: PORT };
   // An event stream answers with a Response of its own; the guard's headers must still reach it.
-  return buildApp(local).get(
+  return buildApp(local, readyBacking()).get(
     '/api/stream',
     () => new Response('data: x\n\n', { headers: { 'content-type': 'text/event-stream' } }),
   );

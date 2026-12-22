@@ -1,4 +1,5 @@
 import { connect } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   MACHINE_CONTRACT,
   MACHINE_EVENTS_PATH,
@@ -6,10 +7,12 @@ import {
 } from '@mythori/shared/contract/machine-link.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { t } from 'elysia';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
 import { buildApp, escapedErrorAnswer } from '../src/app.ts';
 import { listenLoopback } from '../src/system/listen.ts';
 import type { ListeningServer, LocalAddress } from '../src/types/launch.ts';
+import { openEventStream } from './event-stream.ts';
+import { readyBacking } from './location/fake-data.ts';
 
 const TOKEN = 'c'.repeat(64);
 const WINDOW_ORIGIN = 'http://tauri.localhost';
@@ -27,6 +30,13 @@ const SERVICE_KEY = 'sk-test-0123456789abcdefghijkl';
 // A body whose name is not text, so it fails the probe route's schema.
 const REJECTED_BODY = JSON.stringify({ key: SERVICE_KEY, name: 5 });
 
+// A request on the loopback address to a server in this process.
+const ANSWER_LIMIT_MS = 30_000;
+// The listener cuts its connections and closes at once; the limit ends a close that waits for a
+// stream to end by itself.
+const CLOSE_LIMIT_MS = 5_000;
+const CLOSE_TEST_LIMIT_MS = ANSWER_LIMIT_MS + 2 * CLOSE_LIMIT_MS + 30_000;
+
 /** Resolves when a TCP connection to the port opens, rejects with the reason it could not. */
 function connectTo(port: number): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -41,9 +51,9 @@ function connectTo(port: number): Promise<void> {
 
 async function startApp(): Promise<{ local: LocalAddress; server: ListeningServer }> {
   const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
-  // The app has no route with a schema of its own yet; the probe stands for a part's routes. Its
-  // schema names the key: Elysia's own answer leaves out a field the schema does not name.
-  const app = buildApp(local).post('/api/probe', () => ({ status: 'ok' }), {
+  // The probe stands for a part's routes, which here have no database behind them. Its schema
+  // names the key: Elysia's own answer leaves out a field the schema does not name.
+  const app = buildApp(local, readyBacking()).post('/api/probe', () => ({ status: 'ok' }), {
     body: t.Object({ key: t.String(), name: t.String() }),
   });
   const server = await listenLoopback(app, escapedErrorAnswer(local));
@@ -174,5 +184,35 @@ describe('closing the server', () => {
     const { server } = await startApp();
     await server.close();
     await expect(connectTo(server.port)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  });
+
+  test('cuts an event stream that is open', { timeout: CLOSE_TEST_LIMIT_MS }, async () => {
+    const { server } = await startApp();
+    let isCloseAsked = false;
+    // The test closes its server only after the stream is open: a failure before that would leave
+    // it listening. A hook and no `finally`, so that a close that fails too is shown beside the
+    // test's own failure and does not replace it.
+    onTestFinished(async () => {
+      if (isCloseAsked) {
+        return;
+      }
+      const closing = server.close().then(() => 'closed');
+      const limit = delay(CLOSE_LIMIT_MS, 'limit', { ref: false });
+      if ((await Promise.race([closing, limit])) === 'limit') {
+        throw new Error(`the server did not close within ${CLOSE_LIMIT_MS} ms after the test`);
+      }
+    }, 2 * CLOSE_LIMIT_MS);
+    const stream = await openEventStream(server.port, TOKEN, ANSWER_LIMIT_MS);
+    try {
+      expect(stream.status).toBe(200);
+      expect(stream.isClosed()).toBe(false);
+      isCloseAsked = true;
+      const closing = server.close().then(() => 'closed');
+      const limit = delay(CLOSE_LIMIT_MS, 'not closed in time', { ref: false });
+      expect(await Promise.race([closing, limit])).toBe('closed');
+      await stream.closedWithin(CLOSE_LIMIT_MS);
+    } finally {
+      stream.drop();
+    }
   });
 });

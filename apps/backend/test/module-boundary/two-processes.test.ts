@@ -1,29 +1,40 @@
 import { MACHINE_CONTRACT } from '@mythori/shared/contract/machine-link.ts';
-import { afterEach, describe, expect, test } from 'vitest';
-import { startEntry, stopEntries } from '../start-entry.ts';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { entryFolders, removeEntryFolders, startEntry, stopEntries } from '../start-entry.ts';
 import { runMachine, stopMachines } from './run-machine.ts';
 
 const TOKEN = 'e'.repeat(64);
 const WRONG_TOKEN = 'f'.repeat(64);
 const MASTER_KEY = 'b'.repeat(64);
-const LAUNCH_LINE = `${JSON.stringify({ token: TOKEN, windowOrigin: 'http://tauri.localhost', masterKey: MASTER_KEY })}\n`;
 
 // Two processes that Node starts from their sources, and the machine's own run limit.
 const BOUNDARY_TIMEOUT_MS = 90_000;
+
+// Made once for the file, before the first test, with the file's own folders.
+let launchLine = '';
 
 function linesOf(text: string): string[] {
   return text.split('\n').filter((line) => line !== '');
 }
 
 async function dataAddress(): Promise<string> {
-  const { port } = await startEntry(LAUNCH_LINE);
+  const { port } = await startEntry(launchLine);
   return `http://127.0.0.1:${port}`;
 }
 
 describe('data and the machine in two processes', { timeout: BOUNDARY_TIMEOUT_MS }, () => {
+  beforeAll(async () => {
+    const folders = await entryFolders();
+    const launch = { token: TOKEN, windowOrigin: 'http://tauri.localhost', masterKey: MASTER_KEY };
+    launchLine = `${JSON.stringify({ ...launch, ...folders })}\n`;
+  });
   afterEach(async () => {
     await stopMachines();
     await stopEntries();
+  });
+  afterAll(async () => {
+    await stopEntries();
+    await removeEntryFolders();
   });
 
   test('a machine of the same contract is welcomed and hears a ping', async () => {
