@@ -130,6 +130,11 @@ function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
   return undefined;
 }
 
+/** Whether an error holds the answer it could not read. */
+function holdsAnswer(link: ApiErrorLike): boolean {
+  return link.value !== undefined || link.text !== undefined;
+}
+
 /**
  * The service's words: the body of an error answer and each error's message.
  * An error that could not read an answer holds it (`value`, `text`) and
@@ -142,8 +147,7 @@ function serviceWords(chain: ErrorChain): string {
   const outer = chain[0];
   const words = [outer.statusCode === 200 ? '' : (outer.responseBody ?? '')];
   for (const e of chain) {
-    const holdsAnswer = e.value !== undefined || e.text !== undefined;
-    if (!holdsAnswer) words.push(e.message ?? '');
+    if (!holdsAnswer(e)) words.push(e.message ?? '');
     const embedded = (e.value as { error?: unknown } | null | undefined)?.error;
     if (embedded !== undefined) words.push(writtenJson(embedded));
   }
@@ -203,7 +207,7 @@ function ownWords(link: ApiErrorLike): string {
  * quote that answer. A cause that names an address is left out: an address may carry a token.
  */
 function saidWithCauses(chain: ErrorChain): string {
-  const answerAt = chain.findIndex((e) => e.value !== undefined || e.text !== undefined);
+  const answerAt = chain.findIndex(holdsAnswer);
   const causes = answerAt === -1 ? chain.slice(1) : chain.slice(1, answerAt);
   let said = ownWords(chain[0]);
   for (const cause of causes) {
