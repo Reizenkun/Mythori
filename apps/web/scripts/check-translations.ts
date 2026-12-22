@@ -1,16 +1,22 @@
 // Finds what is missing in the translations of the interface: the tests and the build both run it.
-// yapyak's own check passes with a stale entry, with a text read at module scope, with a language
-// that has no file and with a plural that lacks a form of its language.
+// It vouches for the texts yapyak extracted. yapyak's own check passes with a stale entry, with a
+// text read at module scope, with a language that has no file and with a plural that lacks a form
+// of its language; it is silent about a text read once in a component's script and about a stray
+// file in locales/. A use of t that yapyak did not rewrite is not seen here: the build refuses it
+// in a file the program uses, and so does a test run for a module it loads (unrewritten-texts.ts).
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTemplate, type Template } from 'yapyak/template/internal';
 import { z } from 'zod';
+import { readOnceFaults } from './read-once-texts.ts';
 
 const SOURCE_LANGUAGE = 'en';
 
 /** The languages of the interface, sorted. */
 export const LANGUAGES: readonly string[] = [SOURCE_LANGUAGE, 'ko', 'ru', 'zh-Hans'];
+const TRANSLATED_LANGUAGES = LANGUAGES.filter((language) => language !== SOURCE_LANGUAGE);
 
 const PACKAGE_FOLDER = new URL('../', import.meta.url);
 const TOOL_LIMIT_MS = 120_000;
@@ -19,11 +25,23 @@ const TOOL_LIMIT_MS = 120_000;
 const TOOL_OUTPUT_BYTES = 64 * 1024 * 1024;
 const DIAGNOSTIC_CODE = /YAP\d{4}/g;
 const SHOWN_CHARACTERS = 300;
+const COMPONENT_EXTENSION = '.svelte';
+
+// Where a text stands in the code. Every text has a place: without one the check of the
+// components would pass over it without a word.
+const LOCATIONS = z
+  .array(
+    z.object({
+      fileId: z.string(),
+      range: z.object({ start: z.object({ offset: z.number(), line: z.number() }) }),
+    }),
+  )
+  .min(1);
 
 const STATUS = z.object({
   locales: z.array(z.string()),
   totalMessages: z.number(),
-  messages: z.array(z.object({ source: z.string() })),
+  messages: z.array(z.object({ source: z.string(), locations: LOCATIONS })),
   missing: z.array(
     z.object({
       locale: z.string(),
@@ -138,6 +156,36 @@ function statusOf(statusText: string): Status | null {
   }
 }
 
+/** The read-once faults of every component among the tool's call sites; read gives a component's source by the tool's file id. */
+export function componentFaults(statusText: string, read: (fileId: string) => string): string[] {
+  const places = statusOf(statusText)?.messages.flatMap(({ locations }) => locations) ?? [];
+  const inComponents = places.filter(({ fileId }) => fileId.endsWith(COMPONENT_EXTENSION));
+  const faults: string[] = [];
+  for (const [fileId, sites] of Map.groupBy(inComponents, (place) => place.fileId)) {
+    let source: string;
+    try {
+      source = read(fileId);
+    } catch (error) {
+      faults.push(`${fileId} cannot be read: ${messageOf(error)}`);
+      continue;
+    }
+    const starts = sites.map(({ range }) => range.start);
+    faults.push(...readOnceFaults(fileId, source, starts));
+  }
+  return faults;
+}
+
+/** The entries of locales/ that are not the file of a translated language. */
+export function folderFaults(names: readonly string[]): string[] {
+  const allowed = TRANSLATED_LANGUAGES.map((language) => `${language}.json`);
+  return names
+    .filter((name) => !allowed.includes(name))
+    .map(
+      (name) =>
+        `locales/${name} is not the file of a language: the folder holds ${allowed.join(', ')} only`,
+    );
+}
+
 /** The faults of the tool's check run: it did not start or end, a non-zero exit, any diagnostic code in its output. */
 export function diagnosticFaults(run: {
   exitCode: number | null;
@@ -164,11 +212,26 @@ export function translationFaults(): { faults: string[]; texts: number } {
     const lacking = pluralFaults(SOURCE_LANGUAGE, source);
     faults.push(...lacking.map((fault) => `the text "${source}": ${fault}`));
   }
-  for (const language of LANGUAGES.filter((code) => code !== SOURCE_LANGUAGE)) {
+  faults.push(...componentFaults(statusRun.answer, readSource), ...localeFolderFaults());
+  for (const language of TRANSLATED_LANGUAGES) {
     faults.push(...localeFileFaults(language));
   }
   faults.push(...diagnosticFaults(runTool('check')));
   return { faults, texts: status?.totalMessages ?? 0 };
+}
+
+function readSource(fileId: string): string {
+  return readFileSync(join(fileURLToPath(PACKAGE_FOLDER), fileId), 'utf8');
+}
+
+function localeFolderFaults(): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(new URL('locales/', PACKAGE_FOLDER));
+  } catch (error) {
+    return [`locales/ cannot be listed: ${messageOf(error)}`];
+  }
+  return folderFaults(names);
 }
 
 function localeFileFaults(language: string): string[] {
