@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { roleHolds } from '../../../../database/index.ts';
@@ -10,6 +9,7 @@ import { TRIAL_BEAT_MS, TRIAL_MS } from '../../../tools/hold-rule.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
+import { seen } from '../../seen.ts';
 
 // A call keeps the trial it took for as long as it lives, and no longer. A stand-in answers in
 // place of the call, so no request leaves, and a test decides when each call ends.
@@ -26,8 +26,6 @@ const ADDRESS = 'http://127.0.0.1:9/v1';
 const STAND_IN_CALLED_LIMIT_MS = 20_000;
 /** How long a beat's statement may take to reach the database and end. */
 const BEAT_WRITTEN_LIMIT_MS = 20_000;
-/** How often a wait looks. */
-const LOOK_EVERY_MS = 20;
 const TEST_TIMEOUT_MS = 60_000;
 /** The limit of the hook that clears the holds and the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
@@ -106,25 +104,6 @@ function waitingStandIn(): {
   const call = vi.fn(() => answer.promise);
   const point = bench.calls(call as unknown as typeof structuredCall).ofAttempt(claimed);
   return { call, answer, point };
-}
-
-/**
- * Looks every LOOK_EVERY_MS by the real clock until the look passes, for limitMs at most; then
- * throws the look's own failure.
- */
-async function seen(look: () => void | Promise<void>, limitMs: number): Promise<void> {
-  const endsAt = performance.now() + limitMs;
-  for (;;) {
-    try {
-      await look();
-      return;
-    } catch (error) {
-      if (performance.now() >= endsAt) {
-        throw error;
-      }
-    }
-    await delay(LOOK_EVERY_MS);
-  }
 }
 
 /** Waits until the hold is due at that time. */
