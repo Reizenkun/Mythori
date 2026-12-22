@@ -3,7 +3,7 @@ const OPTIONAL_HEADER = PE_HEADER + 24;
 const DIRECTORIES = 16;
 const OPTIONAL_HEADER_SIZE = 112 + 8 * DIRECTORIES;
 const SECTION_TABLE = OPTIONAL_HEADER + OPTIONAL_HEADER_SIZE;
-const SECTION_OFFSET = SECTION_TABLE + 40;
+const SECTION_ROW_SIZE = 40;
 // Far from the section's place in the file, so an address taken for an offset leads astray.
 const SECTION_ADDRESS = 0x4000;
 
@@ -13,7 +13,10 @@ const DELAY_ROW = { size: 32, nameAddressAt: 4 };
 /** Where a test finds what it breaks. */
 export const PE_PLACES = {
   signature: PE_HEADER,
+  sectionCount: PE_HEADER + 6,
   sectionTable: SECTION_TABLE,
+  sectionVirtualSize: SECTION_TABLE + 8,
+  sectionRawSize: SECTION_TABLE + 16,
   importDirectory: OPTIONAL_HEADER + 112 + 8,
   importRowSize: IMPORT_ROW.size,
 } as const;
@@ -25,6 +28,8 @@ interface PeOptions {
   magic?: number;
   /** How many data directories the header says it has. */
   directories?: number;
+  /** How many section rows of zeros stand before the real one. */
+  emptySectionsBefore?: number;
 }
 
 function namesAndTable(
@@ -51,12 +56,20 @@ function namesAndTable(
  * with no end.
  */
 export function peFile(options: PeOptions = {}): Uint8Array {
-  const { linker = [14, 44], imports, delayImports, magic = 0x20b } = options;
-  const headers = Buffer.alloc(SECTION_OFFSET);
+  const {
+    linker = [14, 44],
+    imports,
+    delayImports,
+    magic = 0x20b,
+    emptySectionsBefore = 0,
+  } = options;
+  const sectionRow = SECTION_TABLE + emptySectionsBefore * SECTION_ROW_SIZE;
+  const sectionOffset = sectionRow + SECTION_ROW_SIZE;
+  const headers = Buffer.alloc(sectionOffset);
   headers.write('MZ', 0, 'latin1');
   headers.writeUInt32LE(PE_HEADER, 0x3c);
   headers.write('PE\0\0', PE_HEADER, 'latin1');
-  headers.writeUInt16LE(1, PE_HEADER + 6);
+  headers.writeUInt16LE(emptySectionsBefore + 1, PE_HEADER + 6);
   headers.writeUInt16LE(OPTIONAL_HEADER_SIZE, PE_HEADER + 20);
   headers.writeUInt16LE(magic, OPTIONAL_HEADER);
   headers.writeUInt8(linker[0], OPTIONAL_HEADER + 2);
@@ -79,9 +92,9 @@ export function peFile(options: PeOptions = {}): Uint8Array {
   }
 
   const section = Buffer.concat(parts);
-  headers.writeUInt32LE(section.length, SECTION_TABLE + 8);
-  headers.writeUInt32LE(SECTION_ADDRESS, SECTION_TABLE + 12);
-  headers.writeUInt32LE(section.length, SECTION_TABLE + 16);
-  headers.writeUInt32LE(SECTION_OFFSET, SECTION_TABLE + 20);
+  headers.writeUInt32LE(section.length, sectionRow + 8);
+  headers.writeUInt32LE(SECTION_ADDRESS, sectionRow + 12);
+  headers.writeUInt32LE(section.length, sectionRow + 16);
+  headers.writeUInt32LE(sectionOffset, sectionRow + 20);
   return new Uint8Array(Buffer.concat([headers, section]));
 }

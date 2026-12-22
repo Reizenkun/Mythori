@@ -63,6 +63,7 @@ The repository holds npm workspaces and the shell's Rust crate:
 | `apps/web` | the interface |
 | `apps/shell` | the desktop shell, a Rust crate |
 | `tools/lint` | the project's own lint rules |
+| `tools/installer` | the first parts of the installer's build: they read which libraries a Windows program needs and put the backend into one file; nothing builds an installer yet |
 
 A package is named `@mythori/<folder>`, for example `@mythori/data`.
 
@@ -134,9 +135,10 @@ The later stages:
 
 You need:
 
-- Windows, with Node 24 and npm;
+- Windows, with npm and Node 24.21.0 as nodejs.org publishes it: the installer's tests put the program's files together around the Node that runs them, and take no other build of it;
 - Rust, installed with rustup, for the shell;
-- the Microsoft C++ Build Tools and WebView2, which Tauri needs on Windows (WebView2 ships with Windows 11);
+- the Microsoft C++ Build Tools and WebView2, which Tauri needs on Windows (WebView2 ships with Windows 11); the installer's tests also take the Visual C++ libraries from the Build Tools;
+- for the installer's tests: a system code page other than UTF-8 (the Windows setting "Beta: Use Unicode UTF-8 for worldwide language support" off). A test that lacks it fails and says so;
 - optionally WSL with the `Ubuntu-24.04` distribution, for the Linux check.
 
 From the repository root:

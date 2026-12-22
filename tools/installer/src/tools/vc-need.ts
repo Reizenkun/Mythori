@@ -1,6 +1,12 @@
 import type { ProgramImports, VcNeed } from '../types/stage.ts';
 
-/** How the names of the Visual C++ libraries begin; Windows itself brings none of them. */
+/**
+ * How the names of the Visual C++ libraries this check looks for begin. The rule errs to the safe
+ * side: Windows has libraries of its own that begin the same way (`msvcp_win.dll`, `msvcp60.dll`,
+ * `msvcp110_win.dll`, those that end in `_clr0400.dll`), and a file that imports one is reported as
+ * missing a library. The C runtime of a Visual C++ before 14 (`msvcr…`), MFC and ATL are not looked
+ * for.
+ */
 export const VC_LIBRARY_PREFIXES = [
   'vcruntime',
   'msvcp',
@@ -16,7 +22,11 @@ function vcImportsOf(file: ProgramImports): string[] {
   );
 }
 
-function isNewer(left: ProgramImports['linker'], right: ProgramImports['linker']): boolean {
+/** Whether the first linker is newer: the major number decides, then the minor. */
+export function isNewerLinker(
+  left: ProgramImports['linker'],
+  right: ProgramImports['linker'],
+): boolean {
   if (left[0] !== right[0]) {
     return left[0] > right[0];
   }
@@ -38,7 +48,7 @@ export function vcLibrariesNeeded(
     if (names.length === 0) {
       continue;
     }
-    if (newestLinker === null || isNewer(file.linker, newestLinker)) {
+    if (newestLinker === null || isNewerLinker(file.linker, newestLinker)) {
       newestLinker = file.linker;
     }
     for (const name of names) {
