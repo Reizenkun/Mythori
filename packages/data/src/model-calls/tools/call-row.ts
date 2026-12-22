@@ -61,6 +61,8 @@ export function costUsd(tokens: CallTokens, pricing: ResolvedModel['pricing']): 
 /**
  * What the call spent, as far as it is known: an unknown field is left out, so that nothing takes
  * it for 0. The cached tokens are a part of the input, never more than it, and unknown without it.
+ * A count the service did not give does not hide the cost when its price is 0, and a missing count
+ * of the cached part, beside a known input, never does.
  */
 export function spentOf(usage: CallUsage, pricing: ResolvedModel['pricing']): CallSpent {
   const spent: CallSpent = {};
@@ -73,10 +75,17 @@ export function spentOf(usage: CallUsage, pricing: ResolvedModel['pricing']): Ca
   if (spent.inputTokens !== undefined && isKnownCount(usage.cachedInputTokens)) {
     spent.cachedInputTokens = Math.min(usage.cachedInputTokens, spent.inputTokens);
   }
-  const { inputTokens, cachedInputTokens = 0, outputTokens } = spent;
-  if (inputTokens === undefined || outputTokens === undefined) {
+  if (pricing === null) {
     return spent;
   }
+  // With no input count the cached count is unknown too, so its price has to be 0 as well.
+  const isInputFree = pricing.input === 0 && (pricing.cacheRead ?? pricing.input) === 0;
+  const isInputHidden = spent.inputTokens === undefined && !isInputFree;
+  const isOutputHidden = spent.outputTokens === undefined && pricing.output !== 0;
+  if (isInputHidden || isOutputHidden) {
+    return spent;
+  }
+  const { inputTokens = 0, cachedInputTokens = 0, outputTokens = 0 } = spent;
   const cost = costUsd({ inputTokens, cachedInputTokens, outputTokens }, pricing);
   if (cost !== undefined) {
     spent.costUsd = cost;
@@ -88,16 +97,46 @@ function textOf(text: string | undefined, maxCharacters: number): string | null 
   return text === undefined ? null : loggedText(text, maxCharacters);
 }
 
-/** The texts the row keeps: of a call that was read as asked, and of one that was stopped, none. */
+/** The text, or nothing for an empty one. */
+function notEmpty(text: string | undefined): string | undefined {
+  return text === '' ? undefined : text;
+}
+
+/**
+ * A failure's detail and, on a line of its own after it, what the service sent. An empty one
+ * counts as none; undefined when neither is given.
+ */
+export function detailWithWords(
+  detail: string | undefined,
+  words: string | undefined,
+): string | undefined {
+  const told = [notEmpty(detail), notEmpty(words)].filter((text) => text !== undefined);
+  return told.length === 0 ? undefined : told.join('\n');
+}
+
+/**
+ * The texts the row keeps: of a call that was read as asked, and of one that was stopped, none.
+ * Of a failed call, `response` is the model's text when it wrote any, else what the service sent
+ * with the failure; `errorDetail` is the failure's detail and after it, on a line of its own,
+ * what the service sent whenever `response` holds the model's text. So the service's words are
+ * in one of the two, as far as that column's bound takes them. An empty text counts as none.
+ */
 function textsOf(facts: CallFacts): Pick<CallRecord, 'response' | 'errorDetail'> {
   if (facts.outcome === OUTCOME_ABORTED) {
     return { response: null, errorDetail: null };
   }
-  const response = textOf(facts.raw, RESPONSE_MAX_CHARACTERS);
   if (facts.outcome === OUTCOME_OK) {
-    return { response: facts.isRepaired ? response : null, errorDetail: null };
+    const response = facts.isRepaired ? textOf(facts.raw, RESPONSE_MAX_CHARACTERS) : null;
+    return { response, errorDetail: null };
   }
-  return { response, errorDetail: textOf(facts.detail, DETAIL_MAX_CHARACTERS) };
+  const answer = notEmpty(facts.raw);
+  const body = notEmpty(facts.errorBody);
+  // With no answer the service's words stand in its place.
+  const detail = detailWithWords(facts.detail, answer === undefined ? undefined : body);
+  return {
+    response: textOf(answer ?? body, RESPONSE_MAX_CHARACTERS),
+    errorDetail: textOf(detail, DETAIL_MAX_CHARACTERS),
+  };
 }
 
 /** The call's row of the log. Its columns take no empty value: what is unknown is 0 there. */

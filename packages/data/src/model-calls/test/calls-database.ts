@@ -35,8 +35,11 @@ export async function openCallsDatabase(): Promise<{
   const { db, userId, workspaceId } = opened;
   const queue = createQueue(db);
   const claimNew = async (): Promise<Claimed> => {
-    const id = await queue.enqueue({ workspaceId, kind: 'translate', scope: randomUUIDv7() });
-    const claimed = await queue.claim('w', {}, LEASE_MS);
+    // A kind of the job's own: a claim by it takes no job an earlier test left, neither one
+    // handed back nor one whose lease ran out.
+    const kind = `calls-test-${randomUUIDv7()}`;
+    const id = await queue.enqueue({ workspaceId, kind, scope: randomUUIDv7() });
+    const claimed = await queue.claim('w', { kinds: [kind] }, LEASE_MS);
     if (claimed?.job.id !== id) {
       throw new Error(`the claim did not take the new job ${id}`);
     }

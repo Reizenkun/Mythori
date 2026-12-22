@@ -3,7 +3,7 @@ import type { CallFacts, CallOutcome, CallSpent } from '../types/model-calls.ts'
 import { INTEGER_COLUMN_MAX, OUTCOME_OK, spentOf } from './call-row.ts';
 
 /** The outcomes of a call whose answer came whole and could not be read as asked. */
-const UNREADABLE_OUTCOMES: readonly CallOutcome[] = ['invalid_json', 'schema_violation'];
+export const UNREADABLE_OUTCOMES: readonly CallOutcome[] = ['invalid_json', 'schema_violation'];
 
 const TOKEN_FIELDS = ['inputTokens', 'cachedInputTokens', 'outputTokens'] as const;
 const SPENT_FIELDS = [...TOKEN_FIELDS, 'costUsd'] as const;

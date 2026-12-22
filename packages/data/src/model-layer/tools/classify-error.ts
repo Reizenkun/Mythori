@@ -66,6 +66,8 @@ interface ApiErrorLike {
   value?: unknown;
   /** What a failed parse looked at. */
   text?: unknown;
+  /** What the SDK read of an error answer, or of an error event inside a stream. */
+  data?: unknown;
 }
 
 type ErrorChain = [ApiErrorLike, ...ApiErrorLike[]];
@@ -77,6 +79,46 @@ function chainOf(error: unknown): ErrorChain {
     chain.push(e as ApiErrorLike);
   const [outer, ...causes] = chain;
   return outer === undefined ? [{}] : [outer, ...causes];
+}
+
+/** The most characters of a service's failure a result keeps. */
+export const ERROR_BODY_MAX_CHARACTERS = 20_000;
+
+/**
+ * Where an error of the SDK holds what the service sent, the first that holds something read: the
+ * body of an error answer, the text of an event that is no JSON, and an error event as the SDK read
+ * it, with the shape its provider knows and with another.
+ */
+const ANSWER_FIELDS = ['responseBody', 'text', 'data', 'value'] as const;
+
+/** What the service sent with a thrown failure, at most ERROR_BODY_MAX_CHARACTERS. Never throws. */
+export function answerOf(error: unknown): string | undefined {
+  try {
+    for (const link of chainOf(error)) {
+      for (const field of ANSWER_FIELDS) {
+        const text = heldText(link, field);
+        if (text !== undefined) return text.slice(0, ERROR_BODY_MAX_CHARACTERS);
+      }
+    }
+  } catch {
+    // A cause that cannot be read: nothing is known of what came.
+  }
+  return undefined;
+}
+
+/** The text a field of an error holds, a read event as its JSON; undefined when it holds none or cannot be read. */
+function heldText(link: ApiErrorLike, field: (typeof ANSWER_FIELDS)[number]): string | undefined {
+  try {
+    const held: unknown = link[field];
+    if (typeof held === 'string') return held === '' ? undefined : held;
+    const isEvent =
+      (field === 'data' || field === 'value') && typeof held === 'object' && held !== null;
+    // An object may tell JSON to write nothing of it (`toJSON`).
+    const json: string | undefined = isEvent ? JSON.stringify(held) : undefined;
+    return json === '{}' || json === '[]' ? undefined : json;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The status inside a response that came with HTTP 200 and an `error` in place of the answer, as gateways pass on a provider's failure. */
@@ -132,6 +174,25 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   return (detail || 'the connection timed out').slice(0, 300);
 }
 
+const REDIRECT_STATUSES: readonly number[] = [301, 302, 303, 307, 308];
+
+/** An answer that fetch follows to another address, unless told not to; 300 and 304 it gives back as they are. */
+export function isRedirectStatus(status: number): boolean {
+  return REDIRECT_STATUSES.includes(status);
+}
+
+/**
+ * A redirect comes back when it was not followed: the request carried a key (key-guard.ts), or
+ * the answer named no address to go to. It is told by its status before any words of its page,
+ * as the check of a service tells it. Asked again, it would come back again.
+ */
+function notFollowed(status: number): Classified {
+  return {
+    errorClass: 'fatal_config',
+    detail: `HTTP ${status}: the service answered with a redirect, which was not followed`,
+  };
+}
+
 /** Classifies a thrown error (HTTP failures, network problems). */
 export function classifyThrown(error: unknown): Classified {
   const chain = chainOf(error);
@@ -139,6 +200,7 @@ export function classifyThrown(error: unknown): Classified {
   // A failure that came with HTTP 200 has its status inside, if any: 200 itself says nothing.
   const status = embeddedStatus(chain) ?? (outer.statusCode === 200 ? undefined : outer.statusCode);
   const body = serviceWords(chain);
+  if (status !== undefined && isRedirectStatus(status)) return notFollowed(status);
   const isRefusalStatus = !status || status === 400 || status === 403 || status === 451;
   if (isPolicyText(body) && isRefusalStatus)
     return { errorClass: 'refusal', detail: body.slice(0, 300) };

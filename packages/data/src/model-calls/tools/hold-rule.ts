@@ -9,6 +9,11 @@ export const FIRST_PAUSE_MS = 10_000;
  * and after a clock set back since the hold was written.
  */
 export const LONGEST_PAUSE_MS = 15 * 60_000;
+/**
+ * How long a trial is taken for: after a killed program the role waits no longer than this with
+ * nobody trying it.
+ */
+export const TRIAL_MS = 120_000;
 
 /**
  * Why the role waits after a call that failed so; null when the failure is of the answer and not
