@@ -16,6 +16,11 @@ export interface ModelServicesAccess {
   db: Database;
   workspaceId: string;
   masterKey: MasterKey;
+  /**
+   * Told the fields whose holds a save removed, after its commit. Returns at once and never throws:
+   * the save's answer does not wait for the event.
+   */
+  holdsLifted: (workspaceId: string, fields: readonly ModelField[]) => void;
 }
 
 /** A service to add; its key already encrypted. */
