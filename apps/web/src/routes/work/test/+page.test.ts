@@ -158,6 +158,20 @@ function heading(): HTMLElement | null {
   return document.querySelector<HTMLElement>('h1');
 }
 
+function summary(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('summary');
+}
+
+// The page after a first reading that was refused, with the focus on its technical details.
+async function onDetails() {
+  const served = await opened();
+  await served.refuse(0, 'server.unexpected');
+  await pass(REREAD_GAP_MS);
+  summary()?.focus();
+  expect(document.activeElement?.tagName).toBe('SUMMARY');
+  return served;
+}
+
 // Puts the focus on "Try again" and presses it, as a click or a key does.
 async function press(): Promise<void> {
   retry().focus();
@@ -394,6 +408,123 @@ describe('"Try again"', () => {
     expect(probe('snapshot-reread')).toBeNull();
     expect(words(probe('work-status'))).toBe('Work has ended');
     expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('a control that leaves while it has the focus', () => {
+  test('hands it to the heading: "Try again", not pressed, when an event brings a good reading', async () => {
+    const { readings, good, send } = await failing();
+    retry().focus();
+
+    await send(PING);
+    expect(readings).toHaveLength(2);
+    await good(1, snapshotOf('running'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(heading()?.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('hands it over: "Try again", pressed while the reading of an event is out', async () => {
+    const { readings, good, send } = await failing();
+    await send(PING);
+
+    await press();
+    await good(1, snapshotOf('running'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+    // The press asked nothing: a reading was out.
+    await pass(REREAD_GAP_MS);
+    await pass(60_000);
+    expect(readings).toHaveLength(2);
+  });
+
+  test('hands it over: "Try again", whose own reading failed, when a later one is good', async () => {
+    const { readings, good, fail, send } = await failing();
+    await press();
+    await fail(1);
+    expect(document.activeElement).toBe(retry());
+    await pass(REREAD_GAP_MS);
+
+    await send(PING);
+    expect(readings).toHaveLength(3);
+    await good(2, snapshotOf('paused'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('hands it over: the details of a failure that a good reading takes away', async () => {
+    const { good, send } = await onDetails();
+
+    await send(PING);
+    await good(1, snapshotOf('running'));
+
+    expect(summary()).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('hands it over: the details, when the next failure has none and the button stays', async () => {
+    const { fail, send } = await onDetails();
+    const button = retry();
+
+    await send(PING);
+    await fail(1);
+
+    expect(summary()).toBeNull();
+    expect(retry()).toBe(button);
+    expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('a focus that is not on a control that left', () => {
+  test('put on nothing, stays there when the reading fails and the button stays', async () => {
+    const { fail } = await failing();
+    await press();
+    retry().blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await fail(1);
+
+    expect(probe('snapshot-reread')).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('put on nothing, stays there when a good reading takes the button away', async () => {
+    const { good } = await failing();
+    await press();
+    retry().blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await good(1, snapshotOf('running'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('taken by another control at the moment the focused one left, stays there', async () => {
+    const { good, send } = await failing();
+    const other = document.createElement('button');
+    document.body.append(other);
+    const button = retry();
+    button.focus();
+    const left: (string | undefined)[] = [];
+    // Runs after the page took the button away and before the page looks at the focus.
+    const observer = new MutationObserver(() => {
+      if (!button.isConnected && left.length === 0) {
+        left.push(document.activeElement?.tagName);
+        other.focus();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    await send(PING);
+    await good(1, snapshotOf('running'));
+    observer.disconnect();
+
+    expect(left).toEqual(['BODY']);
+    expect(document.activeElement).toBe(other);
   });
 });
 
