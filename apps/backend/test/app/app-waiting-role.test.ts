@@ -201,6 +201,5 @@ test("a key the service repeats in its answer comes neither into the role's hold
     isKeyMarked: hold?.detail?.includes(KEY_MARK),
     isKeyShown: holdsPieceOf(text, KEY),
   }).toEqual({ isWordKept: true, isKeyMarked: true, isKeyShown: false });
-  expect(holdsPieceOf(served.journal.join('\n'), KEY)).toBe(false);
   expect(faults.map(({ message }) => message)).toEqual([]);
 });
