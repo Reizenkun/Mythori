@@ -13,15 +13,15 @@ function homesOf(held: Element): string[] {
   return ids;
 }
 
-// Tries each place in turn: one that is hidden, or takes no focus at all, is passed over. A place
-// that is switched off is not tried: it may be the very control that lost its use and still has
-// the focus on it, and would count as taken.
-function giveTo(ids: string[]): void {
+// Tries each place in turn until the focus is somewhere again: on the place, or wherever the place's
+// own handler passed it at once. A place that is hidden, or takes no focus at all, leaves the focus
+// where it was and is passed over. One that is switched off is not tried.
+function giveTo(ids: string[], held: Element): void {
   for (const id of ids) {
     const home = document.getElementById(id);
     if (home !== null && !home.matches(':disabled')) {
       home.focus();
-      if (document.activeElement === home) {
+      if (!isLeftBy(held)) {
         return;
       }
     }
@@ -80,7 +80,7 @@ export function handOverFocus(watch: () => void): void {
         return;
       }
       if (isLeftBy(held)) {
-        giveTo(homes);
+        giveTo(homes, held);
       } else if (isDroppedBy(held)) {
         held.focus({ preventScroll: true });
       }
