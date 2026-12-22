@@ -15,8 +15,8 @@ export function noAnswerText(seconds: number): string {
 
 /**
  * What to tell the user when a request to the backend failed; null for a request the page itself
- * stopped. For no_backend it is the sentence of the shell's code, and the screen shows
- * `failure.failure.detail` beside it.
+ * stopped. For no_backend it is the sentence of the shell's code, and a caller that shows it also
+ * shows `failure.failure.detail`.
  */
 export function apiFailureText(failure: ApiFailure): string | null {
   switch (failure.kind) {

@@ -11,7 +11,12 @@ import { backendState } from './backend-state.ts';
 export const WATCH_RETRY_MS = 2_000;
 
 /** The track before the first watch. */
-export const NO_RESTARTS: RestartTrack = { restarts: 0, lastRunning: null, hasStopped: false };
+export const NO_RESTARTS: RestartTrack = {
+  restarts: 0,
+  lastRunning: null,
+  lastStarting: null,
+  hasStopped: false,
+};
 
 /**
  * Follows the backend's state until stop(). Each ask names the revision of the last one, so the
@@ -66,25 +71,30 @@ export function followBackend(onWatch: (watch: BackendWatch) => void): { stop: (
 }
 
 /**
- * Counts the times the backend runs again: after a stop that was seen, or with another revision
- * than the last running state had, so a stop and a start between two answers count too.
+ * Counts the times the backend runs again. A restart is a running state after a stop that was seen
+ * under way or done, after a second start that was seen, or with another revision than the last
+ * running state had; a first start is none. Not seen: a stop and a start that both passed between a
+ * starting state and the running state after it, with no state read in between.
  */
 export function trackRestarts(track: RestartTrack, watch: BackendWatch): RestartTrack {
   if (watch.status !== 'known') {
     return track;
   }
   const { phase, revision } = watch.state;
-  if (phase === 'stopped') {
+  if (phase === 'stopping' || phase === 'stopped') {
     return { ...track, hasStopped: true };
   }
-  if (phase !== 'running') {
-    return track;
+  if (phase === 'starting') {
+    // Only ever turned on here: the same start may be seen again after a failed ask.
+    const isSecondStart = track.lastStarting !== null && track.lastStarting !== revision;
+    return { ...track, hasStopped: track.hasStopped || isSecondStart, lastStarting: revision };
   }
   const isRestart =
     track.hasStopped || (track.lastRunning !== null && track.lastRunning !== revision);
   return {
     restarts: isRestart ? track.restarts + 1 : track.restarts,
     lastRunning: revision,
+    lastStarting: null,
     hasStopped: false,
   };
 }

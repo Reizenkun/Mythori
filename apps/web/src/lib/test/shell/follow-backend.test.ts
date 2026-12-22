@@ -324,12 +324,59 @@ describe('trackRestarts', () => {
       ],
       restarts: 2,
     },
+    {
+      name: 'a page opened during a stop, then a start',
+      watches: [known('stopping', 3), known('starting', 5), known('running', 6)],
+      restarts: 1,
+    },
+    {
+      name: 'a first start that was stopped before it ran',
+      watches: [
+        known('starting', 1),
+        known('stopping', 2),
+        known('starting', 4),
+        known('running', 5),
+      ],
+      restarts: 1,
+    },
+    {
+      name: 'a second start seen right after the first',
+      watches: [known('starting', 1), known('starting', 4), known('running', 5)],
+      restarts: 1,
+    },
+    {
+      name: 'a first start lost from sight and seen again',
+      watches: [known('starting', 1), unknown(LOST), known('starting', 1), known('running', 2)],
+      restarts: 0,
+    },
+    {
+      name: 'a second start lost from sight and seen again',
+      watches: [
+        known('starting', 1),
+        known('starting', 4),
+        unknown(LOST),
+        known('starting', 4),
+        known('running', 5),
+      ],
+      restarts: 1,
+    },
+    {
+      name: 'a start after a stop, lost from sight and seen again',
+      watches: [
+        known('stopping', 3),
+        known('starting', 5),
+        unknown(LOST),
+        known('starting', 5),
+        known('running', 6),
+      ],
+      restarts: 1,
+    },
   ])('$name gives $restarts', ({ watches, restarts }) => {
     expect(watches.reduce(trackRestarts, NO_RESTARTS).restarts).toBe(restarts);
   });
 
   test('needs_program changes nothing', () => {
-    const track = { restarts: 1, lastRunning: 5, hasStopped: true };
+    const track = { restarts: 1, lastRunning: 5, lastStarting: 7, hasStopped: true };
 
     expect(trackRestarts(track, { status: 'needs_program' })).toEqual(track);
   });

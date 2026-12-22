@@ -22,7 +22,7 @@ export function backendFailureText(code: string): string {
     case 'ended':
       return t('The data service stopped unexpectedly');
     case 'stopped':
-      return t('The data service is being stopped');
+      return t('The data service is not running');
     case 'no_answer':
       return t('The program did not answer');
     case 'call_failed':

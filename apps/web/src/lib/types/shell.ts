@@ -33,11 +33,14 @@ export type BackendWatch =
   | { status: 'needs_program' };
 
 /**
- * How many times the backend has run again after a stop, and what tells the next one: the revision
- * of the last running state seen, and whether a stop was seen after it.
+ * How many times the backend has run again after a stop, and what tells the next one.
+ * `lastRunning` is the revision of the running state last seen, and `lastStarting` that of the
+ * starting state last seen, null once that launch runs. `hasStopped`: the launch last seen is over,
+ * or another one has begun.
  */
 export interface RestartTrack {
   restarts: number;
   lastRunning: number | null;
+  lastStarting: number | null;
   hasStopped: boolean;
 }

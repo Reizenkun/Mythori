@@ -16,7 +16,7 @@ const SAMPLES = [
   { code: 'port_line', english: 'The data service gave an unreadable answer' },
   { code: 'master_key', english: 'The program could not read its encryption key' },
   { code: 'ended', english: 'The data service stopped unexpectedly' },
-  { code: 'stopped', english: 'The data service is being stopped' },
+  { code: 'stopped', english: 'The data service is not running' },
   { code: 'no_answer', english: 'The program did not answer' },
   { code: 'call_failed', english: 'The request to the program failed' },
   { code: 'bad_answer', english: 'The program gave an unreadable answer' },

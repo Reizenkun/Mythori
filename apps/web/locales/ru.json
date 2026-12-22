@@ -21,7 +21,7 @@
     "The data service could not be started": "Не удалось запустить службу данных",
     "The data service did not become ready in time": "Служба данных не запустилась за отведённое время",
     "The data service gave an unreadable answer": "Служба данных дала нечитаемый ответ",
-    "The data service is being stopped": "Службу данных останавливают",
+    "The data service is not running": "Служба данных не работает",
     "The data service stopped before it was ready": "Служба данных остановилась, не успев запуститься",
     "The data service stopped unexpectedly": "Служба данных неожиданно остановилась",
     "The program could not find the files of the data service": "Программа не нашла файлы службы данных",

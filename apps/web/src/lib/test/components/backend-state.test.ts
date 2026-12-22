@@ -12,7 +12,7 @@ const ENDED: ShellFailure = { code: 'ended', detail: 'exit code 1, 2 processes e
 const JOB: ShellFailure = { code: 'job', detail: '1 process is still alive' };
 const REFUSAL: ShellFailure = { code: 'stopped', detail: 'the program is closing' };
 const ENDED_TEXT = 'The data service stopped unexpectedly';
-const REFUSAL_TEXT = 'The data service is being stopped';
+const REFUSAL_TEXT = 'The data service is not running';
 
 let mounted: Record<string, unknown> | null = null;
 
