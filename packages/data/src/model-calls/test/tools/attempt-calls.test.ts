@@ -3,7 +3,7 @@ import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { ModelChoiceParams } from '@mythori/shared/types/model-choices.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { jobs, modelServices } from '../../../database/index.ts';
+import { modelServices } from '../../../database/index.ts';
 import { encryptServiceKey, KeyUnreadableError, randomMasterKey } from '../../../keys/index.ts';
 import { resolveModel } from '../../../model-choices/index.ts';
 import type {
@@ -28,7 +28,7 @@ const ADDRESS = 'http://127.0.0.1:9/v1';
 /** How long the calls under way may take to reach the stand-in. */
 const STAND_IN_CALLED_LIMIT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the database of what the test before it left. */
+/** The limit of the hook that clears the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
 
 const DATA = { items: [{ n: 1, text: 'first' }] };
@@ -51,8 +51,6 @@ afterAll(closeCallsBench, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await bench.clearChoices();
-  // A job of an earlier test whose lease has run out would be taken before the new one.
-  await bench.db.delete(jobs);
   claimed = await bench.claimNew();
 }, CLEARING_LIMIT_MS);
 

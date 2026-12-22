@@ -1,7 +1,6 @@
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { jobs } from '../../../database/index.ts';
 import { KEY_MARK, resetGates } from '../../../model-layer/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
@@ -26,7 +25,7 @@ const SILENT_LIMIT_MS = 300;
 const ARRIVAL_LIMIT_MS = 20_000;
 // Past the arrival and the call's own limit after it.
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the database of what the test before it left. */
+/** The limit of the hook that clears the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
 // A stopped call is stored with less than its own limit: one that ran into the limit was not
 // stopped by its caller, though it would be stored as stopped too.
@@ -64,8 +63,6 @@ beforeEach(resetGates);
 
 beforeEach(async () => {
   await bench.clearChoices();
-  // A job of an earlier test whose lease has run out would be taken before the new one.
-  await bench.db.delete(jobs);
   const claimed = await bench.claimNew();
   attemptId = claimed.attemptId;
   point = bench.calls().ofAttempt(claimed);

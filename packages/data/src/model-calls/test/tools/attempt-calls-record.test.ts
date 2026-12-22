@@ -33,7 +33,7 @@ const FOREIGN_KEY_VIOLATION = '23503';
 const NOT_WRITTEN = 'a model call was made, and its record could not be written: ';
 
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the database of what the test before it left. */
+/** The limit of the hook that clears the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
 
 /** How much of the key stands before the cut of a long text: over the shortest piece taken out. */
@@ -60,8 +60,6 @@ afterAll(closeCallsBench, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await bench.clearChoices();
-  // A job of an earlier test whose lease has run out would be taken before the new one.
-  await bench.db.delete(jobs);
   claimed = await bench.claimNew();
   await bench.choose('strong', await bench.aServiceAt(ADDRESS, KEY), 'model-a');
 }, CLEARING_LIMIT_MS);
