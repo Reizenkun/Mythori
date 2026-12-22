@@ -507,6 +507,13 @@ LangString choowHowToInstall 0 ""
   !include "{{this}}"
 {{/each}}
 
+; mythori: begin
+; What an older setup file says over a newer version, in each language of the setup.
+LangString mythoriNewerInstalled ${LANG_ENGLISH} "A newer version of Mythori is already installed. Nothing was changed. To install this older version, uninstall Mythori first."
+LangString mythoriNewerInstalled ${LANG_RUSSIAN} "Уже установлена более новая версия Mythori. Ничего не изменено. Чтобы установить эту старую версию, сначала удалите Mythori."
+LangString mythoriNewerInstalled ${LANG_SIMPCHINESE} "已安装较新版本的 Mythori。未做任何更改。如需安装此旧版本，请先卸载 Mythori。"
+LangString mythoriNewerInstalled ${LANG_KOREAN} "더 새로운 버전의 Mythori가 이미 설치되어 있습니다. 변경된 것은 없습니다. 이 이전 버전을 설치하려면 먼저 Mythori를 제거하세요."
+; mythori: end
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
@@ -586,6 +593,11 @@ Function .onInit
           FileWrite $0 "$(silentDowngrades)"
         ${EndIf}
       ${Else}
+        ; mythori: begin
+        ; The text below this block sends the user to another setup, and there is none.
+        MessageBox MB_ICONSTOP "$(mythoriNewerInstalled)"
+        Abort
+        ; mythori: end
         MessageBox MB_ICONSTOP "$(silentDowngrades)"
       ${EndIf}
       Abort

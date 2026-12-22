@@ -10,15 +10,15 @@ export const TEMPLATE_SHA256 = 'd00089d3b1a2c4a30d7b6e098079100cb8f25e980f84d451
 export const BLOCK_BEGIN = '; mythori: begin';
 export const BLOCK_END = '; mythori: end';
 /** How many such blocks the template holds. */
-export const BLOCKS = 2;
+export const BLOCKS = 4;
 /** For each block, how many lines of the bundler's file stand before it. */
-export const BLOCK_PLACES: readonly number[] = [514, 798];
+export const BLOCK_PLACES: readonly number[] = [509, 514, 582, 798];
 /**
- * Of JSON.stringify(blocksOf(the template)): our two blocks as they stand. Whoever changes a block
+ * Of JSON.stringify(blocksOf(the template)): our blocks as they stand. Whoever changes a block
  * changes this value, and reads again what the check of the generated script does not see: no check
  * judges what a block's instructions do.
  */
-export const BLOCKS_SHA256 = 'eafa3ccf5e47890db45363c3deb8f2db76b358e36d966310c7873d1fffbe6777';
+export const BLOCKS_SHA256 = 'eb3cfbe3b51e280e6ea9ed27d1fb2e5ad3f55c7fcb14d868731992fdda54ded0';
 
 const TAG_PREFIX = 'tauri-cli-v';
 
@@ -101,8 +101,8 @@ function placeFindings(blocks: readonly Block[]): Finding[] {
 }
 
 /**
- * What keeps the text from being the bundler's template of TEMPLATE_TAG with our two blocks, as
- * pinned, at their places.
+ * What keeps the text from being the bundler's template of TEMPLATE_TAG with our blocks, as pinned,
+ * at their places.
  */
 export function checkTemplate(templateText: string): Finding[] {
   const { blocks, rest, findings } = takeApart(templateText);

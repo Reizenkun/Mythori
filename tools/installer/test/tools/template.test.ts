@@ -13,37 +13,69 @@ const INSTALLER_FOLDER = new URL('../../../../apps/shell/installer/', import.met
 const TEMPLATE = await readFile(new URL('installer.nsi', INSTALLER_FOLDER), 'utf8');
 const LINES = TEMPLATE.split('\n');
 
-/** The places in LINES of a mark of our two blocks. */
-function placesOf(mark: string): [number, number] {
-  const first = LINES.indexOf(`  ${mark}`);
-  const second = LINES.indexOf(`  ${mark}`, first + 1);
-  if (first === -1 || second === -1) {
-    throw new Error(`the template does not hold "${mark}" twice`);
+/** One of our blocks as it stands in LINES, its two marks counted. */
+interface OwnBlock {
+  begin: number;
+  end: number;
+  lines: string[];
+}
+
+function placesOf(mark: string): number[] {
+  return [...LINES.keys()].filter((index) => LINES[index]?.trim() === mark);
+}
+
+const BEGINS = placesOf(BLOCK_BEGIN);
+const ENDS = placesOf(BLOCK_END);
+
+function ownBlock(index: number): OwnBlock {
+  const begin = BEGINS[index];
+  const end = ENDS[index];
+  if (begin === undefined || end === undefined || BEGINS.length !== 4 || ENDS.length !== 4) {
+    throw new Error('the template does not hold four blocks');
   }
-  return [first, second];
+  return { begin, end, lines: LINES.slice(begin, end + 1) };
 }
 
-const [FIRST_BEGIN, SECOND_BEGIN] = placesOf(BLOCK_BEGIN);
-const [FIRST_END, SECOND_END] = placesOf(BLOCK_END);
-const FIRST_BLOCK = LINES.slice(FIRST_BEGIN, FIRST_END + 1);
-const SECOND_BLOCK = LINES.slice(SECOND_BEGIN, SECOND_END + 1);
-const WITHOUT_SECOND = LINES.toSpliced(SECOND_BEGIN, SECOND_BLOCK.length);
-const UNTOUCHED = WITHOUT_SECOND.toSpliced(FIRST_BEGIN, FIRST_BLOCK.length);
+/** What an older setup file says, in each language. */
+const STRINGS = ownBlock(0);
+/** Makes a start without /S run as with /P. */
+const PASSIVE = ownBlock(1);
+/** The box over a newer version. */
+const BOX = ownBlock(2);
+/** Opens the program at the end. */
+const OPEN = ownBlock(3);
+
+function without(...blocks: OwnBlock[]): string[] {
+  return LINES.filter((_line, index) =>
+    blocks.every(({ begin, end }) => index < begin || index > end),
+  );
+}
+
+/** The template with a block taken from its place and put before the line that LINES has there. */
+function movedBefore(block: OwnBlock, place: number): string[] {
+  const at = place > block.begin ? place - block.lines.length : place;
+  return without(block).toSpliced(at, 0, ...block.lines);
+}
+
+const UNTOUCHED = without(STRINGS, PASSIVE, BOX, OPEN);
+const WITHOUT_OPEN = without(OPEN);
+const FIVE_BLOCKS = LINES.toSpliced(OPEN.end + 1, 0, ...PASSIVE.lines);
 const INSTALL_SECTION = LINES.indexOf('Section Install');
+const OPEN_IN_INSTALL_SECTION = movedBefore(OPEN, INSTALL_SECTION + 1);
 
-/** The template whose first block holds these lines and no others. */
-function withFirstBlock(...lines: string[]): string[] {
-  return LINES.toSpliced(FIRST_BEGIN + 1, FIRST_BLOCK.length - 2, ...lines);
+/** The template whose passive block holds these lines and no others. */
+function withPassiveBlock(...lines: string[]): string[] {
+  return LINES.toSpliced(PASSIVE.begin + 1, PASSIVE.lines.length - 2, ...lines);
 }
 
-/** The template with one more line at the start of its first block. */
+/** The template with one more line at the start of its passive block. */
 function withLineInBlock(line: string): string[] {
-  return LINES.toSpliced(FIRST_BEGIN + 1, 0, line);
+  return LINES.toSpliced(PASSIVE.begin + 1, 0, line);
 }
 
-/** The template with a line of its first block, counted from the block's begin, written otherwise. */
-function withBlockLine(index: number, change: (line: string) => string): string[] {
-  return LINES.with(FIRST_BEGIN + index, change(FIRST_BLOCK[index] ?? ''));
+/** The template with a line of a block, counted from the block's begin, written otherwise. */
+function withBlockLine(block: OwnBlock, index: number, change: (line: string) => string): string[] {
+  return LINES.with(block.begin + index, change(block.lines[index] ?? ''));
 }
 
 function whatIsFound(lines: readonly string[]): string[] {
@@ -51,7 +83,7 @@ function whatIsFound(lines: readonly string[]): string[] {
 }
 
 describe('checkTemplate', () => {
-  test("the repository's own template is the bundler's with our two blocks", () => {
+  test("the repository's own template is the bundler's with our blocks", () => {
     expect(checkTemplate(TEMPLATE)).toEqual([]);
   });
 
@@ -61,53 +93,52 @@ describe('checkTemplate', () => {
 
   test.each<[string, string[], string[]]>([
     ["the bundler's file untouched", UNTOUCHED, ['block_count', 'blocks_differ']],
-    ['both blocks', LINES, []],
-    ['one block', WITHOUT_SECOND, ['block_count', 'blocks_differ']],
+    ['all four blocks', LINES, []],
+    ['three blocks', WITHOUT_OPEN, ['block_count', 'blocks_differ']],
+    [
+      'the texts left out',
+      without(STRINGS),
+      ['block_count', 'block_place', 'block_place', 'block_place', 'blocks_differ'],
+    ],
+    ['the box left out', without(BOX), ['block_count', 'block_place', 'blocks_differ']],
     [
       'a begin that is not closed',
-      LINES.toSpliced(FIRST_END, 1),
-      ['begin_inside_block', 'block_count', 'blocks_differ', 'rest_differs'],
+      LINES.toSpliced(PASSIVE.end, 1),
+      ['begin_inside_block', 'block_count', 'block_place', 'blocks_differ', 'rest_differs'],
     ],
     ['a line changed outside the blocks', LINES.with(0, 'Unicode false'), ['rest_differs']],
     ['a begin twice', withLineInBlock(`  ${BLOCK_BEGIN}`), ['begin_inside_block']],
-    [
-      'three blocks',
-      LINES.toSpliced(SECOND_END + 1, 0, ...FIRST_BLOCK),
-      ['block_count', 'blocks_differ'],
-    ],
-    ['an end twice', LINES.toSpliced(FIRST_END, 0, `  ${BLOCK_END}`), ['end_without_begin']],
+    ['five blocks', FIVE_BLOCKS, ['block_count', 'blocks_differ']],
+    ['an end twice', LINES.toSpliced(PASSIVE.end, 0, `  ${BLOCK_END}`), ['end_without_begin']],
     [
       'a last block that is not closed',
-      LINES.toSpliced(SECOND_END, 1),
+      LINES.toSpliced(OPEN.end, 1),
       ['block_not_closed', 'block_count', 'blocks_differ', 'rest_differs'],
     ],
+    ['the passive block one line lower', movedBefore(PASSIVE, PASSIVE.end + 2), ['block_place']],
+    ['the last block in another section', OPEN_IN_INSTALL_SECTION, ['block_place']],
+    ['the texts inside the function', movedBefore(STRINGS, STRINGS.end + 2), ['block_place']],
+    ["the box after the bundler's own", movedBefore(BOX, BOX.end + 2), ['block_place']],
+    ['the box before the branch it stands in', movedBefore(BOX, BOX.begin - 1), ['block_place']],
+    ['the box without the end of the setup', LINES.toSpliced(BOX.end - 1, 1), ['blocks_differ']],
     [
-      'the first block one line lower',
-      UNTOUCHED.toSpliced(SECOND_BEGIN - FIRST_BLOCK.length, 0, ...SECOND_BLOCK).toSpliced(
-        FIRST_BEGIN + 1,
-        0,
-        ...FIRST_BLOCK,
-      ),
-      ['block_place'],
-    ],
-    [
-      'the second block in another section',
-      WITHOUT_SECOND.toSpliced(INSTALL_SECTION + 1, 0, ...SECOND_BLOCK),
-      ['block_place'],
+      'one word of a translation changed',
+      withBlockLine(STRINGS, 3, (line) => line.replace('Mythori', 'It')),
+      ['blocks_differ'],
     ],
     ['one more line in a block', withLineInBlock('  SetErrorLevel 1'), ['blocks_differ']],
     [
       'a line of a block changed',
-      withBlockLine(3, (line) => line.replace('PassiveMode 1', 'PassiveMode 0')),
+      withBlockLine(PASSIVE, 3, (line) => line.replace('PassiveMode 1', 'PassiveMode 0')),
       ['blocks_differ'],
     ],
     [
       'a comment of a block changed',
-      withBlockLine(1, (line) => line.replace('nothing', 'a lot')),
+      withBlockLine(PASSIVE, 1, (line) => line.replace('nothing', 'a lot')),
       ['blocks_differ'],
     ],
-    ['a block of comments only', withFirstBlock('  ; one', '  # another', ''), ['blocks_differ']],
-    ['an empty block', withFirstBlock(), ['blocks_differ']],
+    ['a block of comments only', withPassiveBlock('  ; one', '  # another', ''), ['blocks_differ']],
+    ['an empty block', withPassiveBlock(), ['blocks_differ']],
     ['a block comment opened in a block', withLineInBlock('  /* a note'), ['blocks_differ']],
     ['a continued line in a block', withLineInBlock('  StrCpy $R0 \\'), ['blocks_differ']],
     ['a continued comment in a block', withLineInBlock('  ; a note \\'), ['blocks_differ']],
@@ -117,31 +148,64 @@ describe('checkTemplate', () => {
 
   test.each<[string, string[], number]>([
     ['none', UNTOUCHED, 0],
-    ['one', WITHOUT_SECOND, 1],
-    ['three', LINES.toSpliced(FIRST_END + 1, 0, ...FIRST_BLOCK), 3],
+    ['three', WITHOUT_OPEN, 3],
+    ['five', FIVE_BLOCKS, 5],
   ])('says how many blocks there are: %s', (_name, lines, count) => {
     const details = checkTemplate(lines.join('\n')).map(({ detail }) => detail);
-    expect(details).toContain(`whole blocks of ours in the template: ${count}, not 2`);
+    expect(details).toContain(`whole blocks of ours in the template: ${count}, not 4`);
   });
 
   test('names the line as an editor counts it', () => {
     const [finding] = checkTemplate(withLineInBlock(`  ${BLOCK_BEGIN}`).join('\n'));
-    expect(finding?.detail).toMatch(`line ${FIRST_BEGIN + 2} begins a block`);
+    expect(finding?.detail).toMatch(`line ${PASSIVE.begin + 2} begins a block`);
   });
 
   test('says where a block stands and where it should', () => {
-    const lines = WITHOUT_SECOND.toSpliced(INSTALL_SECTION + 1, 0, ...SECOND_BLOCK);
-    const [finding] = checkTemplate(lines.join('\n'));
-    const stands = INSTALL_SECTION + 1 - FIRST_BLOCK.length;
+    const [finding] = checkTemplate(OPEN_IN_INSTALL_SECTION.join('\n'));
+    const ours = STRINGS.lines.length + PASSIVE.lines.length + BOX.lines.length;
+    const stands = INSTALL_SECTION + 1 - ours;
     expect(finding?.detail).toContain(`${stands} lines`);
     expect(finding?.detail).toContain('not 798');
   });
 });
 
-test('blocksOf gives the lines of both blocks without their marks', () => {
+test('the box stands in the branch the bundler takes for an older setup started with a window', () => {
+  expect(LINES[BOX.begin - 1]?.trim()).toBe(`$\{Else}`);
+  expect(LINES[BOX.end + 1]?.trim()).toBe('MessageBox MB_ICONSTOP "$(silentDowngrades)"');
+  expect(BOX.lines.slice(1, -1).map((line) => line.trim())).toEqual([
+    '; The text below this block sends the user to another setup, and there is none.',
+    'MessageBox MB_ICONSTOP "$(mythoriNewerInstalled)"',
+    'Abort',
+  ]);
+});
+
+test('an older setup file has its text in each language, before the function that shows it', () => {
+  const [comment, ...strings] = STRINGS.lines.slice(1, -1);
+  expect(comment).toMatch(/^; /);
+  const form = /^LangString mythoriNewerInstalled \$\{(LANG_[A-Z]+)\} "([^"]*)"$/;
+  const found = strings.map((line) => form.exec(line));
+  expect(found.map((match) => match?.[1])).toEqual([
+    'LANG_ENGLISH',
+    'LANG_RUSSIAN',
+    'LANG_SIMPCHINESE',
+    'LANG_KOREAN',
+  ]);
+  const texts = found.map((match) => match?.[2] ?? '');
+  expect(texts[0]).toBe(
+    'A newer version of Mythori is already installed. Nothing was changed. To install this older version, uninstall Mythori first.',
+  );
+  for (const text of texts) {
+    expect(text.split('Mythori')).toHaveLength(3);
+    expect(text).not.toMatch(/[!·•]/);
+  }
+  expect(new Set(texts).size).toBe(texts.length);
+  expect(LINES[STRINGS.end + 1]).toBe('Function .onInit');
+});
+
+test('blocksOf gives the lines of all four blocks without their marks', () => {
   const blocks = blocksOf(TEMPLATE);
-  expect(blocks.map((lines) => lines.length)).toEqual([4, 12]);
-  expect(blocks[0]).toContain('StrCpy $PassiveMode 1');
+  expect(blocks.map((lines) => lines.length)).toEqual([5, 4, 3, 12]);
+  expect(blocks[1]).toContain('StrCpy $PassiveMode 1');
   expect(blocks.flat()).not.toContain(BLOCK_BEGIN);
   expect(blocks.flat()).not.toContain(BLOCK_END);
 });

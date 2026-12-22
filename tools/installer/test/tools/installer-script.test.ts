@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
-import { checkInstallerScript } from '../../src/tools/installer-script.ts';
+import { checkInstallerScript, SETUP_LANGUAGES } from '../../src/tools/installer-script.ts';
 import { BLOCK_BEGIN, BLOCK_END } from '../../src/tools/template.ts';
 import type { Finding, ScriptEvidence } from '../../src/types/installer.ts';
 import type { StageReport } from '../../src/types/stage.ts';
@@ -8,6 +8,7 @@ import { filledTemplate } from '../filled-template.ts';
 
 const TEMPLATE_FILE = new URL('../../../../apps/shell/installer/installer.nsi', import.meta.url);
 const TEMPLATE = await readFile(TEMPLATE_FILE, 'utf8');
+const SETTINGS_FILE = new URL('../../../../apps/shell/tauri.installer.conf.json', import.meta.url);
 const SHELL = 'C:\\work\\apps\\shell';
 const STAGE_FOLDER = `${SHELL}\\target\\stage`;
 const SCRIPT_FOLDER = `${SHELL}\\target\\release\\nsis\\x64`;
@@ -22,8 +23,14 @@ const LINES = filledTemplate(TEMPLATE, {
 });
 const MODE_LINE = '!define INSTALLMODE "currentUser"';
 const DOWNGRADES_LINE = '!define ALLOWDOWNGRADES "false"';
+const QUESTION_LINE = '!define DISPLAYLANGUAGESELECTOR "false"';
 const SOURCE_LINE = `!define MAINBINARYSRCPATH "${PROGRAM_FILE}"`;
 const LANGUAGE_LINE = `!include "${SCRIPT_FOLDER}\\English.nsh"`;
+const ENGLISH = '!insertmacro MUI_LANGUAGE "English"';
+const RUSSIAN = '!insertmacro MUI_LANGUAGE "Russian"';
+const SIMP_CHINESE = '!insertmacro MUI_LANGUAGE "SimpChinese"';
+const KOREAN = '!insertmacro MUI_LANGUAGE "Korean"';
+const LANGUAGES = [ENGLISH, RUSSIAN, SIMP_CHINESE, KOREAN];
 const PROGRAM_LINE = `File "$\{MAINBINARYSRCPATH}"`;
 const OUT_PATH_LINE = 'SetOutPath $INSTDIR';
 const NODE_LINE = installLine('runtime\\node.exe');
@@ -71,7 +78,7 @@ function moved(isChosen: (line: string) => boolean, text: string): string[] {
   );
 }
 
-/** Where each of our two blocks begins and how many lines it has, its marks counted. */
+/** Where each of our blocks begins and how many lines it has, its marks counted. */
 const BLOCKS = [...LINES.keys()]
   .filter((index) => LINES[index]?.trim() === BLOCK_BEGIN)
   .map((begin) => ({
@@ -79,21 +86,32 @@ const BLOCKS = [...LINES.keys()]
     length: LINES.slice(begin).findIndex((line) => line.trim() === BLOCK_END) + 1,
   }));
 
-/** The script with our two blocks, each given as its lines, put in place of the ones it has. */
-function withBlocks(change: (first: string[], second: string[]) => [string[], string[]]): string[] {
-  const [first, second] = BLOCKS;
-  if (first === undefined || second === undefined || BLOCKS.length !== 2) {
-    throw new Error('the filled template does not hold two blocks');
+/** Our four blocks, each as its lines: the texts, the passive start, the box, the opening. */
+type OwnBlocks = [strings: string[], passive: string[], box: string[], open: string[]];
+
+/** The script with our blocks, each given as its lines, put in place of the ones it has. */
+function withBlocks(change: (...blocks: OwnBlocks) => OwnBlocks): string[] {
+  const [strings, passive, box, open] = BLOCKS.map(({ begin, length }) =>
+    LINES.slice(begin, begin + length),
+  );
+  if (!strings || !passive || !box || !open || BLOCKS.length !== 4) {
+    throw new Error('the filled template does not hold four blocks');
   }
-  const [newFirst, newSecond] = change(
-    LINES.slice(first.begin, first.begin + first.length),
-    LINES.slice(second.begin, second.begin + second.length),
+  const changed = change(strings, passive, box, open);
+  // From the last to the first, so that the places of those before it stay.
+  return BLOCKS.reduceRight(
+    (lines, { begin, length }, index) => lines.toSpliced(begin, length, ...(changed[index] ?? [])),
+    LINES,
   );
-  return LINES.toSpliced(second.begin, second.length, ...newSecond).toSpliced(
-    first.begin,
-    first.length,
-    ...newFirst,
-  );
+}
+
+/** The script with these lines in place of the four that name its languages. */
+function withLanguages(...lines: string[]): string[] {
+  const place = placeOf(ENGLISH);
+  if (LINES.slice(place, place + LANGUAGES.length).join() !== LANGUAGES.join()) {
+    throw new Error('the filled template does not name the four languages one after another');
+  }
+  return LINES.toSpliced(place, LANGUAGES.length, ...lines);
 }
 
 function stageOf(paths: readonly string[]): StageReport {
@@ -214,16 +232,44 @@ test.each<[string, string, string]>([
 });
 
 test.each<[string, string[]]>([
-  ['the first left out', withBlocks((_first, second) => [[], second])],
+  [
+    'the passive one left out',
+    withBlocks((strings, _passive, box, open) => [strings, [], box, open]),
+  ],
   [
     'a line changed',
-    withBlocks((first, second) => [
-      first.map((line) => line.replace('PassiveMode 1', 'PassiveMode 0')),
-      second,
+    withBlocks((strings, passive, box, open) => [
+      strings,
+      passive.map((line) => line.replace('PassiveMode 1', 'PassiveMode 0')),
+      box,
+      open,
     ]),
   ],
-  ['one twice', withBlocks((first, second) => [[...first, ...first], second])],
-  ['in the other order', withBlocks((first, second) => [second, first])],
+  [
+    'one twice',
+    withBlocks((strings, passive, box, open) => [strings, [...passive, ...passive], box, open]),
+  ],
+  ['in another order', withBlocks((strings, passive, box, open) => [strings, open, box, passive])],
+  ['the box left out', withBlocks((strings, passive, _box, open) => [strings, passive, [], open])],
+  [
+    'the box without the end of the setup',
+    withBlocks((strings, passive, box, open) => [
+      strings,
+      passive,
+      box.filter((line) => line.trim() !== 'Abort'),
+      open,
+    ]),
+  ],
+  ['the texts left out', withBlocks((_strings, passive, box, open) => [[], passive, box, open])],
+  [
+    'a word of the texts changed',
+    withBlocks((strings, passive, box, open) => [
+      strings.map((line) => line.replace('Mythori', 'It')),
+      passive,
+      box,
+      open,
+    ]),
+  ],
 ])('our blocks are to stand as in the template: %s', (_name, lines) => {
   expect(whatIsFound(lines)).toEqual(['block_missing']);
 });
@@ -236,9 +282,61 @@ test.each<[string, string[]]>([
   expect(whatIsFound(lines)).toContain('sections');
 });
 
+test.each<[string, string[]]>([
+  ['as the bundler writes them', LANGUAGES],
+  ['indented, with a carriage return', LANGUAGES.map((line) => `  ${line}\r`)],
+  ['beside one more in a comment', [...LANGUAGES, '; !insertmacro MUI_LANGUAGE "Japanese"']],
+  ['beside another macro', [...LANGUAGES, '!insertmacro MUI_LANGUAGEEX "Japanese"']],
+])('the four languages of the setup are clean: %s', (_name, lines) => {
+  expect(check(withLanguages(...lines))).toEqual([]);
+});
+
+test.each<[string, string[]]>([
+  ['English alone', [ENGLISH]],
+  ['none', []],
+  ['one left out', [ENGLISH, SIMP_CHINESE, KOREAN]],
+  ['a fifth', [...LANGUAGES, '!insertmacro MUI_LANGUAGE "Japanese"']],
+  ['another one first', [RUSSIAN, ENGLISH, SIMP_CHINESE, KOREAN]],
+  ['one twice', [...LANGUAGES, KOREAN]],
+  ['a name without quotes', LANGUAGES.with(3, '!insertmacro MUI_LANGUAGE Korean')],
+  ['a name in single quotes', LANGUAGES.with(3, "!insertmacro MUI_LANGUAGE 'Korean'")],
+  ['a name in lower case', LANGUAGES.with(3, '!insertmacro MUI_LANGUAGE "korean"')],
+  ['a comment after a name', LANGUAGES.with(3, `${KOREAN} ; a note`)],
+  ['a fifth in other letters', [...LANGUAGES, '!INSERTMACRO mui_language "Japanese"']],
+  ['a fifth by a quoted macro', [...LANGUAGES, '!insertmacro "MUI_LANGUAGE" "Japanese"']],
+  ['a fifth after a tab', [...LANGUAGES, '!insertmacro\tMUI_LANGUAGE "Japanese"']],
+  ['a fifth after two blanks', [...LANGUAGES, '!insertmacro  MUI_LANGUAGE "Japanese"']],
+])('the languages of the setup are the four, English first: %s', (_name, lines) => {
+  expect(whatIsFound(withLanguages(...lines))).toEqual(['languages']);
+});
+
+test('the finding on the languages names the lines it found', () => {
+  const [one] = check(withLanguages(ENGLISH, KOREAN));
+  expect(one?.detail).toContain('English, Russian, SimpChinese, Korean, in this order');
+  expect(one?.detail).toContain(`found: ${ENGLISH}, ${KOREAN}`);
+  const [none] = check(withLanguages());
+  expect(none?.detail).toContain('found: none');
+});
+
+test('the settings name the four languages and leave the question for one off', async () => {
+  const settings = JSON.parse(await readFile(SETTINGS_FILE, 'utf8'));
+  expect(settings.bundle.windows.nsis.languages).toEqual(SETUP_LANGUAGES);
+  expect(settings.bundle.windows.nsis).not.toHaveProperty('displayLanguageSelector');
+});
+
+test("the bundler's language files of the four languages are known", () => {
+  const files = ['English', 'Russian', 'SimpChinese', 'Korean'].map(
+    (name) => `!include "${SCRIPT_FOLDER}\\${name}.nsh"`,
+  );
+  const place = placeOf(LANGUAGE_LINE);
+  expect(LINES.slice(place, place + files.length)).toEqual(files);
+  expect(check(LINES)).toEqual([]);
+});
+
 test.each([
   ['of another folder', '!include "C:\\other\\English.nsh"'],
   ["of a hook in the script's folder", `!include "${SCRIPT_FOLDER}\\hook.nsh"`],
+  ['of a fifth language', `!include "${SCRIPT_FOLDER}\\Japanese.nsh"`],
   ['without a folder', '!include "English.nsh"'],
   ['that may be missing', LANGUAGE_LINE.replace('!include', '!include /NONFATAL')],
   ['in upper case', LANGUAGE_LINE.replace('!include', '!INCLUDE')],
@@ -257,6 +355,14 @@ test.each<[string, string[]]>([
   ['taken back later', after(MODE_LINE, '!undef INSTALLMODE')],
 ])('the setup is for one user: %s', (_name, lines) => {
   expect(whatIsFound(lines)).toEqual(['install_mode']);
+});
+
+test.each<[string, string[]]>([
+  ['asked', replaced(QUESTION_LINE, '!define DISPLAYLANGUAGESELECTOR "true"')],
+  ['not set', replaced(QUESTION_LINE)],
+  ['set twice', after(QUESTION_LINE, QUESTION_LINE)],
+])('the setup does not ask for the language: %s', (_name, lines) => {
+  expect(whatIsFound(lines)).toEqual(['language_question']);
 });
 
 test.each<[string, string[]]>([

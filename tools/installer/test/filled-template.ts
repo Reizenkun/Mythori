@@ -7,6 +7,8 @@ interface Fill {
 }
 
 const PLACEHOLDER = '{{';
+/** The setup's languages, as the settings name them. */
+const LANGUAGES = ['English', 'Russian', 'SimpChinese', 'Korean'];
 
 /**
  * The repository's template with the lines this package reads filled in. This is not the bundler's
@@ -29,7 +31,15 @@ export function filledTemplate(templateText: string, fill: Fill): string[] {
       '!define MAINBINARYSRCPATH "{{main_binary_path}}"',
       [`!define MAINBINARYSRCPATH "${programFile}"`],
     ],
-    ['!include "{{this}}"', [`!include "${scriptFolder}\\English.nsh"`]],
+    [
+      '!define DISPLAYLANGUAGESELECTOR "{{display_language_selector}}"',
+      ['!define DISPLAYLANGUAGESELECTOR "false"'],
+    ],
+    [
+      '!insertmacro MUI_LANGUAGE "{{this}}"',
+      LANGUAGES.map((name) => `!insertmacro MUI_LANGUAGE "${name}"`),
+    ],
+    ['!include "{{this}}"', LANGUAGES.map((name) => `!include "${scriptFolder}\\${name}.nsh"`)],
   ]);
   const templateLines = templateText.split('\n');
   for (const form of filled.keys()) {
