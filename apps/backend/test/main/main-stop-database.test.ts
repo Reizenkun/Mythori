@@ -18,11 +18,15 @@ import {
   portWithin,
   removeEntryFolders,
   spawnEntry,
+  stderrWithin,
 } from '../start-entry.ts';
 
 const TOKEN = 'b'.repeat(64);
 const MASTER_KEY = '8'.repeat(64);
 const POSTMASTER_FILE = 'postmaster.pid';
+const LINKED = 'backend: the user machine is linked to data\n';
+const NOT_LINKED = 'is not linked to data';
+const STOP_ASKED = 'backend: stop asked\n';
 const DATABASE_CLOSED = 'backend: stop: the database is closed\n';
 const STOPPED_IN_ORDER = 'backend: stopped in order\n';
 // What PostgreSQL says at its start of the stop before it: one of the two.
@@ -41,9 +45,9 @@ const ANSWER_LIMIT_MS = 30_000;
 // The stop's own limits together, and room for a busy machine.
 const EXIT_LIMIT_MS = 60_000;
 const MARGIN_MS = 60_000;
-// Two starts, each with its opening and its stop, so that a named limit ends a wait before the
-// test's own timeout.
-const TEST_LIMIT_MS = 2 * (START_LIMIT_MS + OPENING_LIMIT_MS + EXIT_LIMIT_MS) + MARGIN_MS;
+// Two starts, each with its opening, its link to data and its stop, so that a named limit ends a
+// wait before the test's own timeout. The link has the start's limit.
+const TEST_LIMIT_MS = 2 * (2 * START_LIMIT_MS + OPENING_LIMIT_MS + EXIT_LIMIT_MS) + MARGIN_MS;
 // How long a server whose entry was killed may take to end after it.
 const SERVER_GONE_LIMIT_MS = 30_000;
 const CLEANUP_LIMIT_MS = 2 * KILL_DEADLINE_MS + MARGIN_MS;
@@ -166,8 +170,13 @@ async function untilOpened(run: EntryRun, url: string): Promise<LocationAnswer> 
 
 /** Asks for the stop and resolves once the entry has exited and its output is read whole. */
 async function stopInOrder(run: EntryRun): Promise<void> {
+  // The stop is to find a link at work: only such a link could take the listener's close for a
+  // break. Its first try may have failed, so only what stands after the stop's line is judged.
+  await stderrWithin(run, LINKED, START_LIMIT_MS);
   run.child.stdin.write('stop\n');
   expect(await exitWithin(run, EXIT_LIMIT_MS)).toBe(0);
+  expect(run.stderr).toContain(STOP_ASKED);
+  expect(run.stderr.slice(run.stderr.indexOf(STOP_ASKED))).not.toContain(NOT_LINKED);
   expect(run.stderr).toContain(DATABASE_CLOSED);
   expect(run.stderr.endsWith(STOPPED_IN_ORDER)).toBe(true);
 }
