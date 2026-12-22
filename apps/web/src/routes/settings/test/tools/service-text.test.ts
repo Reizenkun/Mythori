@@ -40,6 +40,14 @@ const STATUSES: { found: Partial<ServiceCard>; text: string }[] = [
     found: { status: 'error', statusDetail: 'key_unreadable' },
     text: 'The saved key cannot be read',
   },
+  {
+    found: { status: 'error', statusDetail: 'redirected', hasKey: true },
+    text: 'The service sent the program to another address. The key was not sent there',
+  },
+  {
+    found: { status: 'error', statusDetail: 'redirected', hasKey: false },
+    text: 'The service sent the program to another address',
+  },
   { found: { status: 'error', statusDetail: null }, text: 'The service did not pass the check' },
 ];
 
@@ -64,13 +72,13 @@ describe('statusText', () => {
     expect(statusText(card(found))).toBe(text);
   });
 
-  test.each(TRANSLATED)('in %s the ten states have ten texts of its script', (language) => {
+  test.each(TRANSLATED)('in %s the twelve states have twelve texts of its script', (language) => {
     const english = statusTexts();
     setLocale(language);
 
     const texts = statusTexts();
 
-    expect(new Set([...texts, ...english]).size).toBe(20);
+    expect(new Set([...texts, ...english]).size).toBe(24);
     for (const text of texts) {
       expect(isInScript(language, text)).toBe(true);
     }

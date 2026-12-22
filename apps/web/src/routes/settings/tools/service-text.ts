@@ -52,6 +52,11 @@ function checkFailureText(service: ServiceCard): string {
       return t('The service did not send its list of models');
     case 'key_unreadable':
       return t('The saved key cannot be read');
+    // The program did not follow: a key goes only to the address its giver named.
+    case 'redirected':
+      return service.hasKey
+        ? t('The service sent the program to another address. The key was not sent there')
+        : t('The service sent the program to another address');
     case null:
       return t('The service did not pass the check');
     default:

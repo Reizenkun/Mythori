@@ -3,7 +3,13 @@ import type { ServiceCheckFailure } from '@mythori/shared/types/model-services.t
 import type { MasterKey } from '../../keys/index.ts';
 import { KeyUnreadableError } from '../../keys/index.ts';
 import type { ModelInfo, ProviderConfig } from '../../model-layer/index.ts';
-import { classifyThrown, confirmKey, listModels, ModelListError } from '../../model-layer/index.ts';
+import {
+  classifyThrown,
+  confirmKey,
+  isRedirectStatus,
+  listModels,
+  ModelListError,
+} from '../../model-layer/index.ts';
 import type { CheckOutcome, ServiceRow } from '../types/model-services.ts';
 import { providerConfigOf } from './provider-config.ts';
 
@@ -29,6 +35,7 @@ const NULL_CHARACTER = '\u0000';
 
 interface FailedResponse {
   status: number;
+  /** The start of the answer's words; empty for a redirect, whose body is not read. */
   body: string;
 }
 
@@ -38,7 +45,11 @@ interface WatchedFetch {
   lastFailure(): FailedResponse | null;
 }
 
-/** The fetch the check lists with: every request ends at the deadline, and a failed answer is kept. */
+/**
+ * The fetch the check lists with: every request ends at the deadline, and a failed answer is kept.
+ * A redirect is told by its status alone, so its body is let go unread: one that broke off or did
+ * not end made the service look unreachable.
+ */
 function watchFetch(fetchImpl: typeof fetch, deadline: AbortSignal): WatchedFetch {
   let lastFailure: FailedResponse | null = null;
   const watched: typeof fetch = async (input, init) => {
@@ -47,6 +58,12 @@ function watchFetch(fetchImpl: typeof fetch, deadline: AbortSignal): WatchedFetc
     const response = await fetchImpl(input, { ...init, signal });
     if (response.ok) {
       lastFailure = null;
+      return response;
+    }
+    if (isRedirectStatus(response.status)) {
+      lastFailure = { status: response.status, body: '' };
+      // Not waited for, and a body that broke off refuses it: the answer is known either way.
+      response.body?.cancel().catch(() => {});
       return response;
     }
     const body = await response.clone().text();
@@ -121,9 +138,9 @@ function isKeyRefusal(failure: FailedResponse): boolean {
 }
 
 /**
- * Why the list failed. The deadline goes first: a body it cut short reads as a bad answer. The
- * failed answer's body goes before its status: a service may refuse with 403 or 429 for want
- * of money.
+ * Why the list failed. The deadline goes first: a body it cut short reads as a bad answer. A
+ * redirect is told by its status alone. Of any other failed answer the body goes before the
+ * status: a service may refuse with 403 or 429 for want of money.
  */
 function failureOf(
   error: unknown,
@@ -136,6 +153,9 @@ function failureOf(
   }
   if (hasDeadlineFired || error.code === 'provider.unreachable') {
     return failed('unreachable');
+  }
+  if (lastFailure !== null && isRedirectStatus(lastFailure.status)) {
+    return failed('redirected');
   }
   if (lastFailure !== null && isBilling(lastFailure)) {
     return failed('billing');

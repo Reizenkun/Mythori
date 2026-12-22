@@ -85,6 +85,8 @@
     "The service did not send its list of models": "Сервис не прислал список моделей",
     "The service does not answer": "Сервис не отвечает",
     "The service does not answer at this address": "Сервис не отвечает по этому адресу",
+    "The service sent the program to another address": "Сервис отправил программу на другой адрес",
+    "The service sent the program to another address. The key was not sent there": "Сервис отправил программу на другой адрес. Ключ туда не отправлен",
     "The service works": "Сервис работает"
   },
   "src/routes/tools/setup-text.ts": {

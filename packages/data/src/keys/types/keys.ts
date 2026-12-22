@@ -13,6 +13,6 @@ export interface EncryptedServiceKey {
 /**
  * Why a stored service key could not be read back: it is in no form this part writes, or it
  * was encrypted with another master key or changed after it was stored. Those two cannot be
- * told apart.
+ * told apart. Or it was read, and holds a character a request header cannot carry unchanged.
  */
-export type KeyUnreadableReason = 'unknown_format' | 'not_authentic';
+export type KeyUnreadableReason = 'unknown_format' | 'not_authentic' | 'not_sendable';
