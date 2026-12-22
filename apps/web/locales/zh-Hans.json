@@ -129,12 +129,13 @@
   "src/routes/work/components/run-counts.svelte": {
     "Cancelled": "已取消",
     "Closed as out of date": "因过时而关闭",
+    "Counted when the run ended": "运行结束时的统计",
     "Done": "已完成",
     "Failed": "失败",
     "In progress": "进行中",
     "Jobs in this run": "本次运行的任务",
+    "Other jobs waiting or in progress": "其他等待中或进行中的任务",
     "Split into parts": "已拆分为多个部分",
-    "Still in the queue after the run": "运行结束后仍在队列中",
     "Waiting in the queue": "在队列中等待"
   },
   "src/routes/work/components/stream-note.svelte": {

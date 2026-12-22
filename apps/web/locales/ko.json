@@ -129,12 +129,13 @@
   "src/routes/work/components/run-counts.svelte": {
     "Cancelled": "취소됨",
     "Closed as out of date": "오래되어 닫힘",
+    "Counted when the run ended": "실행이 끝났을 때 집계한 수치",
     "Done": "완료",
     "Failed": "실패",
     "In progress": "진행 중",
     "Jobs in this run": "이번 실행의 작업 항목",
+    "Other jobs waiting or in progress": "그 밖에 대기 중이거나 진행 중인 작업 항목",
     "Split into parts": "여러 부분으로 나뉨",
-    "Still in the queue after the run": "실행이 끝난 뒤에도 대기열에 남음",
     "Waiting in the queue": "대기열에 있음"
   },
   "src/routes/work/components/stream-note.svelte": {

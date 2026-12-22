@@ -410,7 +410,7 @@ describe('what the run did', () => {
 
     const parts = [
       commandButton('stop'),
-      document.querySelector('dl'),
+      ...document.querySelectorAll('dl'),
       document.querySelector('h2'),
     ];
     const inOrder = [...document.querySelectorAll('button[data-value=stop], dl, h2')];
@@ -425,7 +425,7 @@ describe('what the run did', () => {
     for (const element of document.querySelectorAll('dl, h2, [data-probe^=reason]')) {
       expect(element.closest('[role=status], [role=alert], [aria-live]')).toBeNull();
     }
-    expect(document.querySelectorAll('dl, h2, [data-probe^=reason]')).toHaveLength(5);
+    expect(document.querySelectorAll('dl, h2, [data-probe^=reason]')).toHaveLength(6);
   });
 
   test('is nothing in a workspace that never had a run', async () => {
@@ -449,8 +449,20 @@ describe('what the run did', () => {
     expect(numbers()).toMatchObject({ jobs: '0', done: '0' });
     await good(2, snapshotOf('ended', 5, { ...REPORT, left: 4 }));
 
-    expect(numbers()).toMatchObject({ jobs: '30', done: '11', left: '4' });
+    expect(numbers()).toMatchObject({ jobs: '30', done: '11', other: '4' });
     expect(reasonsShown()).toHaveLength(3);
+  });
+
+  test('counts a job no longer among the others once the run took it', async () => {
+    const { good, send } = await opened();
+    await good(0, snapshotOf('running', 0, { left: 1 }));
+    expect(numbers()).toMatchObject({ jobs: '0', running: '0', other: '1' });
+    await pass(REREAD_GAP_MS);
+
+    await send(PING);
+    await good(1, snapshotOf('running', 0, { jobs: 1, running: 1, left: 1 }));
+
+    expect(numbers()).toMatchObject({ jobs: '1', running: '1', other: '0' });
   });
 
   test('stays on the page while a later reading fails', async () => {

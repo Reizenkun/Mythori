@@ -129,12 +129,13 @@
   "src/routes/work/components/run-counts.svelte": {
     "Cancelled": "Отменено",
     "Closed as out of date": "Устарели и закрыты",
+    "Counted when the run ended": "Подсчитано в конце запуска",
     "Done": "Выполнено",
     "Failed": "С ошибкой",
     "In progress": "В работе",
     "Jobs in this run": "Заданий в этом запуске",
+    "Other jobs waiting or in progress": "Другие задания, которые ждут или в работе",
     "Split into parts": "Разделено на части",
-    "Still in the queue after the run": "Осталось в очереди после окончания работы",
     "Waiting in the queue": "Ждут в очереди"
   },
   "src/routes/work/components/stream-note.svelte": {

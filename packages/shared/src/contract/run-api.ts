@@ -19,8 +19,9 @@ export const JOBS_AT_WORK_LIMIT = 100;
 /**
  * The run as the database holds it: the workspace's newest run, its counts and the jobs at work.
  * The page reads it again at each event of the work channel and at the first frame of each
- * connection of the stream, and does no arithmetic on its counts. An event only says "read
- * again": events can come in any order, and one can come with nothing changed.
+ * connection of the stream, and takes every number from one snapshot: nothing is counted from the
+ * events. An event only says "read again": events can come in any order, and one can come with
+ * nothing changed.
  * An event comes when a run starts, changes its state or ends, and when a job starts, ends, fails
  * or is split. These changes of jobs send none: a job enqueued, requeued or cancelled; a claimed
  * job handed back before its run began; the jobs a dead worker left running, returned to the queue.
