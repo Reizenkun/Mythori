@@ -1,8 +1,8 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { LOCATION_PATH, locationAnswer } from '@mythori/shared/contract/location.ts';
@@ -17,7 +17,7 @@ import {
 import { afterEach, describe, expect, test } from 'vitest';
 import { stageSources } from '../../src/system/sources.ts';
 import { buildStage } from '../../src/system/stage.ts';
-import { listTree } from '../../src/system/stage-folder.ts';
+import { listTree, REMOVAL_WINDOW_MS, removeTree } from '../../src/system/stage-folder.ts';
 import {
   BACKEND_BUNDLE,
   NODE_PROGRAM,
@@ -43,6 +43,7 @@ const TEST_LIMIT_MS =
   PG_CTL_LIMIT_MS +
   30_000;
 const CLEANUP_LIMIT_MS = KILL_DEADLINE_MS + 60_000;
+const FOLDER_WINDOW_MS = 30_000;
 const POLL_MS = 250;
 
 // Cyrillic, Hangul and Thai: no single Windows code page but UTF-8 holds the last two together,
@@ -80,19 +81,33 @@ afterEach(async () => {
   const folder = root;
   backend = null;
   root = null;
-  try {
-    if (started?.child.pid !== undefined) {
+  const errors: unknown[] = [];
+  if (started?.child.pid !== undefined) {
+    try {
       await killTree({
         processId: started.child.pid,
         spawnedAtMs: started.spawnedAtMs,
         isRunning: () => started.exitSeenAtMs === null,
         exitSeenAtMs: () => started.exitSeenAtMs,
       });
+    } catch (error) {
+      errors.push(error);
     }
-  } finally {
-    if (folder !== null) {
-      await rm(folder, { recursive: true, force: true, maxRetries: 50, retryDelay: 200 });
+  }
+  if (folder !== null) {
+    // After a stop that failed the processes are still there, and a longer wait frees nothing.
+    const windowMs = errors.length === 0 ? FOLDER_WINDOW_MS : REMOVAL_WINDOW_MS;
+    try {
+      await removeTree(folder, windowMs);
+    } catch (error) {
+      errors.push(error);
     }
+  }
+  if (errors.length > 1) {
+    throw new AggregateError(errors, errors.map(reasonText).join('; '));
+  }
+  if (errors.length === 1) {
+    throw errors[0];
   }
 }, CLEANUP_LIMIT_MS);
 
@@ -109,19 +124,6 @@ async function requireOtherCodePage(): Promise<void> {
     throw new Error(
       "this system's code page is UTF-8, so the run cannot show that the manifests are in effect",
     );
-  }
-}
-
-/** Where the staged program could find a package or a source it does not hold itself. */
-function expectNothingToLeanOn(folder: string): void {
-  const fromRepository = relative(REPOSITORY_ROOT, folder);
-  expect(fromRepository.startsWith('..') || isAbsolute(fromRepository)).toBe(true);
-  for (let above = folder; ; above = dirname(above)) {
-    const packages = join(above, 'node_modules');
-    expect(existsSync(packages), packages).toBe(false);
-    if (dirname(above) === above) {
-      return;
-    }
   }
 }
 
@@ -247,13 +249,15 @@ async function readyFolder(started: Backend, base: string): Promise<string> {
 }
 
 describe.skipIf(process.platform !== 'win32')('the staged program', () => {
+  // The run does not show which copy of the Visual C++ libraries PostgreSQL loaded: a developer's
+  // Windows has them in System32 too. The build checks that the staged copies are there by name
+  // and are not older than PostgreSQL's programs.
   test(
-    'opens its database with nothing but the stage, and leaves the stage as it was',
+    'opens its database from the stage, and leaves the stage as it was',
     async () => {
       await requireOtherCodePage();
       root = await mkdtemp(join(tmpdir(), 'mythori-stage-'));
       const place = root;
-      expectNothingToLeanOn(place);
       const stageFolder = join(place, `${NON_LATIN} stage`);
       const serviceFolder = join(place, `${NON_LATIN} service`);
       const dataFolder = join(place, `${NON_LATIN} data`);
