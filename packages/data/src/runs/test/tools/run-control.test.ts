@@ -7,7 +7,7 @@ import type { Database } from '../../../database/index.ts';
 import { runs } from '../../../database/index.ts';
 import type { EventStore, NewEvent } from '../../../events/index.ts';
 import { EventHub } from '../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { EndNotAnnouncedError } from '../../tools/end-not-announced.ts';
 import { createRunControl } from '../../tools/run-control.ts';
 import type { NewRun, Run, RunControl } from '../../types/runs.ts';
@@ -25,8 +25,8 @@ const START_MS = 1_000_000;
 const STARTS_AT_ONCE = 8;
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
-// Past the five seconds a start waits for a held row, and the ten a row is held at most.
-const HELD_TEST_TIMEOUT_MS = 15_000;
+// Not the runs' own limit: one shortened by mistake would move the tests' bound with it.
+const ROW_WAIT_MS = 5000;
 
 let database: RunsDatabase;
 let db: Database;
@@ -170,10 +170,12 @@ describe('start', () => {
     const held = heldWorkspace(db, database.workspaceId);
     try {
       await held.locked;
+      const startedMs = performance.now();
       await expect(control.start(ownRun())).rejects.toHaveProperty(
         'cause.code',
         LOCK_NOT_AVAILABLE,
       );
+      expect(performance.now() - startedMs).toBeGreaterThanOrEqual(ROW_WAIT_MS);
     } finally {
       held.release();
       await held.done;

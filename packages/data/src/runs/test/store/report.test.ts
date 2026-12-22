@@ -8,7 +8,7 @@ import { jobs, runs } from '../../../database/index.ts';
 import type { NewEvent } from '../../../events/index.ts';
 import type { Claimed, Queue } from '../../../queue/index.ts';
 import { createQueue, StaleBasisError } from '../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createRunControl } from '../../tools/run-control.ts';
 import type { Run, RunControl } from '../../types/runs.ts';
 import type { RunsDatabase } from '../../types/runs-database.ts';
@@ -28,8 +28,8 @@ const STALE_JOBS = 60;
 const REASONS_KEPT = 50;
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
-// Past the five seconds an end waits for a held row, and the ten a row is held at most.
-const HELD_TEST_TIMEOUT_MS = 15_000;
+// Not the runs' own limit: one shortened by mistake would move the tests' bound with it.
+const ROW_WAIT_MS = 5000;
 // Forty and about two hundred calls to the database, one after another: up to 2 s alone, and cut
 // off at 6 s and 33 s on a busy machine. Each call's lock wait throws after 5 s, so a slow run
 // ends late, never with other counts.
@@ -264,7 +264,9 @@ test('an end waits for a held run row five seconds at most', {
   const held = heldRun(db, run.id);
   try {
     await held.locked;
+    const startedMs = performance.now();
     await expect(control.end(run.id)).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+    expect(performance.now() - startedMs).toBeGreaterThanOrEqual(ROW_WAIT_MS);
   } finally {
     held.release();
     await held.done;
