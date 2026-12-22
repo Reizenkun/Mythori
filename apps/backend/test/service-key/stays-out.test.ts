@@ -35,6 +35,10 @@ import type { FilesRead, RowsRead } from './types/scans.ts';
 // real-program.ts. The journey does not exercise the cleaning of a failure's words: no route makes
 // a model call, and a check of a service keeps a word only; that cleaning has its tests in the
 // data package.
+// The run of this journey has no jobs: its report gives no reasons, its snapshot lists no job at
+// work, and the only events are `run.state`. The change that starts the queue's loop in the entry
+// must bring a job here that fails through the echo service. Nothing turns red without it: the
+// routes of the run and of the events already count as asked.
 
 // A request on the loopback address; a check of a service has a limit of 20 s of its own.
 const REQUEST_LIMIT_MS = 30_000;
@@ -91,9 +95,10 @@ const UNASKED_ROUTE_MESSAGE =
   'file, or beside it in journey() before failAndReadRows(), through send() with the route ' +
   'spelled as buildApp spells it; its answer is then searched for the keys with the rest. A ' +
   'route that streams is asked with stream: true, and must send by itself a first event that ' +
-  'ends in a blank line, or the request ends at its limit. A route that can make a model call ' +
-  "must make one through the echo service in its fail mode, so that the service's words reach " +
-  'whatever that route stores.';
+  'ends in a blank line, or the request ends at its limit. When that first event holds no data, ' +
+  'as a ping does, read on with until, the text of an event that does, and with lastEventId for ' +
+  'a replay of the stored events. A route that can make a model call must make one through the ' +
+  "echo service in its fail mode, so that the service's words reach whatever that route stores.";
 
 interface Asked {
   method: string;
@@ -525,6 +530,9 @@ test('no row of the database holds a key', () => {
       'public.model_services_gone',
       'public.model_service_models',
       'public.model_choices',
+      'public.runs',
+      // The payloads the event stream sends are among the rows searched.
+      'public.events',
     ]),
   );
 });

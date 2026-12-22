@@ -5,7 +5,10 @@ import type { ListeningServer } from '../../../src/types/launch.ts';
 /**
  * The backend's parts put together as its entry does, by a copy of those lines: the holder of the
  * local data, the app of buildApp, the listener. What the entry starts beside them is not here:
- * its watch of process faults, its own lines, and any part it starts later that has no route.
+ * its watch of process faults, its own lines, its orderly stop, and any part it starts later that
+ * has no route. The orderly stop waits for its line on standard input (whenStopAsked) and closes
+ * the listener and the database, each under a limit (runStop); both write to the journal. The
+ * journey closes the server and then the data by hand instead.
  */
 export interface RealProgram {
   base: string;
