@@ -1,5 +1,7 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
+import { Elysia } from 'elysia';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { invalidRequestAnswer } from '../../invalid-request/index.ts';
 import { readFrames, settle } from '../../test-stream/index.ts';
 import { eventsRoutes } from '../routes.ts';
 import { EventHub } from '../tools/hub.ts';
@@ -146,6 +148,20 @@ describe('GET /api/events', () => {
     const frames = await client.frames.until(hasId(4));
     expect(idsOf(frames)).toEqual(ids);
     client.close();
+  });
+
+  // The database refuses a text that holds a null character: without the schema's own refusal
+  // the stream would open and break at its first page.
+  test.each([
+    { name: 'one channel', query: '?channels=a%00' },
+    { name: 'one of a repeated key', query: '?channels=a&channels=b%00' },
+  ])('refuses a null character in $name before a stream opens', async ({ query }) => {
+    const { app, listenerCount } = served();
+    const refusing = new Elysia().use(invalidRequestAnswer()).use(app);
+    const response = await refusing.handle(new Request(`http://localhost/api/events${query}`));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: 'request.invalid' } });
+    expect(listenerCount()).toBe(0);
   });
 
   test('a reconnect with the last id gets the stored events it missed, in order, once, and not the fleeting one', async () => {
