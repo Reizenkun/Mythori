@@ -2,21 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database } from '../../../../database/index.ts';
-import { jobs } from '../../../../database/index.ts';
-import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
-import { createQueue } from '../../../store/queue.ts';
+import type { Database } from '../../../../../database/index.ts';
+import { jobs } from '../../../../../database/index.ts';
+import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import { createQueue } from '../../../../store/queue.ts';
 import {
   ABORT_LIMIT_MS,
   MAX_ATTEMPTS,
   NOWHERE_TO_SPLIT,
   runJob,
-} from '../../../tools/dispatcher/run-job.ts';
-import { SPLIT_REASON } from '../../../tools/split-reason.ts';
-import { StaleBasisError } from '../../../tools/stale-basis.ts';
-import type { Fault, JobRunner } from '../../../types/dispatcher.ts';
-import type { JobContext, JobKind, JobOutcome } from '../../../types/kinds.ts';
+} from '../../../../tools/dispatcher/run-job.ts';
+import { SPLIT_REASON } from '../../../../tools/split-reason.ts';
+import { StaleBasisError } from '../../../../tools/stale-basis.ts';
+import type { Fault, JobRunner } from '../../../../types/dispatcher.ts';
+import type { JobContext, JobKind, JobOutcome } from '../../../../types/kinds.ts';
 import type {
   AttemptUsage,
   Claimed,
@@ -24,8 +24,8 @@ import type {
   JobCheckpoint,
   JobWrite,
   Queue,
-} from '../../../types/queue.ts';
-import type { QueueDatabase } from '../../../types/queue-database.ts';
+} from '../../../../types/queue.ts';
+import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import {
   attemptOf,
   claimOne,
@@ -34,8 +34,8 @@ import {
   jobRow,
   LEASE_MS,
   openQueueDatabase,
-} from '../../queue-database.ts';
-import { faultList, gate, kindOf, recordingHub, runOf, until } from './work-bench.ts';
+} from '../../../queue-database.ts';
+import { faultList, gate, kindOf, recordingHub, runOf, until } from '../work-bench.ts';
 
 const KIND = 'check';
 const SCOPE = 'scene-1';
