@@ -1,7 +1,7 @@
 import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { EventStore, NewEvent } from '../../../../events/index.ts';
-import { EventHub } from '../../../../events/index.ts';
+import { EventHub, EventOutcomeUnknownError } from '../../../../events/index.ts';
 import {
   createHoldChanges,
   HOLD_EVENT_WAIT_MS,
@@ -229,16 +229,26 @@ describe('the order of changes', () => {
   });
 });
 
-describe('an event that is not stored', () => {
-  test('because the store refuses it: one fault, and the next change runs', async () => {
+describe('an event that is not published', () => {
+  test.each([
+    {
+      case: 'the store refuses it',
+      error: new Error('the event was not stored: the table is full'),
+      words: 'the event was not stored: the table is full',
+    },
+    {
+      case: 'nobody knows whether it is stored',
+      error: new EventOutcomeUnknownError('its commit did not answer'),
+      words: 'the event may be stored or not: its commit did not answer',
+    },
+  ])('because $case: one fault, and the next change runs', async ({ error, words }) => {
     const { store, faults, changes } = bench();
-    const error = new Error('the table is full');
     const insert = store.hold();
     const change = changes.change(ROLE, async () => HELD);
     await turn();
     insert.reject(error);
     expect(await change).toEqual(DONE);
-    const message = 'the event role.hold of middle was not stored: the table is full';
+    const message = `the event role.hold of middle was not published: ${words}`;
     expect(faults).toStrictEqual([{ message, cause: error }]);
     expect(await changes.change(ROLE, async () => RELEASED)).toEqual(DONE);
     expect(store.stored).toEqual([RELEASED_ROW]);
@@ -252,7 +262,7 @@ describe('an event that is not stored', () => {
     };
     const changes = createHoldChanges({ hub: { publish }, onFault });
     expect(await changes.change(ROLE, async () => RELEASED)).toEqual(DONE);
-    const message = 'the event role.released of middle was not stored: the hub is closed';
+    const message = 'the event role.released of middle was not published: the hub is closed';
     expect(onFault.mock.calls).toStrictEqual([[{ message, cause: error }]]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -313,7 +323,7 @@ describe('an event that is not stored', () => {
       };
       const changes = createHoldChanges({ hub, onFault });
       expect(await changes.change(ROLE, async () => HELD)).toEqual(DONE);
-      expect(told).toEqual(['the event role.hold of middle was not stored: refused']);
+      expect(told).toEqual(['the event role.hold of middle was not published: refused']);
       await turn();
       expect(rejections).toEqual([]);
     } finally {

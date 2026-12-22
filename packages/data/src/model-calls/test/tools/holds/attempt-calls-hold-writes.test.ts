@@ -117,7 +117,7 @@ describe('an event of a hold the store refuses', { timeout: TEST_TIMEOUT_MS }, (
         (fault) => faults.push(fault),
       );
       expect(await calls.ofAttempt(claimed).call(REQUEST)).toMatchObject(result);
-      const message = `the event ${event} of strong was not stored: the table is full`;
+      const message = `the event ${event} of strong was not published: the table is full`;
       expect(faults).toStrictEqual([{ message, cause: refusal }]);
       expect((await bench.holdOfField('strong')) !== null).toBe(isHeld);
       expect(bench.events).toEqual([]);

@@ -86,7 +86,7 @@ async function tellEvent(setup: HoldChangesSetup, role: Role, event: HoldEvent):
       tellFault(setup, `${what} ${words}`, undefined);
     }
   } catch (error) {
-    tellFault(setup, `${what} was not stored: ${reasonOf(error)}`, error);
+    tellFault(setup, `${what} was not published: ${reasonOf(error)}`, error);
   } finally {
     clearTimeout(timer);
   }
