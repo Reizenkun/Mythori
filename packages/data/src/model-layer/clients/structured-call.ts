@@ -172,13 +172,19 @@ interface WholeAnswer {
   headers: Record<string, string> | undefined;
 }
 
+/** What a request has heard so far: the answer's text as far as it was read, and the first failure the SDK told, the service's own or the connection's. */
+interface Heard {
+  text: string;
+  failure?: { error: unknown };
+}
+
 /** What one request of a call is sent beside the call's own options. */
 interface CallRequest {
   providerOptions: ProviderOptions | undefined;
   maxOutputTokens: number;
   abortSignal: AbortSignal;
-  /** Filled with the answer's text as far as it came, when the stream ended with a failure. */
-  partial: { text: string };
+  /** Filled as the answer comes, so a call cut short still has what came before. */
+  heard: Heard;
 }
 
 /**
@@ -210,7 +216,6 @@ async function wholeAnswer<S extends z.ZodType>(
   const providerOptions = isShapeInPrompt
     ? request.providerOptions
     : withoutStrictSchema(request.providerOptions);
-  let failure: { error: unknown } | undefined;
   const stream = streamText({
     model: opts.model as LanguageModel,
     instructions: cachedSystem(system),
@@ -221,16 +226,17 @@ async function wholeAnswer<S extends z.ZodType>(
     maxRetries: 0,
     ...(providerOptions ? { providerOptions } : {}),
     abortSignal: request.abortSignal,
+    // The model's reasoning comes here too, and is not its answer.
+    onChunk: ({ chunk }) => {
+      if (chunk.type === 'text-delta') request.heard.text += chunk.text;
+    },
     onError: ({ error }) => {
-      failure ??= { error };
+      request.heard.failure ??= { error };
     },
   });
   try {
     const { text, finishReason, providerMetadata, usage, response } = await stream.finalStep;
-    if (failure) {
-      request.partial.text = text;
-      throw failure.error;
-    }
+    if (request.heard.failure) throw request.heard.failure.error;
     return {
       finishReason,
       providerMetadata,
@@ -244,7 +250,7 @@ async function wholeAnswer<S extends z.ZodType>(
     };
   } catch (error) {
     // On an abort the caught error is the signal's reason.
-    throw failure ? failure.error : error;
+    throw request.heard.failure ? request.heard.failure.error : error;
   }
 }
 
@@ -293,6 +299,7 @@ async function callOnce<S extends z.ZodType>(
     (opts.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) + thinkingRoom(providerOptions);
   const limitMs = opts.timeoutMs ?? callTimeLimit(maxOutputTokens);
   const limit = deadline(limitMs);
+  const heard: Heard = { text: '' };
   // The run's stop is the run's; only the limit makes a timeout.
   const timedOut = (): StructuredCallResult<z.infer<S>> | null =>
     limit.signal.aborted && !opts.signal?.aborted
@@ -304,9 +311,10 @@ async function callOnce<S extends z.ZodType>(
             waitedMs: limitMs,
           },
           usage: { ms: Date.now() - started },
+          ...keptText(heard.text),
+          ...(heard.failure ? keptBody(opts.model, heard.failure.error) : {}),
         }
       : null;
-  const partial = { text: '' };
   try {
     // Streamed, though only the whole answer is read: Node's fetch drops a request
     // that brings no byte for five minutes, and a model that thinks long before it
@@ -315,7 +323,7 @@ async function callOnce<S extends z.ZodType>(
       providerOptions,
       maxOutputTokens,
       abortSignal: opts.signal ? AbortSignal.any([opts.signal, limit.signal]) : limit.signal,
-      partial,
+      heard,
     });
     // Once the limit has ended the call, the aborted request's own failure is no news.
     answer.catch(() => {});
@@ -363,7 +371,8 @@ async function callOnce<S extends z.ZodType>(
       classified:
         classified.errorClass === 'timeout' ? { ...classified, waitedMs: ms } : classified,
       usage: { ms },
-      ...(isStopReason ? {} : { ...keptText(partial.text), ...keptBody(opts.model, error) }),
+      ...keptText(heard.text),
+      ...(isStopReason ? {} : keptBody(opts.model, error)),
     };
   } finally {
     limit.clear();

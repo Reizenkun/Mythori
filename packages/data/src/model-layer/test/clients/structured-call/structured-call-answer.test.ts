@@ -1,7 +1,7 @@
 import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
 import { structuredCall } from '../../../clients/structured-call.ts';
@@ -23,22 +23,38 @@ const MESSAGE = `${WORDS} ${KEY}`;
 const CALL_LIMIT_MS = 30_000;
 const TEST_TIMEOUT_MS = 40_000;
 
+// The limit of a call whose timer a test holds: it ends when the test says so, and never by the clock.
+const LIMIT_MS = 60_000;
+
+// The pull of a body at which the service tells its error, in the rows that have one.
+const EVENT_AT_PULL = 20;
+
+// The pull of a body at which its call is ended. Once the buffers between the body and its reader
+// are full, about twelve frames, the body is asked for a frame only as the reader takes one, and
+// nothing in the reading waits on a timer: by this pull some text has been read, whatever the
+// machine's load.
+const END_AT_PULL = 200;
+
+// The reason is the caller's own: whatever it holds, no service sent it.
+const STOP_REASON = Object.assign(new Error('stop'), { responseBody: 'not the service' });
+
 const frame = (event: unknown) => `data: ${JSON.stringify(event)}\n\n`;
 const named = (event: { type: string; [field: string]: unknown }) =>
   `event: ${event.type}\n${frame(event)}`;
 
-const chatText = frame({
-  id: 'x',
-  created: 0,
-  model: 'm',
-  object: 'chat.completion.chunk',
-  choices: [{ index: 0, delta: { role: 'assistant', content: PARTIAL }, finish_reason: null }],
-});
+const chatDelta = (text: string) =>
+  frame({
+    id: 'x',
+    created: 0,
+    model: 'm',
+    object: 'chat.completion.chunk',
+    choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }],
+  });
 
-/** The start of an answer as each kind of service streams it: its text, and no finish. */
-const TEXT_FRAMES: Record<ServiceKind, string> = {
-  'openai-compatible': chatText,
-  openrouter: chatText,
+/** What each kind of service streams before the first text of an answer. */
+const HEAD_FRAMES: Record<ServiceKind, string> = {
+  'openai-compatible': '',
+  openrouter: '',
   openai: [
     { type: 'response.created', response: { id: 'resp_1', created_at: 0, model: 'm' } },
     {
@@ -46,7 +62,6 @@ const TEXT_FRAMES: Record<ServiceKind, string> = {
       output_index: 0,
       item: { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [] },
     },
-    { type: 'response.output_text.delta', item_id: 'msg_1', output_index: 0, delta: PARTIAL },
   ]
     .map(named)
     .join(''),
@@ -65,14 +80,33 @@ const TEXT_FRAMES: Record<ServiceKind, string> = {
       },
     },
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: PARTIAL } },
   ]
     .map(named)
     .join(''),
-  google: frame({
-    candidates: [{ content: { parts: [{ text: PARTIAL }], role: 'model' }, index: 0 }],
-  }),
+  google: '',
 };
+
+/** The one frame that carries a piece of the answer's text, as each kind of service streams it. */
+const DELTA_FRAMES: Record<ServiceKind, (text: string) => string> = {
+  'openai-compatible': chatDelta,
+  openrouter: chatDelta,
+  openai: (text) =>
+    named({
+      type: 'response.output_text.delta',
+      item_id: 'msg_1',
+      output_index: 0,
+      delta: text,
+    }),
+  anthropic: (text) =>
+    named({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }),
+  google: (text) =>
+    frame({ candidates: [{ content: { parts: [{ text }], role: 'model' }, index: 0 }] }),
+};
+
+const deltaFrame = (kind: ServiceKind, text: string) => DELTA_FRAMES[kind](text);
+
+/** The start of an answer: its text, and no finish. */
+const textFrames = (kind: ServiceKind) => HEAD_FRAMES[kind] + deltaFrame(kind, PARTIAL);
 
 /** A failure told inside the stream, as each kind of service tells its own. */
 const OWN_ERROR_FRAME: Record<ServiceKind, string> = {
@@ -99,7 +133,11 @@ const EVENT_STREAM = { headers: { 'content-type': 'text/event-stream' } };
 const kinds = serviceKind.options;
 
 /** A call to a service of the kind whose fetch gives `answer`, and how many times it was asked. */
-function serviceOf(kind: ServiceKind, answer: (signal: AbortSignal | undefined) => Response) {
+function serviceOf(
+  kind: ServiceKind,
+  answer: (signal: AbortSignal | undefined) => Response,
+  timeoutMs = CALL_LIMIT_MS,
+) {
   const seen = { asked: 0 };
   const fetch: typeof globalThis.fetch = async (_input, init) => {
     seen.asked++;
@@ -114,35 +152,72 @@ function serviceOf(kind: ServiceKind, answer: (signal: AbortSignal | undefined) 
       user: '1. one',
       schema: translationChunkOutput,
       structured: 'prompt',
-      timeoutMs: CALL_LIMIT_MS,
+      timeoutMs,
       signal,
     });
   return { call, seen };
 }
 
-/** A body that sends the text and then fails with the error, once the text was read. */
-function brokenAfter(text: string, error: Error): ReadableStream<Uint8Array> {
-  let isSent = false;
-  return new ReadableStream({
-    pull(controller) {
-      if (isSent) {
-        controller.error(error);
-        return;
-      }
-      isSent = true;
-      controller.enqueue(new TextEncoder().encode(text));
-    },
-  });
+/** Ends a call from inside a pull of its answer's body. */
+type Ending = (body: ReadableStreamDefaultController<Uint8Array>, stop: AbortController) => void;
+
+const lostConnection: Ending = (body) => body.error(new TypeError('terminated'));
+const stoppedByCaller: Ending = (_body, stop) => stop.abort(STOP_REASON);
+const endOfLimit: Ending = () => {
+  vi.advanceTimersByTime(LIMIT_MS);
+};
+
+/** The text a pull of the body carries. */
+const piece = (pull: number) => `p${pull}|`;
+
+interface CutShort {
+  /** The service tells an error of its own at EVENT_AT_PULL, in place of that pull's text. */
+  hasEvent: boolean;
+  end: Ending;
 }
 
-/** A body that sends the text and then nothing, until the request is aborted. */
-function heldAfter(text: string, signal: AbortSignal | undefined): ReadableStream<Uint8Array> {
-  return new ReadableStream({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode(text));
-      signal?.addEventListener('abort', () => controller.error(signal.reason));
-    },
-  });
+/** A call whose answer comes a piece at a pull of its body, until `end` is called at END_AT_PULL. */
+function callCutShort(
+  kind: ServiceKind,
+  { hasEvent, end }: CutShort,
+): Promise<StructuredCallResult<unknown>> {
+  const stop = new AbortController();
+  const frameOf = (pull: number) => {
+    if (hasEvent && pull === EVENT_AT_PULL) return OWN_ERROR_FRAME[kind];
+    const text = deltaFrame(kind, piece(pull));
+    return pull === 1 ? HEAD_FRAMES[kind] + text : text;
+  };
+  const bodyFor = (signal: AbortSignal | undefined): ReadableStream<Uint8Array> => {
+    let pull = 0;
+    return new ReadableStream({
+      // As a real connection does: a request that is stopped fails its body.
+      start(body) {
+        const fail = () => body.error(signal?.reason);
+        if (signal?.aborted) fail();
+        else signal?.addEventListener('abort', fail);
+      },
+      pull(body) {
+        pull++;
+        if (pull === END_AT_PULL) end(body, stop);
+        else body.enqueue(new TextEncoder().encode(frameOf(pull)));
+      },
+    });
+  };
+  const answer = (signal: AbortSignal | undefined) => new Response(bodyFor(signal), EVENT_STREAM);
+  return serviceOf(kind, answer, LIMIT_MS).call(stop.signal);
+}
+
+/**
+ * The text is the first pieces the service sent, at least two, with none left out, doubled or cut.
+ * How many is not said: that depends on how far the reader had come.
+ */
+function expectTextKept(result: StructuredCallResult<unknown>, { hasEvent }: CutShort): void {
+  const pulls = Array.from({ length: END_AT_PULL - 1 }, (_, index) => index + 1);
+  const sent = pulls.filter((pull) => !(hasEvent && pull === EVENT_AT_PULL)).map(piece);
+  const raw = (result.kind === 'failed' ? result.raw : undefined) ?? '';
+  const count = raw.split('|').length - 1;
+  expect(count).toBeGreaterThanOrEqual(2);
+  expect(raw).toBe(sent.slice(0, count).join(''));
 }
 
 function expectServiceWords(result: StructuredCallResult<unknown>): void {
@@ -161,7 +236,7 @@ beforeEach(resetGates);
 
 describe('a stream that fails after some text', { timeout: TEST_TIMEOUT_MS }, () => {
   test.each(kinds)('of %s: with no finish, the text is kept', async (kind) => {
-    const { call } = serviceOf(kind, () => new Response(TEXT_FRAMES[kind], EVENT_STREAM));
+    const { call } = serviceOf(kind, () => new Response(textFrames(kind), EVENT_STREAM));
     const result = await call();
     expect(result).toMatchObject({
       kind: 'failed',
@@ -184,7 +259,7 @@ describe('a stream that fails after some text', { timeout: TEST_TIMEOUT_MS }, ()
   test.each(rows)(
     'of $kind: with $name, the text and the event are kept',
     async ({ kind, failureOf }) => {
-      const body = TEXT_FRAMES[kind] + failureOf(kind);
+      const body = textFrames(kind) + failureOf(kind);
       const { call } = serviceOf(kind, () => new Response(body, EVENT_STREAM));
       const result = await call();
       expect(result).toMatchObject({ kind: 'failed', raw: PARTIAL });
@@ -192,32 +267,79 @@ describe('a stream that fails after some text', { timeout: TEST_TIMEOUT_MS }, ()
     },
   );
 
-  // The SDK gives up the text it read when the body itself fails.
-  test.each(kinds)('of %s: with a lost connection, nothing is kept', async (kind) => {
-    const { call } = serviceOf(
-      kind,
-      () => new Response(brokenAfter(TEXT_FRAMES[kind], new TypeError('terminated')), EVENT_STREAM),
-    );
-    const result = await call();
-    expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'transient' } });
-    expectNothingKept(result);
-  });
-
-  // The reason is the caller's own: whatever it holds, no service sent it.
-  test.each(kinds)('of %s: with a stop by the caller, nothing is kept', async (kind) => {
-    const asked = Promise.withResolvers<void>();
-    const { call } = serviceOf(kind, (signal) => {
-      asked.resolve();
-      return new Response(heldAfter(TEXT_FRAMES[kind], signal), EVENT_STREAM);
-    });
+  test.each(kinds)('of %s: with a stop before the answer began, nothing is kept', async (kind) => {
     const stop = new AbortController();
-    const pending = call(stop.signal);
-    await asked.promise;
-    stop.abort(Object.assign(new Error('stop'), { responseBody: 'not the service' }));
-    const result = await pending;
+    // As fetch does with a request stopped before its headers came.
+    const { call } = serviceOf(kind, (signal) => {
+      stop.abort(STOP_REASON);
+      throw signal?.reason;
+    });
+    const result = await call(stop.signal);
     expect(result.kind).toBe('failed');
     expectNothingKept(result);
   });
+});
+
+describe('a call cut short after some text', { timeout: TEST_TIMEOUT_MS }, () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each(kinds)('of %s: by a lost connection, the text is kept', async (kind) => {
+    const cut = { hasEvent: false, end: lostConnection };
+    const result = await callCutShort(kind, cut);
+    expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'transient' } });
+    expectTextKept(result, cut);
+    expect(result).not.toHaveProperty('errorBody');
+  });
+
+  test.each(kinds)('of %s: by its caller, the text is kept', async (kind) => {
+    const cut = { hasEvent: false, end: stoppedByCaller };
+    const result = await callCutShort(kind, cut);
+    expectTextKept(result, cut);
+    expect(result).not.toHaveProperty('errorBody');
+  });
+
+  test.each(kinds)('of %s: by its time limit, the text is kept', async (kind) => {
+    const cut = { hasEvent: false, end: endOfLimit };
+    const result = await callCutShort(kind, cut);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'timeout', waitedMs: LIMIT_MS },
+    });
+    expectTextKept(result, cut);
+    expect(result).not.toHaveProperty('errorBody');
+  });
+
+  test.each(kinds)('of %s: by its time limit after an error event, both are kept', async (kind) => {
+    const cut = { hasEvent: true, end: endOfLimit };
+    const result = await callCutShort(kind, cut);
+    expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'timeout' } });
+    expectTextKept(result, cut);
+    expectServiceWords(result);
+  });
+
+  test.each(kinds)('of %s: by its caller after an error event, both are kept', async (kind) => {
+    const cut = { hasEvent: true, end: stoppedByCaller };
+    const result = await callCutShort(kind, cut);
+    expectTextKept(result, cut);
+    expectServiceWords(result);
+    expect(result).not.toMatchObject({ errorBody: expect.stringContaining('not the service') });
+  });
+
+  test.each(kinds)(
+    'of %s: by a lost connection after an error event, both are kept',
+    async (kind) => {
+      const cut = { hasEvent: true, end: lostConnection };
+      const result = await callCutShort(kind, cut);
+      expectTextKept(result, cut);
+      expectServiceWords(result);
+    },
+  );
 });
 
 describe('an answer with status 200 and no text', { timeout: TEST_TIMEOUT_MS }, () => {
