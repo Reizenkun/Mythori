@@ -280,6 +280,31 @@ describe('the call against a service over HTTP', () => {
     expect(holdsPieceOf(result, KEY)).toBe(false);
   });
 
+  test('keeps an error that came with status 200 and no stream, without the key it repeats', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({
+        kind: 'error',
+        status: 200,
+        message: `the provider gave up on ${request.authorization ?? 'NO KEY HEADER'}`,
+      }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    const words = `the provider gave up on Bearer ${KEY_MARK}`;
+    expect(result).toEqual({
+      kind: 'failed',
+      classified: { errorClass: 'transient', detail: `HTTP 200 with an error: ${words}` },
+      usage: { ms: expect.any(Number) },
+      errorBody: errorBodyOf(words),
+    });
+    expect(holdsPieceOf(result, KEY)).toBe(false);
+    expect(stub.requests).toHaveLength(1);
+  });
+
   test('keeps the text of an answer that repeats the key as it came, and its detail without the key', {
     timeout: PATIENT_TEST_TIMEOUT_MS,
   }, async () => {

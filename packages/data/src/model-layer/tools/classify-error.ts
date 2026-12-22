@@ -145,9 +145,18 @@ function serviceWords(chain: ErrorChain): string {
     const holdsAnswer = e.value !== undefined || e.text !== undefined;
     if (!holdsAnswer) words.push(e.message ?? '');
     const embedded = (e.value as { error?: unknown } | null | undefined)?.error;
-    if (embedded !== undefined) words.push(JSON.stringify(embedded));
+    if (embedded !== undefined) words.push(writtenJson(embedded));
   }
   return words.join(' ');
+}
+
+/** The value as JSON; empty when JSON cannot write it: nested too deep, a cycle, a BigInt. */
+function writtenJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 /**
