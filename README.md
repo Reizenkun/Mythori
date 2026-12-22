@@ -63,60 +63,53 @@ The repository holds npm workspaces and the shell's Rust crate:
 | `apps/web` | the interface |
 | `apps/shell` | the desktop shell, a Rust crate |
 | `tools/lint` | the project's own lint rules |
+| `tools/installer` | the build of the setup file |
 
 A package is named `@mythori/<folder>`, for example `@mythori/data`.
 
 ## Status
 
-As of 20 December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the Foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
+As of 22 December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the Foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
 
-Mythori is not usable yet. There is no translation and no product screen.
+Mythori is not usable yet: it translates nothing. What the program does today: it starts, asks where to keep its data, opens its database there, keeps the model services and the models the user picks, and shows the work's progress. It has no projects, and a game cannot be added.
 
 This section and "To do" below describe the `main` branch on that day. A thing counts as done once it is in `main`; work in review is in the [open pull requests](https://github.com/Reizenkun/mythori/pulls).
 
 In `main`:
 
-- **Checks.** The repository scaffold with its checks: the TypeScript typecheck, Biome lint and format with the project's own lint rules, vitest, cargo checks of the shell, and a Linux check in WSL that runs the typecheck and the tests of the six packages other than the interface.
-- **Database.** Finding the bundled PostgreSQL programs and creating the local database cluster in the data folder. Starting and stopping its server, with limits: a start that stays silent is given up, a start that cannot bind its port is tried again on a new one, an orderly stop falls back to a stop at once and then to a kill of the server's whole process tree, and the database's folders are open only to their owner. Opening the local database or a server's and applying migrations, with a limited wait for a connection. The first tables: users, workspaces, settings, model services and the models each service offers, model fields, the holds of a role waiting for its service, runs, jobs and their attempts, the log of model calls, and events.
-- **Job queue.** The queue's store, with its tests: a job is claimed by one executor at a time, by priority, under a lease the executor keeps alive; only the attempt that owns a job finishes it; when the write a job ends with reports that the job's basis changed, the store keeps nothing of that write and closes the job with the reason the write gave; a job can be split in halves; a job requeued while it ran is not closed when that run ends but starts over from the requeue's basis, yet a split still closes it and its halves start from that basis, and a cancel drops the requeue; one program at a time can take the lead of the queue, and the leader can return the jobs of an executor that died. Run control, with its tests: a run can be started, paused, resumed, stopped and ended with a report.
-- **Model calls.** The structured call on the AI SDK; an unreadable answer read line by line; classes of a service's errors; the pace of requests; limits for hostile answers. Model services are kept and checked, their key and their model list; the five model fields are stored and resolved to a model; the data part has routes for both, with their tests. A stub model service over HTTP, and tests of the call against it: an unreadable answer; a server's 500 or 503, classed as transient; a refused key; a refusal for content; a rate limit told in a 429 answer, which the pace of requests waits out; a time limit; and an answer cut off by its length.
-- **Keys.** A service key is stored encrypted with a master key. The desktop shell keeps the master key, protected by Windows for the user's account, and hands it to the backend at start, by neither the environment nor the command line.
-- **Events.** The data part's event stream, with replay after a reconnect, its route and its tests; the interface's client that follows a stream and reconnects.
-- **Backend.** It starts from the shell's launch line, listens on the loopback address and guards it with a token. It answers a rejected request without what the request sent, and an unexpected error with a code while the error's text goes to the journal. It serves a health route and the data part's side of the border: a greeting that compares contract versions, and a stream of pings.
-- **Desktop shell.** The window; the backend runs inside a Windows job object, so everything dies with the shell; one copy of the program at a time; a development bridge that a build for users does not hold.
-- **Interface.** Clients for the shell, the connection, the API and the event stream; a probe page that shows whether the shell is there and what the backend's health route answers.
-- **User machine.** The check and the record of a chosen data folder; the client that greets the data part and follows its stream, tried against it across two processes.
-- **Processes.** Starting a program and stopping its whole process tree, in a package of its own that the database server uses.
+- **Checks.** The TypeScript typecheck, Biome lint and format with the project's own rules, the tests of every package, and the cargo checks of the shell. The typecheck and the tests of six packages, all but the interface and the installer, also run on Linux, in WSL.
+- **Database.** A real PostgreSQL that comes with Mythori. The program creates its database in the data folder, starts and stops it, and brings its tables up to date; after a crash the database recovers at the next start. A start or a stop that hangs is cut short, and the database's folders are open only to their owner. The same code opens a database on a server. There are tables for users and workspaces, settings, model services and fields, waiting roles, runs and jobs, the log of model calls, and events.
+- **Job queue.** A job is done by one worker at a time, and the job of a dead worker goes back to the queue: a test kills the worker three times amid a thousand jobs, and each job ends exactly once. A job can be split in two, closed as out of date when what it was made from has changed, or closed as failed, with the reason. A run of the work can be started, paused, resumed and stopped, and ends with a report. The backend works the queue while its database is open.
+- **Model services.** Anthropic, OpenAI, Google, OpenRouter and any service that speaks OpenAI's protocol. Mythori checks a service and its key and gets the list of its models. There are five model fields: the three roles, the extraction agent and the "uncensored" model. Each field holds one model.
+- **Model calls.** A call asks a model for an answer of a given shape, and an answer that cannot be read as asked is read line by line. The call keeps to the pace the service allows and names the cause of a failure. Each call is written to a log with its tokens, time, cost and outcome, and a failed or repaired one also with the text that came. Tests try the call against a stand-in service: unreadable answers, refusals, a rate limit, a time limit, broken connections.
+- **Waiting for a service.** When a model's service fails, the jobs of that role wait in the queue, and no other model takes them. After a pause one call tries the service again, and the pauses grow while the trouble lasts. The wait ends at once when the user saves another model or the service's new address or key, or when a check of the service passes. A job the service keeps refusing while it answers others is closed as failed, with the service's words.
+- **Keys.** A service's key is stored encrypted with a master key. The desktop shell keeps the master key, protected by Windows for the user's account, and hands it to the backend by neither the environment nor the command line. What a service says of a failure is stored without the key, unless the key is shorter than eight characters. A test takes services with made-up keys through every route of the backend and finds no piece of a key in the answers, the journal or the database's files; it has no jobs yet.
+- **Events.** The window learns of changes in the work from a stream of events, with no reload. After a break it connects again and gets the events it missed.
+- **Backend.** The desktop shell starts it; it listens on this machine only and refuses requests without that start's token. Until the database in the chosen folder is open, it refuses what needs it. It serves the choice of the data folder, the model services and fields, the control of a run and the events. An answer never repeats what a rejected request sent, and an unexpected error's text goes to the journal, not into the answer. At a stop it returns its jobs to the queue and closes the database, each under a time limit.
+- **Desktop shell.** One copy of the program runs at a time. Closing the window stops the backend and the database in order, or by force when they hang; if the shell itself is killed, everything it started ends with it. When the backend ends by itself, the shell notices it and clears away what it left running. Tests run the whole program with a real PostgreSQL, close its window and kill its backend. Through a development bridge an agent can drive the window; a build for users does not hold the bridge.
+- **Interface.** Four languages: English, Russian, Simplified Chinese and Korean; light or dark, as Windows is. The first screen asks for the data folder. "Work progress" shows the state and the counts of the newest run and why its jobs failed, and controls the run: start, pause, resume, stop. In "Settings" the user adds, checks and deletes model services, replaces a key and picks a model for each field. When the backend stops, the window says why and offers to start it again. The screens are plain; their design comes later.
+- **User machine.** The part that stays on the user's machine checks the chosen data folder and remembers it. When the program starts, this part greets the data part by a request and follows its stream, as it would over a network, and tries again after a break. The state of this link is written to the journal; no screen shows it.
+- **Processes.** Starting a program and stopping it with everything it started, in a package of its own. The database's server and the installer's build use it.
+- **Installer.** `npm run build:installer` makes one setup file with the program, Node, PostgreSQL and the Visual C++ libraries. By its settings it installs Mythori into `%LOCALAPPDATA%\Mythori` for the current user, asks for no administrator's rights and no answers, speaks the same four languages and does not put an older version over a newer one. The build reads back what it made and fails when something is wrong. The setup file itself has not been tried yet: see [To do](#to-do).
 
-As of 20 December 2026 these parts are built and tested one by one, and the program does not join most of them:
+What the program does not do yet:
 
-- the backend opens no database;
-- the backend does not serve the routes of the model services, the model fields and the event stream;
-- no code takes jobs from the queue, runs a job's work or controls a run;
-- the program does not call the user-machine part: neither the data folder's check nor the part's client of the border.
+- there are no kinds of jobs, so the queue has nothing to do: a run that is started ends at once, with zeros in its counts;
+- it makes no model call: it asks a model service only to check it and to get the list of its models. The call, its log and the waiting for a service work in tests, for the jobs of the later stages;
+- its user-machine part and its data part are linked, but no work goes over that link;
+- a service's name and address cannot be changed in "Settings", though the backend can change them.
 
 ## To do
 
-The rest of the Foundation stage, as of 20 December 2026:
+The rest of the Foundation stage:
 
-- [ ] the job queue:
-  - [ ] the work of a job: its kinds, one job run to its end, and a limit for work that ignores its stop
-  - [ ] the loop that takes a run's jobs and works them
-  - [ ] a test that kills the process mid-job
-  - [ ] responsiveness under load
-- [ ] the log of model calls: its table is there, without a writer
-- [ ] a model role waiting for its service: its table is there
-- [ ] proof that no key reaches a log or an API answer; tests already check the answers of the model-service routes and the row they store
-- [ ] the data folder in the program: the backend opens the database in the chosen folder and serves nothing that needs the database before it is open; the screen that asks for the folder
-- [ ] the backend serving the model services, the model fields and the event stream
-- [ ] the border between the data part and the user-machine part, used by the program
-- [ ] the state snapshot, and run control through the API
-- [ ] a temporary work screen and settings
-- [ ] interface languages
-- [ ] an orderly stop and restart of the backend, with a limit on closing the database
-- [ ] the installer
-- [ ] a check on a clean Windows
-- [ ] first-run setup, and moving the program to the chosen folder
+- [ ] the setup file on a clean Windows: install it, start the program, measure its first start
+- [ ] the "Work progress" screen: which model role waits for its service and why, and which jobs are at work; the backend already gives both
+- [ ] one job with its attempts and model calls: the records are kept, but the backend does not serve them
+- [ ] the database after a power cut: PostgreSQL can refuse to start when the lock file it left names a process number that another program has since taken
+- [ ] removing old events: nothing removes them yet
+- [ ] a signature for the setup file, and updates of the program
+- [ ] before anyone gets a build: the project's licence, and in the setup file the notices of all the third-party code it carries (now only those of Node and PostgreSQL)
 
 The later stages:
 
@@ -134,9 +127,10 @@ The later stages:
 
 You need:
 
-- Windows, with Node 24 and npm;
+- Windows, with npm and Node 24.21.0 as nodejs.org publishes it: the installer's tests put the program's files together around the Node that runs them, and take no other build of it;
 - Rust, installed with rustup, for the shell;
-- the Microsoft C++ Build Tools and WebView2, which Tauri needs on Windows (WebView2 ships with Windows 11);
+- the Microsoft C++ Build Tools and WebView2, which Tauri needs on Windows (WebView2 ships with Windows 11); the installer's tests also take the Visual C++ libraries from the Build Tools;
+- for the installer's tests: a system code page other than UTF-8 (the Windows setting "Beta: Use Unicode UTF-8 for worldwide language support" off). The test that needs it fails without it and says so;
 - optionally WSL with the `Ubuntu-24.04` distribution, for the Linux check.
 
 From the repository root:
@@ -157,6 +151,14 @@ npm run dev:window
 ```
 
 The launcher holds an address of its own on `127.0.0.1` for as long as it runs (port 15173, or a free one when that is refused), serves the interface's development server through it and gives that address to the window.
+
+To build the setup file, from the repository root:
+
+```
+npm run build:installer
+```
+
+It needs `cargo` on PATH and, the first time, the internet. `CLAUDE.md` says where the setup file lies and when the build refuses to start.
 
 The full list of checks, and where to run each of them, is in [CLAUDE.md](CLAUDE.md). Read it before the first Linux check (`npm run check:linux`): that check installs tools into the WSL distribution.
 
