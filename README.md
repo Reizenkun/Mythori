@@ -63,7 +63,6 @@ The repository holds npm workspaces and the shell's Rust crate:
 | `apps/web` | the interface |
 | `apps/shell` | the desktop shell, a Rust crate |
 | `tools/lint` | the project's own lint rules |
-| `tools/installer` | the first parts of the installer's build: they read which libraries a Windows program needs and put the backend into one file; nothing builds an installer yet |
 
 A package is named `@mythori/<folder>`, for example `@mythori/data`.
 
