@@ -343,6 +343,11 @@ describe('a failed connection tells what the runtime said of it', () => {
       'fetch failed: other side closed',
     ],
     [
+      'a cause with an address behind the length of a detail is left out, and the next is told',
+      fetchFailed(new Error(`${'b'.repeat(300)} https://host.test/v1`, { cause: socket })),
+      'fetch failed: other side closed',
+    ],
+    [
       'a cause whose message is a number tells its code',
       fetchFailed({ message: 42, code: 'ECONNRESET' }),
       'fetch failed: ECONNRESET',
