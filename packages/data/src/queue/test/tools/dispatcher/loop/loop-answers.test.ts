@@ -361,7 +361,7 @@ function isReported(heard: readonly HubEvent[], runId: number): boolean {
 // The named limits sum to 150 s, under the test's timeout: the lead 30, the baseline 30, the
 // answers 90.
 describe('answers while ten jobs run', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
-  test('a route that reads the database answers within its limits while the loop keeps ten jobs at work', async () => {
+  test('a route that reads the database answers within its limits beside the jobs of the loop: ten at work at one moment, and never more', async () => {
     // Read once: the body goes by the signal of its own test, whatever the hooks make later.
     const { signal } = ending;
     const { kind, works } = timedKind();
