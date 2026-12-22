@@ -48,7 +48,8 @@ const TRIAL_END = at(10 * SECOND_MS + TRIAL_MS);
 type Stored = Omit<RoleHold, keyof Role>;
 
 function stored(fields: Partial<Stored> = {}): Stored {
-  return { reason: 'rate_limit', detail: 'a detail', since: T, retryAt: DUE, ...fields };
+  const hold = { reason: 'rate_limit', detail: 'a detail', since: T, retryAt: DUE };
+  return { ...hold, failedJobIds: [7, 8], ...fields };
 }
 
 let db: Database;

@@ -1,6 +1,23 @@
 import type { Classified, ErrorClass } from '../../model-layer/index.ts';
 import type { HoldReason, RoleHold } from '../types/role-holds.ts';
 
+/** The classes of a failure in which the service answered. The others are the service's own failure. */
+export const ANSWER_CLASSES: readonly ErrorClass[] = [
+  'refusal',
+  'truncated',
+  'invalid_json',
+  'schema_violation',
+  'validation',
+];
+
+/** The classes of the service's own failure: each of them makes its role wait. */
+export const SERVICE_CLASSES: readonly ErrorClass[] = [
+  'fatal_config',
+  'rate_limit',
+  'transient',
+  'timeout',
+];
+
 /** The shortest time a hold stands. */
 export const FIRST_PAUSE_MS = 10_000;
 /**

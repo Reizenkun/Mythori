@@ -232,7 +232,8 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
   test('role_holds', async () => {
     const [row] = await insertHold({ field: 'strong' }).returning();
     const given = { workspaceId: place.workspaceId, field: 'strong', reason: 'reason' };
-    expect(row).toEqual({ ...given, detail: null, since: expect.any(Date), retryAt: null });
+    const unset = { detail: null, retryAt: null, failedJobIds: [] };
+    expect(row).toEqual({ ...given, ...unset, since: expect.any(Date) });
   });
 
   test('runs', async () => {
@@ -304,17 +305,17 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
 
   test('model_calls, whose time the database fills', async () => {
     const values = callValues(place.attemptId);
+    const unset = { response: null, errorDetail: null, generation: null };
     const [row] = await db.insert(modelCalls).values(values).returning();
     expect(row).toEqual({
       ...values,
+      ...unset,
       id: expect.any(Number),
       repaired: false,
       inputTokens: 0,
       cachedInputTokens: 0,
       outputTokens: 0,
       costUsd: 0,
-      response: null,
-      errorDetail: null,
       createdAt: expect.any(Date),
     });
   });

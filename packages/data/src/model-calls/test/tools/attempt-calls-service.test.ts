@@ -132,6 +132,7 @@ describe('a logged call against a service over HTTP', { timeout: TEST_TIMEOUT_MS
       costUsd: 0,
       response: null,
       errorDetail: null,
+      generation: 0,
       createdAt: expect.any(Date),
     });
   });

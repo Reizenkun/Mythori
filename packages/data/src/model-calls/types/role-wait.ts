@@ -1,7 +1,7 @@
 import type { Database } from '../../database/index.ts';
 import type { Clock } from '../../queue/index.ts';
 import type { ModelCallsSetup } from './model-calls.ts';
-import type { HoldChanges, HoldReason } from './role-holds.ts';
+import type { ChangeEnd, HoldChanges, HoldReason } from './role-holds.ts';
 
 export interface RoleWaitSetup {
   db: Database;
@@ -31,4 +31,12 @@ export interface HoldCause {
   leastPauseMs: number;
   /** The count of saves of the field's settings the call read before its model. */
   generation: number;
+  /** The job whose call failed; left out when the cause is no job's. */
+  jobId?: number;
 }
+
+/**
+ * How the write of a hold ended. `saved_since`: the field's settings were saved since the call read
+ * them, so no hold of theirs was written.
+ */
+export type HoldEnd = ChangeEnd | { kind: 'saved_since' };
