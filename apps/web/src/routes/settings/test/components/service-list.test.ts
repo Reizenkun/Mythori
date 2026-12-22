@@ -58,7 +58,9 @@ function still(list: ListState, isGone = false): Services {
     busy: {},
     notes: {},
     isGone,
+    isAdding: false,
     load: async () => {},
+    add: async () => ({ kind: 'busy' }),
     check: async () => {},
     stop: () => {},
   };

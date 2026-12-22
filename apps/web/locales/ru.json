@@ -67,6 +67,15 @@
     "Key saved": "Ключ сохранён",
     "No key": "Ключа нет"
   },
+  "src/routes/settings/components/service-form.svelte": {
+    "Add and check": "Добавить и проверить",
+    "Adding the service": "Добавляем сервис",
+    "Address": "Адрес",
+    "Key": "Ключ",
+    "Kind of service": "Вид сервиса",
+    "Name": "Название",
+    "New service": "Новый сервис"
+  },
   "src/routes/settings/components/service-list.svelte": {
     "Loading the model services": "Загружаем сервисы моделей",
     "No model services yet": "Сервисов моделей пока нет",
@@ -75,10 +84,16 @@
     "Try again": "Повторить"
   },
   "src/routes/settings/tools/service-text.ts": {
+    "A key has no spaces, only English letters, digits and symbols": "В ключе нет пробелов, только английские буквы, цифры и символы",
     "Checking the service": "Проверяем сервис",
     "Data sent to this address is not protected": "Данные на этот адрес передаются без защиты",
+    "Enter a name for the service": "Введите название сервиса",
+    "Enter the address, starting with http:// or https://": "Введите адрес. Он начинается с http:// или https://",
+    "Enter the key": "Введите ключ",
     "Not checked yet": "Ещё не проверен",
     "Other service": "Другой сервис",
+    "Something typed here cannot be saved": "Что-то из введённого нельзя сохранить",
+    "The answer did not come. Look at the list of services": "Ответ не пришёл. Посмотрите список сервисов",
     "The saved key cannot be read": "Сохранённый ключ не читается",
     "The service account has run out of funds": "На счёте сервиса закончились средства",
     "The service changed during the check. Check it again": "Сервис изменился во время проверки. Проверьте ещё раз",
@@ -87,6 +102,7 @@
     "The service did not pass the check": "Сервис не прошёл проверку",
     "The service does not answer at this address": "Сервис не отвечает по этому адресу",
     "The service gave an answer the program cannot read": "Сервис дал ответ, который программа не смогла прочитать",
+    "The service was not added": "Сервис не добавлен",
     "The service works": "Сервис работает"
   },
   "src/routes/tools/setup-text.ts": {

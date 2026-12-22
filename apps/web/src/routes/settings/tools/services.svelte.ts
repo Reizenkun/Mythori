@@ -1,13 +1,16 @@
 import type { ApiAnswer } from '../../../lib/types/api.ts';
 import type { Trouble } from '../../../lib/types/trouble.ts';
 import type {
+  AddOutcome,
   CardAction,
   CardNote,
+  DraftText,
   ListState,
   ServiceCard,
   ServiceDoors,
   Services,
 } from '../types/services.ts';
+import { readDraft } from './service-draft.ts';
 
 const NOT_FOUND = 404;
 const CONFLICT = 409;
@@ -24,9 +27,13 @@ function hasCard(list: ListState, id: string): boolean {
   return list.step === 'ready' && list.services.some((service) => service.id === id);
 }
 
+// The card takes the place of the card of its id; a card of a new id comes last.
 function withCard(list: ListState, card: ServiceCard): ListState {
   if (list.step !== 'ready') {
     return list;
+  }
+  if (!hasCard(list, card.id)) {
+    return { step: 'ready', services: [...list.services, card] };
   }
   const services = list.services.map((service) => (service.id === card.id ? card : service));
   return { step: 'ready', services };
@@ -70,6 +77,7 @@ class ServicesState implements Services {
   busy = $state.raw<Readonly<Record<string, CardAction>>>({});
   notes = $state.raw<Readonly<Record<string, CardNote>>>({});
   isGone = $state.raw(false);
+  isAdding = $state.raw(false);
 
   readonly #doors: ServiceDoors;
   #isLoading = false;
@@ -96,6 +104,23 @@ class ServicesState implements Services {
     }
     this.#isLoading = false;
     this.list = afterLoad(answer);
+  }
+
+  async add(text: DraftText): Promise<AddOutcome> {
+    if (this.#isStopped || this.isAdding || this.list.step !== 'ready') {
+      return { kind: 'busy' };
+    }
+    const reading = readDraft(text);
+    if (reading.kind === 'faulty') {
+      return { kind: 'invalid', faults: reading.faults };
+    }
+    this.isAdding = true;
+    const answer = await this.#doors.add(reading.draft);
+    if (!this.#isStopped) {
+      this.isAdding = false;
+      this.#takeAdded(answer);
+    }
+    return answer.status === 'ok' ? { kind: 'added' } : { kind: 'trouble', trouble: answer };
   }
 
   async check(id: string): Promise<void> {
@@ -145,11 +170,24 @@ class ServicesState implements Services {
     }
   }
 
+  // What an add starts is not waited for: the form is told of its end at once.
+  #takeAdded(answer: ApiAnswer<ServiceCard>): void {
+    if (answer.status === 'ok') {
+      this.#putCard(answer.value);
+      void this.check(answer.value.id);
+    } else if (answer.status === 'failed') {
+      void this.#readAgain();
+    }
+  }
+
   // A card that a reading took off the list meanwhile does not come back.
   #takeCard(card: ServiceCard): void {
-    if (!hasCard(this.list, card.id)) {
-      return;
+    if (hasCard(this.list, card.id)) {
+      this.#putCard(card);
     }
+  }
+
+  #putCard(card: ServiceCard): void {
     this.list = withCard(this.list, card);
     if (this.#isReading) {
       this.#isReadingOld = true;

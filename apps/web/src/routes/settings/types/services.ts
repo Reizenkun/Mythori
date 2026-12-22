@@ -1,4 +1,5 @@
 import type {
+  ModelServiceInput,
   ServiceCheckFailure,
   ServiceKind,
   ServiceStatus,
@@ -35,9 +36,36 @@ export type ListState =
   | { step: 'failed'; trouble: Trouble }
   | { step: 'ready'; services: ServiceCard[] };
 
+/** What the form of a new service holds, as it was typed. */
+export interface DraftText {
+  kind: ServiceKind;
+  name: string;
+  address: string;
+  key: string;
+}
+
+/** What is wrong with a draft: a field, or, for `other`, something no field shows. */
+export type DraftFault = 'name' | 'address' | 'key_missing' | 'key_form' | 'other';
+
+/** A draft as the backend takes it, or what keeps it from being sent. */
+export type DraftReading =
+  | { kind: 'ready'; draft: ModelServiceInput }
+  | { kind: 'faulty'; faults: DraftFault[] };
+
+/** How an add ended. */
+export type AddOutcome =
+  | { kind: 'added' }
+  /** Nothing was sent. */
+  | { kind: 'invalid'; faults: DraftFault[] }
+  | { kind: 'trouble'; trouble: Trouble }
+  /** Nothing was sent: the list is not ready, another add is out, or the page is stopped. */
+  | { kind: 'busy' };
+
 /** All the logic of the services reaches outside itself: the backend. None rejects. */
 export interface ServiceDoors {
   list(): Promise<ApiAnswer<ServiceCard[]>>;
+  /** Saves a new service, and gives it as saved: not checked yet. */
+  add(draft: ModelServiceInput): Promise<ApiAnswer<ServiceCard>>;
   /** Has the backend ask the service, and gives the service with what was found. */
   check(id: string): Promise<ApiAnswer<ServiceCard>>;
 }
@@ -50,8 +78,12 @@ export interface Services {
   readonly notes: Readonly<Record<string, CardNote>>;
   /** A service the page acted on was no longer there. */
   readonly isGone: boolean;
+  /** A new service is sent, and its answer is not here yet. */
+  readonly isAdding: boolean;
   /** Reads the list, or reads it again after a failure. */
   load(): Promise<void>;
+  /** Sends a new service. A service that was added is checked at once, on its own card. */
+  add(text: DraftText): Promise<AddOutcome>;
   check(id: string): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;

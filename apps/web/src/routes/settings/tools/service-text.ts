@@ -1,6 +1,7 @@
 import type { ServiceCheckFailure, ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { t } from 'yapyak';
-import type { CardAction, CardNote, ServiceCard } from '../types/services.ts';
+import type { Trouble } from '../../../lib/types/trouble.ts';
+import type { CardAction, CardNote, DraftFault, ServiceCard } from '../types/services.ts';
 
 /** The name of a kind of service: a product's own name is the same in every language. */
 export function kindName(kind: ServiceKind): string {
@@ -74,6 +75,32 @@ export function noteTitle(note: CardNote): string {
     default:
       return note.action satisfies never;
   }
+}
+
+/** What is wrong with what was typed for a new service. */
+export function faultText(fault: DraftFault): string {
+  switch (fault) {
+    case 'name':
+      return t('Enter a name for the service');
+    case 'address':
+      return t('Enter the address, starting with http:// or https://');
+    case 'key_missing':
+      return t('Enter the key');
+    case 'key_form':
+      return t('A key has no spaces, only English letters, digits and symbols');
+    case 'other':
+      return t('Something typed here cannot be saved');
+    default:
+      return fault satisfies never;
+  }
+}
+
+/** The first line of an add that did not end well; the trouble has its reason beside it. */
+export function addTitle(trouble: Trouble): string {
+  // Without an answer the service may have been saved all the same.
+  return trouble.status === 'refused'
+    ? t('The service was not added')
+    : t('The answer did not come. Look at the list of services');
 }
 
 /** The warning of an address outside this machine that is asked without encryption. */

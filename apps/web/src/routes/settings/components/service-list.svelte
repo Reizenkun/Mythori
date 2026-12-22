@@ -4,6 +4,7 @@
   import { troubleDetail, troubleText } from '../../../lib/tools/failure-text/index.ts';
   import type { Services } from '../types/services.ts';
   import ServiceCard from './service-card.svelte';
+  import ServiceForm from './service-form.svelte';
 
   let { services }: { services: Services } = $props();
 
@@ -33,4 +34,5 @@
   {:else}
     <p>{t('No model services yet')}</p>
   {/each}
+  <ServiceForm {services} />
 {/if}

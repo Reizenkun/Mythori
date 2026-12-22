@@ -36,6 +36,40 @@ describe('list()', () => {
   });
 });
 
+describe('add()', () => {
+  test('posts the draft alone to the address the shell gives, with the launch token', async () => {
+    const calls = stubFetch(() => Response.json(backendService()));
+    const draft = {
+      name: 'Main service',
+      kind: 'anthropic',
+      baseUrl: null,
+      apiKey: 'a-key',
+    } as const;
+
+    const answer = await windowServiceDoors().add(draft);
+
+    expect(answer).toEqual({ status: 'ok', value: card() });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: LIST_URL, method: 'POST', redirect: 'error' });
+    expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
+    expect(calls[0]?.headers.get('content-type')).toBe('application/json');
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual(draft);
+  });
+
+  test('sends nothing to the address of the service itself', async () => {
+    const calls = stubFetch(() => Response.json(backendService()));
+
+    await windowServiceDoors().add({
+      name: 'Outside',
+      kind: 'openai-compatible',
+      baseUrl: 'https://outside.example/v1',
+      apiKey: 'a-key',
+    });
+
+    expect(calls.map(({ url }) => url)).toEqual([LIST_URL]);
+  });
+});
+
 test('check() posts to the service without a body, with the launch token', async () => {
   const calls = stubFetch(() => Response.json(backendService({ status: 'ok' })));
 

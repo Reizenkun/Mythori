@@ -6,6 +6,8 @@ import { SERVICES_PATH, serviceCard, serviceCards } from './answers.ts';
 export function windowServiceDoors(): ServiceDoors {
   return {
     list: () => request({ method: 'GET', path: SERVICES_PATH, answer: serviceCards }),
+    add: (draft) =>
+      request({ method: 'POST', path: SERVICES_PATH, body: draft, answer: serviceCard }),
     check: (id) =>
       request({ method: 'POST', path: `${SERVICES_PATH}/${id}/check`, answer: serviceCard }),
   };

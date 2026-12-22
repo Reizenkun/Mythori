@@ -67,6 +67,15 @@
     "Key saved": "密钥已保存",
     "No key": "没有密钥"
   },
+  "src/routes/settings/components/service-form.svelte": {
+    "Add and check": "添加并检查",
+    "Adding the service": "正在添加服务",
+    "Address": "地址",
+    "Key": "密钥",
+    "Kind of service": "服务类型",
+    "Name": "名称",
+    "New service": "新服务"
+  },
   "src/routes/settings/components/service-list.svelte": {
     "Loading the model services": "正在加载模型服务",
     "No model services yet": "还没有模型服务",
@@ -75,10 +84,16 @@
     "Try again": "重试"
   },
   "src/routes/settings/tools/service-text.ts": {
+    "A key has no spaces, only English letters, digits and symbols": "密钥不含空格，只包含英文字母、数字和符号",
     "Checking the service": "正在检查服务",
     "Data sent to this address is not protected": "发往此地址的数据未受保护",
+    "Enter a name for the service": "请输入服务名称",
+    "Enter the address, starting with http:// or https://": "请输入以 http:// 或 https:// 开头的地址",
+    "Enter the key": "请输入密钥",
     "Not checked yet": "尚未检查",
     "Other service": "其他服务",
+    "Something typed here cannot be saved": "输入的内容中有无法保存的项",
+    "The answer did not come. Look at the list of services": "没有收到响应，请查看服务列表",
     "The saved key cannot be read": "无法读取已保存的密钥",
     "The service account has run out of funds": "服务账户余额不足",
     "The service changed during the check. Check it again": "检查期间服务已更改，请再检查一次",
@@ -87,6 +102,7 @@
     "The service did not pass the check": "服务未通过检查",
     "The service does not answer at this address": "服务在此地址没有响应",
     "The service gave an answer the program cannot read": "程序无法读取服务的响应",
+    "The service was not added": "服务未添加",
     "The service works": "服务可用"
   },
   "src/routes/tools/setup-text.ts": {

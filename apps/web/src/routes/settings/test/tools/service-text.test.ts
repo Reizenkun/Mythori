@@ -4,14 +4,16 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
 import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
 import {
+  addTitle,
   busyText,
+  faultText,
   kindName,
   noteTitle,
   statusText,
   unprotectedText,
 } from '../../tools/service-text.ts';
-import type { CardNote, ServiceCard } from '../../types/services.ts';
-import { failed } from '../fakes/api-answers.ts';
+import type { CardNote, DraftFault, ServiceCard } from '../../types/services.ts';
+import { failed, refused } from '../fakes/api-answers.ts';
 import { card } from '../fakes/service-cards.ts';
 
 const TRANSLATED = ['ru', 'zh-Hans', 'ko'] as const;
@@ -50,10 +52,21 @@ const KINDS: { kind: ServiceKind; name: string }[] = [
   { kind: 'openai-compatible', name: 'Other service' },
 ];
 
+const FAULTS: { fault: DraftFault; text: string }[] = [
+  { fault: 'name', text: 'Enter a name for the service' },
+  { fault: 'address', text: 'Enter the address, starting with http:// or https://' },
+  { fault: 'key_missing', text: 'Enter the key' },
+  { fault: 'key_form', text: 'A key has no spaces, only English letters, digits and symbols' },
+  { fault: 'other', text: 'Something typed here cannot be saved' },
+];
+
+const REFUSED = refused(422, 'request.invalid');
+const TIMEOUT = failed({ kind: 'timeout' });
+
 const NOT_CHECKED: CardNote = {
   kind: 'trouble',
   action: 'check',
-  trouble: failed({ kind: 'timeout' }),
+  trouble: TIMEOUT,
 };
 
 function statusTexts(): string[] {
@@ -126,6 +139,47 @@ describe('a check', () => {
     expect(new Set(texts).size).toBe(3);
     for (const text of texts) {
       expect(isInScript(language, text)).toBe(true);
+    }
+  });
+});
+
+describe('faultText', () => {
+  test.each(FAULTS)('$fault', ({ fault, text }) => {
+    expect(faultText(fault)).toBe(text);
+  });
+
+  test.each(TRANSLATED)('in %s the five faults have five texts of its script', (language) => {
+    setLocale(language);
+
+    const texts = FAULTS.map(({ fault }) => faultText(fault));
+
+    expect(new Set(texts).size).toBe(5);
+    for (const text of texts) {
+      expect(isInScript(language, text)).toBe(true);
+    }
+  });
+});
+
+describe('addTitle', () => {
+  test.each([
+    { name: 'a refusal', trouble: REFUSED, text: 'The service was not added' },
+    {
+      name: 'no answer',
+      trouble: TIMEOUT,
+      text: 'The answer did not come. Look at the list of services',
+    },
+  ])('$name', ({ trouble, text }) => {
+    expect(addTitle(trouble)).toBe(text);
+  });
+
+  test.each(TRANSLATED)('in %s the two titles differ and are of its script', (language) => {
+    setLocale(language);
+
+    const titles = [addTitle(REFUSED), addTitle(TIMEOUT)];
+
+    expect(new Set(titles).size).toBe(2);
+    for (const title of titles) {
+      expect(isInScript(language, title)).toBe(true);
     }
   });
 });

@@ -1,0 +1,219 @@
+import { describe, expect, test } from 'vitest';
+import { createServices } from '../../tools/services.svelte.ts';
+import type { DraftText } from '../../types/services.ts';
+import { failed, ok, refused } from '../fakes/api-answers.ts';
+import { heldDoors } from '../fakes/held-doors.ts';
+import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
+
+const TIMEOUT = failed({ kind: 'timeout' });
+const REFUSED = refused(422, 'request.invalid');
+
+const FIRST = card({ id: FIRST_ID, name: 'First' });
+const ADDED = card({ id: SECOND_ID, name: 'Added' });
+const ADDED_WORKS = card({ ...ADDED, status: 'ok' });
+
+function typed(changes: Partial<DraftText> = {}): DraftText {
+  return { kind: 'anthropic', name: 'Added', address: '', key: 'a-key', ...changes };
+}
+
+function fresh() {
+  const held = heldDoors();
+  return { ...held, services: createServices(held.doors) };
+}
+
+// The services with one card on the page, and no reading out.
+async function ready() {
+  const all = fresh();
+  all.services.load();
+  await all.lists.give(0, ok([FIRST]));
+  return all;
+}
+
+describe('an added service', () => {
+  test('is sent as the schema gives it, and its card comes last', async () => {
+    const { adds, drafts, services } = await ready();
+
+    const adding = services.add(typed({ name: '  Added ', address: 'https://not.sent' }));
+    expect(services.isAdding).toBe(true);
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST] });
+    await adds.give(0, ok(ADDED));
+
+    expect(await adding).toEqual({ kind: 'added' });
+    expect(drafts).toEqual([{ name: 'Added', kind: 'anthropic', baseUrl: null, apiKey: 'a-key' }]);
+    expect(services.isAdding).toBe(false);
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED] });
+  });
+
+  test('is told as added while its check is still out', async () => {
+    const { adds, checks, checkedIds, lists, services } = await ready();
+
+    const adding = services.add(typed());
+    await adds.give(0, ok(ADDED));
+
+    expect(await adding).toEqual({ kind: 'added' });
+    expect(checkedIds).toEqual([SECOND_ID]);
+    expect(services.busy).toEqual({ [SECOND_ID]: 'check' });
+    await checks.give(0, ok(ADDED_WORKS));
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED_WORKS] });
+    expect(lists.count).toBe(1);
+  });
+
+  test('is sent as it was when the add began', async () => {
+    const { adds, drafts, services } = await ready();
+    const text = typed();
+
+    const adding = services.add(text);
+    Object.assign(text, { name: '', key: '', kind: 'openai' });
+    await adds.give(0, ok(ADDED));
+
+    expect(await adding).toEqual({ kind: 'added' });
+    expect(drafts).toEqual([{ name: 'Added', kind: 'anthropic', baseUrl: null, apiKey: 'a-key' }]);
+  });
+
+  test('leaves room for the next one', async () => {
+    const { adds, services } = await ready();
+    services.add(typed());
+    await adds.give(0, REFUSED);
+
+    services.add(typed());
+
+    expect(adds.count).toBe(2);
+    expect(services.isAdding).toBe(true);
+  });
+});
+
+describe('nothing is sent', () => {
+  test('of a faulty draft', async () => {
+    const { adds, lists, services } = await ready();
+
+    expect(await services.add(typed({ name: '', key: '' }))).toEqual({
+      kind: 'invalid',
+      faults: ['name', 'key_missing'],
+    });
+
+    expect(adds.count).toBe(0);
+    expect(lists.count).toBe(1);
+    expect(services.isAdding).toBe(false);
+  });
+
+  test('before the list is ready, and after it failed', async () => {
+    const { adds, lists, services } = fresh();
+    expect(await services.add(typed())).toEqual({ kind: 'busy' });
+    services.load();
+    expect(await services.add(typed())).toEqual({ kind: 'busy' });
+    await lists.give(0, TIMEOUT);
+
+    expect(await services.add(typed())).toEqual({ kind: 'busy' });
+
+    expect(adds.count).toBe(0);
+    expect(services.isAdding).toBe(false);
+  });
+
+  test('while another add is out', async () => {
+    const { adds, services } = await ready();
+    services.add(typed());
+
+    expect(await services.add(typed({ name: 'Second' }))).toEqual({ kind: 'busy' });
+
+    expect(adds.count).toBe(1);
+    expect(services.isAdding).toBe(true);
+  });
+
+  test('after stop()', async () => {
+    const { adds, services } = await ready();
+
+    services.stop();
+
+    expect(await services.add(typed())).toEqual({ kind: 'busy' });
+    expect(adds.count).toBe(0);
+  });
+});
+
+describe('an add that did not end well', () => {
+  test('a refusal changes nothing and starts nothing', async () => {
+    const { adds, checks, lists, services } = await ready();
+
+    const adding = services.add(typed());
+    await adds.give(0, REFUSED);
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: REFUSED });
+    expect(services.isAdding).toBe(false);
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST] });
+    expect(services.notes).toEqual({});
+    expect(checks.count).toBe(0);
+    expect(lists.count).toBe(1);
+  });
+
+  test('no answer is told at once, and the list read again holds the service once', async () => {
+    const { adds, checks, lists, services } = await ready();
+
+    const adding = services.add(typed());
+    await adds.give(0, TIMEOUT);
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: TIMEOUT });
+    expect(services.isAdding).toBe(false);
+    expect(lists.count).toBe(2);
+    await lists.give(1, ok([FIRST, ADDED]));
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED] });
+    expect(checks.count).toBe(0);
+    expect(lists.count).toBe(2);
+  });
+});
+
+describe('an add beside a list that is read again', () => {
+  // The services with a check of the first one that got no answer: its reading is out.
+  async function reading() {
+    const all = await ready();
+    all.services.check(FIRST_ID);
+    await all.checks.give(0, TIMEOUT);
+    expect(all.lists.count).toBe(2);
+    return all;
+  }
+
+  test('an older list does not take the new card off: it is read once more', async () => {
+    const { adds, lists, services } = await reading();
+
+    services.add(typed());
+    await adds.give(0, ok(ADDED));
+    await lists.give(1, ok([FIRST]));
+
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED] });
+    expect(lists.count).toBe(3);
+    await lists.give(2, ok([FIRST, ADDED]));
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED] });
+    expect(lists.count).toBe(3);
+  });
+
+  test('a list that already holds the new service does not double it', async () => {
+    const { adds, lists, services } = await reading();
+
+    services.add(typed());
+    await lists.give(1, ok([ADDED, FIRST]));
+    expect(services.list).toEqual({ step: 'ready', services: [ADDED, FIRST] });
+    await adds.give(0, ok(ADDED_WORKS));
+
+    expect(services.list).toEqual({ step: 'ready', services: [ADDED_WORKS, FIRST] });
+    expect(lists.count).toBe(2);
+  });
+});
+
+describe('stop() while an add is out', () => {
+  test.each([
+    { name: 'a saved service', answer: ok(ADDED), outcome: { kind: 'added' } },
+    { name: 'a refusal', answer: REFUSED, outcome: { kind: 'trouble', trouble: REFUSED } },
+    { name: 'no answer', answer: TIMEOUT, outcome: { kind: 'trouble', trouble: TIMEOUT } },
+  ])('$name after it changes nothing and starts nothing', async ({ answer, outcome }) => {
+    const { adds, checks, lists, services } = await ready();
+    const adding = services.add(typed());
+
+    services.stop();
+    await adds.give(0, answer);
+
+    expect(await adding).toEqual(outcome);
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST] });
+    expect(services.isAdding).toBe(true);
+    expect(services.busy).toEqual({});
+    expect(checks.count).toBe(0);
+    expect(lists.count).toBe(1);
+  });
+});
