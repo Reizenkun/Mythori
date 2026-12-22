@@ -1,6 +1,6 @@
 import type { Fault, FaultSink } from '@mythori/data/queue/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
-import { recordBody } from './journal-text.ts';
+import { recordBody } from '../journal-text.ts';
 
 /** How long after a fault's line the same fault is counted and not written. */
 export const REPEAT_QUIET_MS = 60_000;

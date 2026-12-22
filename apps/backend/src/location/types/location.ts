@@ -44,6 +44,11 @@ export interface LocalData {
   /** The open database; null until it is ready and after close(). */
   database(): OpenData | null;
   choose(folder: string): Promise<ChooseOutcome>;
+  /**
+   * Stops the queue's loop of the open database, which stays open, and waits for its end; with no
+   * database open it resolves at once. Never rejects.
+   */
+  stopLoop(): Promise<void>;
   /** Closes the database for good: no choice is taken after it. */
   close(): Promise<void>;
 }

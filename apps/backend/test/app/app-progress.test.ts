@@ -2,6 +2,8 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { events } from '@mythori/data/database/index.ts';
 import type { EventInput } from '@mythori/data/events/index.ts';
+import type { LeadLock } from '@mythori/data/queue/index.ts';
+import { createQueue } from '@mythori/data/queue/index.ts';
 import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '@mythori/data/test-database/index.ts';
 import { readFrames } from '@mythori/data/test-stream/index.ts';
@@ -226,10 +228,15 @@ describe.each([
 
 describe('the event stream over a socket', { timeout: SOCKET_TEST_TIMEOUT_MS }, () => {
   let backend: LiveBackend;
+  let lead: LeadLock | null = null;
 
   beforeAll(async () => {
+    // Held here, the lead keeps the backend's loop from working the queue: a run of these tests
+    // changes by their own calls alone.
+    lead = await createQueue(database.db).takeLead(() => undefined);
+    expect(lead).not.toBeNull();
     backend = await liveBackend(database);
-  });
+  }, SOCKET_TEST_TIMEOUT_MS);
 
   // The next test counts listeners: none of this one's is left to fall away meanwhile.
   afterEach(async () => {
@@ -240,7 +247,8 @@ describe('the event stream over a socket', { timeout: SOCKET_TEST_TIMEOUT_MS }, 
 
   afterAll(async () => {
     await backend?.close();
-  });
+    await lead?.release();
+  }, SOCKET_TEST_TIMEOUT_MS);
 
   test('begins with a ping', async () => {
     const frames = readFrames(await askStream(backend));
@@ -327,7 +335,7 @@ describe('the close of the listener', { timeout: SOCKET_TEST_TIMEOUT_MS }, () =>
 
   afterAll(async () => {
     await backend?.close();
-  });
+  }, SOCKET_TEST_TIMEOUT_MS);
 
   test('ends an open stream and leaves no listener', async () => {
     const reader = await readerPastPing(await askStream(backend));

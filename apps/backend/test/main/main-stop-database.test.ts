@@ -27,6 +27,7 @@ const POSTMASTER_FILE = 'postmaster.pid';
 const LINKED = 'backend: the user machine is linked to data\n';
 const NOT_LINKED = 'is not linked to data';
 const STOP_ASKED = 'backend: stop asked\n';
+const LOOP_CLOSED = "backend: stop: the queue's loop is closed\n";
 const DATABASE_CLOSED = 'backend: stop: the database is closed\n';
 const STOPPED_IN_ORDER = 'backend: stopped in order\n';
 // What PostgreSQL says at its start of the stop before it: one of the two.
@@ -178,6 +179,10 @@ async function stopInOrder(run: EntryRun): Promise<void> {
   expect(run.stderr).toContain(STOP_ASKED);
   expect(run.stderr.slice(run.stderr.indexOf(STOP_ASKED))).not.toContain(NOT_LINKED);
   expect(run.stderr).toContain(DATABASE_CLOSED);
+  // PostgreSQL's own lines come between the two. The exit code 0 says that the database's close
+  // found every connection given back, the one the loop held its lead by among them.
+  const [beforeDatabase = ''] = run.stderr.split(DATABASE_CLOSED);
+  expect(beforeDatabase).toContain(LOOP_CLOSED);
   expect(run.stderr.endsWith(STOPPED_IN_ORDER)).toBe(true);
 }
 

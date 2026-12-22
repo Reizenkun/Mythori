@@ -1,6 +1,10 @@
 import type { Fault } from '@mythori/data/queue/index.ts';
 import { describe, expect, test } from 'vitest';
-import { loopFaultJournal, MAX_HELD_FAULTS, REPEAT_QUIET_MS } from '../../src/tools/loop-faults.ts';
+import {
+  loopFaultJournal,
+  MAX_HELD_FAULTS,
+  REPEAT_QUIET_MS,
+} from '../../../src/tools/open-data/loop-faults.ts';
 
 const START_MS = Date.UTC(2026, 11, 22, 10, 0, 0);
 const START = '2026-12-22T10:00:00.000Z';

@@ -1,14 +1,31 @@
 import type { LocalDatabase, LocalDatabaseSetup } from '@mythori/data/database/index.ts';
 import type { EventHub } from '@mythori/data/events/index.ts';
+import type { JobKind, Loop, LoopSetup } from '@mythori/data/queue/index.ts';
 import type { RunControl } from '@mythori/data/runs/index.ts';
+import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 
-/** The open database and what works on it. */
+/**
+ * The open database and what works on it, the queue's loop among it: its close stops the loop
+ * before it closes the database.
+ */
 export interface OpenData extends LocalDatabase {
   hub: EventHub;
   control: RunControl;
+  /**
+   * Asks the queue's loop to stop and waits for its end. The same promise for every call; never
+   * rejects.
+   */
+  stopLoop(): Promise<void>;
 }
 
 /** What the open data is made with. */
 export interface OpenDataParts {
   open: (setup: LocalDatabaseSetup) => Promise<LocalDatabase>;
+  startLoop: (setup: LoopSetup) => Loop;
+  /** The kinds of job the loop works. */
+  kinds: readonly JobKind[];
+  limits: LoopSetup['limits'];
+  waiting: LoopSetup['waiting'];
+  /** Takes the loop's faults, and what went wrong as the loop and the database were closed. */
+  journal: JournalWrite;
 }
