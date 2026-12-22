@@ -9,8 +9,8 @@ import { fakeShell, removeFakeShell } from '../../../lib/test/fakes/fake-shell.t
 import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
 import { ANSWER_DEADLINE_MS } from '../../../lib/tools/api/request.ts';
 import Page from '../+page.svelte';
-import { button } from './fakes/controls.ts';
-import { fiveChoices } from './fakes/model-choices.ts';
+import { button, offered, press } from './fakes/controls.ts';
+import { backendModel, fiveChoices } from './fakes/model-choices.ts';
 import { probe, settle, wordsOf } from './fakes/on-screen.ts';
 import { backendService, FIRST_ID } from './fakes/service-cards.ts';
 import { pressAdd, typeInto } from './fakes/service-form.ts';
@@ -96,6 +96,44 @@ test('a chosen model has the name of a service the page has', async () => {
   expect(button('Change')?.disabled).toBe(false);
 });
 
+test('while the services are asked for, no line says there are none', async () => {
+  stubFetch(({ url }) =>
+    isOfChoices(url) ? Response.json(fiveChoices(STRONG)) : new Promise(() => {}),
+  );
+  show();
+  await settle();
+
+  const openers = document.querySelectorAll<HTMLButtonElement>('[data-probe=model-field] > button');
+  expect([...openers].map(({ disabled }) => disabled)).toEqual([true, true, true, true, true]);
+  expect(document.body.textContent).not.toContain('No model services yet. Add one above');
+});
+
+test('a good check of the service brings its models to the change that is open', async () => {
+  let models: ReturnType<typeof backendModel>[] = [];
+  const calls = stubFetch(({ method, url }) => {
+    if (method === 'POST') {
+      models = [backendModel({ id: 'vendor/large', name: 'Large' })];
+      return Response.json(backendService({ status: 'ok' }));
+    }
+    if (url.endsWith('/models')) {
+      return Response.json(models);
+    }
+    return Response.json(isOfChoices(url) ? fiveChoices(STRONG) : [backendService()]);
+  });
+  show();
+  await settle();
+  press('Change');
+  await settle();
+  expect(offered('Model')).toEqual(['Choose a model']);
+
+  probe('service-check')?.click();
+  await settle();
+
+  const asked = calls.filter(({ url }) => url.endsWith(`/${FIRST_ID}/models`));
+  expect(asked).toHaveLength(2);
+  expect(offered('Model')).toEqual(['Choose a model', 'Large (vendor/large)']);
+});
+
 test('the window is named after the page', () => {
   document.title = 'another page';
   stubLists([]);
@@ -149,6 +187,27 @@ test('a page taken away during a check asks nothing more', async () => {
   await settle();
 
   expect(calls).toHaveLength(3);
+});
+
+test('a page taken away while a choice is sent does not read the choices again', async () => {
+  const answer = Promise.withResolvers<Response>();
+  const calls = stubFetch(({ method, url }) => {
+    const list = isOfChoices(url) ? fiveChoices(STRONG) : [backendService()];
+    return method === 'PUT' ? answer.promise : Response.json(list);
+  });
+  show();
+  await settle();
+  press('Change');
+  press('Clear the choice');
+  await settle();
+  expect(calls.at(-1)?.method).toBe('PUT');
+  const count = calls.length;
+
+  await takeAway();
+  answer.reject(new TypeError('fetch failed'));
+  await settle();
+
+  expect(calls).toHaveLength(count);
 });
 
 test('a lost add and the lost list after it are told each in its own place', async () => {

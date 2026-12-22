@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
 import ModelPicker from '../../components/model-picker.svelte';
@@ -26,6 +26,8 @@ import { probe, wordsOf } from '../fakes/on-screen.ts';
 import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
 const TIMEOUT = failed({ kind: 'timeout' });
+const UNREACHABLE = failed({ kind: 'unreachable' });
+const REFUSED = refused(422, 'request.invalid');
 
 const MAIN = card({ id: FIRST_ID, name: 'Main service' });
 const SPARE = card({ id: SECOND_ID, name: 'Spare service' });
@@ -38,6 +40,7 @@ const STRONG: FieldChoice = {
   modelId: LARGE.id,
   params: {},
 };
+const CLEARED: FieldChoice = { field: 'strong', serviceId: null, modelId: null, params: {} };
 
 let mounted: Record<string, unknown> | null = null;
 
@@ -50,15 +53,17 @@ async function open(field: FieldChoice['field'], services: () => ServiceCard[]) 
   choices.load();
   await held.lists.give(0, ok(fiveChoices(STRONG)));
   choices.open(field);
+  const onleave = vi.fn();
   const props = {
     choices,
+    onleave,
     get services() {
       return services();
     },
   };
   mounted = mount(ModelPicker, { target: document.body, props });
   flushSync();
-  return held;
+  return { ...held, onleave };
 }
 
 async function openStrong(models: ModelOption[] = [LARGE, SMALL]) {
@@ -68,13 +73,18 @@ async function openStrong(models: ModelOption[] = [LARGE, SMALL]) {
 }
 
 // The strong model's change beside the page's own list of services, which a check can change.
-async function openOverPage(services: ServiceCard[]) {
-  const { doors, lists, checks } = heldDoors();
+async function openOverPage(services: ServiceCard[] = [MAIN, SPARE]) {
+  const { doors, lists: cards, checks } = heldDoors();
   const page = createServices(doors);
   page.load();
-  await lists.give(0, ok(services));
-  await open('strong', () => (page.list.step === 'ready' ? page.list.services : []));
-  return { page, lists, checks };
+  await cards.give(0, ok(services));
+  const held = await open('strong', () => (page.list.step === 'ready' ? page.list.services : []));
+  // The first check of the test ends well: another card of the same service comes to the page.
+  async function renew(service: ServiceCard): Promise<void> {
+    page.check(service.id);
+    await checks.give(0, ok({ ...service }));
+  }
+  return { ...held, page, cards, checks, renew };
 }
 
 async function takeAway(): Promise<void> {
@@ -85,14 +95,6 @@ async function takeAway(): Promise<void> {
   document.body.replaceChildren();
 }
 
-function region(): Element | null {
-  return document.querySelector('[role=status]');
-}
-
-function lines(): (string | null)[] {
-  return [...document.querySelectorAll('body > p')].map(wordsOf);
-}
-
 function alertLines(): (string | null)[] {
   return [...document.querySelectorAll('[role=alert] > p')].map(wordsOf);
 }
@@ -101,12 +103,26 @@ function buttons(): (string | null)[] {
   return [...document.querySelectorAll('button')].map(wordsOf);
 }
 
-// Whether each select and button is disabled, in order.
-function areDisabled(): boolean[] {
-  const controls = document.querySelectorAll<HTMLSelectElement | HTMLButtonElement>(
-    'select, button',
-  );
-  return [...controls].map(({ disabled }) => disabled);
+const USABLE = { isDisabled: false, ariaDisabled: null };
+const UNDER_WAY = { isDisabled: false, ariaDisabled: 'true' };
+
+function buttonStates() {
+  return [...document.querySelectorAll('button')].map((shown) => ({
+    isDisabled: shown.disabled,
+    ariaDisabled: shown.getAttribute('aria-disabled'),
+  }));
+}
+
+function areSelectsDisabled(): boolean[] {
+  return [...document.querySelectorAll('select')].map(({ disabled }) => disabled);
+}
+
+// A press by the keyboard: the button has the focus.
+function pressFocused(words: string): HTMLButtonElement | null {
+  const pressed = button(words);
+  pressed?.focus();
+  press(words);
+  return pressed;
 }
 
 beforeEach(() => {
@@ -124,7 +140,6 @@ describe('the selects', () => {
     expect(offered('Model')).toEqual(['Choose a model', 'Large (vendor/large)', 'vendor/small']);
     expect(picked('Model')).toBe('Large (vendor/large)');
     expect(button('Save')?.disabled).toBe(false);
-    expect(lines()).toEqual([]);
   });
 
   test('start with an option that picks nothing, so that the only model can be picked', async () => {
@@ -157,41 +172,55 @@ describe('the selects', () => {
   });
 
   test('offer a service that comes to the page while the field is changed', async () => {
-    const { page, checks, lists } = await openOverPage([MAIN]);
+    const { page, checks, cards } = await openOverPage([MAIN]);
     expect(offered('Service')).toEqual(['Choose a service', 'Main service']);
 
     page.check(FIRST_ID);
     await checks.give(0, TIMEOUT);
-    await lists.give(1, ok([MAIN, SPARE]));
+    await cards.give(1, ok([MAIN, SPARE]));
 
     expect(offered('Service')).toEqual(['Choose a service', 'Main service', 'Spare service']);
     expect(picked('Service')).toBe('Main service');
   });
 
-  test('go back to their first option when the picked service leaves the page', async () => {
-    const { page, checks } = await openOverPage([MAIN, SPARE]);
-    expect(picked('Service')).toBe('Main service');
+  test('go back to their first options when the picked service leaves the page', async () => {
+    const { page, checks, models, sets } = await openOverPage();
+    await models.give(0, ok([LARGE, SMALL]));
+    pick('Model', 'vendor/small');
+    expect(button('Save')?.disabled).toBe(false);
 
     page.check(FIRST_ID);
     await checks.give(0, refused(404, 'service.not_found'));
 
     expect(offered('Service')).toEqual(['Choose a service', 'Spare service']);
     expect(picked('Service')).toBe('Choose a service');
+    expect(offered('Model')).toEqual(['Choose a model']);
+    expect(button('Save')?.disabled).toBe(true);
+    button('Save')?.click();
+    expect(sets.asked).toEqual([]);
+  });
+
+  test('of a stored service the page does not have leave the choice to be cleared', async () => {
+    const { models, sets } = await open('strong', () => [SPARE]);
+    await models.give(0, ok([LARGE]));
+    expect(picked('Service')).toBe('Choose a service');
+    expect(offered('Model')).toEqual(['Choose a model']);
+    expect(button('Save')?.disabled).toBe(true);
+
+    press('Clear the choice');
+
+    expect(sets.asked).toEqual([CLEARED]);
   });
 });
 
 describe('the models of the service', () => {
-  test('are told as loading in a region that stays when the words go', async () => {
+  test('have nothing to search and nothing to pick until they come', async () => {
     const { models } = await open('strong', () => [MAIN]);
-    const told = region();
-    expect(wordsOf(told)).toBe('Loading the models of the service');
     expect(textField('Find a model')).toBeNull();
     expect(picked('Model')).toBe('Choose a model');
 
     await models.give(0, ok([LARGE]));
 
-    expect(told?.isConnected).toBe(true);
-    expect(told?.childElementCount).toBe(0);
     expect(textField('Find a model')).not.toBeNull();
     expect(picked('Model')).toBe('Large (vendor/large)');
   });
@@ -207,22 +236,19 @@ describe('the models of the service', () => {
     expect(probe('technical-detail')?.lang).toBe('en');
     expect(button('Save')?.disabled).toBe(true);
 
-    press('Try again');
+    pressFocused('Try again');
     expect(alertLines()).toEqual([]);
-    expect(wordsOf(region())).toBe('Loading the models of the service');
+    expect(document.activeElement).toBe(select('Service'));
+    expect(models.asked).toEqual([FIRST_ID, FIRST_ID]);
     await models.give(1, ok([LARGE]));
 
     expect(offered('Model')).toEqual(['Choose a model', 'Large (vendor/large)']);
     expect(button('Try again')).toBeNull();
   });
 
-  test('of an empty list are told by a line, with nothing to search', async () => {
-    const { models } = await open('junior', () => [MAIN]);
-    pick('Service', 'Main service');
+  test('of an empty list have nothing to search', async () => {
+    await openStrong([]);
 
-    await models.give(0, ok([]));
-
-    expect(lines()).toEqual(['This service has no models listed. Check the service']);
     expect(textField('Find a model')).toBeNull();
     expect(button('Save')?.disabled).toBe(true);
   });
@@ -233,25 +259,82 @@ describe('the models of the service', () => {
 
     type('Find a model', 'SMALL');
     expect(offered('Model')).toEqual(['Choose a model', 'vendor/small', 'Smallest (other)']);
-    expect(lines()).toEqual([]);
     type('Find a model', 'giant');
 
     expect(offered('Model')).toEqual(['Choose a model', 'vendor/small']);
     expect(picked('Model')).toBe('vendor/small');
-    expect(lines()).toEqual(['No model matches']);
     expect(textField('Find a model')?.value).toBe('giant');
   });
 
-  test('without the stored one are told by a line, and it cannot be saved', async () => {
+  test('without the stored one do not let it be saved', async () => {
     await openStrong([SMALL]);
-    expect(lines()).toEqual(['The chosen model is not in the list of this service']);
     expect(picked('Model')).toBe('Choose a model');
     expect(button('Save')?.disabled).toBe(true);
 
     pick('Model', 'vendor/small');
 
-    expect(lines()).toEqual([]);
     expect(button('Save')?.disabled).toBe(false);
+  });
+});
+
+describe('another card of a service', () => {
+  test('asks for the models of the picked one again', async () => {
+    const { models, renew } = await openOverPage();
+    await models.give(0, ok([]));
+    expect(models.asked).toEqual([FIRST_ID]);
+
+    await renew(MAIN);
+    expect(models.asked).toEqual([FIRST_ID, FIRST_ID]);
+    await models.give(1, ok([SMALL]));
+
+    expect(offered('Model')).toEqual(['Choose a model', 'vendor/small']);
+  });
+
+  test('lets the stored model be saved when the new list holds it', async () => {
+    const { models, renew } = await openOverPage();
+    await models.give(0, ok([SMALL]));
+    expect(button('Save')?.disabled).toBe(true);
+
+    await renew(MAIN);
+    await models.give(1, ok([LARGE, SMALL]));
+
+    expect(picked('Model')).toBe('Large (vendor/large)');
+    expect(button('Save')?.disabled).toBe(false);
+  });
+
+  test('asks for nothing when another service is picked', async () => {
+    const { models, renew } = await openOverPage();
+    await models.give(0, ok([LARGE]));
+
+    await renew(SPARE);
+
+    expect(models.asked).toEqual([FIRST_ID]);
+    expect(picked('Model')).toBe('Large (vendor/large)');
+  });
+
+  test('that came during a save is noticed when the save is refused', async () => {
+    const { models, sets, renew } = await openOverPage();
+    await models.give(0, ok([LARGE]));
+    press('Save');
+
+    await renew(MAIN);
+    expect(models.asked).toEqual([FIRST_ID]);
+    await sets.give(0, REFUSED);
+
+    expect(models.asked).toEqual([FIRST_ID, FIRST_ID]);
+    expect(alertLines()[0]).toBe('The choice was not saved');
+  });
+
+  test('that came while no service was picked asks once for the next pick', async () => {
+    const { models, renew } = await openOverPage();
+    await models.give(0, ok([LARGE]));
+    pick('Service', 'Choose a service');
+    await renew(MAIN);
+    expect(models.asked).toEqual([FIRST_ID]);
+
+    pick('Service', 'Main service');
+
+    expect(models.asked).toEqual([FIRST_ID, FIRST_ID]);
   });
 });
 
@@ -262,7 +345,7 @@ describe('the end of the change', () => {
 
     press('Clear the choice');
 
-    expect(sets.asked).toEqual([{ field: 'strong', serviceId: null, modelId: null, params: {} }]);
+    expect(sets.asked).toEqual([CLEARED]);
   });
 
   test('a field without a stored choice has nothing to clear', async () => {
@@ -283,72 +366,143 @@ describe('the end of the change', () => {
     expect(sets.asked).toEqual([]);
   });
 
+  test('nothing can be saved while nothing is picked', async () => {
+    await open('junior', () => [MAIN]);
+
+    expect(buttonStates()).toEqual([{ isDisabled: true, ariaDisabled: null }, USABLE]);
+  });
+
   test('nothing can be changed while the choice is being saved', async () => {
     const { sets } = await openStrong();
-    const told = region();
+    expect(buttonStates()).toEqual([USABLE, USABLE, USABLE]);
 
-    press('Save');
-    expect(sets.asked).toEqual([STRONG]);
-    expect(wordsOf(told)).toBe('Saving the choice');
-    expect(areDisabled()).toEqual([true, true, true, true, true]);
+    const save = pressFocused('Save');
+    expect(areSelectsDisabled()).toEqual([true, true]);
     expect(textField('Find a model')?.readOnly).toBe(true);
-    await sets.give(0, refused(422, 'request.invalid'));
+    expect(buttonStates()).toEqual([UNDER_WAY, UNDER_WAY, UNDER_WAY]);
+    press('Save');
+    press('Clear the choice');
+    expect(sets.asked).toEqual([STRONG]);
+    expect(document.activeElement).toBe(save);
+    await sets.give(0, REFUSED);
 
-    expect(told?.isConnected).toBe(true);
-    expect(told?.childElementCount).toBe(0);
-    expect(areDisabled()).toEqual([false, false, false, false, false]);
+    expect(areSelectsDisabled()).toEqual([false, false]);
     expect(textField('Find a model')?.readOnly).toBe(false);
+    expect(buttonStates()).toEqual([USABLE, USABLE, USABLE]);
+  });
+
+  test('a cancel pressed during a save leaves the editor and the focus where they are', async () => {
+    const { onleave } = await openStrong();
+    press('Save');
+
+    const cancel = pressFocused('Cancel');
+
+    expect(cancel?.isConnected).toBe(true);
+    expect(onleave).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(cancel);
   });
 
   test('the models are not asked for again while the choice is being cleared', async () => {
     const { models } = await open('strong', () => [MAIN]);
     await models.give(0, TIMEOUT);
-
     press('Clear the choice');
 
-    expect(button('Try again')?.disabled).toBe(true);
-    expect(wordsOf(region())).toBe('Saving the choice');
+    const again = pressFocused('Try again');
+
+    expect(again?.disabled).toBe(false);
+    expect(again?.getAttribute('aria-disabled')).toBe('true');
+    expect(models.asked).toEqual([FIRST_ID]);
+    expect(document.activeElement).toBe(again);
+  });
+
+  test('the focus is handed over once by a good save, a cancel and a good clearing', async () => {
+    const saved = await openStrong();
+    press('Save');
+    expect(saved.onleave).not.toHaveBeenCalled();
+    await saved.sets.give(0, ok(STRONG));
+    expect(saved.onleave).toHaveBeenCalledTimes(1);
+    await takeAway();
+
+    const cancelled = await openStrong();
+    press('Cancel');
+    expect(cancelled.onleave).toHaveBeenCalledTimes(1);
+    await takeAway();
+
+    const cleared = await openStrong();
+    press('Clear the choice');
+    expect(cleared.onleave).not.toHaveBeenCalled();
+    await cleared.sets.give(0, ok(CLEARED));
+    expect(cleared.onleave).toHaveBeenCalledTimes(1);
   });
 
   test.each([
     {
-      name: 'a refusal',
-      trouble: refused(422, 'request.invalid'),
+      name: 'a refused save',
+      action: 'Save',
+      trouble: REFUSED,
+      reading: null,
       told: ['The choice was not saved', 'The data service refused the request'],
       detail: 'request.invalid',
-      readings: [],
+      absent: 'may not',
     },
     {
-      name: 'an unreadable answer',
+      name: 'a save the rows do not show',
+      action: 'Save',
       trouble: failed({ kind: 'unreadable', httpStatus: 200 }),
-      told: ['The answer did not come. Save again', 'The data service gave an unreadable answer'],
+      reading: ok(fiveChoices(STRONG)),
+      told: ['The choice was not saved', 'The data service gave an unreadable answer'],
       detail: '200',
-      readings: [fiveChoices(STRONG)],
+      absent: 'may not',
     },
     {
-      name: 'no answer',
+      name: 'a save in doubt',
+      action: 'Save',
       trouble: TIMEOUT,
+      reading: UNREACHABLE,
       told: [
-        'The answer did not come. Save again',
+        'The choice may not be saved. Save again',
         'The data service did not answer in 30 seconds',
       ],
       detail: null,
-      readings: [fiveChoices(STRONG)],
+      absent: 'cleared',
     },
-  ])('$name is told, and what was picked stays', async ({ trouble, told, detail, readings }) => {
-    const { lists, sets } = await openStrong();
+    {
+      name: 'a refused clearing',
+      action: 'Clear the choice',
+      trouble: REFUSED,
+      reading: null,
+      told: ['The choice was not cleared', 'The data service refused the request'],
+      detail: 'request.invalid',
+      absent: 'saved',
+    },
+    {
+      name: 'a clearing in doubt',
+      action: 'Clear the choice',
+      trouble: TIMEOUT,
+      reading: UNREACHABLE,
+      told: [
+        'The choice may not be cleared. Clear it again',
+        'The data service did not answer in 30 seconds',
+      ],
+      detail: null,
+      absent: 'Save again',
+    },
+  ])('$name is told, and what was picked stays', async (row) => {
+    const { lists, sets, onleave } = await openStrong();
     pick('Model', 'vendor/small');
-    press('Save');
+    press(row.action);
 
-    await sets.give(0, trouble);
-    for (const reading of readings) {
-      await lists.give(1, ok(reading));
+    await sets.give(0, row.trouble);
+    if (row.reading !== null) {
+      await lists.give(1, row.reading);
     }
 
-    expect(alertLines()).toEqual(told);
-    expect(wordsOf(probe('technical-detail'))).toBe(detail);
+    expect(alertLines()).toEqual(row.told);
+    expect(wordsOf(probe('technical-detail'))).toBe(row.detail);
+    expect(document.body.textContent).not.toContain(row.absent);
     expect(picked('Model')).toBe('vendor/small');
     expect(button('Save')?.disabled).toBe(false);
+    expect(onleave).not.toHaveBeenCalled();
   });
 });
 
@@ -371,35 +525,32 @@ describe.each(['ru', 'zh-Hans', 'ko'] as const)('in %s', (language) => {
     expectOwnTexts([...labels(), ...firstOptions, ...buttons()], 8);
   });
 
-  test('what is told of the models is of its script', async () => {
+  test('what is told of models that did not load is of its script', async () => {
     const { models } = await open('strong', () => [MAIN]);
-    const found = [wordsOf(region())];
     await models.give(0, TIMEOUT);
-    found.push(...alertLines(), wordsOf(document.querySelector('[role=alert] + button')));
-    await takeAway();
-    await openStrong([]);
-    found.push(...lines());
-    await takeAway();
-    await openStrong();
-    const [, filterLabel] = labels();
-    type(filterLabel ?? '', 'giant');
-    found.push(...lines());
 
-    expectOwnTexts(found, 7);
+    const again = wordsOf(document.querySelector('[role=alert] + button'));
+    expectOwnTexts([...alertLines(), again], 3);
   });
 
-  test('what is told of a save is of its script', async () => {
+  test('what is told of a save and of a clearing is of its script', async () => {
     const { lists, sets } = await openStrong();
-    const [save] = buttons();
-    press(save ?? '');
-    const found = [wordsOf(region())];
-    await sets.give(0, TIMEOUT);
-    await lists.give(1, TIMEOUT);
-    found.push(...alertLines());
-    press(save ?? '');
-    await sets.give(1, refused(422, 'request.invalid'));
-    found.push(...alertLines());
+    const [save, , clear] = buttons();
+    const found: (string | null)[] = [];
+    const actions = [
+      { action: save, first: 0, reading: 1 },
+      { action: clear, first: 2, reading: 2 },
+    ];
+    for (const { action, first, reading } of actions) {
+      press(action ?? '');
+      await sets.give(first, REFUSED);
+      found.push(alertLines()[0] ?? null);
+      press(action ?? '');
+      await sets.give(first + 1, TIMEOUT);
+      await lists.give(reading, UNREACHABLE);
+      found.push(alertLines()[0] ?? null);
+    }
 
-    expectOwnTexts(found, 5);
+    expectOwnTexts(found, 4);
   });
 });

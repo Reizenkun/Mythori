@@ -1,18 +1,26 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../../lib/tools/failure-text/index.ts';
-  import type { Choices, ModelOption } from '../types/choices.ts';
+  import type { ChoiceAction, Choices, EditTrouble, ModelOption } from '../types/choices.ts';
   import type { ServiceCard } from '../types/services.ts';
 
-  let { choices, services }: { choices: Choices; services: ServiceCard[] } = $props();
+  interface Props {
+    choices: Choices;
+    services: ServiceCard[];
+    /** Takes the focus from a button that leaves the page with the editor. */
+    onleave: () => void;
+  }
+
+  let { choices, services, onleave }: Props = $props();
 
   // The value of a select's first option, which picks nothing.
   const NOTHING = '';
 
   const editing = $derived(choices.editing);
   const models = $derived(editing?.models ?? null);
-  const isSaving = $derived(editing !== null && editing.sending !== null);
+  const isOut = $derived(editing !== null && editing.sending !== null);
   const stored = $derived.by(() => {
     const list = choices.state;
     const isReady = list.step === 'ready';
@@ -24,12 +32,72 @@
   const shownService = $derived(services.find(({ id }) => id === editing?.serviceId));
   const shownModel = $derived(choices.shownModels.find(({ id }) => id === editing?.modelId));
 
+  let serviceSelect = $state<HTMLSelectElement>();
+
+  // The editor's service as the page last showed it. A check, or a new reading of the services,
+  // puts another object in its place: its models may be others then.
+  let seenCard: ServiceCard | undefined;
+
+  $effect(() => {
+    // The card seen before the action is kept, so that a change meanwhile is noticed at its end.
+    if (editing === null || editing.sending !== null) {
+      return;
+    }
+    const card = shownService;
+    const isGone = editing.serviceId !== null && card === undefined;
+    const isRenewed = card !== undefined && card.id === seenCard?.id && card !== seenCard;
+    if (isGone) {
+      untrack(() => choices.pickService(null));
+    }
+    if (isRenewed) {
+      untrack(() => choices.reloadModels());
+    }
+    seenCard = card;
+  });
+
   function idOf(value: string): string | null {
     return value === NOTHING ? null : value;
   }
 
   function optionText({ id, name }: ModelOption): string {
     return name === null ? id : `${name} (${id})`;
+  }
+
+  function troubleTitle({ action, isInDoubt }: EditTrouble): string {
+    if (action === 'save') {
+      return isInDoubt
+        ? t('The choice may not be saved. Save again')
+        : t('The choice was not saved');
+    }
+    return isInDoubt
+      ? t('The choice may not be cleared. Clear it again')
+      : t('The choice was not cleared');
+  }
+
+  async function send(action: ChoiceAction): Promise<void> {
+    if (isOut) {
+      return;
+    }
+    await choices[action]();
+    if (choices.editing === null) {
+      onleave();
+    }
+  }
+
+  function cancel(): void {
+    if (isOut) {
+      return;
+    }
+    choices.cancel();
+    onleave();
+  }
+
+  function loadModelsAgain(): void {
+    if (isOut) {
+      return;
+    }
+    serviceSelect?.focus();
+    choices.reloadModels();
   }
 </script>
 
@@ -38,7 +106,8 @@
     {t('Service')}
     <select
       value={shownService?.id ?? NOTHING}
-      disabled={isSaving}
+      disabled={isOut}
+      bind:this={serviceSelect}
       onchange={(event) => choices.pickService(idOf(event.currentTarget.value))}
     >
       <option value={NOTHING}>{t('Choose a service')}</option>
@@ -53,7 +122,7 @@
       <input
         type="text"
         value={editing.filter}
-        readonly={isSaving}
+        readonly={isOut}
         oninput={(event) => choices.filter(event.currentTarget.value)}
       >
     </label>
@@ -62,7 +131,7 @@
     {t('Model')}
     <select
       value={shownModel?.id ?? NOTHING}
-      disabled={isSaving}
+      disabled={isOut}
       onchange={(event) => choices.pickModel(idOf(event.currentTarget.value))}
     >
       <option value={NOTHING}>{t('Choose a model')}</option>
@@ -71,48 +140,37 @@
       {/each}
     </select>
   </label>
-  <div role="status">
-    {#if isSaving}
-      <p>{t('Saving the choice')}</p>
-    {:else if models?.step === 'loading'}
-      <p>{t('Loading the models of the service')}</p>
-    {/if}
-  </div>
+  <!-- No button is disabled while a choice is sent: a disabled button loses the keyboard's focus. -->
   {#if models?.step === 'failed'}
     <div role="alert">
       <p>{t('The models of the service did not load')}</p>
       <p>{troubleText(models.trouble)}</p>
       <TechnicalDetails detail={troubleDetail(models.trouble)} isEnglish={true} />
     </div>
-    <button type="button" disabled={isSaving} onclick={() => choices.reloadModels()}>
+    <button type="button" aria-disabled={isOut ? 'true' : undefined} onclick={loadModelsAgain}>
       {t('Try again')}
     </button>
-  {:else if models?.step === 'ready' && models.models.length === 0}
-    <p>{t('This service has no models listed. Check the service')}</p>
-  {/if}
-  {#if choices.hasNoMatch}
-    <p>{t('No model matches')}</p>
-  {/if}
-  {#if choices.isUnlisted}
-    <p>{t('The chosen model is not in the list of this service')}</p>
   {/if}
   {#if editing.trouble !== null}
     <div role="alert">
-      <p>
-        {editing.trouble.trouble.status === 'refused'
-          ? t('The choice was not saved')
-          : t('The answer did not come. Save again')}
-      </p>
+      <p>{troubleTitle(editing.trouble)}</p>
       <p>{troubleText(editing.trouble.trouble)}</p>
       <TechnicalDetails detail={troubleDetail(editing.trouble.trouble)} isEnglish={true} />
     </div>
   {/if}
-  <button type="button" disabled={!choices.canSave} onclick={() => choices.save()}>
+  <button
+    type="button"
+    aria-disabled={isOut ? 'true' : undefined}
+    disabled={!choices.canSave && !isOut}
+    onclick={() => send('save')}
+  >
     {t('Save')}
   </button>
-  <button type="button" disabled={isSaving} onclick={() => choices.cancel()}>{t('Cancel')}</button>
+  <button type="button" aria-disabled={isOut ? 'true' : undefined} onclick={cancel}>
+    {t('Cancel')}
+  </button>
   {#if hasStoredModel}
-    <button type="button" disabled={isSaving} onclick={() => choices.clear()}>
+    <button type="button" aria-disabled={isOut ? 'true' : undefined} onclick={() => send('clear')}>
       {t('Clear the choice')}
     </button>
   {/if}

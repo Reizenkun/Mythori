@@ -32,7 +32,6 @@
     <ServiceList {services} />
   </section>
   <section>
-    <h2>{t('Models for the work')}</h2>
     <ModelFields {choices} services={known} />
   </section>
 </main>

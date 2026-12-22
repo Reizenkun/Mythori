@@ -66,19 +66,27 @@
     "Use this folder": "Использовать эту папку"
   },
   "src/routes/settings/+page.svelte": {
-    "Models for the work": "Модели для работы",
     "Mythori settings": "Настройки Mythori",
     "Settings": "Настройки"
   },
   "src/routes/settings/components/model-field-row.svelte": {
     "Change": "Изменить",
     "Choose a model": "Выбрать модель",
-    "Not chosen": "Не выбрана"
+    "Clearing the choice": "Убираем выбор",
+    "Loading the models of the service": "Загружаем модели сервиса",
+    "No model matches": "Такой модели нет в списке",
+    "Not chosen": "Не выбрана",
+    "Saving the choice": "Сохраняем выбор",
+    "The chosen model is not in the list of this service": "Выбранной модели нет в списке сервиса",
+    "This service has no models listed. Check the service": "У сервиса нет списка моделей. Проверьте сервис"
   },
   "src/routes/settings/components/model-fields.svelte": {
     "Loading the chosen models": "Загружаем выбранные модели",
+    "Loading the chosen models again": "Загружаем выбранные модели заново",
+    "Models for the work": "Модели для работы",
     "No model services yet. Add one above": "Сервисов моделей пока нет. Добавьте сервис выше",
     "The chosen models did not load": "Не получилось загрузить выбранные модели",
+    "The list of chosen models may be out of date": "Список выбранных моделей мог устареть",
     "Try again": "Повторить"
   },
   "src/routes/settings/components/model-picker.svelte": {
@@ -87,17 +95,14 @@
     "Choose a service": "Выберите сервис",
     "Clear the choice": "Убрать выбор",
     "Find a model": "Найти модель",
-    "Loading the models of the service": "Загружаем модели сервиса",
     "Model": "Модель",
-    "No model matches": "Такой модели нет в списке",
     "Save": "Сохранить",
-    "Saving the choice": "Сохраняем выбор",
     "Service": "Сервис",
-    "The answer did not come. Save again": "Ответ не пришёл. Сохраните ещё раз",
+    "The choice may not be cleared. Clear it again": "Возможно, выбор не убран. Уберите ещё раз",
+    "The choice may not be saved. Save again": "Возможно, выбор не сохранён. Сохраните ещё раз",
+    "The choice was not cleared": "Выбор не убран",
     "The choice was not saved": "Выбор не сохранён",
-    "The chosen model is not in the list of this service": "Выбранной модели нет в списке сервиса",
     "The models of the service did not load": "Не получилось загрузить модели сервиса",
-    "This service has no models listed. Check the service": "У сервиса нет списка моделей. Проверьте сервис",
     "Try again": "Повторить"
   },
   "src/routes/settings/components/service-card.svelte": {
