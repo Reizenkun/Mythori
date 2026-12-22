@@ -9,8 +9,9 @@ import type {
   Term,
 } from '../../types/dispatcher.ts';
 import type { KindRegistry } from '../../types/kinds.ts';
-import type { LeadLock } from '../../types/lead.ts';
+import type { LeadLock, ReturnedJob } from '../../types/lead.ts';
 import type { Queue } from '../../types/queue.ts';
+import { announceLeft } from './job-left.ts';
 import { newTerm, pass } from './pass/pass.ts';
 import { unthrowing } from './run-job.ts';
 import { createRest, STOP_MARGIN_MS, timingOf } from './timing.ts';
@@ -108,8 +109,8 @@ async function seek(state: LoopState, term: Term): Promise<Held | null> {
 
 /**
  * Returns the jobs left running, in the lead's own session, but those this process still has a
- * work for. 'lead' when the term may lead after it, 'drain' when it may not, and 'released' when
- * the return failed and the lead was given up.
+ * work for, and announces that each left work. 'lead' when the term may lead after it, 'drain' when
+ * it may not, and 'released' when the return failed and the lead was given up.
  */
 async function returnLeft(
   state: LoopState,
@@ -117,14 +118,20 @@ async function returnLeft(
   held: Held,
 ): Promise<'lead' | 'drain' | 'released'> {
   state.phase = 'returning';
+  let returned: ReturnedJob[];
   try {
     // Read at the call: no pass runs during a return, so no job joins busy meanwhile.
-    await held.lock.returnAbandoned([...state.passBase.busy]);
+    returned = await held.lock.returnAbandoned([...state.passBase.busy]);
   } catch (error) {
     const message = `the jobs left running could not be returned to the queue: ${reasonOf(error)}`;
     state.onFault({ where: 'lead', message, cause: error });
     await release(held);
     return 'released';
+  }
+  // Before the term is asked whether it may lead: the jobs have left work either way.
+  const { hub } = state.passBase.runner;
+  for (const job of returned) {
+    announceLeft({ hub, onFault: state.onFault }, job);
   }
   return mayLead(state, term, held) ? 'lead' : 'drain';
 }

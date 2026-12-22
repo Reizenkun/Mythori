@@ -47,14 +47,12 @@ export const roleHoldView = z.object({
  * The page reads it again at each event of the work channel and at the first frame of each
  * connection of the stream, and does no arithmetic on its counts. An event only says "read
  * again": events can come in any order, and one can come with nothing changed.
- * An event comes when a run starts, changes its state or ends, when a job starts, ends, fails or
- * is split, and when a model role begins to wait, has its hold renewed or stops waiting. These
- * changes send none: a job enqueued, requeued or cancelled; a claimed job handed back before its
- * run began; the jobs a dead worker left running, returned to the queue; a hold's `retryAt` and
- * `since`, moved by a call that tries the role. A change of the run whose event could not be
- * stored sends none either, so a page also reads the snapshot again after a control call that
- * failed. A hold placed or lifted whose event could not be stored shows at the page's next
- * reading.
+ * An event comes when a run starts, changes its state or ends, when a job starts, leaves work,
+ * fails or is split, and when a model role begins to wait, has its hold renewed or stops waiting.
+ * These changes send none: a job enqueued, requeued or cancelled; a hold's `retryAt` and `since`,
+ * moved by a call that tries the role. A change of the run whose event could not be stored sends
+ * none either, so a page also reads the snapshot again after a control call that failed. A hold
+ * placed or lifted whose event could not be stored shows at the page's next reading.
  */
 export const runSnapshot = z.object({
   /**

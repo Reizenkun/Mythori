@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { PoolClient, QueryConfig } from 'pg';
 import { leadOn } from '../../../store/lead/lead-lock.ts';
-import type { LeadLock, Returning } from '../../../types/lead.ts';
+import type { LeadLock, ReturnedJob, Returning } from '../../../types/lead.ts';
 
 /** What a query of the stand-in connection gets back: an answer, a failure, or a wait. */
 type Answer = () => Promise<unknown>;
@@ -69,7 +69,7 @@ export class StandInConnection extends EventEmitter {
 
 export function noLoss(): void {}
 
-export const returnsNone: Returning = async () => 0;
+export const returnsNone: Returning = async () => [];
 
 export function leadOnStandIn(
   connection: StandInConnection,
@@ -97,10 +97,10 @@ export async function heldOn(
 export function heldReturning(): {
   returning: Returning;
   calls: ReturnCall[];
-  answer: (count: number) => void;
+  answer: (returned: ReturnedJob[]) => void;
   fail: (error: Error) => void;
 } {
-  const held = Promise.withResolvers<number>();
+  const held = Promise.withResolvers<ReturnedJob[]>();
   const calls: ReturnCall[] = [];
   return {
     returning: (client, exceptIds) => {
@@ -108,7 +108,7 @@ export function heldReturning(): {
       return held.promise;
     },
     calls,
-    answer: (count) => held.resolve(count),
+    answer: (returned) => held.resolve(returned),
     fail: (error) => held.reject(error),
   };
 }
