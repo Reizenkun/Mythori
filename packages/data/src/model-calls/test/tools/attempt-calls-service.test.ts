@@ -276,6 +276,18 @@ describe('a logged call against a service over HTTP', { timeout: TEST_TIMEOUT_MS
     expect(row?.ms).toBeLessThan(STOPPED_MAX_MS);
   });
 
+  test("a stop whose reason reads like a service's refusal is a stop all the same", async () => {
+    const { stub } = await serviceOf(() => ({ kind: 'silent' }));
+    const stop = new AbortController();
+    const pending = point.call(aRequest({ signal: stop.signal }));
+    await vi.waitFor(() => expect(stub.requests).toHaveLength(1), { timeout: ARRIVAL_LIMIT_MS });
+    stop.abort(new Error('the content_filter refused another part of this scene'));
+    expect(await pending).toEqual({ kind: 'aborted' });
+    const row = await onlyRow();
+    expect(row).toMatchObject({ outcome: 'aborted', response: null, errorDetail: null });
+    expect(row?.ms).toBeLessThan(STOPPED_MAX_MS);
+  });
+
   test("a call goes to its own field's service", async () => {
     const strong = await serviceOf(() => ({ kind: 'text', content: GOOD }), 'strong');
     const junior = await serviceOf(() => ({ kind: 'text', content: GOOD }), 'junior');
