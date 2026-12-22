@@ -3,11 +3,14 @@ import { runReport } from '@mythori/shared/schemas/runs.ts';
 import type { RunReport, RunSnapshot } from '@mythori/shared/types/runs.ts';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
-import { jobs, runs } from '../../database/index.ts';
+import { jobs, roleHolds, runs } from '../../database/index.ts';
 import type { Run } from '../types/runs.ts';
 import { reportOf } from './report.ts';
 
-/** The workspace's newest run and its jobs at work, every part as it stood at one moment. */
+/**
+ * The workspace's newest run, its jobs at work and its model roles that wait, every part as it
+ * stood at one moment.
+ */
 export function snapshotOf(
   db: Database,
   workspaceId: string,
@@ -27,9 +30,10 @@ export function snapshotOf(
         .where(and(eq(jobs.workspaceId, workspaceId), eq(jobs.status, 'running')))
         .orderBy(asc(jobs.id))
         .limit(JOBS_AT_WORK_LIMIT);
-      return { run, jobsAtWork };
+      const holds = await shownHolds(transaction, workspaceId);
+      return { run, jobsAtWork, holds };
     },
-    // One snapshot for the three reads: a change between two of them would tell of a run and of
+    // One snapshot for its reads: a change between two of them would tell of a run and of
     // jobs that never stood together.
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   );
@@ -43,6 +47,29 @@ async function shownRun(transaction: Transaction, run: Run): Promise<RunSnapshot
     endedAt: run.endedAt?.getTime() ?? null,
     report: run.state === 'ended' ? storedReportOf(run) : await reportOf(transaction, run),
   };
+}
+
+/** The workspace's waiting roles, by the name of their field, their times in ms. */
+async function shownHolds(
+  transaction: Transaction,
+  workspaceId: string,
+): Promise<RunSnapshot['holds']> {
+  const rows = await transaction
+    .select({
+      field: roleHolds.field,
+      reason: roleHolds.reason,
+      detail: roleHolds.detail,
+      since: roleHolds.since,
+      retryAt: roleHolds.retryAt,
+    })
+    .from(roleHolds)
+    .where(eq(roleHolds.workspaceId, workspaceId))
+    .orderBy(asc(roleHolds.field));
+  return rows.map((row) => ({
+    ...row,
+    since: row.since.getTime(),
+    retryAt: row.retryAt?.getTime() ?? null,
+  }));
 }
 
 /** The report written with the run's end: jobs added since are no part of it. */
