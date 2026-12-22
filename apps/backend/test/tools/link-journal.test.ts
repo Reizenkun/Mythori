@@ -9,8 +9,8 @@ function waiting(reason: string, attempt = 1): LinkState {
   return { status: 'waiting', reason, attempt };
 }
 
-function waitingLine(reason: string): string {
-  return `backend: the user machine lost data: ${reason}\n`;
+function waitingLine(body: string): string {
+  return `backend: the user machine is not linked to data and tries again: ${body}\n`;
 }
 
 // What the journal holds after these states, record by record.
@@ -71,7 +71,30 @@ describe('linkJournal', () => {
 
   test('keeps a reason of two lines in one record', () => {
     expect(journalOf(waiting('data cannot be reached:\r\nbackend: no such host\n'))).toEqual([
-      'backend: the user machine lost data: data cannot be reached:\n  backend: no such host\n',
+      waitingLine('data cannot be reached:\n  backend: no such host'),
+    ]);
+  });
+
+  test('says the same of a first break as of one after a link', () => {
+    const [first, , later] = journalOf(waiting('A'), LINKED, waiting('A'));
+    expect(first).toBe('backend: the user machine is not linked to data and tries again: A\n');
+    expect(later).toBe(first);
+  });
+
+  test('cuts a long reason and marks the cut', () => {
+    expect(journalOf(waiting('r'.repeat(5_000)))).toEqual([
+      waitingLine(`${'r'.repeat(2_000)}... (cut)`),
+    ]);
+  });
+
+  test('writes two long reasons once when what the journal holds of them is the same', () => {
+    const start = 'r'.repeat(4_999);
+    expect(journalOf(waiting(`${start}1`, 1), waiting(`${start}2`, 2))).toHaveLength(1);
+  });
+
+  test('writes no control character of a reason, and indents its every line', () => {
+    expect(journalOf(waiting('a\u001B[2Jb\u2028backend: stop asked'))).toEqual([
+      waitingLine('a\uFFFD[2Jb\n  backend: stop asked'),
     ]);
   });
 });

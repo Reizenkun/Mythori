@@ -1,14 +1,15 @@
+import { reasonOf } from '@mythori/data/errors/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import type { LinkState } from '@mythori/machine/src/data-link/index.ts';
 import { recordBody } from './journal-text.ts';
 
 /**
  * Journals how the user machine stands to data, one record for each change. The machine tries
- * again for as long as the link is broken: a break with the reason of the record before it is not
- * written again.
+ * again for as long as the link is broken: a break that would give the record before it once more
+ * is not written. A break's reason may hold data's own text, of any length: it is cut and cleaned.
  */
 export function linkJournal(write: JournalWrite): (state: LinkState) => void {
-  // The reason of the last break written; null while no break stands since the last link.
+  // What the last break's record says; null while no break stands since the last link.
   let written: string | null = null;
   return (state) => {
     if (state.status === 'linked') {
@@ -20,9 +21,10 @@ export function linkJournal(write: JournalWrite): (state: LinkState) => void {
       write(`backend: data does not take this user machine: ${state.reason}\n`);
       return;
     }
-    if (state.reason !== written) {
-      write(`backend: the user machine lost data: ${recordBody(state.reason)}\n`);
-      written = state.reason;
+    const body = recordBody(reasonOf(state.reason));
+    if (body !== written) {
+      write(`backend: the user machine is not linked to data and tries again: ${body}\n`);
+      written = body;
     }
   };
 }
