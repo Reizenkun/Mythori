@@ -10,7 +10,7 @@ import {
   modelServices,
   workspaces,
 } from '../../../database/index.ts';
-import { encryptServiceKey, randomMasterKey } from '../../../keys/index.ts';
+import { encryptServiceKey, KeyUnreadableError, randomMasterKey } from '../../../keys/index.ts';
 import type { ModelInfo } from '../../../model-layer/index.ts';
 import {
   gateKeys,
@@ -21,6 +21,7 @@ import {
 } from '../../../model-layer/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import { startServiceStub } from '../../../test-service/index.ts';
 import { setChoice } from '../../store/choices.ts';
 import { resolveModel } from '../../store/resolve-model.ts';
@@ -28,6 +29,9 @@ import type { ResolvedModel } from '../../types/model-choices.ts';
 
 // Shaped like a service's key, so a gate's key that holds one shows.
 const SERVICE_KEY = 'sk-test-0123456789abcdefghij-wxyz';
+// The call's own limit ends first, so a call that hangs fails by its class and not by the test's:
+// it is under the timeout of the describe below.
+const PATIENT_CALL_LIMIT_MS = 30_000;
 const masterKey = randomMasterKey();
 const ciphers: string[] = [];
 
@@ -53,9 +57,9 @@ async function aService(ofWorkspace: string = workspaceId): Promise<string> {
 }
 
 /** An OpenAI-compatible service at `baseUrl`, with a key, as the services' part stores it. */
-async function aServiceAt(baseUrl: string): Promise<string> {
+async function aServiceAt(baseUrl: string, serviceKey: string = SERVICE_KEY): Promise<string> {
   const id = randomUUIDv7();
-  const key = encryptServiceKey(masterKey, SERVICE_KEY);
+  const key = encryptServiceKey(masterKey, serviceKey);
   await db.insert(modelServices).values({
     id,
     workspaceId,
@@ -224,6 +228,14 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect(await resolved('middle')).toMatchObject({ modelId: 'model-b', temperature: null });
   });
 
+  test('a stored key a request header cannot carry is refused as unreadable', async () => {
+    const serviceId = await aServiceAt('http://127.0.0.1:9/v1', `sk-canary\n${SERVICE_KEY}`);
+    await choose('middle', serviceId, 'model-a');
+    await expect(resolveModel(db, masterKey, workspaceId, 'middle')).rejects.toBeInstanceOf(
+      KeyUnreadableError,
+    );
+  });
+
   test('a resolved model reaches its service with the stored key, asking for the chosen model', async () => {
     const data = { items: [{ n: 1, text: 'first' }] };
     const stub = await startServiceStub({
@@ -246,6 +258,37 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
       expect(stub.requests).toHaveLength(1);
       expect(stub.requests[0]?.authorization).toBe(`Bearer ${SERVICE_KEY}`);
       expect(stub.requests[0]?.body?.model).toBe('model-a');
+    } finally {
+      await stub.close();
+    }
+  });
+
+  test('a resolved model gives a refusal that repeats the stored key without the key', async () => {
+    const stub = await startServiceStub({
+      apiKey: SERVICE_KEY,
+      models: [{ id: 'model-a' }],
+      chat: (request) => ({
+        kind: 'error',
+        status: 400,
+        message: request.authorization ?? 'NO KEY HEADER',
+      }),
+    });
+    try {
+      await choose('middle', await aServiceAt(stub.baseUrl), 'model-a');
+      const model = await resolved('middle');
+      const result = await structuredCall({
+        model: model.model,
+        structured: model.structured,
+        system: 'Translate each line.',
+        user: '1. one',
+        schema: translationChunkOutput,
+        timeoutMs: PATIENT_CALL_LIMIT_MS,
+      });
+      expect(result).toMatchObject({
+        kind: 'failed',
+        classified: { detail: expect.stringContaining('[key]') },
+      });
+      expect(holdsPieceOf(result, SERVICE_KEY)).toBe(false);
     } finally {
       await stub.close();
     }
