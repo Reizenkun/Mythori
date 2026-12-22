@@ -410,7 +410,6 @@ describe('the keyboard focus', () => {
   });
 
   test('a page with no such heading: "Start again" leaves and the focus is on nothing', async () => {
-    // The page the window opens at is such a page today: the focus is lost there.
     const { give } = shellWithStates();
     show();
     await give('stopped', 3, ENDED);

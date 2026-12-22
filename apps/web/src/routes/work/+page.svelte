@@ -4,6 +4,7 @@
   import PageLinks from '../../lib/components/page-links.svelte';
   import TechnicalDetails from '../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
+  import { PAGE_HEAD } from '../../lib/tools/focus/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
   import FailureReasons from './components/failure-reasons.svelte';
   import RunControls from './components/run-controls.svelte';
@@ -88,7 +89,7 @@
 
 <main>
   <PageLinks current="work" />
-  <h1 tabindex="-1" bind:this={head}>{t('Work progress')}</h1>
+  <h1 id={PAGE_HEAD} tabindex="-1" bind:this={head}>{t('Work progress')}</h1>
   <!-- One region for the page's whole life: a screen reader tells what changes inside it, not a
     region that comes with its words. -->
   <div role="status" data-probe="work-status">

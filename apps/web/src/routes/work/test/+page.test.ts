@@ -7,6 +7,7 @@ import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
 import { ANSWER_DEADLINE_MS } from '../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../lib/tools/events/index.ts';
+import { PAGE_HEAD } from '../../../lib/tools/focus/index.ts';
 import { PING, pausedFrame, reportFrame } from './fakes/backend.ts';
 import { pass } from './fakes/clock.ts';
 import {
@@ -77,6 +78,16 @@ describe('the page', () => {
       expect(probe(name)?.getAttribute('role')).toBe('status');
       expect(probe(name)?.hasAttribute('tabindex')).toBe(false);
     }
+  });
+
+  test('has one heading that can take the focus of what leaves above it [catches: the id on another element, or twice]', async () => {
+    const { good } = await opened();
+    await good(0, snapshotOf('running', 0, REPORT));
+
+    const named = document.querySelectorAll(`[id="${PAGE_HEAD}"]`);
+    expect(named).toHaveLength(1);
+    expect(named[0]).toBe(heading());
+    expect(heading()?.getAttribute('tabindex')).toBe('-1');
   });
 
   test.each(['ru', 'zh-Hans', 'ko'] as const)(
