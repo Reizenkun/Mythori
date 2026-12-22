@@ -28,6 +28,7 @@ const DEV_ADDRESS_WITHOUT_ITS_SERVER: &str = "this build opens a development add
 // The origin of the interface the program carries; the backend answers no other browser page.
 const EMBEDDED_ORIGIN: &str = "http://tauri.localhost";
 const STOP_THREAD: &str = "backend-stop";
+const SHOW_THREAD: &str = "window-show";
 const MAIN_WINDOW: &str = "main";
 
 struct Shell {
@@ -90,7 +91,10 @@ fn main() {
     let single_instance = tauri_plugin_single_instance::init(|app, _arguments, _folder| {
         let shell = app.try_state::<Shell>();
         if shell.is_none_or(|shell| shell.closing().reopen()) {
-            show_main_window(app);
+            show_from_own_thread(app);
+        } else {
+            let text = "a second start came while the program was exiting; nothing was opened";
+            note_if_open(app, text);
         }
     });
     let builder = tauri::Builder::default()
@@ -140,16 +144,17 @@ async fn backend_address(shell: tauri::State<'_, Shell>) -> Result<BackendAddres
 fn hold_close(window: &Window) -> bool {
     let app = window.app_handle();
     let shell = app.state::<Shell>();
-    // Before the lock: while Windows hides the window it may run the handler of a second start on
-    // this very thread, and that one takes the lock too.
+    // Before the hide, so that a second start handled during it finds a closing to turn round. The
+    // lock is not held over the hide: while Windows hides the window it may run the handler of a
+    // second start on this very thread, and that one takes the lock too.
+    let has_begun = shell.closing().begin();
     if let Err(error) = window.hide() {
         note_if_open(
             app,
             &format!("the main window could not be hidden: {error}"),
         );
     }
-    let mut closing = shell.closing();
-    if !closing.begin() {
+    if !has_begun {
         return true;
     }
     let handle = app.clone();
@@ -157,7 +162,7 @@ fn hold_close(window: &Window) -> bool {
         .name(STOP_THREAD.to_owned())
         .spawn(move || stop_and_leave(&handle));
     if let Err(error) = spawned {
-        closing.cancel();
+        shell.closing().cancel();
         note_if_open(app, &format!("the backend's stop could not begin: {error}"));
         return false;
     }
@@ -173,12 +178,28 @@ fn stop_and_leave(app: &AppHandle) {
     match closing.finish() {
         AfterStop::Exit => app.exit(0),
         AfterStop::StartAgain => {
-            // No new backend is started beside processes that are still alive.
-            let is_tree_gone = !matches!(outcome, StopOutcome::NotEnded { .. });
-            if is_tree_gone {
-                start_backend(app);
+            if let StopOutcome::NotEnded { detail } = outcome {
+                let text = "the window is back, and the backend's stop had not ended";
+                note_if_open(app, &format!("{text}: {detail}"));
             }
+            // The keeper refuses a start that cannot be, and the refusal is noted there.
+            start_backend(app);
         }
+    }
+}
+
+// The single-instance plugin tells of a second start inside a window message, which may arrive while
+// the main thread hides the window. A show made there would leave the window hidden for good; one
+// from another thread waits for the event loop's turn.
+fn show_from_own_thread(app: &AppHandle) {
+    let handle = app.clone();
+    let spawned = thread::Builder::new()
+        .name(SHOW_THREAD.to_owned())
+        .spawn(move || show_main_window(&handle));
+    if let Err(error) = spawned {
+        let text = "the main window is shown at once, without a thread of its own";
+        note_if_open(app, &format!("{text}: {error}"));
+        show_main_window(app);
     }
 }
 
@@ -197,7 +218,8 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-// Before the journal opens there is no place to tell a failure.
+// The keeper has the journal once a launch's preparation has succeeded. Before that, and after a
+// preparation that failed, these notes have no place.
 fn note_if_open(app: &AppHandle, text: &str) {
     let Some(shell) = app.try_state::<Shell>() else {
         return;
