@@ -1,4 +1,5 @@
 import type {
+  ModelServiceInput,
   ServiceCheckFailure,
   ServiceKind,
   ServiceStatus,
@@ -35,9 +36,37 @@ export type ListState =
   | { step: 'failed'; trouble: Trouble }
   | { step: 'ready'; services: ServiceCard[] };
 
+/** What the form of a new service holds, as it was typed. */
+export interface DraftText {
+  kind: ServiceKind;
+  name: string;
+  address: string;
+  key: string;
+}
+
+/** What is wrong with a draft: a field, or, for `other`, something no field shows. */
+export type DraftFault = 'name' | 'address' | 'key_missing' | 'key_form' | 'other';
+
+/** A draft as the backend takes it, or what keeps it from being sent. */
+export type DraftReading =
+  | { kind: 'ready'; draft: ModelServiceInput }
+  | { kind: 'faulty'; faults: DraftFault[] };
+
+/** How an add ended. */
+export type AddOutcome =
+  | { kind: 'added' }
+  /** Nothing was sent. */
+  | { kind: 'invalid'; faults: DraftFault[] }
+  /** In doubt: the request may have reached the backend, so the service may have been added. */
+  | { kind: 'trouble'; trouble: Trouble; isInDoubt: boolean }
+  /** Nothing was sent: the list is not ready, another add is out, or the page is stopped. */
+  | { kind: 'busy' };
+
 /** All the logic of the services reaches outside itself: the backend. None rejects. */
 export interface ServiceDoors {
   list(): Promise<ApiAnswer<ServiceCard[]>>;
+  /** Saves a new service, and gives it as saved: not checked yet. */
+  add(draft: ModelServiceInput): Promise<ApiAnswer<ServiceCard>>;
   /** Has the backend ask the service, and gives the service with what was found. */
   check(id: string): Promise<ApiAnswer<ServiceCard>>;
 }
@@ -48,11 +77,24 @@ export interface Services {
   readonly busy: Readonly<Record<string, CardAction>>;
   /** By the service's id. */
   readonly notes: Readonly<Record<string, CardNote>>;
-  /** A service the page acted on was no longer there. */
-  readonly isGone: boolean;
+  /** A new service is sent, and it is not known yet how that ended. */
+  readonly isAdding: boolean;
+  /** The names of the services the page acted on and found no longer there. */
+  readonly gone: readonly string[];
+  /** Why the newest quiet reading of the list failed: what is shown may be old. */
+  readonly stale: Trouble | null;
+  /** A quiet reading of the list is out. */
+  readonly isReading: boolean;
   /** Reads the list, or reads it again after a failure. */
   load(): Promise<void>;
+  /**
+   * Sends a new service. A service that was added is checked at once, on its own card. An add in
+   * doubt ends when the list was read again, well or not.
+   */
+  add(text: DraftText): Promise<AddOutcome>;
   check(id: string): Promise<void>;
+  /** Reads the ready list again behind what is shown; resolves when that has ended, well or not. */
+  reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;
 }

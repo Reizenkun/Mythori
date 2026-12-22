@@ -16,6 +16,16 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+test('the first page takes the window back from the name another page gave it', () => {
+  document.title = 'Mythori settings';
+  stubFetch(() => Response.json({ status: 'ok' }));
+
+  mounted = mount(Page, { target: document.body });
+  flushSync();
+
+  expect(document.title).toBe('Mythori');
+});
+
 test('the first page leads to the settings, and its own link is the current one', () => {
   setLocale('en');
   stubFetch(() => Response.json({ status: 'ok' }));

@@ -66,7 +66,7 @@
     "Use this folder": "이 폴더 사용"
   },
   "src/routes/settings/+page.svelte": {
-    "Model services": "모델 서비스",
+    "Mythori settings": "Mythori 설정",
     "Settings": "설정"
   },
   "src/routes/settings/components/service-card.svelte": {
@@ -74,26 +74,49 @@
     "Key saved": "키가 저장되었습니다",
     "No key": "키가 없습니다"
   },
+  "src/routes/settings/components/service-form.svelte": {
+    "Add and check": "추가하고 점검",
+    "Adding the service": "서비스를 추가하는 중입니다",
+    "Address": "주소",
+    "Key": "키",
+    "Kind of service": "서비스 종류",
+    "Name": "이름",
+    "New service": "새 서비스",
+    "The service was added": "서비스가 추가되었습니다"
+  },
   "src/routes/settings/components/service-list.svelte": {
+    "Loading the list again": "목록을 다시 불러오는 중입니다",
     "Loading the model services": "모델 서비스를 불러오는 중입니다",
+    "Model services": "모델 서비스",
     "No model services yet": "아직 모델 서비스가 없습니다",
+    "The list may be out of date": "목록이 최신이 아닐 수 있습니다",
     "The model services did not load": "모델 서비스를 불러오지 못했습니다",
-    "This service is no longer there": "이 서비스는 더 이상 없습니다",
+    "The service {name} is no longer there": "{name} 서비스는 더 이상 없습니다",
     "Try again": "다시 시도"
   },
   "src/routes/settings/tools/service-text.ts": {
+    "A key has no spaces, only English letters, digits and symbols": "키에는 공백이 없고 영문자, 숫자, 기호만 들어갑니다",
     "Checking the service": "서비스를 점검하는 중입니다",
     "Data sent to this address is not protected": "이 주소로 보내는 데이터는 보호되지 않습니다",
+    "Enter a name for the service": "서비스 이름을 입력하세요",
+    "Enter the address, starting with http:// or https://": "http:// 또는 https://로 시작하는 주소를 입력하세요",
+    "Enter the key": "키를 입력하세요",
     "Not checked yet": "아직 점검하지 않았습니다",
     "Other service": "기타 서비스",
+    "Something typed here cannot be saved": "입력한 내용 중 저장할 수 없는 것이 있습니다",
+    "The check gave no result. Check again": "점검 결과를 받지 못했습니다. 다시 점검하세요",
     "The saved key cannot be read": "저장된 키를 읽을 수 없습니다",
     "The service account has run out of funds": "서비스 계정의 잔액이 부족합니다",
+    "The service asks for a key": "서비스에 키가 필요합니다",
     "The service changed during the check. Check it again": "점검하는 동안 서비스가 변경되었습니다. 다시 점검하세요",
     "The service could not be checked": "서비스를 점검하지 못했습니다",
     "The service did not accept the key": "서비스가 키를 받아들이지 않았습니다",
     "The service did not pass the check": "서비스가 점검을 통과하지 못했습니다",
+    "The service did not send its list of models": "서비스가 모델 목록을 보내지 않았습니다",
+    "The service does not answer": "서비스가 응답하지 않습니다",
     "The service does not answer at this address": "이 주소에서 서비스가 응답하지 않습니다",
-    "The service gave an answer the program cannot read": "프로그램이 서비스의 응답을 읽을 수 없습니다",
+    "The service may have been added. See the list": "서비스가 추가되었을 수 있습니다. 목록을 확인하세요",
+    "The service was not added": "서비스가 추가되지 않았습니다",
     "The service works": "서비스가 작동합니다"
   },
   "src/routes/tools/setup-text.ts": {
