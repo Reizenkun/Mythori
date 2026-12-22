@@ -216,6 +216,20 @@ describe('a hold', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(bench.events).toMatchObject([{ type: 'role.hold', payload: { reason } }]);
   });
 
+  test('that stands makes no call wait that was stopped while it read the hold', async () => {
+    await dueHold();
+    const before = await bench.holdOfField('strong');
+    bench.clock.now = T - SECOND_MS;
+    const { asked, point } = standIn();
+    const stop = new AbortController();
+    const pending = point.call(aRequest({ signal: stop.signal }));
+    stop.abort();
+    expect(await pending).toEqual({ kind: 'aborted' });
+    expect(asked).toEqual([]);
+    expect(await bench.holdOfField('strong')).toEqual(before);
+    expect(bench.events).toEqual([]);
+  });
+
   test.each([
     { asks: 'a minute', retryAfterMs: 60_000, pauseMs: 60_000 },
     { asks: 'a part of a millisecond', retryAfterMs: 12_345.6, pauseMs: 12_346 },
