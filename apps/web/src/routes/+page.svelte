@@ -1,5 +1,6 @@
 <script lang="ts">
   import { z } from 'zod';
+  import PageLinks from '../lib/components/page-links.svelte';
   import { request } from '../lib/tools/api/index.ts';
   import { hasShell } from '../lib/tools/shell/index.ts';
   import type { ApiAnswer } from '../lib/types/api.ts';
@@ -35,6 +36,7 @@
 </script>
 
 <main>
+  <PageLinks current="work" />
   <dl>
     <dt>shell</dt>
     <dd data-probe="shell">{shell}</dd>

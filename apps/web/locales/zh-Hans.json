@@ -58,6 +58,33 @@
     "Try again": "重试",
     "Use this folder": "使用此文件夹"
   },
+  "src/routes/settings/+page.svelte": {
+    "Model services": "模型服务",
+    "Settings": "设置"
+  },
+  "src/routes/settings/components/service-card.svelte": {
+    "Key saved": "密钥已保存",
+    "No key": "没有密钥"
+  },
+  "src/routes/settings/components/service-list.svelte": {
+    "Loading the model services": "正在加载模型服务",
+    "No model services yet": "还没有模型服务",
+    "The model services did not load": "无法加载模型服务",
+    "This service is no longer there": "该服务已不存在",
+    "Try again": "重试"
+  },
+  "src/routes/settings/tools/service-text.ts": {
+    "Data sent to this address is not protected": "发往此地址的数据未受保护",
+    "Not checked yet": "尚未检查",
+    "Other service": "其他服务",
+    "The saved key cannot be read": "无法读取已保存的密钥",
+    "The service account has run out of funds": "服务账户余额不足",
+    "The service did not accept the key": "服务未接受密钥",
+    "The service did not pass the check": "服务未通过检查",
+    "The service does not answer at this address": "服务在此地址没有响应",
+    "The service gave an answer the program cannot read": "程序无法读取服务的响应",
+    "The service works": "服务可用"
+  },
   "src/routes/tools/setup-text.ts": {
     "Choose a folder outside the program settings": "请选择程序设置之外的文件夹",
     "Enter the full path, starting with the drive": "请输入从盘符开始的完整路径",

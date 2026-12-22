@@ -58,6 +58,33 @@
     "Try again": "Повторить",
     "Use this folder": "Использовать эту папку"
   },
+  "src/routes/settings/+page.svelte": {
+    "Model services": "Сервисы моделей",
+    "Settings": "Настройки"
+  },
+  "src/routes/settings/components/service-card.svelte": {
+    "Key saved": "Ключ сохранён",
+    "No key": "Ключа нет"
+  },
+  "src/routes/settings/components/service-list.svelte": {
+    "Loading the model services": "Загружаем сервисы моделей",
+    "No model services yet": "Сервисов моделей пока нет",
+    "The model services did not load": "Не получилось загрузить сервисы моделей",
+    "This service is no longer there": "Этого сервиса уже нет",
+    "Try again": "Повторить"
+  },
+  "src/routes/settings/tools/service-text.ts": {
+    "Data sent to this address is not protected": "Данные на этот адрес передаются без защиты",
+    "Not checked yet": "Ещё не проверен",
+    "Other service": "Другой сервис",
+    "The saved key cannot be read": "Сохранённый ключ не читается",
+    "The service account has run out of funds": "На счёте сервиса закончились средства",
+    "The service did not accept the key": "Сервис не принял ключ",
+    "The service did not pass the check": "Сервис не прошёл проверку",
+    "The service does not answer at this address": "Сервис не отвечает по этому адресу",
+    "The service gave an answer the program cannot read": "Сервис дал ответ, который программа не смогла прочитать",
+    "The service works": "Сервис работает"
+  },
   "src/routes/tools/setup-text.ts": {
     "Choose a folder outside the program settings": "Выберите папку вне настроек программы",
     "Enter the full path, starting with the drive": "Введите полный путь, начиная с диска",

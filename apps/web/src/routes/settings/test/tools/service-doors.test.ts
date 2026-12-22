@@ -1,0 +1,37 @@
+import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { stubFetch } from '../../../../lib/test/fakes/fake-fetch.ts';
+import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
+import { windowServiceDoors } from '../../tools/service-doors.ts';
+import { backendService, card } from '../fakes/service-cards.ts';
+
+const TOKEN = '0123456789abcdef'.repeat(4);
+const LIST_URL = 'http://127.0.0.1:4100/api/model-services';
+
+beforeEach(() => {
+  fakeShell(() => ({ port: 4100, token: TOKEN }));
+});
+
+afterEach(() => {
+  removeFakeShell();
+});
+
+describe('list()', () => {
+  test('reads the services at the address the shell gives, with the launch token', async () => {
+    const calls = stubFetch(() => Response.json([backendService()]));
+
+    expect(await windowServiceDoors().list()).toEqual({ status: 'ok', value: [card()] });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: LIST_URL, method: 'GET', body: null });
+    expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
+  });
+
+  test('one broken card makes the answer unreadable', async () => {
+    stubFetch(() => Response.json([backendService(), { ...backendService(), status: 'sleeping' }]));
+
+    expect(await windowServiceDoors().list()).toEqual({
+      status: 'failed',
+      failure: { kind: 'unreadable', httpStatus: 200 },
+    });
+  });
+});

@@ -1,0 +1,10 @@
+import { request } from '../../../lib/tools/api/index.ts';
+import type { ServiceDoors } from '../types/services.ts';
+import { SERVICES_PATH, serviceCards } from './answers.ts';
+
+/** The doors of the real window: the backend's routes of the model services. */
+export function windowServiceDoors(): ServiceDoors {
+  return {
+    list: () => request({ method: 'GET', path: SERVICES_PATH, answer: serviceCards }),
+  };
+}
