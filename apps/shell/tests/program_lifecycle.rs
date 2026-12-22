@@ -178,7 +178,11 @@ fn closing_the_window_stops_the_backend_and_a_second_start_brings_both_back() {
 
     fs::write(&marker, b"").expect("the marker could not be made");
     let second_port = wait_for_port(&mut program, &journal, 2, RESTART_LIMIT);
-    assert_closed(first_port);
+    // The system may give the second backend the port the first one has freed. One port has one
+    // listener, so the first is closed then too.
+    if second_port != first_port {
+        assert_closed(first_port);
+    }
     assert_answers(second_port);
     assert_visible(window, Duration::ZERO);
     assert_runs(&mut program);

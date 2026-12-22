@@ -20,7 +20,10 @@ import {
   sqlState,
   UNIQUE_VIOLATION,
 } from '../sql-state.ts';
-import { DATABASE_TEST_TIMEOUT_MS, removeTemporaryDataFolders } from '../temporary-data-folder.ts';
+import {
+  DATABASE_TEST_TIMEOUT_MS,
+  removeTemporaryDataFoldersAfter,
+} from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
 
 // Typed as never: the column's own type would refuse it before the database could.
@@ -164,9 +167,7 @@ beforeAll(async () => {
 }, DATABASE_TEST_TIMEOUT_MS);
 
 afterAll(async () => {
-  await database?.close();
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(...[() => database?.close(), () => testServer?.stop()]);
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('the smallest row of each table, and the defaults it gives back', () => {

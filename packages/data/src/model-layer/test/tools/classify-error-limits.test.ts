@@ -3,6 +3,18 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { classifyThrown, optionRefused, parseStructured } from '../../tools/classify-error.ts';
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
+import { processorMs } from '../processor-time.ts';
+
+const undici = (name: string, code: string, message: string) =>
+  Object.assign(new Error(message), { name, code });
+
+const sdk = (options: { message: string; cause: unknown; statusCode?: number }) =>
+  new APICallError({
+    url: 'https://example.test/v1/chat/completions',
+    requestBodyValues: {},
+    isRetryable: true,
+    ...options,
+  });
 
 describe('a fence around an answer', () => {
   const schema = z.object({ a: z.number() });
@@ -152,21 +164,12 @@ describe('the words of a request longer than the model takes', () => {
 });
 
 describe('a service that sends nothing', () => {
-  const undici = (name: string, code: string, message: string) =>
-    Object.assign(new Error(message), { name, code });
   const headersTimeout = () =>
     undici('HeadersTimeoutError', 'UND_ERR_HEADERS_TIMEOUT', 'Headers Timeout Error');
   const bodyTimeout = () =>
     undici('BodyTimeoutError', 'UND_ERR_BODY_TIMEOUT', 'Body Timeout Error');
   const notConnected =
     'Connect Timeout Error (attempted address: 10.255.255.1:81, timeout: 10000ms)';
-  const sdk = (options: { message: string; cause: unknown; statusCode?: number }) =>
-    new APICallError({
-      url: 'https://example.test/v1/chat/completions',
-      requestBodyValues: {},
-      isRetryable: true,
-      ...options,
-    });
 
   // Node 24.21 against a local server that sent nothing: its fetch gave up
   // after 306 seconds with these errors, through the SDK and bare.
@@ -220,5 +223,186 @@ describe('a service that sends nothing', () => {
     ],
   ])('%s', (_, error, errorClass, detail) => {
     expect(classifyThrown(error)).toEqual({ errorClass, detail });
+  });
+});
+
+describe('a failed connection tells what the runtime said of it', () => {
+  const socket = undici('SocketError', 'UND_ERR_SOCKET', 'other side closed');
+  const reset = undici('Error', 'ECONNRESET', 'read ECONNRESET');
+  const refused = undici('Error', 'ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:81');
+  // What fetch throws for a name whose every address refused: no words, the code alone.
+  const allRefused = Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' });
+  const notHttp = Object.assign(
+    new Error('Response does not match the HTTP/1.1 protocol (Invalid character in chunk size)'),
+    { data: 'ZZZ' },
+  );
+  const terminated = (cause: unknown) => new TypeError('terminated', { cause });
+  const fetchFailed = (cause: unknown) => new TypeError('fetch failed', { cause });
+  const cutStream = (cause: unknown) =>
+    sdk({
+      message: 'Failed to process successful response',
+      statusCode: 200,
+      cause: terminated(cause),
+    });
+
+  const loop = new Error('loop');
+  loop.cause = loop;
+
+  function chained(first: string, ...later: string[]): Error {
+    const [next, ...rest] = later;
+    return new Error(first, { cause: next === undefined ? undefined : chained(next, ...rest) });
+  }
+
+  // The errors as Node 24.21 and the SDK made them of a local server that broke the connection or
+  // was not there.
+  test.each([
+    [
+      'a stream cut, the connection closed',
+      cutStream(socket),
+      'Failed to process successful response: terminated: other side closed',
+    ],
+    [
+      'a stream cut, the connection reset',
+      cutStream(reset),
+      'Failed to process successful response: terminated: read ECONNRESET',
+    ],
+    [
+      'an answer that is no stream, cut',
+      sdk({ message: 'Cannot connect to API: terminated', cause: terminated(socket) }),
+      'Cannot connect to API: terminated: other side closed',
+    ],
+    [
+      'closed before any byte: the SDK already says it',
+      sdk({ message: 'Cannot connect to API: other side closed', cause: socket }),
+      'Cannot connect to API: other side closed',
+    ],
+    [
+      'refused at one address: the SDK already says it',
+      sdk({
+        message: 'Cannot connect to API: connect ECONNREFUSED 127.0.0.1:81',
+        cause: refused,
+      }),
+      'Cannot connect to API: connect ECONNREFUSED 127.0.0.1:81',
+    ],
+    [
+      'refused at every address of a name',
+      sdk({ message: 'Cannot connect to API: ', cause: allRefused }),
+      'Cannot connect to API: ECONNREFUSED',
+    ],
+    ['a cut answer, bare', terminated(socket), 'terminated: other side closed'],
+    [
+      'a refused connection, bare',
+      fetchFailed(refused),
+      'fetch failed: connect ECONNREFUSED 127.0.0.1:81',
+    ],
+    [
+      'a wire that is no HTTP: its bytes are not told',
+      cutStream(notHttp),
+      'Failed to process successful response: terminated: Response does not match the HTTP/1.1 protocol (Invalid character in chunk size)',
+    ],
+  ])('%s', (_, error, detail) => {
+    expect(classifyThrown(error)).toEqual({ errorClass: 'transient', detail });
+  });
+
+  // A parse that failed repeats the answer in its words, and what caused it holds pieces of it.
+  const parse = {
+    message: 'JSON parsing failed: Text: A LINE',
+    cause: new SyntaxError('Unexpected token A'),
+  };
+  test.each([
+    [
+      'a cause that holds the text of an answer',
+      { message: 'socket closed while reading', cause: { ...parse, text: 'A LINE' } },
+      'socket closed while reading',
+    ],
+    [
+      'a cause that holds the value of an answer',
+      { message: 'socket closed while reading', cause: { ...parse, value: { a: 1 } } },
+      'socket closed while reading',
+    ],
+    [
+      'an outer error that holds the value of an answer',
+      {
+        message: 'Type validation failed: Value: {"a":1}',
+        value: { a: 1 },
+        cause: new Error('Invalid input, socket'),
+      },
+      'Type validation failed: Value: {"a":1}',
+    ],
+  ])('%s: nothing is told from there on', (_, error, detail) => {
+    expect(classifyThrown(error)).toEqual({ errorClass: 'transient', detail });
+  });
+
+  test.each([
+    [
+      'a cause with an address is left out, and the next is told',
+      fetchFailed(new Error('cannot reach https://host.test/v1?token=abc', { cause: socket })),
+      'fetch failed: other side closed',
+    ],
+    [
+      'a cause with an address behind the length of a detail is left out, and the next is told',
+      fetchFailed(new Error(`${'b'.repeat(300)} https://host.test/v1`, { cause: socket })),
+      'fetch failed: other side closed',
+    ],
+    [
+      'a cause whose message is a number tells its code',
+      fetchFailed({ message: 42, code: 'ECONNRESET' }),
+      'fetch failed: ECONNRESET',
+    ],
+    [
+      'a cause whose message is an object tells nothing',
+      fetchFailed({ message: {} }),
+      'fetch failed',
+    ],
+    [
+      'a cause whose code is a number tells nothing',
+      fetchFailed({ message: '', code: 104 }),
+      'fetch failed',
+    ],
+    [
+      'an outer error with no message leaves the words to its cause',
+      new Error('', { cause: socket }),
+      'other side closed',
+    ],
+    ['an outer error with a name alone', { name: 'SocketError' }, 'network error'],
+    [
+      'an outer error with a code and no message',
+      { name: 'SocketError', code: 'UND_ERR_SOCKET' },
+      'UND_ERR_SOCKET',
+    ],
+    ['an empty error', new Error(''), 'Error'],
+    ['an outer error whose message is a number', { message: 42 }, '[object Object]'],
+    ['a thrown string', 'ECONNRESET by peer', 'ECONNRESET by peer'],
+    ['a thrown null', null, 'null'],
+    ['an error that is its own cause is told once', loop, 'loop'],
+    [
+      'of six errors the first five are told',
+      chained('link 1', 'link 2', 'link 3', 'link 4', 'link 5', 'link 6'),
+      'link 1: link 2: link 3: link 4: link 5',
+    ],
+    [
+      'a long cause is cut at the length of a detail',
+      fetchFailed(new Error('b'.repeat(1_000))),
+      `fetch failed: ${'b'.repeat(286)}`,
+    ],
+  ])('%s', (_, error, detail) => {
+    expect(classifyThrown(error)).toEqual({ errorClass: 'transient', detail });
+  });
+
+  // Each cause after the first is the first's own letter over and over, but for one in the middle.
+  // Compared whole, not by their first characters, the three took 3.5 seconds.
+  test('long causes that nearly repeat the first are told in time', () => {
+    const [half, longest] = ['b'.repeat(25_000), 'b'.repeat(100_000)];
+    const near = (letter: string) => half + letter + half;
+    const error = fetchFailed(chained(longest, near('c'), near('d'), near('e')));
+    let told: ReturnType<typeof classifyThrown> | undefined;
+    const spent = processorMs(() => {
+      told = classifyThrown(error);
+    });
+    expect(told).toEqual({
+      errorClass: 'transient',
+      detail: `fetch failed: ${'b'.repeat(286)}`,
+    });
+    expect(spent).toBeLessThan(HOSTILE_LIMIT_MS);
   });
 });

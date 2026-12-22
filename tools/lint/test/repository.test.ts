@@ -15,6 +15,10 @@ const MODULE_MANIFESTS = {
   'packages/system/package.json': '{ "name": "@mythori/system" }',
 };
 
+// The row of the repository's own checks reads every file of it from the disk: about 0.2 s alone;
+// 7.3 s and 24.5 s were seen on a busy machine.
+const OWN_CHECKS_TIMEOUT_MS = 120_000;
+
 function inTree<T>(files: Record<string, string>, use: (root: string) => T): T {
   const root = mkdtempSync(join(tmpdir(), 'mythori-repository-'));
   try {
@@ -37,6 +41,7 @@ test('the reader walks apps, packages and tools and skips only node_modules and 
     'apps/web/src/app.ts': 'app',
     'apps/web/.gitignore': 'ignore',
     'apps/web/.svelte-kit/output/server.js': '',
+    'apps/web/.yapyak/types.d.ts': '',
     'apps/web/build/index.js': '',
     'apps/web/src/routes/build/+page.svelte': '',
     'apps/web/src/lib/.hidden/x.ts': '',
@@ -148,7 +153,7 @@ test('the repository check reports a stray file at the top of each src/', () => 
   expect(violations.map((violation) => violation.path).sort()).toEqual(strays);
 });
 
-test('the repository meets its own checks', () => {
+test('the repository meets its own checks', { timeout: OWN_CHECKS_TIMEOUT_MS }, () => {
   const violations = checkRepository(readRepository(REPOSITORY_ROOT));
   const report = violations.map((violation) => {
     const place = violation.line === undefined ? '' : `:${violation.line}`;

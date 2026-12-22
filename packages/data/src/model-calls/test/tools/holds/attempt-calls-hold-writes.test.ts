@@ -13,6 +13,7 @@ import type { CallFault, RoleCall } from '../../../types/model-calls.ts';
 import type { Role } from '../../../types/role-holds.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
 import { HELD_TEST_TIMEOUT_MS, heldHold, refuseHolds } from '../../calls-database.ts';
+import { seen } from '../../seen.ts';
 
 // What a call does when its role's hold cannot be written, or the event of it cannot be stored.
 // A stand-in answers in place of the call, so no request leaves.
@@ -84,6 +85,7 @@ beforeEach(async () => {
 }, CLEARING_LIMIT_MS);
 
 afterEach(() => {
+  vi.useRealTimers();
   expect(bench.faults.splice(0)).toEqual([]);
 });
 
@@ -144,6 +146,8 @@ describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT
       told: [NOT_GIVEN_BACK],
     },
   ])('is told after a trial that $name, whose result stands', async (row) => {
+    // A beat that came while the row is locked, on a machine that stalls, would add a fault.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await dueHold();
     const stop = new AbortController();
     const answered = Promise.withResolvers<CallResult>();
@@ -151,7 +155,7 @@ describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT
     const faults: CallFault[] = [];
     const calls = bench.calls(call, (fault) => faults.push(fault));
     const pending = calls.ofAttempt(claimed).call({ ...REQUEST, signal: stop.signal });
-    await vi.waitFor(() => expect(call).toHaveBeenCalledOnce(), STEP_SEEN);
+    await seen(() => expect(call).toHaveBeenCalledOnce(), STEP_SEEN.timeout);
     const held = heldHold(bench.db, role);
     try {
       await held.locked;
