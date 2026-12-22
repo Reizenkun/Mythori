@@ -87,6 +87,11 @@ export class MemoryEventStore implements EventStore {
     return { oldest: Math.min(...ids), newest: Math.max(...ids) };
   }
 
+  /**
+   * Removes the rows below the first one younger than `keepDays` days; when every row is older,
+   * all but the newest. So it removes a run of the lowest ids and never empties the table. Gives
+   * how many rows it removed.
+   */
   async prune(keepDays: number): Promise<number> {
     const youngFrom = Date.now() - keepDays * DAY_MS;
     const byId = [...this.rows].sort((first, second) => first.id - second.id);
