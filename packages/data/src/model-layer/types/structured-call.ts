@@ -43,9 +43,21 @@ export interface CallUsage {
 export type StructuredCallResult<T> =
   | { kind: 'ok'; data: T; usage: CallUsage }
   /**
-   * `raw`: the answer's whole text as the service sent it, when one came and could not be read as
-   * asked (not JSON, or another shape). It is the model's text, kept whole for the reading of
-   * lines, so the service's key is not taken out of it: what is stored or shown of it goes through
-   * `withoutKeyOf` first.
+   * `raw`: the answer's own text as the service sent it, as far as it came, when the call failed:
+   * not JSON, another shape, cut by its length, refused, ended early, or a stream that failed after
+   * some text. It is the model's text, kept whole for the reading of lines, so the service's key is
+   * not taken out of it: what is stored or shown of it goes through `withoutKeyOf` first.
+   *
+   * `errorBody`: what the service sent with a failure in place of an answer: the body of an error
+   * answer, or an error event of the stream, at most `ERROR_BODY_MAX_CHARACTERS`, without the
+   * service's key.
+   *
+   * Each is absent when nothing of it came.
    */
-  | { kind: 'failed'; classified: Classified; usage: CallUsage; raw?: string };
+  | {
+      kind: 'failed';
+      classified: Classified;
+      usage: CallUsage;
+      raw?: string;
+      errorBody?: string;
+    };

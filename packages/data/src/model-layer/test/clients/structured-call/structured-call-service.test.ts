@@ -103,6 +103,11 @@ function translate(
   });
 }
 
+/** The body of the stub's error answer with the message. */
+function errorBodyOf(message: string): string {
+  return JSON.stringify({ error: { message } });
+}
+
 /** The answer's text a failed call kept; undefined for any other result. */
 function rawOf(result: StructuredCallResult<unknown>): string | undefined {
   return result.kind === 'failed' ? result.raw : undefined;
@@ -178,6 +183,13 @@ describe('the call against a service over HTTP', () => {
     expect(linesRead(rawOf(result))).toBeNull();
   });
 
+  test('gives an answer that finished with no text as invalid JSON, with no text', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: '' });
+    const result = await translate(modelAt(stub));
+    expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'invalid_json' } });
+    expect(result).not.toHaveProperty('raw');
+  });
+
   test.each([
     {
       name: '500',
@@ -203,11 +215,17 @@ describe('the call against a service over HTTP', () => {
       },
     },
   ] as const)(
-    'gives a refusal with $name as $classified.errorClass, sent once',
+    'gives a refusal with $name as $classified.errorClass, with its body, sent once',
     async ({ answer, classified }) => {
       const stub = await serviceThatPlays(answer);
       const result = await translate(modelAt(stub));
-      expect(result).toEqual({ kind: 'failed', classified, usage: { ms: expect.any(Number) } });
+      expect(result).toEqual({
+        kind: 'failed',
+        classified,
+        usage: { ms: expect.any(Number) },
+        errorBody: errorBodyOf(answer.message),
+      });
+      expect(result).not.toHaveProperty('raw');
       expect(stub.requests).toHaveLength(1);
     },
   );
@@ -219,6 +237,7 @@ describe('the call against a service over HTTP', () => {
       kind: 'failed',
       classified: { errorClass: 'fatal_config', detail: 'HTTP 401: the key was rejected' },
       usage: { ms: expect.any(Number) },
+      errorBody: errorBodyOf('invalid api key'),
     });
     expect(stub.requests.map((request) => request.authorization)).toEqual([`Bearer ${WRONG_KEY}`]);
   });
@@ -240,6 +259,23 @@ describe('the call against a service over HTTP', () => {
     expect(result).toMatchObject({
       kind: 'failed',
       classified: { errorClass: 'fatal_config', detail: expect.stringContaining(KEY_MARK) },
+    });
+    expect(holdsPieceOf(result, KEY)).toBe(false);
+  });
+
+  test('keeps the body of an error answer that repeats the key without the key', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({ kind: 'error', status: 500, message: request.authorization ?? '' }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      errorBody: expect.stringContaining(KEY_MARK),
     });
     expect(holdsPieceOf(result, KEY)).toBe(false);
   });
@@ -304,6 +340,17 @@ describe('the call against a service over HTTP', () => {
     });
   });
 
+  test('gives a text the content filter cut as a refusal, with its tokens and the text', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: CUT, finish: 'content_filter' });
+    const result = await translate(modelAt(stub));
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'refusal', detail: 'finish: content-filter' },
+      usage: TOKENS,
+      raw: CUT,
+    });
+  });
+
   test('gives a request refused by the content policy as a refusal, in the service words', async () => {
     const message = 'The request was rejected by the content_policy of the service.';
     const stub = await serviceThatPlays({ kind: 'error', status: 400, message });
@@ -344,17 +391,30 @@ describe('the call against a service over HTTP', () => {
       kind: 'failed',
       classified: { errorClass: 'timeout', waitedMs: SILENT_LIMIT_MS },
     });
+    expect(result).not.toHaveProperty('raw');
+    expect(result).not.toHaveProperty('errorBody');
     // The stub records a request once its whole body came: on a loaded machine, after the call
     // gave up.
     await vi.waitFor(() => expect(stub.requests).toHaveLength(1), { timeout: ARRIVAL_LIMIT_MS });
   });
 
-  test('gives an answer cut by its length as truncated, with its tokens and no text kept', async () => {
+  test('gives an answer cut by its length as truncated, with its tokens and the cut text', async () => {
     const stub = await serviceThatPlays({ kind: 'text', content: CUT, finish: 'length' });
     const result = await translate(modelAt(stub));
     expect(result).toMatchObject({
       kind: 'failed',
       classified: { errorClass: 'truncated', detail: 'output hit the token limit' },
+      usage: TOKENS,
+      raw: CUT,
+    });
+  });
+
+  test('gives an answer that spent its length before any text as truncated, with no text', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: '', finish: 'length' });
+    const result = await translate(modelAt(stub));
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'truncated' },
       usage: TOKENS,
     });
     expect(result).not.toHaveProperty('raw');
