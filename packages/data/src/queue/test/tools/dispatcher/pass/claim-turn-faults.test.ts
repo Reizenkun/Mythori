@@ -5,7 +5,7 @@ import { createQueue } from '../../../../store/queue.ts';
 import { newTerm, pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import type { Fault, PassSetup, RoleLimits } from '../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
-import type { Claimed, Queue } from '../../../../types/queue.ts';
+import type { Claimed, JobFilter, Queue } from '../../../../types/queue.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import {
   attemptOf,
@@ -429,5 +429,57 @@ describe('a claimed job that is not started and cannot be handed back', {
       attemptId: second.attemptId,
     });
     expect(await attemptOf(db, first.attemptId)).toMatchObject({ status: 'ok' });
+  });
+});
+
+describe('a claim turn while a model role waits', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
+  test("every claim of the turn leaves out the waiting role's kinds, and their jobs stay queued", async () => {
+    const waits = countingKind('waits', undefined, { role: 'junior' });
+    const free = countingKind('free', undefined, { role: 'middle' });
+    const plain = countingKind(KIND);
+    const { setup, term, claims, faults, startRun } = benchOf([waits.kind, free.kind, plain.kind]);
+    setup.waiting = async () => ['junior'];
+    const { claim } = setup.queue;
+    const filters: JobFilter[] = [];
+    setup.queue = {
+      ...setup.queue,
+      claim: (worker, filter, leaseMs, runId) => {
+        filters.push(filter);
+        return claim(worker, filter, leaseMs, runId);
+      },
+    };
+    const waiting = await queue.enqueue(database.job('waits', 'scope-1'));
+    const served = await queue.enqueue(database.job('free', 'scope-1'));
+    await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    // The second claim's list is made anew, after the first gave a job.
+    expect(claims).toEqual([served, null]);
+    expect(filters.map((filter) => filter.kinds)).toEqual([
+      ['free', KIND],
+      ['free', KIND],
+    ]);
+    expect(await jobRow(db, waiting)).toMatchObject({ status: 'queued', attempts: 0 });
+    expect(faults).toEqual([]);
+  });
+
+  test("with every kind's role waiting the turn makes no claim, and the run goes on", async () => {
+    const waits = countingKind('waits', undefined, { role: 'junior' });
+    const waitsToo = countingKind('waits too', undefined, { role: 'middle' });
+    const { setup, term, faults, startRun } = benchOf([waits.kind, waitsToo.kind]);
+    setup.waiting = async () => ['junior', 'middle'];
+    const { queue: standIn, calls } = standInQueue({
+      claim: async () => null,
+      anyActive: async () => true,
+    });
+    setup.queue = standIn;
+    const run = await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    expect(callsOf(calls, 'claim')).toEqual([]);
+    expect(faults).toEqual([]);
+    expect((await runRow(db, run.id)).state).toBe('running');
   });
 });

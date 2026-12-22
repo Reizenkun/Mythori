@@ -1,3 +1,4 @@
+import { reasonText } from '@mythori/system/processes/index.ts';
 import pg from 'pg';
 import { DATABASE_NAME, localPoolConfig } from '../store/connect.ts';
 import { createCluster, DATABASE_USER } from '../system/cluster.ts';
@@ -7,14 +8,30 @@ import { postgresPrograms } from '../tools/postgres-programs.ts';
 import type { TestServer } from '../types/test-server.ts';
 import { temporaryDataFolder } from './temporary-data-folder.ts';
 
+// How much of the server's output a failed stop shows, from its end.
+const LOG_TAIL_CHARS = 4_000;
+
 let databases = 0;
+
+/**
+ * The error of a stop that failed, with what the server printed last; the stop's error is its
+ * cause.
+ */
+export function failedStop(error: unknown, tail: string): Error {
+  const printed =
+    tail === '' ? 'the server printed nothing' : `what the server printed last:\n${tail}`;
+  return new Error(`${reasonText(error)}; ${printed}`, { cause: error });
+}
 
 export async function startTestServer(): Promise<TestServer> {
   const programs = await postgresPrograms();
   const places = databasePlaces(await temporaryDataFolder());
   await createCluster(programs, places);
   const password = await readPassword(places);
-  const onLog = (): void => {};
+  let tail = '';
+  const onLog = (text: string): void => {
+    tail = (tail + text).slice(-LOG_TAIL_CHARS);
+  };
   const server = await startServerOnFreePort({
     programs,
     clusterFolder: places.clusterFolder,
@@ -36,6 +53,12 @@ export async function startTestServer(): Promise<TestServer> {
     }
     return connectionString(name);
   };
-  const stop = (): Promise<void> => stopServer(programs, server);
+  const stop = async (): Promise<void> => {
+    try {
+      await stopServer(programs, server);
+    } catch (error) {
+      throw failedStop(error, tail);
+    }
+  };
   return { programs, server, password, connectionString, newDatabase, stop };
 }

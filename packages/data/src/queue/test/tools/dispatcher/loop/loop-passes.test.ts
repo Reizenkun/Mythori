@@ -217,7 +217,8 @@ describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
   });
 
   test('a setup changed after the start changes nothing the loop does', async () => {
-    const { kind, written } = countingKind(KIND);
+    // The kind has a role: for a kind with none no pass asks which roles wait.
+    const { kind, written } = countingKind(KIND, undefined, { role: 'junior' });
     const made = benchOf([kind]);
     const id = await enqueue(made, 'scope-1');
     const run = await made.startRun(database.workspaceId);
@@ -229,6 +230,7 @@ describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
 
     setup.worker = 'changed';
     setup.limits = () => Promise.reject(new Error('the limits were changed after the start'));
+    setup.waiting = () => Promise.reject(new Error('the roles were changed after the start'));
     await untilEnded(run);
 
     expect(written.get(id)).toBe(1);
