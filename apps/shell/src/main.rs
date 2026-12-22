@@ -4,6 +4,8 @@
 #[cfg(feature = "dev-bridge")]
 mod dev_bridge;
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -20,6 +22,13 @@ use mythori_launch::tools::program::{BackendProgram, folder_text, plain_folder};
 use mythori_launch::tools::service_folder::default_service_folder;
 use tauri::ipc::Invoke;
 use tauri::{AppHandle, Manager, Runtime, Url, Window, WindowEvent};
+
+// Set by a test on its own thread while it asks a command. A command that runs on that thread would
+// run on the main thread in the program.
+#[cfg(test)]
+thread_local! {
+    static IS_ASKING: Cell<bool> = const { Cell::new(false) };
+}
 
 const BRIDGE_WITHOUT_GLOBAL_API: &str = "the development bridge needs its config overlay: start it with `npm run dev:window -- --config tauri.dev-bridge.conf.json`";
 const GLOBAL_API_WITHOUT_BRIDGE: &str = "this build gives the page the Tauri API object without the development bridge: remove withGlobalTauri from its configuration";
@@ -158,10 +167,18 @@ async fn backend_state(
     waited.map_err(|error| format!("the wait for the backend's state failed: {error}"))
 }
 
-// Only begins a start: how it goes is told by the state.
-#[tauri::command]
+// Only begins a start: how it goes is told by the state. A refusal writes the journal, and a
+// command so marked runs on the runtime's threads, not on the main one.
+#[tauri::command(async)]
 fn start_backend(shell: tauri::State<'_, Shell>) -> Result<(), LaunchFailure> {
-    // Held over the start: a closing that begins beside it finds the start and stops it.
+    #[cfg(test)]
+    assert!(
+        !IS_ASKING.get(),
+        "the start ran on the thread that asked for it"
+    );
+    // Held over the start: a closing that begins beside it finds the start and stops it. It is let
+    // go before the note, so that a window closing meanwhile, which takes this lock on the main
+    // thread, does not wait for this command's write.
     let closing = shell.closing();
     let started = if closing.is_closing() {
         let detail = "the program is closing".to_owned();
@@ -169,6 +186,7 @@ fn start_backend(shell: tauri::State<'_, Shell>) -> Result<(), LaunchFailure> {
     } else {
         shell.backend.start()
     };
+    drop(closing);
     if let Err(failure) = &started {
         note_refused_start(&shell.backend, failure);
     }
@@ -265,7 +283,8 @@ fn note_if_open(app: &AppHandle, text: &str) {
     }
 }
 
-// Before the journal opens there is no place to tell a failure.
+// The keeper has the journal once a start's preparation has succeeded. Until then a refusal has no
+// place to be told.
 fn note_refused_start(backend: &Backend, failure: &LaunchFailure) {
     if let Some(journal) = backend.journal() {
         let detail = &failure.detail;
@@ -589,8 +608,10 @@ mod tests {
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
         };
-        get_ipc_response(&webview, request)
-            .map(|body| body.deserialize().expect("the answer is not JSON"))
+        IS_ASKING.set(true);
+        let answer = get_ipc_response(&webview, request);
+        IS_ASKING.set(false);
+        answer.map(|body| body.deserialize().expect("the answer is not JSON"))
     }
 
     // The script is its text and, after it, its arguments.
