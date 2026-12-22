@@ -79,10 +79,18 @@ function isOrigin(text: string): boolean {
 }
 
 /**
- * Reads the first line of standard input. Text that came after the newline in the same chunk is
- * dropped, and the stream is not read further: nothing reads standard input after the line.
+ * Reads the first line of standard input and leaves the stream paused. Text that came after the
+ * newline in the same chunk stays in the stream for its next reader.
+ *
+ * `handOver` is called once the line is parsed, in the turn in which it was taken and after the
+ * rest was put back: a reader attached there misses nothing the stream gives next, neither text,
+ * nor its end, nor a failure. A reader attached later, even in the continuation of the promise,
+ * can miss an end or a failure. A line that is refused is not handed over.
  */
-export function readLaunchLine(stdin: NodeJS.ReadableStream): Promise<LaunchLine> {
+export function readLaunchLine(
+  stdin: NodeJS.ReadableStream,
+  handOver?: () => void,
+): Promise<LaunchLine> {
   return new Promise((resolve, reject) => {
     let text = '';
     const stopReading = (): void => {
@@ -104,11 +112,21 @@ export function readLaunchLine(stdin: NodeJS.ReadableStream): Promise<LaunchLine
         return;
       }
       stopReading();
+      const rest = text.slice(newline + 1);
+      if (rest !== '') {
+        // Only once the listeners are off: an unshift calls a data listener still attached, and
+        // this one would call unshift again, without end.
+        stdin.unshift(rest);
+      }
+      let launch: LaunchLine;
       try {
-        resolve(parseLaunchLine(text.slice(0, newline)));
+        launch = parseLaunchLine(text.slice(0, newline));
       } catch (error) {
         reject(error);
+        return;
       }
+      handOver?.();
+      resolve(launch);
     };
     const onEnd = (): void => {
       stopReading();
