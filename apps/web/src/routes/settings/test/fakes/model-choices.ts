@@ -1,6 +1,8 @@
 import { modelField } from '@mythori/shared/schemas/model-choices.ts';
 import type { ModelChoice } from '@mythori/shared/types/model-choices.ts';
-import type { ModelOption } from '../../types/choices.ts';
+import type { ApiAnswer } from '../../../../lib/types/api.ts';
+import type { ChoiceDoors, FieldChoice, ModelOption } from '../../types/choices.ts';
+import { heldCalls } from './held-doors.ts';
 
 /** The five fields as the backend sends them, none chosen but the ones given. */
 export function fiveChoices(...chosen: ModelChoice[]): ModelChoice[] {
@@ -25,4 +27,31 @@ export function backendModel({ id, name }: ModelOption) {
     structured: true,
     thinking: null,
   };
+}
+
+// One door that also keeps what each call asked for.
+function heldDoor<Asked, T>() {
+  const asked: Asked[] = [];
+  const { ask, give } = heldCalls<T>();
+  return {
+    asked,
+    ask: (what: Asked): Promise<ApiAnswer<T>> => {
+      asked.push(what);
+      return ask();
+    },
+    give,
+  };
+}
+
+/** Stand-in doors of the choices whose answers the test lets go one by one. */
+export function heldChoiceDoors() {
+  const lists = heldDoor<null, FieldChoice[]>();
+  const sets = heldDoor<FieldChoice, FieldChoice>();
+  const models = heldDoor<string, ModelOption[]>();
+  const doors: ChoiceDoors = {
+    list: () => lists.ask(null),
+    set: sets.ask,
+    models: models.ask,
+  };
+  return { doors, lists, sets, models };
 }

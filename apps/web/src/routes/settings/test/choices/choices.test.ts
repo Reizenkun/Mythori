@@ -2,8 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { createChoices } from '../../tools/choices.svelte.ts';
 import type { FieldChoice, ModelOption } from '../../types/choices.ts';
 import { failed, ok } from '../fakes/api-answers.ts';
-import { heldChoiceDoors } from '../fakes/held-choice-doors.ts';
-import { fiveChoices } from '../fakes/model-choices.ts';
+import { fiveChoices, heldChoiceDoors } from '../fakes/model-choices.ts';
 import { FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
 const TIMEOUT = failed({ kind: 'timeout' });
@@ -119,7 +118,7 @@ describe('the editor', () => {
       modelId: LARGE.id,
       filter: '',
       models: { step: 'loading' },
-      isSaving: false,
+      sending: null,
       trouble: null,
     });
     expect(choices.shownModels).toEqual([]);
@@ -297,6 +296,8 @@ describe('the filter', () => {
     { name: 'a part of an id', filter: 'OTHER', shown: [NAMELESS] },
     { name: 'a part of a name', filter: 'pETIT', shown: [SMALL] },
     { name: 'a part of two', filter: 'model', shown: [LARGE, SMALL] },
+    { name: 'a blank after it', filter: 'large ', shown: [LARGE] },
+    { name: 'a blank before it', filter: ' LARGE', shown: [LARGE] },
     { name: 'signs of a pattern', filter: '.*(', shown: [] },
     { name: 'blanks alone', filter: '  ', shown: MODELS },
   ])('$name', async ({ filter, shown }) => {

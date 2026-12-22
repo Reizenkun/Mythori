@@ -29,6 +29,17 @@ export type ChoicesState =
   | { step: 'failed'; trouble: Trouble }
   | { step: 'ready'; choices: FieldChoice[] };
 
+/** What the editor sends: the picked model, or a field left without one. */
+export type ChoiceAction = 'save' | 'clear';
+
+/** Why the last action was not carried out as far as the page knows. */
+export interface EditTrouble {
+  action: ChoiceAction;
+  trouble: Trouble;
+  /** The choices could not be read again: the page does not know whether the action was carried out. */
+  isInDoubt: boolean;
+}
+
 /** A field's choice while the user changes it. */
 export interface Editing {
   field: ModelField;
@@ -37,9 +48,9 @@ export interface Editing {
   filter: string;
   /** Null while no service is picked. */
   models: ModelsState | null;
-  isSaving: boolean;
-  /** Why the last save, or the last clearing, was not carried out as far as the page knows. */
-  trouble: Trouble | null;
+  /** The action that is out. */
+  sending: ChoiceAction | null;
+  trouble: EditTrouble | null;
 }
 
 /** All the logic of the choices reaches outside itself: the backend. None rejects. */
@@ -63,6 +74,10 @@ export interface Choices {
   /** The picked model is not in its service's list. */
   readonly isUnlisted: boolean;
   readonly canSave: boolean;
+  /** Why the newest quiet reading of the choices failed: the rows may be old. */
+  readonly stale: Trouble | null;
+  /** A quiet reading of the choices is out. */
+  readonly isReading: boolean;
   /** Reads the choices, or reads them again after a failure. */
   load(): Promise<void>;
   open(field: ModelField): void;
@@ -74,6 +89,8 @@ export interface Choices {
   /** Leaves the field without a model. */
   clear(): Promise<void>;
   cancel(): void;
+  /** Reads the ready choices again behind what is shown; resolves when that has ended, well or not. */
+  reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;
 }
