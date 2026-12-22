@@ -441,6 +441,35 @@ function isAbortOf(thrown: unknown, signal: AbortSignal): boolean {
   }
 }
 
+/** Why a reason the work gave is not one a job can stand with, or null when it is. */
+function refusalOf(reason: unknown): string | null {
+  if (typeof reason !== 'string') {
+    return 'it is not text';
+  }
+  if (reason.includes('\u0000')) {
+    return 'it holds a null character';
+  }
+  return reason.trim() === '' ? 'it is blank' : null;
+}
+
+/**
+ * The reason the work gave for its failure, as an option of the failure. One the store would
+ * refuse is left out, or the job would end with the fallback's class in place of its own: a fault
+ * says why, and does not show the reason.
+ */
+function reasonOption(attempt: Attempt, reason: string | undefined): Pick<FailOptions, 'reason'> {
+  if (reason === undefined) {
+    return {};
+  }
+  const refusal = refusalOf(reason);
+  if (refusal === null) {
+    return { reason };
+  }
+  const what = 'the reason its work gave for the failure is left out';
+  fault(attempt, 'job', what, new TypeError(refusal));
+  return {};
+}
+
 /** Records the job's end by what the work gave. */
 async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
   const { queue, claimed } = attempt;
@@ -493,8 +522,8 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
     await divided(attempt, usage);
     return;
   }
-  const { errorClass } = outcome;
-  const options = { retry: attempt.canRetry, usage };
+  const { errorClass, reason } = outcome;
+  const options = { retry: attempt.canRetry, usage, ...reasonOption(attempt, reason) };
   await guarded(attempt, () => failed(attempt, errorClass, options), INTERNAL_FALLBACK, usage);
 }
 

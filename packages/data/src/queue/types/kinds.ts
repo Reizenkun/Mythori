@@ -24,7 +24,16 @@ export interface JobContext {
 export type JobOutcome =
   | { kind: 'done'; write: JobWrite; usage?: AttemptUsage }
   | { kind: 'handBack'; usage?: AttemptUsage }
-  | { kind: 'failed'; errorClass: string; usage?: AttemptUsage };
+  | {
+      kind: 'failed';
+      errorClass: string;
+      /**
+       * Why, in words: written on the job when it is given up. Text with something in it and no
+       * null character.
+       */
+      reason?: string;
+      usage?: AttemptUsage;
+    };
 
 /** One kind of job: the jobs of the queue whose kind is its name are worked by it. */
 export interface JobKind {
