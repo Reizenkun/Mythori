@@ -1,4 +1,4 @@
-import type { ModelChoiceParams } from '@mythori/shared/types/model-choices.ts';
+import type { ModelChoiceParams, ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { Database, modelChoices } from '../../database/index.ts';
 import type { ModelInfo, ProviderOptions } from '../../model-layer/index.ts';
 import type { ServiceRow } from '../../model-services/index.ts';
@@ -10,10 +10,17 @@ export type ChoiceRow = typeof modelChoices.$inferSelect;
 export interface ModelChoicesAccess {
   db: Database;
   workspaceId: string;
+  /**
+   * Told the fields whose holds a save removed, after its commit. Returns at once and never throws:
+   * the save's answer does not wait for the event.
+   */
+  holdsLifted: (workspaceId: string, fields: readonly ModelField[]) => void;
 }
 
 /** What became of a choice: the row as written; or a service the workspace does not have, so nothing was written. */
-export type SetChoiceOutcome = { kind: 'set'; choice: ChoiceRow } | { kind: 'service_not_found' };
+export type SetChoiceOutcome =
+  /** `isHoldLifted`: the save removed the field's hold. */
+  { kind: 'set'; choice: ChoiceRow; isHoldLifted: boolean } | { kind: 'service_not_found' };
 
 /** A field's choice with what it takes to become a model: its service, and the list's entry for the model when the list has one. */
 export interface Chosen {

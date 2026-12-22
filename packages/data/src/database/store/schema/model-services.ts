@@ -75,6 +75,9 @@ export const modelChoices = pgTable(
     serviceId: uuid('service_id'),
     modelId: text('model_id'),
     params: jsonb('params').$type<ModelChoiceParams>().notNull().default({}),
+    // How often the field's settings were saved: its choice, or the address, key or answer mode of
+    // the service it names. A hold is of the settings of one count.
+    generation: integer('generation').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.field] }),

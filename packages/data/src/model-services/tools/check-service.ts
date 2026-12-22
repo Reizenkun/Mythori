@@ -3,7 +3,13 @@ import type { ServiceCheckFailure } from '@mythori/shared/types/model-services.t
 import type { MasterKey } from '../../keys/index.ts';
 import { KeyUnreadableError } from '../../keys/index.ts';
 import type { ModelInfo, ProviderConfig } from '../../model-layer/index.ts';
-import { classifyThrown, confirmKey, listModels, ModelListError } from '../../model-layer/index.ts';
+import {
+  classifyThrown,
+  confirmKey,
+  isRedirectStatus,
+  listModels,
+  ModelListError,
+} from '../../model-layer/index.ts';
 import type { CheckOutcome, ServiceRow } from '../types/model-services.ts';
 import { providerConfigOf } from './provider-config.ts';
 
@@ -121,9 +127,9 @@ function isKeyRefusal(failure: FailedResponse): boolean {
 }
 
 /**
- * Why the list failed. The deadline goes first: a body it cut short reads as a bad answer. The
- * failed answer's body goes before its status: a service may refuse with 403 or 429 for want
- * of money.
+ * Why the list failed. The deadline goes first: a body it cut short reads as a bad answer. A
+ * redirect is told by its status alone. Of any other failed answer the body goes before the
+ * status: a service may refuse with 403 or 429 for want of money.
  */
 function failureOf(
   error: unknown,
@@ -136,6 +142,9 @@ function failureOf(
   }
   if (hasDeadlineFired || error.code === 'provider.unreachable') {
     return failed('unreachable');
+  }
+  if (lastFailure !== null && isRedirectStatus(lastFailure.status)) {
+    return failed('redirected');
   }
   if (lastFailure !== null && isBilling(lastFailure)) {
     return failed('billing');
