@@ -3,7 +3,7 @@
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
   import { fieldName } from '../../../lib/tools/model-fields/index.ts';
-  import { holdDetail, holdReasonText, isBareHold, sinceText } from '../tools/work-text.ts';
+  import { holdDetail, holdReasonText, isCodedHold, sinceText } from '../tools/work-text.ts';
 
   let { holds }: { holds: RoleHoldView[] } = $props();
 </script>
@@ -29,7 +29,7 @@
         {#if since !== null}
           <p data-probe="hold-since">{since}</p>
         {/if}
-        <TechnicalDetails detail={holdDetail(hold)} isEnglish={isBareHold(hold)} />
+        <TechnicalDetails detail={holdDetail(hold)} isEnglish={isCodedHold(hold)} />
       </li>
     {/each}
   </ul>

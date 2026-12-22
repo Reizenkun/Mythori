@@ -155,6 +155,24 @@ describe('the technical details of a hold', () => {
     ]);
   });
 
+  test('are marked as English while a key cannot be read [catches: the mark is set once, when the row is made]', () => {
+    const answered = holdOf('junior', 'timeout', { detail: 'нет ответа' });
+    const unreadable = holdOf('junior', 'key_unreadable', { detail: 'not_authentic' });
+    const told = () => [
+      words(probe('technical-detail')),
+      probe('technical-detail')?.getAttribute('lang'),
+    ];
+
+    const give = show(answered);
+    expect(told()).toEqual(['timeout: нет ответа', null]);
+
+    give(unreadable);
+    expect(told()).toEqual(['key_unreadable: not_authentic', 'en']);
+
+    give(answered);
+    expect(told()).toEqual(['timeout: нет ответа', null]);
+  });
+
   test("show a service's page as text [catches: it is put into the screen as markup]", () => {
     const detail = '<b>503</b><script>x</script>';
 

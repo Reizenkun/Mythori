@@ -142,9 +142,12 @@ export function holdDetail({ reason, detail }: RoleHoldView): string | null {
   return joined(reason, detail);
 }
 
-/** Whether the details of a hold are its reason alone: a code in English, with no stored words. */
-export function isBareHold({ detail }: RoleHoldView): boolean {
-  return detail === null || detail.trim() === '';
+/**
+ * Whether the details of a hold are codes of the program alone, in English: a reason with no stored
+ * words, or a key that cannot be read, for which the backend today writes a code of its own.
+ */
+export function isCodedHold({ reason, detail }: RoleHoldView): boolean {
+  return reason === 'key_unreadable' || detail === null || detail.trim() === '';
 }
 
 /** The kind and the scope of a job as the backend stored them; null when it has neither. */

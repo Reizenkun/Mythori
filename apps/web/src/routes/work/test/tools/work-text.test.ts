@@ -10,7 +10,7 @@ import {
   holdDetail,
   holdReasonText,
   isBareClass,
-  isBareHold,
+  isCodedHold,
   jobDetail,
   reasonDetail,
   reasonText,
@@ -353,13 +353,22 @@ describe('holdDetail', () => {
   });
 });
 
-describe('isBareHold', () => {
+describe('isCodedHold', () => {
   test.each([
-    [null, true],
-    ['  ', true],
-    ['no answer', false],
-  ])('a hold with the words %j: %j', (detail, isBare) => {
-    expect(isBareHold(holdOf('junior', 'timeout', { detail }))).toBe(isBare);
+    ['no_model', null, true],
+    ['timeout', '  ', true],
+    ['timeout', 'no answer', false],
+    ['key_unreadable', 'unknown_format', true],
+    ['key_unreadable', 'not_authentic', true],
+    ['key_unreadable', 'not_sendable', true],
+  ])('a hold of the reason %s with the words %j: %j', (reason, detail, isCoded) => {
+    expect(isCodedHold(holdOf('junior', reason, { detail }))).toBe(isCoded);
+  });
+
+  test('a service that answers with such a word is not coded [catches: the look of the words decides]', () => {
+    const hold = holdOf('junior', 'fatal_config', { detail: 'not_authentic' });
+
+    expect(isCodedHold(hold)).toBe(false);
   });
 });
 
