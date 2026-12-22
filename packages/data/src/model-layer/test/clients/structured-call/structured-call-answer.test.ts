@@ -8,6 +8,7 @@ import { STOPPED_DETAIL, structuredCall } from '../../../clients/structured-call
 import { KEY_MARK } from '../../../tools/key-free.ts';
 import { resetGates } from '../../../tools/service-gate.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
+import { chatAnswer, claudeAnswer, geminiAnswer, responsesAnswer } from './chat-answer.ts';
 
 // What a failed call keeps of an answer that began with status 200, through the real SDK, for each
 // kind of service: the SDK reads each kind's stream in a way of its own, and drops some of it.
@@ -25,6 +26,11 @@ const TEST_TIMEOUT_MS = 40_000;
 
 // The limit of a call whose timer a test holds: it ends when the test says so, and never by the clock.
 const LIMIT_MS = 60_000;
+
+// What comes before a stop and the test does not control: the call coming to the read of its answer.
+const PULL_LIMIT_MS = 20_000;
+// What a stop may take from its moment to the call's end.
+const STOP_LIMIT_MS = 5_000;
 
 // The pull of a body at which the service tells its error, in the rows that have one.
 const EVENT_AT_PULL = 20;
@@ -441,6 +447,46 @@ describe('a call cut short, its answer asked through a tool', { timeout: TEST_TI
   });
 });
 
+describe('a stream behind what the format passes over', { timeout: TEST_TIMEOUT_MS }, () => {
+  const chat = (content: string) => chatAnswer({ stream: true }, content);
+  const GOOD_ANSWERS: Record<ServiceKind, (content: string) => Response> = {
+    'openai-compatible': chat,
+    openrouter: chat,
+    openai: responsesAnswer,
+    anthropic: claudeAnswer,
+    google: geminiAnswer,
+  };
+  const everyKind = kinds.flatMap((kind) => [
+    { kind, name: 'nothing', before: '' },
+    { kind, name: 'a line of one space', before: ' \n' },
+  ]);
+  const TWICE_DECODED_MARK = '\u00ef\u00bb\u00bf';
+  const oneKind = [
+    { name: '70,000 bytes of lines', before: 'pad\n'.repeat(17_500) },
+    { name: '4,096 spaces and a line break', before: `${' '.repeat(4_096)}\n` },
+    { name: 'a word and a blank line', before: 'ok\n\n' },
+    { name: 'a field of another case', before: 'Event: message\n' },
+    { name: 'a byte order mark decoded twice', before: TWICE_DECODED_MARK },
+  ].map((row) => ({ kind: 'openai-compatible' as const, ...row }));
+
+  // Its answer is one event: with that one missed, the guard would find no other.
+  const oneEvent = {
+    kind: 'google' as const,
+    name: 'a byte order mark decoded twice',
+    before: TWICE_DECODED_MARK,
+  };
+
+  test.each([...everyKind, ...oneKind, oneEvent])(
+    'of $kind, behind $name: is read',
+    async ({ kind, before }) => {
+      const good = await GOOD_ANSWERS[kind]('{"items":[]}').text();
+      const { call, seen } = serviceOf(kind, () => new Response(before + good, EVENT_STREAM));
+      expect(await call()).toMatchObject({ kind: 'ok', data: { items: [] } });
+      expect(seen.asked).toBe(1);
+    },
+  );
+});
+
 describe('an answer with status 200 and no text', { timeout: TEST_TIMEOUT_MS }, () => {
   const alone = () => new Response(GATEWAY_ERROR_FRAME, EVENT_STREAM);
 
@@ -463,8 +509,9 @@ describe('an answer with status 200 and no text', { timeout: TEST_TIMEOUT_MS }, 
     expect(seen.asked).toBe(1);
   });
 
-  // The SDK looks for events in the page, finds none and drops it.
-  test.each(kinds)('of %s: a page that is no stream is lost', async (kind) => {
+  // The SDK looks for events in a body that is no stream, finds none and drops it: what is kept of
+  // one is kept before the SDK reads it.
+  test.each(kinds)('of %s: a page that is no stream is kept', async (kind) => {
     const { call, seen } = serviceOf(
       kind,
       () =>
@@ -473,9 +520,68 @@ describe('an answer with status 200 and no text', { timeout: TEST_TIMEOUT_MS }, 
         }),
     );
     const result = await call();
-    expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'transient' } });
-    expectNothingKept(result);
-    expect(holdsPieceOf(result, KEY)).toBe(false);
+    expect(result.kind === 'failed' && result.classified).toEqual({
+      errorClass: 'transient',
+      detail: 'HTTP 200 with a body that is no event stream',
+    });
+    expect(result).not.toHaveProperty('raw');
+    expectServiceWords(result);
     expect(seen.asked).toBe(1);
+  });
+
+  test.each(kinds)(
+    'of %s: an error that is no stream is read by its code and kept',
+    async (kind) => {
+      const body = { error: { code: 502, message: MESSAGE } };
+      const { call, seen } = serviceOf(kind, () => Response.json(body));
+      const result = await call();
+      expect(result.kind === 'failed' && result.classified).toEqual({
+        errorClass: 'transient',
+        detail: 'HTTP 502',
+      });
+      expect(result).not.toHaveProperty('raw');
+      expectServiceWords(result);
+      expect(seen.asked).toBe(1);
+    },
+  );
+
+  test('of openai-compatible: an error that is no stream and has no code is told without the key', async () => {
+    const body = { error: { message: MESSAGE } };
+    const result = await serviceOf('openai-compatible', () => Response.json(body)).call();
+    const classified = result.kind === 'failed' ? result.classified : undefined;
+    expect(classified?.errorClass).toBe('transient');
+    expect(classified?.detail).toBe(`HTTP 200 with an error: ${WORDS} ${KEY_MARK}`);
+    expect(holdsPieceOf(result, KEY)).toBe(false);
+  });
+
+  test('of openai-compatible: with a stop before its first byte, the call ends as stopped and lets the body go', async () => {
+    let isRead = false;
+    const cancelled = vi.fn();
+    const silent = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          isRead = true;
+          return new Promise(() => {});
+        },
+        cancel: cancelled,
+      },
+      { highWaterMark: 0 },
+    );
+    const stop = new AbortController();
+    const { call } = serviceOf('openai-compatible', () => new Response(silent, EVENT_STREAM));
+    const ended = call(stop.signal);
+    await vi.waitFor(() => expect(isRead).toBe(true), { timeout: PULL_LIMIT_MS });
+    const stoppedAt = performance.now();
+    stop.abort(STOP_REASON);
+    const result = await ended;
+    // The call's own limit would end it too, later and as a timeout.
+    expect(performance.now() - stoppedAt).toBeLessThan(STOP_LIMIT_MS);
+    expect(result.kind === 'failed' && result.classified).toEqual({
+      errorClass: 'transient',
+      detail: STOPPED_DETAIL,
+    });
+    expectNothingKept(result);
+    // The SDK ends a stopped call by itself; the body still being waited for is let go by the guard.
+    expect(cancelled).toHaveBeenCalledExactlyOnceWith(STOP_REASON);
   });
 });
