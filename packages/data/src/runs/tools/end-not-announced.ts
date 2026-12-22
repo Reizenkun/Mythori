@@ -5,7 +5,8 @@ import type { EndedRun } from '../types/runs.ts';
  * Thrown by RunControl.end when the run's end is written and not all of it was announced.
  * 'state': the state's event failed, and the report's was not tried.
  * 'report': the state's event was published, and the report's failed.
- * The hub's error is its cause.
+ * The hub's error is its cause. When the failed event's commit was not answered, the clients
+ * connected then have heard of it all the same, without an id.
  */
 export class EndNotAnnouncedError extends Error {
   readonly ended: EndedRun;
