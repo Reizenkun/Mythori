@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { holdOf, placeHold, waitingRoles } from '../../store/role-holds.ts';
 import { CUT_MARK } from '../../tools/logged-text.ts';
 import type { NewHold, Role, RoleHold } from '../../types/role-holds.ts';
@@ -52,7 +52,7 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await db.delete(roleHolds);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('a hold placed where the role has none', () => {
   test.each<{ case: string; call: Written; after: Stored }>([
