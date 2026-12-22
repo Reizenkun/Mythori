@@ -20,7 +20,9 @@ const NOTE_LIMIT: Duration = Duration::from_secs(60);
 // The backend's stand-in. It gives a port at once, exits with code 0 on the stop line and with
 // code 9 when its input ends without it. The fields of its plan, a JSON object, change that. Every
 // wait of it is for a file of the test's folder, named in the plan, never for a time:
-//   helper       starts a process of its own, which runs until this file is there
+//   helper       starts a process of its own, which runs until this file is there. It starts on the
+//                input's first line: the shell writes that one, the launch line, only once the job
+//                holds the stand-in, so the job takes the helper in too
 //   portAfter    gives the port once this file is there
 //   exitAfter    exits with EXIT_WITHOUT_PORT once this file is there
 //   stopCode     the exit code on the stop line; null: ignores the line
@@ -37,13 +39,13 @@ const STAND_IN: &str = "\
             act();\
         }, 20);\
     };\
-    if (plan.helper !== undefined) {\
+    const lines = require('readline').createInterface({ input: process.stdin });\
+    if (plan.helper !== undefined) lines.once('line', () => {\
         const script = 'setInterval(() => { if (require(`fs`).existsSync(process.argv[1])) process.exit(0); }, 20)';\
         const options = { detached: true, stdio: 'ignore' };\
         const helper = require('child_process').spawn(process.execPath, ['-e', script, inFolder(plan.helper)], options);\
         process.stderr.write(`stand-in: the helper runs as process ${helper.pid}\\n`);\
-    }\
-    const lines = require('readline').createInterface({ input: process.stdin });\
+    });\
     lines.on('close', () => process.exit(9));\
     lines.on('line', (line) => {\
         if (line !== 'stop' || plan.stopCode === null) return;\
