@@ -23,10 +23,10 @@ export function listenLoopback(
 ): Promise<ListeningServer> {
   // The adapter hands these to srvx, whose own SIGINT and SIGTERM handlers only stop listening:
   // measured, the process stayed alive after either signal, refusing every connection, and
-  // nothing showed it. Without them a signal ends the process, Node's default, until the
-  // backend has an orderly stop of its own. srvx calls the app's handler with no catch: an error
-  // that escapes Elysia's own handling, a thrown null or a failing mapResponse, would leave the
-  // request unanswered and reject with nothing to handle it, so the middleware answers it.
+  // nothing showed it. Without them a signal still ends the process at once, Node's default: the
+  // orderly stop is asked over standard input. srvx calls the app's handler with no catch: an
+  // error that escapes Elysia's own handling, a thrown null or a failing mapResponse, would leave
+  // the request unanswered and reject with nothing to handle it, so the middleware answers it.
   const options = {
     port: 0,
     hostname: LOOPBACK_HOST,

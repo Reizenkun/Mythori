@@ -24,6 +24,7 @@ import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { startLocalData } from '../../src/location/tools/local-data.ts';
 import type { LocalData } from '../../src/location/types/location.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
+import { dataOpener } from '../../src/tools/open-data.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
 
 const TOKEN = 'f'.repeat(64);
@@ -101,7 +102,7 @@ async function startBacked(places: Places): Promise<Backed> {
   const data = await startLocalData({
     ...places,
     journal: write,
-    open: openLocalDatabase,
+    open: dataOpener({ open: openLocalDatabase }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   holders.push(data);

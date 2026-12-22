@@ -139,6 +139,29 @@ function cutShort(_url: URL, init: RequestInit | undefined): Response {
   return new Response(body, { status: 200 });
 }
 
+/** A body that gives one piece, then does as told when more is read: waits, or breaks off. */
+function onePieceThen(
+  readOn: (controller: ReadableStreamDefaultController<Uint8Array>) => void,
+  onCancel: () => void,
+): ReadableStream<Uint8Array> {
+  let isPieceGiven = false;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (isPieceGiven) {
+        readOn(controller);
+        return;
+      }
+      isPieceGiven = true;
+      controller.enqueue(new TextEncoder().encode('<a href="/login">Found'));
+    },
+    cancel: onCancel,
+  });
+}
+
+const waits = () => {};
+const breaksOff = (controller: ReadableStreamDefaultController<Uint8Array>) =>
+  controller.error(new TypeError('terminated'));
+
 function check(route: Route, service: ServiceRow = aService()) {
   return checkService(service, masterKey, fakeFetch(route));
 }
@@ -329,6 +352,36 @@ describe('checkService', () => {
     expect(outcome).toEqual({ status: 'error', failure: 'redirected' });
   });
 
+  // The clock is held below the deadline, so only an answer that did not wait for it is seen. The
+  // list is asked for twice, and each redirect has a body of its own.
+  test.each([
+    ['breaks off', breaksOff],
+    ['never ends', waits],
+  ])('a redirect whose body %s is a redirect at once, its body let go', async (_, readOn) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const seen: SeenRequest[] = [];
+    const onCancel = vi.fn();
+    const onOutcome = vi.fn();
+    const route: Route = () => new Response(onePieceThen(readOn, onCancel), { status: 302 });
+    void checkService(aService(), masterKey, fakeFetch(route, seen)).then(onOutcome);
+    await vi.advanceTimersByTimeAsync(CHECK_TIMEOUT_MS - 1);
+    expect(onOutcome.mock.calls).toEqual([[{ status: 'error', failure: 'redirected' }]]);
+    expect(seen).toHaveLength(2);
+    expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+
+  // A refusal nobody catches fails the run as an unhandled rejection.
+  test('a redirect whose body refuses to be let go is a redirect', async () => {
+    const onCancel = vi.fn(() => {
+      throw new Error('the body cannot be let go');
+    });
+    const outcome = await check(
+      () => new Response(onePieceThen(breaksOff, onCancel), { status: 302 }),
+    );
+    expect(outcome).toEqual({ status: 'error', failure: 'redirected' });
+    expect(onCancel).toHaveBeenCalled();
+  });
+
   test.each([401, 403])('an answer %i is a rejected key', async (status) => {
     const outcome = await check(answering(status, '{"error":"invalid key"}'));
     expect(outcome).toEqual({ status: 'error', failure: 'key_rejected' });
@@ -401,7 +454,10 @@ describe('checkService', () => {
     }
   });
 
+  // The check's deadline is fake here and never advanced, so only the request's own signal can end
+  // it: a test that runs into its timeout says that signal was not heard.
   test("a request's own signal still ends it", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const own = new AbortController();
     listing.replacement = async (_provider, fetchImpl) => {
       const request = fetchImpl(`${ADDRESS}/models`, { signal: own.signal });

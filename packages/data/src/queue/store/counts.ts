@@ -2,7 +2,7 @@ import { activeJobStatus, jobStatus } from '@mythori/shared/schemas/jobs.ts';
 import { and, count, inArray } from 'drizzle-orm';
 import { jobs } from '../../database/index.ts';
 import type { JobFilter, JobStatus, QueueStore } from '../types/queue.ts';
-import { matching } from './claim.ts';
+import { claimable, matching } from './claim.ts';
 
 /** How many of the jobs the filter names stand at each status; a status with none counts 0. */
 export async function counts(
@@ -33,4 +33,23 @@ export async function anyActive(store: QueueStore, filter: JobFilter): Promise<b
     .where(and(inArray(jobs.status, activeJobStatus.options), matching(filter)))
     .limit(1);
   return active !== undefined;
+}
+
+/**
+ * Whether a claim of the filter would find a job now: one waiting, or running with a lease that ran
+ * out, whose row no other write holds. It reads the claim's own condition and locks the row it
+ * finds as the claim's pick does, skipping one another write holds. The statement runs outside a
+ * transaction, so the lock ends with it: the store given is never an open transaction, which would
+ * hold the row until its end.
+ */
+export async function anyClaimable(store: QueueStore, filter: JobFilter): Promise<boolean> {
+  // The filter is read here, before the wait: a caller that changes it meanwhile changes nothing.
+  const now = new Date(store.now());
+  const [found] = await store.db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(claimable(now), matching(filter)))
+    .limit(1)
+    .for('update', { skipLocked: true });
+  return found !== undefined;
 }
