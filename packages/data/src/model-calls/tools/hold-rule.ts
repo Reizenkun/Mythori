@@ -3,7 +3,10 @@ import type { HoldReason, RoleHold } from '../types/role-holds.ts';
 
 /** The shortest time a hold stands. */
 export const FIRST_PAUSE_MS = 10_000;
-/** The longest time a hold stands before the role is tried again, whatever the service asked. */
+/**
+ * The longest pause between two tries, whatever the service asked. A trial under way, or a clock
+ * set back since the hold was written, keeps the role waiting longer.
+ */
 export const LONGEST_PAUSE_MS = 15 * 60_000;
 
 /**

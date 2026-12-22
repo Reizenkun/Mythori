@@ -67,14 +67,13 @@ export async function allHolds(db: Database): Promise<RoleHold[]> {
 
 /**
  * The role's hold locked for update by a transaction of another connection, until released and
- * for the hold limit at most, counted from the lock: on a loaded machine the taking of it can
+ * for ROW_HOLD_LIMIT_MS at most, counted from the lock: on a loaded machine the taking of it can
  * last seconds, which are not to shorten the hold. `locked` rejects with the lock's own error.
  * Release it in a finally.
  */
 export function heldHold(
   db: Database,
   { workspaceId, field }: Role,
-  holdLimitMs = ROW_HOLD_LIMIT_MS,
 ): { locked: Promise<void>; release: () => void; done: Promise<void> } {
   const locked = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
@@ -85,7 +84,7 @@ export function heldHold(
       .from(roleHolds)
       .where(and(eq(roleHolds.workspaceId, workspaceId), eq(roleHolds.field, field)))
       .for('update');
-    const holdLimit = setTimeout(() => released.resolve(), holdLimitMs);
+    const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
     try {
       locked.resolve();
       await released.promise;

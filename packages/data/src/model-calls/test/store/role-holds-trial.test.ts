@@ -3,7 +3,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { holdOf, placeHold, releaseHold, takeTrial } from '../../store/role-holds.ts';
+import {
+  holdOf,
+  placeHold,
+  releaseHold,
+  returnTrial,
+  takeTrial,
+  waitingRoles,
+} from '../../store/role-holds.ts';
+import { FIRST_PAUSE_MS } from '../../tools/hold-rule.ts';
 import type { Role, RoleHold } from '../../types/role-holds.ts';
 import {
   allHolds,
@@ -31,6 +39,10 @@ function at(ms: number): Date {
 const T = at(0);
 /** When the hold the tests begin with is due. */
 const DUE = at(10 * SECOND_MS);
+/** How long a trial of the tests may last. */
+const TRIAL_MS = 360_000;
+/** When a trial taken at DUE ends. */
+const TRIAL_END = at(10 * SECOND_MS + TRIAL_MS);
 
 type Stored = Omit<RoleHold, keyof Role>;
 
@@ -55,117 +67,179 @@ beforeEach(async () => {
   await db.delete(roleHolds);
 });
 
-/** The same field of the other workspace and another field of this one, both due. */
-function neighbours(): { elsewhere: RoleHold; another: RoleHold } {
+/** The same field of the other workspace and another field of this one, both with that time. */
+function neighbours(retryAt = DUE): { elsewhere: RoleHold; another: RoleHold } {
   return {
-    elsewhere: { ...stored(), workspaceId: other, field: role.field },
-    another: { ...stored(), workspaceId: role.workspaceId, field: 'strong' },
+    elsewhere: { ...stored({ retryAt }), workspaceId: other, field: role.field },
+    another: { ...stored({ retryAt }), workspaceId: role.workspaceId, field: 'strong' },
   };
 }
 
+/** Takes the role's trial at that time; none given is an error. */
+async function trialTaken(now: Date): Promise<Date> {
+  const trialAt = await takeTrial(db, { ...role, now, forMs: TRIAL_MS });
+  if (trialAt === null) {
+    throw new Error('the trial of a due hold was not given');
+  }
+  return trialAt;
+}
+
+type Settled = { value: unknown } | { error: unknown };
+
+/** Notes at once how the call ends, both ways: gives undefined while it has not. */
+function settledOf(call: Promise<unknown>): () => Settled | undefined {
+  let settled: Settled | undefined;
+  void call.then(
+    (value) => {
+      settled = { value };
+    },
+    (error: unknown) => {
+      settled = { error };
+    },
+  );
+  return () => settled;
+}
+
+/** Why a test whose second call did not wait for the first proves nothing. */
+function endedEarly(settled: Settled): Error {
+  const words = 'the second call ended before the first let the row go';
+  return 'error' in settled
+    ? new Error(words, { cause: settled.error })
+    : new Error(`${words}: it gave ${settled.value}`);
+}
+
 describe('the trial of a hold', () => {
-  test.each<{ case: string; before: Stored; now: Date; after: Partial<Stored> }>([
+  test.each<{ case: string; before: Stored; now: Date; forMs: number; after: Partial<Stored> }>([
     {
-      case: 'due at that very time: taken, and the next is as far as the hold is old',
+      case: 'due at that very time: until the trial may last, and the start kept',
       before: stored(),
       now: DUE,
-      after: { retryAt: at(20 * SECOND_MS) },
-    },
-    {
-      case: 'due for a while: the time it was due counts in its age',
-      before: stored(),
-      now: at(12 * SECOND_MS),
-      after: { retryAt: at(24 * SECOND_MS) },
-    },
-    {
-      case: 'older than the longest pause: the next is the longest pause away',
-      before: stored({ retryAt: at(20 * MINUTE_MS - SECOND_MS) }),
-      now: at(20 * MINUTE_MS),
-      after: { retryAt: at(35 * MINUTE_MS) },
+      forMs: TRIAL_MS,
+      after: { retryAt: TRIAL_END },
     },
     {
       case: 'due for longer than the longest pause: the hold starts anew',
       before: stored({ since: at(-10 * SECOND_MS), retryAt: T }),
       now: at(15 * MINUTE_MS + 1),
-      after: {
-        since: at(15 * MINUTE_MS + 1),
-        retryAt: at(15 * MINUTE_MS + 1 + 10 * SECOND_MS),
-      },
+      forMs: TRIAL_MS,
+      after: { since: at(15 * MINUTE_MS + 1), retryAt: at(15 * MINUTE_MS + 1 + TRIAL_MS) },
     },
     {
       case: 'with no time to try again: the hold starts anew',
       before: stored({ retryAt: null }),
       now: at(12 * SECOND_MS),
-      after: { since: at(12 * SECOND_MS), retryAt: at(22 * SECOND_MS) },
+      forMs: TRIAL_MS,
+      after: { since: at(12 * SECOND_MS), retryAt: at(12 * SECOND_MS + TRIAL_MS) },
     },
-  ])('$case', async ({ before, now, after }) => {
+    {
+      case: 'for no whole number of milliseconds: rounded up',
+      before: stored(),
+      now: DUE,
+      forMs: 1_500.1,
+      after: { retryAt: at(10 * SECOND_MS + 1_501) },
+    },
+  ])('$case', async ({ before, now, forMs, after }) => {
     await db.insert(roleHolds).values({ ...role, ...before });
-    expect(await takeTrial(db, { ...role, now })).toEqual(after.retryAt);
+    expect(await takeTrial(db, { ...role, now, forMs })).toEqual(after.retryAt);
     expect(await allHolds(db)).toEqual([{ ...role, ...before, ...after }]);
+  });
+
+  test('is kept by a call longer than the pause: no other call tries the role, and its answer releases it', async () => {
+    const why = { reason: 'timeout', detail: null } as const;
+    await placeHold(db, { ...role, ...why, now: T, leastPauseMs: FIRST_PAUSE_MS });
+    const trialAt = await trialTaken(DUE);
+    for (const seconds of [20, 40, 70]) {
+      const now = at(seconds * SECOND_MS);
+      expect(await takeTrial(db, { ...role, now, forMs: TRIAL_MS })).toBeNull();
+      expect(await waitingRoles(db, role.workspaceId, now)).toEqual([role.field]);
+    }
+    expect(await releaseHold(db, { ...role, trialAt })).toBe(true);
+    expect(await allHolds(db)).toEqual([]);
+  });
+
+  test.each([
+    { case: 'a length of 0', now: DUE, forMs: 0 },
+    { case: 'a length below 0', now: DUE, forMs: -1 },
+    { case: 'a length that is no number', now: DUE, forMs: Number.NaN },
+    { case: 'a length without an end', now: DUE, forMs: Number.POSITIVE_INFINITY },
+    { case: 'a length past the last date', now: DUE, forMs: 1e16 },
+    { case: 'a time that is no valid date', now: new Date(Number.NaN), forMs: TRIAL_MS },
+  ])('of $case is refused, and the hold stays', async ({ now, forMs }) => {
+    const row = { ...role, ...stored() };
+    await db.insert(roleHolds).values(row);
+    await expect(takeTrial(db, { ...role, now, forMs })).rejects.toThrow(TypeError);
+    expect(await allHolds(db)).toEqual([row]);
   });
 
   test('that stands for a millisecond more is not given, and the hold stays', async () => {
     const row = { ...role, ...stored() };
     await db.insert(roleHolds).values(row);
     const now = new Date(DUE.getTime() - 1);
-    expect(await takeTrial(db, { ...role, now })).toBeNull();
+    expect(await takeTrial(db, { ...role, now, forMs: TRIAL_MS })).toBeNull();
     expect(await allHolds(db)).toEqual([row]);
   });
 
   test('of a role with no hold is not given', async () => {
-    expect(await takeTrial(db, { ...role, now: T })).toBeNull();
+    expect(await takeTrial(db, { ...role, now: T, forMs: TRIAL_MS })).toBeNull();
     expect(await allHolds(db)).toEqual([]);
   });
 
   test('is given once at one time', async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
-    expect(await takeTrial(db, { ...role, now: DUE })).toEqual(at(20 * SECOND_MS));
-    expect(await takeTrial(db, { ...role, now: DUE })).toBeNull();
+    const trial = { ...role, now: DUE, forMs: TRIAL_MS };
+    expect(await takeTrial(db, trial)).toEqual(TRIAL_END);
+    expect(await takeTrial(db, trial)).toBeNull();
   });
 
   test('is given to one of two calls at once', async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
-    const trial = { ...role, now: DUE };
+    const trial = { ...role, now: DUE, forMs: TRIAL_MS };
     const taken = await Promise.all([takeTrial(db, trial), takeTrial(db, trial)]);
-    expect(taken.filter((time) => time !== null)).toEqual([at(20 * SECOND_MS)]);
+    expect(taken.filter((time) => time !== null)).toEqual([TRIAL_END]);
   });
 
   test('is not given to a call that waited for the row while another took it', {
     timeout: HELD_TEST_TIMEOUT_MS,
   }, async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
-    const next = at(20 * SECOND_MS);
     const { second } = await db.transaction(async (transaction) => {
       // The first call's trial, written and not committed yet: the second still sees the hold due.
-      await transaction.update(roleHolds).set({ retryAt: next });
-      const second = takeTrial(db, { ...role, now: DUE });
+      await transaction.update(roleHolds).set({ retryAt: TRIAL_END });
+      // Two open connections are left in the pool, for the second call and for the look at the
+      // locks: no opening of one takes from the time the second call waits for the row.
+      await Promise.all([db.execute(sql`select 1`), db.execute(sql`select 1`)]);
+      const second = takeTrial(db, { ...role, now: DUE, forMs: TRIAL_MS });
+      const settledNow = settledOf(second);
       await vi.waitFor(async () => {
+        if (settledNow() !== undefined) {
+          return;
+        }
         const result = await db.execute<{ waiting: number }>(
           sql`select count(*)::int as waiting from pg_locks where not granted`,
         );
         expect(result.rows[0]?.waiting).toBe(1);
       }, LOCK_WAIT_SEEN);
+      const settled = settledNow();
+      if (settled !== undefined) {
+        throw endedEarly(settled);
+      }
       return { second };
     });
     expect(await second).toBeNull();
-    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: next }) }]);
+    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: TRIAL_END }) }]);
   });
 
   test('moves its own hold alone', async () => {
     const { elsewhere, another } = neighbours();
     await db.insert(roleHolds).values([{ ...role, ...stored() }, elsewhere, another]);
-    expect(await takeTrial(db, { ...role, now: DUE })).toEqual(at(20 * SECOND_MS));
-    const moved = { ...role, ...stored({ retryAt: at(20 * SECOND_MS) }) };
+    expect(await trialTaken(DUE)).toEqual(TRIAL_END);
+    const moved = { ...role, ...stored({ retryAt: TRIAL_END }) };
     expect(await allHolds(db)).toEqual([moved, another, elsewhere]);
   });
 
   test('gives the very time that is stored, and the hold is released by it', async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
-    // An age that is no whole second.
-    const trialAt = await takeTrial(db, { ...role, now: at(12_345) });
-    if (trialAt === null) {
-      throw new Error('the trial of a due hold was not given');
-    }
+    const trialAt = await trialTaken(at(12_345));
     expect((await holdOf(db, role))?.retryAt?.getTime()).toBe(trialAt.getTime());
     expect(await releaseHold(db, { ...role, trialAt })).toBe(true);
     expect(await allHolds(db)).toEqual([]);
@@ -173,12 +247,13 @@ describe('the trial of a hold', () => {
 
   test('changed by its caller while it is taken is the one that was given', async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
-    const trial = { ...role, now: new Date(DUE) };
+    const trial = { ...role, now: new Date(DUE), forMs: TRIAL_MS };
     const taken = takeTrial(db, trial);
     trial.now.setTime(0);
+    trial.forMs = 1;
     trial.workspaceId = other;
     trial.field = 'strong';
-    expect(await taken).toEqual(at(20 * SECOND_MS));
+    expect(await taken).toEqual(TRIAL_END);
   });
 });
 
@@ -192,11 +267,13 @@ describe('the release of a hold', () => {
 
   test('by a trial after which another call took the next one leaves it', async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
-    const trialAt = at(20 * SECOND_MS);
-    expect(await takeTrial(db, { ...role, now: DUE })).toEqual(trialAt);
-    expect(await takeTrial(db, { ...role, now: trialAt })).toEqual(at(40 * SECOND_MS));
+    const trialAt = await trialTaken(DUE);
+    const justBefore = new Date(trialAt.getTime() - 1);
+    expect(await takeTrial(db, { ...role, now: justBefore, forMs: TRIAL_MS })).toBeNull();
+    const nextAt = await trialTaken(trialAt);
+    expect(nextAt).toEqual(at(10 * SECOND_MS + 2 * TRIAL_MS));
     expect(await releaseHold(db, { ...role, trialAt })).toBe(false);
-    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: at(40 * SECOND_MS) }) }]);
+    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: nextAt }) }]);
   });
 
   test('leaves the holds of other roles that are due at the same time', async () => {
@@ -217,8 +294,64 @@ describe('the release of a hold', () => {
   });
 });
 
+test('a renewal by a trial after which another call took the next one leaves the hold', async () => {
+  await db.insert(roleHolds).values({ ...role, ...stored() });
+  const trialAt = await trialTaken(DUE);
+  const nextAt = await trialTaken(trialAt);
+  const now = new Date(trialAt.getTime() + SECOND_MS);
+  const why = { reason: 'timeout', detail: null } as const;
+  const late = { ...role, ...why, now, leastPauseMs: FIRST_PAUSE_MS, trialAt };
+  expect(await placeHold(db, late)).toBeNull();
+  expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: nextAt }) }]);
+});
+
+describe('the return of a trial', () => {
+  const BACK = at(70 * SECOND_MS);
+
+  test('makes the hold due at once, and the next call takes its trial', async () => {
+    await db.insert(roleHolds).values({ ...role, ...stored() });
+    const trialAt = await trialTaken(DUE);
+    expect(await returnTrial(db, { ...role, trialAt, now: BACK })).toBe(true);
+    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: BACK }) }]);
+    expect(await trialTaken(BACK)).toEqual(at(70 * SECOND_MS + TRIAL_MS));
+  });
+
+  test("by a time that is not the hold's leaves it", async () => {
+    const row = { ...role, ...stored({ retryAt: TRIAL_END }) };
+    await db.insert(roleHolds).values(row);
+    const trialAt = new Date(TRIAL_END.getTime() - 1);
+    expect(await returnTrial(db, { ...role, trialAt, now: BACK })).toBe(false);
+    expect(await allHolds(db)).toEqual([row]);
+  });
+
+  test('of a role with no hold finds nothing', async () => {
+    expect(await returnTrial(db, { ...role, trialAt: TRIAL_END, now: BACK })).toBe(false);
+    expect(await allHolds(db)).toEqual([]);
+  });
+
+  test('leaves the holds of other roles with the same time', async () => {
+    const { elsewhere, another } = neighbours(TRIAL_END);
+    const own = { ...role, ...stored({ retryAt: TRIAL_END }) };
+    await db.insert(roleHolds).values([own, elsewhere, another]);
+    expect(await returnTrial(db, { ...role, trialAt: TRIAL_END, now: BACK })).toBe(true);
+    expect(await allHolds(db)).toEqual([{ ...own, retryAt: BACK }, another, elsewhere]);
+  });
+
+  test('changed by its caller while it is made is the one that was given', async () => {
+    await db.insert(roleHolds).values({ ...role, ...stored({ retryAt: TRIAL_END }) });
+    const back = { ...role, trialAt: new Date(TRIAL_END), now: new Date(BACK) };
+    const returned = returnTrial(db, back);
+    back.now.setTime(0);
+    back.trialAt.setTime(0);
+    back.workspaceId = other;
+    back.field = 'strong';
+    expect(await returned).toBe(true);
+    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: BACK }) }]);
+  });
+});
+
 test.each<{ name: string; write: () => Promise<unknown> }>([
-  { name: 'a trial', write: () => takeTrial(db, { ...role, now: DUE }) },
+  { name: 'a trial', write: () => takeTrial(db, { ...role, now: DUE, forMs: TRIAL_MS }) },
   {
     name: 'a renewal',
     write: () => {
@@ -227,6 +360,7 @@ test.each<{ name: string; write: () => Promise<unknown> }>([
     },
   },
   { name: 'a release', write: () => releaseHold(db, { ...role, trialAt: DUE }) },
+  { name: 'a return', write: () => returnTrial(db, { ...role, trialAt: DUE, now: T }) },
 ])(
   '$name whose hold another transaction keeps locked gives up by its own limit',
   { timeout: HELD_TEST_TIMEOUT_MS },

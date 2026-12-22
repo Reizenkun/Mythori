@@ -3,6 +3,7 @@ import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { holdOf, placeHold, waitingRoles } from '../../store/role-holds.ts';
+import { CUT_MARK } from '../../tools/logged-text.ts';
 import type { NewHold, Role, RoleHold } from '../../types/role-holds.ts';
 import {
   allHolds,
@@ -191,6 +192,32 @@ describe('a hold placed where the role has one', () => {
     const renewed = await placeHold(db, { ...role, ...written({ now: at(10 * SECOND_MS) }) });
     expect(renewed?.retryAt).toEqual(at(20 * SECOND_MS));
     expect(await allHolds(db)).toEqual([renewed, another, elsewhere]);
+  });
+});
+
+describe.each([
+  { way: 'a new hold', before: null, now: T },
+  { way: 'a renewal', before: stored(), now: at(10 * SECOND_MS) },
+])('the detail of $way', ({ before, now }) => {
+  test.each([
+    {
+      case: 'with a null character holds the replacement character in its place',
+      detail: 'before\u0000after',
+      kept: 'before\uFFFDafter',
+    },
+    {
+      case: 'a character too long is cut, with the mark at its end',
+      detail: 'x'.repeat(2_001),
+      kept: `${'x'.repeat(2_000 - CUT_MARK.length)}${CUT_MARK}`,
+    },
+    { case: 'that is not there stays so', detail: null, kept: null },
+  ])('$case', async ({ detail, kept }) => {
+    if (before !== null) {
+      await db.insert(roleHolds).values({ ...role, ...before });
+    }
+    const placed = await placeHold(db, { ...role, ...written({ detail, now }) });
+    expect(placed?.detail).toBe(kept);
+    expect(await allHolds(db)).toEqual([placed]);
   });
 });
 

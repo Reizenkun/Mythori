@@ -11,8 +11,8 @@ export type HoldReason =
   | 'timeout';
 
 /**
- * A role's hold as it is stored. While its time to try again is ahead, the hold stands and no job
- * of the role is taken; once the time has come, one call may try the role.
+ * A role's hold as it is stored. While its time to try again is ahead the role is not called: its
+ * pause runs, or one call is trying it. Once the time has come, one call may take the trial.
  */
 export type RoleHold = typeof roleHolds.$inferSelect;
 
@@ -25,11 +25,14 @@ export interface Role {
 /** A call that asks to try a role whose hold is due. */
 export interface Trial extends Role {
   now: Date;
+  /** How long the trial may last: its request's time limit and a margin, in milliseconds. */
+  forMs: number;
 }
 
 /** What a failed call writes. */
 export interface NewHold extends Role {
   reason: HoldReason;
+  /** The failure's detail as it came: the store cleans it and cuts it. */
   detail: string | null;
   /** When the call learned what it writes. */
   now: Date;
@@ -44,6 +47,11 @@ export interface Release extends Role {
   trialAt: Date;
 }
 
+/** A trial given back by a call that learned nothing of the service. */
+export interface TrialReturn extends Release {
+  now: Date;
+}
+
 /** What a change of a hold tells the screen. */
 export type HoldEvent = { type: 'role.hold'; reason: string } | { type: 'role.released' };
 
@@ -53,7 +61,9 @@ export type ChangeEnd = { kind: 'done' } | { kind: 'not_written'; error: unknown
 export interface HoldChanges {
   /**
    * Runs the write once the role's changes before it have ended, then publishes the event it
-   * gives, if any. Never rejects.
+   * gives, if any. Never rejects. The write has no limit here and must end by its own: one that
+   * never ends keeps the role's later changes waiting, and each ends `not_written` after its
+   * turn's limit.
    */
   change(role: Role, write: () => Promise<HoldEvent | null>): Promise<ChangeEnd>;
   /** The roles with a change that has not ended. */

@@ -295,6 +295,31 @@ describe('an event that is not stored', () => {
     expect(await changes.change(ROLE, async () => HELD)).toEqual(DONE);
     expect(onFault).toHaveBeenCalledOnce();
   });
+
+  test('and an async sink of faults that rejects: the change ends, and nothing is left unheard', async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+    try {
+      const hub = new EventHub(new KeepingStore());
+      vi.spyOn(hub, 'publish').mockRejectedValue(new Error('refused'));
+      const told: string[] = [];
+      // A plain function: a mock follows the promise it gives, and its rejection would be heard.
+      const onFault = async ({ message }: { message: string }): Promise<void> => {
+        told.push(message);
+        throw new Error('the sink failed');
+      };
+      const changes = createHoldChanges({ hub, onFault });
+      expect(await changes.change(ROLE, async () => HELD)).toEqual(DONE);
+      expect(told).toEqual(['the event role.hold of middle was not stored: refused']);
+      await turn();
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
 });
 
 describe('a turn that does not come', () => {

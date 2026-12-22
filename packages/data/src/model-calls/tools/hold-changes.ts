@@ -105,7 +105,8 @@ function publish(
 
 function tellFault(setup: HoldChangesSetup, message: string, cause: unknown): void {
   try {
-    setup.onFault({ message, cause });
+    // An async sink fails by a rejection, which nothing else hears.
+    Promise.resolve(setup.onFault({ message, cause })).catch(() => undefined);
   } catch {
     // The hold is written all the same, and a sink that throws has nobody to be told to.
   }

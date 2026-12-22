@@ -2,13 +2,17 @@ import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { and, asc, eq, gt, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { roleHolds } from '../../database/index.ts';
-import { FIRST_PAUSE_MS, LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
-import type { NewHold, Release, Role, RoleHold, Trial } from '../types/role-holds.ts';
+import { DETAIL_MAX_CHARACTERS } from '../tools/call-row.ts';
+import { LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
+import { loggedText } from '../tools/logged-text.ts';
+import type { NewHold, Release, Role, RoleHold, Trial, TrialReturn } from '../types/role-holds.ts';
 
 /**
- * How long a write of a hold waits for the role's row, which another transaction holds, before it
- * gives up with PostgreSQL's error 55P03. Without a limit, a transaction that holds the row and
- * never ends would hold the job that made the call for ever, with nothing on the screen.
+ * How long a write of a hold waits for a lock of the role's row, which another transaction holds,
+ * before it gives up with PostgreSQL's error 55P03. The limit holds for each lock the write waits
+ * for: behind several holders it can wait longer than this in all. Without a limit, a transaction
+ * that holds the row and never ends would hold the job that made the call for ever, with nothing
+ * on the screen.
  */
 export const HOLD_LOCK_WAIT_LIMIT_MS = 5_000;
 
@@ -35,22 +39,42 @@ export async function waitingRoles(
 }
 
 /**
- * Takes the trial of a due hold: moves its time on, so that no other call takes it too, and gives
- * the new time, by which this call later releases or renews the hold. Null when the role has no
- * hold that is due. Throws what the database refuses, its code on the error's cause.
+ * Takes the trial of a due hold for as long as its call may last: until the trial's end no other
+ * call takes one. Gives that end, by which this call later releases the hold, renews it or gives
+ * the trial back. Null when the role has no hold that is due. Throws a TypeError for a length that
+ * makes no time, and what the database refuses, its code on the error's cause.
  */
 export async function takeTrial(db: Database, trial: Trial): Promise<Date | null> {
   // Copied before any wait, as in every write here: a caller that changes what it gave, or a
   // time in it, meanwhile changes no row.
   const ofRole = isOf(trial);
   const now = new Date(trial.now);
+  const trialAt = trialEnd(now, trial.forMs);
   return await withLockLimit(db, async (transaction) => {
     const [taken] = await transaction
       .update(roleHolds)
-      .set(movedOn(now, isStale(now), FIRST_PAUSE_MS))
+      .set({ since: startOf(now, isStale(now)), retryAt: trialAt })
       .where(and(ofRole, isDue(now)))
       .returning({ retryAt: roleHolds.retryAt });
     return taken?.retryAt ?? null;
+  });
+}
+
+/**
+ * Makes the hold due at once when it still carries the trial's time; false when it has moved on
+ * or is gone. Throws what the database refuses, its code on the error's cause.
+ */
+export async function returnTrial(db: Database, back: TrialReturn): Promise<boolean> {
+  const ofRole = isOf(back);
+  const now = new Date(back.now);
+  const trialAt = new Date(back.trialAt);
+  return await withLockLimit(db, async (transaction) => {
+    const returned = await transaction
+      .update(roleHolds)
+      .set({ retryAt: now })
+      .where(and(ofRole, eq(roleHolds.retryAt, trialAt)))
+      .returning({ field: roleHolds.field });
+    return returned.length === 1;
   });
 }
 
@@ -60,7 +84,8 @@ export async function takeTrial(db: Database, trial: Trial): Promise<Date | null
  * refuses, its code on the error's cause.
  */
 export async function placeHold(db: Database, hold: NewHold): Promise<RoleHold | null> {
-  const { workspaceId, field, reason, detail, leastPauseMs } = hold;
+  const { workspaceId, field, reason, leastPauseMs } = hold;
+  const detail = hold.detail === null ? null : loggedText(hold.detail, DETAIL_MAX_CHARACTERS);
   const now = new Date(hold.now);
   const retryAt = new Date(now.getTime() + leastPauseMs);
   const isOwnTrial =
@@ -96,7 +121,7 @@ export async function releaseHold(db: Database, release: Release): Promise<boole
   });
 }
 
-/** Runs the write in a transaction that waits for a row for HOLD_LOCK_WAIT_LIMIT_MS at most. */
+/** Runs the write in a transaction that waits HOLD_LOCK_WAIT_LIMIT_MS for each lock in its way. */
 async function withLockLimit<T>(
   db: Database,
   write: (transaction: Transaction) => Promise<T>,
@@ -110,6 +135,18 @@ async function withLockLimit<T>(
 
 function isOf(role: Role): SQL | undefined {
   return and(eq(roleHolds.workspaceId, role.workspaceId), eq(roleHolds.field, role.field));
+}
+
+/** When a trial that begins now and may last so long ends, in whole milliseconds. */
+function trialEnd(now: Date, forMs: number): Date {
+  if (!Number.isFinite(forMs) || forMs <= 0) {
+    throw new TypeError(`a trial lasts a finite number of milliseconds over 0, not ${forMs}`);
+  }
+  const end = new Date(now.getTime() + Math.ceil(forMs));
+  if (Number.isNaN(end.getTime())) {
+    throw new TypeError(`a trial of ${forMs} ms from the time given ends at no valid date`);
+  }
+  return end;
 }
 
 /** Whether the role may be tried at that time. */
@@ -126,6 +163,11 @@ function isStale(now: Date): SQL {
   return sql`(${roleHolds.retryAt} is null or ${dueFor} > ${milliseconds(LONGEST_PAUSE_MS)})`;
 }
 
+/** The start of a hold written again: now for a fresh one, else the one it has. */
+function startOf(now: Date, isFresh: SQL): SQL {
+  return sql`case when ${isFresh} then ${now}::timestamptz else ${roleHolds.since} end`;
+}
+
 /**
  * The columns of time of a hold written again. A fresh one starts now and waits the least pause;
  * another keeps its start and waits as long as it has lasted, between the least and the longest
@@ -139,7 +181,7 @@ function movedOn(now: Date, isFresh: SQL, leastPauseMs: number): { since: SQL; r
   const agedMs = sql`least(${longest}, greatest(${least}, ${ageMs}))`;
   const pauseMs = sql`case when ${isFresh} then ${least} else ${agedMs} end`;
   return {
-    since: sql`case when ${isFresh} then ${at} else ${roleHolds.since} end`,
+    since: startOf(now, isFresh),
     retryAt: sql`${at} + (${pauseMs}) * interval '1 millisecond'`,
   };
 }
