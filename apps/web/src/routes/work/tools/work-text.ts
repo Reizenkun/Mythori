@@ -1,8 +1,17 @@
-import type { RunAction, RunReport, RunState } from '@mythori/shared/types/runs.ts';
-import { t } from 'yapyak';
+import type {
+  RoleHoldView,
+  RunAction,
+  RunReport,
+  RunSnapshot,
+  RunState,
+} from '@mythori/shared/types/runs.ts';
+import { format, t } from 'yapyak';
 import type { StreamBreak } from '../../../lib/types/events.ts';
 
 type Reason = RunReport['reasons'][number];
+type Job = RunSnapshot['jobsAtWork'][number];
+
+const WHEN = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const;
 
 /** Where the work stands; null when the workspace never had a run. */
 export function runStateText(state: RunState | null): string {
@@ -92,11 +101,59 @@ export function reasonText(reason: Reason): string {
 
 /** The class and the text of a reason as the backend stored them; null when it has neither. */
 export function reasonDetail({ errorClass, reason }: Reason): string | null {
-  const parts = [errorClass, reason].filter((part) => part !== null && part.trim() !== '');
-  return parts.length === 0 ? null : parts.join(': ');
+  return joined(errorClass, reason);
 }
 
 /** Whether the details of a reason are its class alone: a code in English, with no stored words. */
 export function isBareClass({ reason }: Reason): boolean {
   return reason === null || reason.trim() === '';
+}
+
+/** Why a model waits. The other classes of a failed job are no reason of a hold: not known here. */
+export function holdReasonText(reason: string): string {
+  switch (reason) {
+    case 'no_model':
+      return t('Not chosen');
+    case 'key_unreadable':
+      return t('The saved key cannot be read');
+    case 'fatal_config':
+      return t('The service did not accept the request');
+    case 'rate_limit':
+      return t('The service asked to slow down');
+    case 'transient':
+      return t('The request to the service failed');
+    case 'timeout':
+      return t('The service did not answer in time');
+    default:
+      return t('Unknown reason');
+  }
+}
+
+/** Since when a model waits; null when no date can hold the time: the formatter would throw. */
+export function sinceText({ since }: RoleHoldView): string | null {
+  if (Number.isNaN(new Date(since).getTime())) {
+    return null;
+  }
+  return t('Waiting since {time}', { time: format.dateTime(since, WHEN) });
+}
+
+/** The reason of a hold and its words as the backend stored them; null when it has neither. */
+export function holdDetail({ reason, detail }: RoleHoldView): string | null {
+  return joined(reason, detail);
+}
+
+/** Whether the details of a hold are its reason alone: a code in English, with no stored words. */
+export function isBareHold({ detail }: RoleHoldView): boolean {
+  return detail === null || detail.trim() === '';
+}
+
+/** The kind and the scope of a job as the backend stored them; null when it has neither. */
+export function jobDetail({ kind, scope }: Job): string | null {
+  return joined(kind, scope);
+}
+
+// The parts that are not blank, as one text; null when none is left.
+function joined(...parts: (string | null)[]): string | null {
+  const said = parts.filter((part) => part !== null && part.trim() !== '');
+  return said.length === 0 ? null : said.join(': ');
 }
