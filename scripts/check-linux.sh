@@ -544,15 +544,32 @@ is_install_folder() {
   install_root=${BASH_REMATCH[1]}
 }
 
+# bun installs a package by giving its cached files a second name (a hard link) in the
+# project, under node_modules/.bun/<package>/. A link made or removed anywhere changes the
+# record of the file under all its names, so an install in a runner's work folder shows as a
+# change in every project of the home folder that holds the same package. True when the path
+# lies in such a package folder.
+in_bun_install() {
+  local LC_ALL=C
+  [[ $1 =~ /node_modules/\.bun/[^/]+/. ]]
+}
+
 # Sorts the records of the scan, one a line in $changed, into the caller's arrays: counted and
-# runner_logs hold paths; work_counts and cache_counts hold, for each folder of installs, how
-# many paths changed there. One install changes over a hundred thousand paths, so those are
-# counted and not listed. The folders are tried before the logs because most records lie in
-# them, and the locale is set once here: 330,000 records took 24 s the other way and 12 s
-# this way.
+# runner_logs hold paths; work_counts, cache_counts and name_counts hold, for each folder, how
+# many paths are not counted there. One install changes over a hundred thousand paths, so
+# those are counted and not listed. The first pass takes the folders of installs and the
+# runners' logs, and keeps the device and inode of each regular file of bun's cache. The second
+# pass does not count a regular file in a package folder of an install by bun that is one of
+# those cached files under another name and has no newer time of writing. That time is what
+# the file says: a write that puts the old time back is not seen. A link made while find walks,
+# after it passed the cached file, leaves the other name counted. The folders are tried before
+# the logs because most records lie in them, and the locale is set once here: 330,000 records
+# took 24 s the other way and 12 s this way.
 sort_changes() {
   local LC_ALL=C
-  local line type path install_kind install_root
+  local line flag type rest id path top_folder install_kind install_root
+  local -a pending=()
+  local -A cache_files=()
   # Split in memory, by line breaks alone and with no globbing, so a space, a tab or a `*` in
   # a name stays as it is, and no empty word comes out. A here-string of a list this long
   # would be a temporary file, and one that cannot be written would leave the paths unread.
@@ -560,16 +577,35 @@ sort_changes() {
   set -f
   local IFS=$'\n'
   for line in $changed; do
-    type=${line:0:1}
-    path=${line:1}
+    type=${line:1:1}
+    rest=${line:2}
+    path=${rest#* }
     if is_install_folder "$path" "$type"; then
       if [[ $install_kind == work ]]; then
         work_counts[$install_root]=$((${work_counts[$install_root]:-0} + 1))
       else
         cache_counts[$install_root]=$((${cache_counts[$install_root]:-0} + 1))
+        if [[ $type == f ]]; then
+          id=${rest%% *}
+          cache_files[$id]=1
+        fi
       fi
     elif is_runner_log "$path" "$type"; then
       runner_logs+=("$path")
+    else
+      pending+=("$line")
+    fi
+  done
+  for line in "${pending[@]}"; do
+    flag=${line:0:1}
+    type=${line:1:1}
+    rest=${line:2}
+    id=${rest%% *}
+    path=${rest#* }
+    if [[ $flag == r && $type == f && -n ${cache_files[$id]:-} ]] && in_bun_install "$path" &&
+      [[ $path =~ ^"${REAL_HOME%/}"/[^/]* ]]; then
+      top_folder=${BASH_REMATCH[0]}
+      name_counts[$top_folder]=$((${name_counts[$top_folder]:-0} + 1))
     else
       counted+=("$path")
     fi
@@ -579,19 +615,22 @@ sort_changes() {
 prove_home_unchanged() {
   local names_after gone changed
   local -a counted=() runner_logs=()
-  local -A work_counts=() cache_counts=()
+  local -A work_counts=() cache_counts=() name_counts=()
   local scan_status=0
   local verdict=0
   names_after=$(home_names)
   gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
-  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line,
-  # after a letter for its type: a line break inside a name is shown as `?`, so one name
-  # cannot pass for several paths.
-  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" -printf '%y%p\0' |
+  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line: a
+  # letter for what is newer than the start (w: the time of writing, r: the record alone), a
+  # letter for its type, its device and inode, a space, the path. A line break inside a name is
+  # shown as `?`, so one name cannot pass for several paths.
+  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" \
+    \( -newermt "$start_time" -printf 'w%y%D:%i %p\0' -o -printf 'r%y%D:%i %p\0' \) |
     tr '\n\0' '?\n') || scan_status=$?
   sort_changes
   if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && ${#counted[@]} -eq 0 ]]; then
-    if ((${#runner_logs[@]} + ${#work_counts[@]} + ${#cache_counts[@]} == 0)); then
+    if ((${#runner_logs[@]} + ${#work_counts[@]} + ${#cache_counts[@]} +
+      ${#name_counts[@]} == 0)); then
       echo 'check-linux: home folder unchanged: yes'
       return 0
     fi
@@ -611,6 +650,8 @@ prove_home_unchanged() {
   print_counts "not counted, a runner's jobs write in its work folder ~/actions-runner-*/_work" \
     work_counts
   print_counts 'not counted, bun keeps its packages in ~/.bun/install/cache' cache_counts
+  print_counts "not counted, another name under node_modules/.bun of a file in bun's cache, with no newer time of writing" \
+    name_counts
   return "$verdict"
 }
 
