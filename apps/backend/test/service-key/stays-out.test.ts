@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SERVER_PATIENCE_MS } from '@mythori/data/database/index.ts';
 import { locationAnswer } from '@mythori/shared/contract/location.ts';
 import { MACHINE_CONTRACT, MACHINE_PING_EVENT } from '@mythori/shared/contract/machine-link.ts';
+import { runAction, runSnapshot } from '@mythori/shared/contract/run-api.ts';
 import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type {
@@ -105,7 +106,7 @@ interface Asked {
 }
 
 interface SendOptions {
-  /** Fill `:id` and `:field` of the route. */
+  /** Fill `:id`, `:field` and `:action` of the route. */
   params?: Record<string, string>;
   body?: string;
   /** The body's type; JSON when left out. */
@@ -321,6 +322,14 @@ async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
   await askJson(200, 'PATCH', SERVICE, { params: { id: ids.openai }, json: { name: 'renamed' } });
   const refused = { apiKey: KEYS.patchRefused };
   await askJson(422, 'PATCH', SERVICE, { params: { id: ids.google }, json: refused });
+  // The snapshot is read after the control calls, so that it holds a run.
+  for (const action of runAction.options) {
+    await ask(200, 'POST', '/api/run/:action', { params: { action } });
+  }
+  const run = await ask(200, 'GET', '/api/run');
+  expect(runSnapshot.parse(JSON.parse(run.body)).run).not.toBeNull();
+  const events = await ask(200, 'GET', '/api/events', { stream: true });
+  expect(events.body).toContain('event: ping');
 }
 
 async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {
