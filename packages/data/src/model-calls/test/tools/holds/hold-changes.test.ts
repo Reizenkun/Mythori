@@ -360,7 +360,7 @@ describe('a hold removed by a save', () => {
         throw error;
       };
       await tellReleased({ hub: { publish }, onFault }, ROLE);
-      const message = 'the event role.released of middle was not stored: refused';
+      const message = 'the event role.released of middle was not published: refused';
       expect(faults).toStrictEqual([{ message, cause: error }]);
       await turn();
       expect(rejections).toEqual([]);
