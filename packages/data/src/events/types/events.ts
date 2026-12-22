@@ -43,8 +43,7 @@ export interface EventStore {
   page(scope: EventScope, afterId: number, limit: number): Promise<HubEvent[]>;
   /**
    * The lowest and highest id kept in the whole table, every workspace's rows counted, because a
-   * client's position is an id of that one sequence. Null when the table is empty, which pruning
-   * never makes it.
+   * client's position is an id of that one sequence. Null when the table is empty.
    */
   bounds(): Promise<EventBounds | null>;
 }

@@ -1,5 +1,9 @@
 export { eventsRoutes } from './routes.ts';
-export { createEventStore, EVENT_INSERT_LIMIT_MS } from './store/event-store.ts';
+export {
+  createEventStore,
+  EVENT_INSERT_LIMIT_MS,
+  EVENT_READ_LIMIT_MS,
+} from './store/event-store.ts';
 export { EventHub } from './tools/hub.ts';
 export { EventOutcomeUnknownError } from './tools/outcome-unknown.ts';
 export { streamEvents } from './tools/stream.ts';
