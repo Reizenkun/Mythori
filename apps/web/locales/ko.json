@@ -103,5 +103,20 @@
     "The path is longer than {limit, plural, one {# character} other {# characters}}": "경로가 {limit, plural, other {#자}}보다 깁니다",
     "The path is too long": "경로가 너무 깁니다",
     "This folder was not checked, try again": "이 폴더는 확인되지 않았습니다. 다시 시도하세요"
+  },
+  "src/routes/work/+page.svelte": {
+    "Loading the progress": "작업 진행 상황을 불러오는 중입니다",
+    "The progress did not load": "작업 진행 상황을 불러오지 못했습니다",
+    "Try again": "다시 시도",
+    "What is shown may be out of date": "표시된 내용이 최신이 아닐 수 있습니다",
+    "Work progress": "작업 진행",
+    "Work progress in Mythori": "Mythori 작업 진행"
+  },
+  "src/routes/work/tools/work-text.ts": {
+    "Work has ended": "작업이 끝났습니다",
+    "Work has not started": "작업이 시작되지 않았습니다",
+    "Work is paused": "작업이 일시 중지되었습니다",
+    "Work is running": "작업이 진행 중입니다",
+    "Work is stopping": "작업을 중지하는 중입니다"
   }
 }

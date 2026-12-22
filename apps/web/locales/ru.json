@@ -103,5 +103,20 @@
     "The path is longer than {limit, plural, one {# character} other {# characters}}": "Путь длиннее {limit, plural, one {# символа} few {# символов} many {# символов} other {# символа}}",
     "The path is too long": "Путь слишком длинный",
     "This folder was not checked, try again": "Эта папка не была проверена, попробуйте ещё раз"
+  },
+  "src/routes/work/+page.svelte": {
+    "Loading the progress": "Загружаем ход работы",
+    "The progress did not load": "Не получилось загрузить ход работы",
+    "Try again": "Повторить",
+    "What is shown may be out of date": "Данные на экране могли устареть",
+    "Work progress": "Ход работы",
+    "Work progress in Mythori": "Ход работы в Mythori"
+  },
+  "src/routes/work/tools/work-text.ts": {
+    "Work has ended": "Работа закончена",
+    "Work has not started": "Работа не начата",
+    "Work is paused": "Работа на паузе",
+    "Work is running": "Работа идёт",
+    "Work is stopping": "Работа останавливается"
   }
 }

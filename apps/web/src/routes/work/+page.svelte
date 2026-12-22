@@ -1,0 +1,79 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { t } from 'yapyak';
+  import TechnicalDetails from '../../lib/components/technical-details.svelte';
+  import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
+  import type { Trouble } from '../../lib/types/trouble.ts';
+  import { createWork } from './tools/work.svelte.ts';
+  import { windowWorkDoors } from './tools/work-doors.ts';
+  import { runStateText } from './tools/work-text.ts';
+
+  const work = createWork(windowWorkDoors());
+  const shown = $derived(work.snapshot);
+  const isLoading = $derived(
+    shown.step === 'loading' || (shown.step === 'failed' && work.isReading),
+  );
+
+  // Takes the focus when the button that had it is gone.
+  let head = $state<HTMLHeadingElement>();
+
+  onMount(() => {
+    work.start();
+    return () => work.stop();
+  });
+
+  function isFocusLost(): boolean {
+    const focused = document.activeElement;
+    return focused === null || focused === document.body || !focused.isConnected;
+  }
+
+  async function readAgain(): Promise<void> {
+    if (work.isReading) {
+      return;
+    }
+    await work.reread();
+    await tick();
+    if (isFocusLost()) {
+      head?.focus();
+    }
+  }
+</script>
+
+<svelte:head><title>{t('Work progress in Mythori')}</title></svelte:head>
+
+{#snippet failedReading(name: string, words: string, trouble: Trouble)}
+  <div role="alert" data-probe={name}>
+    <p>{words}</p>
+    <p>{troubleText(trouble)}</p>
+    <TechnicalDetails detail={troubleDetail(trouble)} isEnglish={true} />
+  </div>
+  <!-- Never disabled: a disabled button would drop the focus while the reading is out. -->
+  <button
+    type="button"
+    data-probe="snapshot-reread"
+    aria-disabled={work.isReading ? 'true' : undefined}
+    onclick={readAgain}
+  >
+    {t('Try again')}
+  </button>
+{/snippet}
+
+<main>
+  <h1 tabindex="-1" bind:this={head}>{t('Work progress')}</h1>
+  <!-- One region for the page's whole life: a screen reader tells what changes inside it, not a
+    region that comes with its words. -->
+  <div role="status" data-probe="work-status">
+    {#if isLoading}
+      <p>{t('Loading the progress')}</p>
+    {:else if shown.step === 'shown'}
+      <p data-probe="run-state" data-value={shown.snapshot.run?.state ?? 'none'}>
+        {runStateText(shown.snapshot.run?.state ?? null)}
+      </p>
+    {/if}
+  </div>
+  {#if shown.step === 'failed'}
+    {@render failedReading('snapshot-failed', t('The progress did not load'), shown.trouble)}
+  {:else if shown.step === 'shown' && shown.stale !== null}
+    {@render failedReading('snapshot-stale', t('What is shown may be out of date'), shown.stale)}
+  {/if}
+</main>
