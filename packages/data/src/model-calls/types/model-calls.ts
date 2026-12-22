@@ -1,6 +1,10 @@
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
+import type { z } from 'zod';
+import type { Database } from '../../database/index.ts';
+import type { MasterKey } from '../../keys/index.ts';
 import type { ResolvedModel } from '../../model-choices/index.ts';
-import type { CallUsage, ErrorClass } from '../../model-layer/index.ts';
+import type { CallUsage, Classified, ErrorClass, structuredCall } from '../../model-layer/index.ts';
+import type { AttemptUsage, Claimed } from '../../queue/index.ts';
 
 /** How a call ended: its answer was read, its own caller stopped it, or the class it failed with. */
 export type CallOutcome = 'ok' | 'aborted' | ErrorClass;
@@ -64,3 +68,52 @@ export type CallFacts = {
     }
   | { outcome: 'aborted' | ErrorClass; isRepaired?: never }
 );
+
+/** A call was made and something about it could not be kept. */
+export interface CallFault {
+  message: string;
+  cause: unknown;
+}
+
+export interface ModelCallsSetup {
+  db: Database;
+  masterKey: MasterKey;
+  onFault: (fault: CallFault) => void;
+  /** For tests: the call in place of structuredCall. */
+  call?: typeof structuredCall;
+}
+
+/** One call of a model field, as a job asks for it. */
+export interface RoleCall<S extends z.ZodType> {
+  field: ModelField;
+  system: string;
+  user: string;
+  schema: S;
+  shown?: z.ZodType;
+  /** Used when the field's choice sets none. */
+  temperature?: number | null;
+  /** Used when the field's choice sets none. */
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** Reads an answer that could not be read as asked, from its text as it came; null when it reads nothing. */
+  readLines?: (raw: string) => z.infer<S> | null;
+}
+
+export type RoleCallResult<T> =
+  | { kind: 'ok'; data: T; isRepaired: boolean }
+  | { kind: 'failed'; classified: Classified }
+  /** The caller stopped it. */
+  | { kind: 'aborted' }
+  /** The field has no model. */
+  | { kind: 'unset' };
+
+export interface AttemptCalls {
+  call<S extends z.ZodType>(request: RoleCall<S>): Promise<RoleCallResult<z.infer<S>>>;
+  /** The sum of the attempt's calls, as its record takes it. */
+  usage(): AttemptUsage;
+}
+
+export interface ModelCalls {
+  ofAttempt(claimed: Claimed): AttemptCalls;
+}
