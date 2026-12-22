@@ -19,6 +19,7 @@ const COLUMN_MAX = 2_147_483_647;
 const PRICING = { input: 3, output: 15, cacheRead: 0.5 };
 const ANSWER = '{"lines": [';
 const DETAIL = 'the answer is not JSON';
+const BODY = '{"error":{"message":"The workers are resting."}}';
 
 const ERROR_CLASSES = [
   'refusal',
@@ -36,7 +37,7 @@ const READ = { outcome: OUTCOME_OK, isRepaired: false } as const;
 const REPAIRED = { outcome: OUTCOME_OK, isRepaired: true } as const;
 
 type End = typeof READ | typeof REPAIRED | { outcome: Exclude<CallOutcome, 'ok'> };
-type Details = Partial<Pick<CallFacts, 'model' | 'usage' | 'raw' | 'detail'>>;
+type Details = Partial<Pick<CallFacts, 'model' | 'usage' | 'raw' | 'errorBody' | 'detail'>>;
 
 /** A call with the answer and a detail given: the row decides what it keeps. */
 function someFacts(end: End = READ, details: Details = {}): CallFacts {
@@ -272,9 +273,55 @@ describe("a call's row", () => {
     expect(callRow(facts)).toMatchObject({ response: null, errorDetail: null });
   });
 
+  test.each(ERROR_CLASSES)(
+    "of a call that failed as %s after some text keeps the service's words after the detail",
+    (outcome) => {
+      expect(callRow(someFacts({ outcome }, { errorBody: BODY }))).toMatchObject({
+        response: ANSWER,
+        errorDetail: `${DETAIL}\n${BODY}`,
+      });
+    },
+  );
+
+  test.each([
+    ['no text', undefined],
+    ['an empty text', ''],
+  ])(
+    "of a failed call with %s keeps the service's words in its place, and not twice",
+    (_name, raw) => {
+      const facts = someFacts({ outcome: 'transient' }, { raw, errorBody: BODY });
+      expect(callRow(facts)).toMatchObject({ response: BODY, errorDetail: DETAIL });
+    },
+  );
+
+  test.each([
+    ['no detail', undefined],
+    ['an empty detail', ''],
+  ])("of a failed call with %s has the service's words alone there", (_name, detail) => {
+    const facts = someFacts({ outcome: 'transient' }, { errorBody: BODY, detail });
+    expect(callRow(facts)).toMatchObject({ response: ANSWER, errorDetail: BODY });
+  });
+
+  test('of a failed call with empty words of the service has the detail alone', () => {
+    const facts = someFacts({ outcome: 'transient' }, { errorBody: '' });
+    expect(callRow(facts)).toMatchObject({ response: ANSWER, errorDetail: DETAIL });
+  });
+
   test('of a call that was stopped keeps neither text, whatever is given', () => {
-    expect(callRow(someFacts({ outcome: OUTCOME_ABORTED }))).toMatchObject({
+    const facts = someFacts({ outcome: OUTCOME_ABORTED }, { errorBody: BODY });
+    expect(callRow(facts)).toMatchObject({
       outcome: 'aborted',
+      response: null,
+      errorDetail: null,
+    });
+  });
+
+  test("of a call that was read or repaired keeps nothing of the service's words", () => {
+    expect(callRow(someFacts(REPAIRED, { errorBody: BODY }))).toMatchObject({
+      response: ANSWER,
+      errorDetail: null,
+    });
+    expect(callRow(someFacts(READ, { errorBody: BODY }))).toMatchObject({
       response: null,
       errorDetail: null,
     });
@@ -319,6 +366,20 @@ describe("a call's row", () => {
     expect(response?.endsWith(`x${CUT_MARK}`)).toBe(true);
     expect(errorDetail).toHaveLength(DETAIL_MAX_CHARACTERS);
     expect(errorDetail?.endsWith(`y${CUT_MARK}`)).toBe(true);
+  });
+
+  test("cuts the detail and the service's words after it as one text", () => {
+    const facts = someFacts({ outcome: 'transient' }, { errorBody: 'y'.repeat(20_000) });
+    const { response, errorDetail } = callRow(facts);
+    expect(response).toBe(ANSWER);
+    expect(errorDetail).toHaveLength(DETAIL_MAX_CHARACTERS);
+    expect(errorDetail?.startsWith(`${DETAIL}\ny`)).toBe(true);
+    expect(errorDetail?.endsWith(`y${CUT_MARK}`)).toBe(true);
+  });
+
+  test("holds no null character and no lone half of a pair of the service's words", () => {
+    const facts = someFacts({ outcome: 'transient' }, { errorBody: 'c\u0000d\uD83D' });
+    expect(callRow(facts)).toMatchObject({ errorDetail: `${DETAIL}\nc\uFFFDd\uFFFD` });
   });
 
   test('holds no null character of an answer or a detail', () => {
