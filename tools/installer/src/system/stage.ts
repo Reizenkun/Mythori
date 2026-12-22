@@ -1,14 +1,15 @@
+import { createHash } from 'node:crypto';
 import {
   constants,
   copyFile,
-  cp,
+  lstat,
   mkdir,
   readdir,
   readFile,
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, join, posix } from 'node:path';
+import { basename, join, posix } from 'node:path';
 import {
   ensureUtf8Manifests,
   manifestPath,
@@ -22,36 +23,76 @@ import {
   NODE_PROGRAM,
   PACKAGE_ENTRIES,
   PACKAGE_PROGRAMS,
-  RUNTIME_FOLDER,
+  STAGE_MARK,
+  STAGE_MARK_TEXT,
   STAGE_REPORT,
   STAGED_MIGRATIONS,
   STAGED_PACKAGE,
 } from '../tools/layout.ts';
 import { peImports } from '../tools/pe-imports.ts';
 import { isNewerLinker, vcLibrariesNeeded } from '../tools/vc-need.ts';
-import type {
-  ProgramImports,
-  StagedFile,
-  StageReport,
-  StageSources,
-  TreeEntry,
-} from '../types/stage.ts';
+import type { ProgramImports, StageReport, StageSources, TreeEntry } from '../types/stage.ts';
 import { bundleBackend } from './bundle.ts';
 import { fileSha256 } from './node-program.ts';
 import { emptyStageFolder, listTree, stageFolderRefusal } from './stage-folder.ts';
 
-/** A Visual C++ library as it lies in its folder: a file name may have capital letters. */
-interface Library {
-  name: string;
+/** One file the stage is to hold. */
+interface PlannedFile {
+  /** From the stage's folder, with forward slashes. */
+  path: string;
   bytes: number;
+  sha256: string;
+  /** The file it is copied from; null for what is written from memory: the bundle and the manifests. */
+  source: string | null;
+}
+
+/** A program or a library of the PostgreSQL package, by its full path there. */
+interface PackageProgram {
+  path: string;
   file: ProgramImports;
 }
 
+/** A Visual C++ library as it lies in its folder: a file name may have capital letters. */
+interface Library {
+  name: string;
+  file: ProgramImports;
+  planned: PlannedFile;
+}
+
+/** All the stage is to hold, by path, and the libraries among it. */
+interface StagePlan {
+  files: Map<string, PlannedFile>;
+  libraries: Library[];
+}
+
 const JOURNAL = 'meta/_journal.json';
-const PROGRAM_FILE = /\.(?:exe|dll)$/i;
+const PROGRAM_FILE = /^native\/.*\.(?:exe|dll)$/i;
 const LIBRARY_FILE = /\.dll$/i;
 const PROGRAM_FOLDER = posix.dirname(PACKAGE_PROGRAMS.postgres);
-const PATHS_TOLD = 5;
+const DIFFERENCES_TOLD = 5;
+
+function sha256Of(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function plannedFile(path: string, bytes: Uint8Array, source: string | null): PlannedFile {
+  return { path, bytes: bytes.byteLength, sha256: sha256Of(bytes), source };
+}
+
+async function plannedCopy(path: string, source: string): Promise<PlannedFile> {
+  return plannedFile(path, await readFile(source), source);
+}
+
+/** Every folder that leads to one of the paths, each once. */
+function foldersOf(paths: Iterable<string>): Set<string> {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    for (let folder = posix.dirname(path); folder !== '.'; folder = posix.dirname(folder)) {
+      folders.add(folder);
+    }
+  }
+  return folders;
+}
 
 /** The size of what stands at the path; an error that says what it is for when nothing does. */
 async function sizeOf(path: string, what: string): Promise<number> {
@@ -82,8 +123,55 @@ async function requireSources(sources: StageSources): Promise<void> {
   }
 }
 
-async function importsOf(path: string): Promise<ProgramImports> {
-  const bytes = await readFile(path);
+function requireFileOrFolder(path: string, entry: { isFile: boolean; isFolder: boolean }): void {
+  if (!entry.isFile && !entry.isFolder) {
+    throw new Error(`the stage takes files and folders alone, and ${path} is neither`);
+  }
+}
+
+/**
+ * Every file below the folder, its path from there. The installer carries files alone, so a folder
+ * with none below it is refused: it would be missing from the installed program without a word.
+ */
+async function filesBelow(folder: string): Promise<string[]> {
+  const tree = await listTree(folder);
+  for (const entry of tree) {
+    requireFileOrFolder(join(folder, entry.path), entry);
+  }
+  const files = tree.filter(({ isFile }) => isFile).map(({ path }) => path);
+  const holding = foldersOf(files);
+  const empty = tree
+    .filter(({ path, isFolder }) => isFolder && !holding.has(path))
+    .map(({ path }) => join(folder, path));
+  if (files.length === 0) {
+    empty.unshift(folder);
+  }
+  const [first] = empty;
+  if (first !== undefined) {
+    throw new Error(`the stage carries files alone, and the folder ${first} holds none`);
+  }
+  return files;
+}
+
+/** The files the stage takes of the PostgreSQL package, from its folder. */
+async function packageFiles(postgresPackage: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of PACKAGE_ENTRIES) {
+    const path = join(postgresPackage, entry);
+    // The entry itself, a link not followed.
+    const stats = await lstat(path);
+    const isFolder = stats.isDirectory();
+    requireFileOrFolder(path, { isFile: stats.isFile(), isFolder });
+    if (isFolder) {
+      files.push(...(await filesBelow(path)).map((name) => posix.join(entry, name)));
+    } else {
+      files.push(entry);
+    }
+  }
+  return files;
+}
+
+function importsIn(path: string, bytes: Uint8Array): ProgramImports {
   try {
     return peImports(bytes);
   } catch (error) {
@@ -96,17 +184,22 @@ async function librariesIn(vcFolder: string): Promise<Map<string, Library>> {
   const libraries = new Map<string, Library>();
   for (const name of await readdir(vcFolder)) {
     if (LIBRARY_FILE.test(name)) {
-      const path = join(vcFolder, name);
-      const { size } = await stat(path);
-      libraries.set(name.toLowerCase(), { name, bytes: size, file: await importsOf(path) });
+      const source = join(vcFolder, name);
+      const bytes = await readFile(source);
+      const path = posix.join(STAGED_PACKAGE, PROGRAM_FOLDER, name);
+      libraries.set(name.toLowerCase(), {
+        name,
+        file: importsIn(source, bytes),
+        planned: plannedFile(path, bytes, source),
+      });
     }
   }
   return libraries;
 }
 
 // The libraries are staged beside PostgreSQL's programs alone, where Node's would not find them.
-async function requireNodeAlone(nodeProgram: string): Promise<void> {
-  const { names } = vcLibrariesNeeded([await importsOf(nodeProgram)], new Map());
+function requireNodeAlone(nodeProgram: string, bytes: Uint8Array): void {
+  const { names } = vcLibrariesNeeded([importsIn(nodeProgram, bytes)], new Map());
   if (names.length > 0) {
     throw new Error(
       `${nodeProgram} imports ${names.join(', ')}, which the stage has for PostgreSQL only`,
@@ -114,26 +207,35 @@ async function requireNodeAlone(nodeProgram: string): Promise<void> {
   }
 }
 
-/** The Visual C++ libraries the PostgreSQL package needs, each fit for it. */
-async function neededLibraries(sources: StageSources): Promise<Library[]> {
-  const { postgresPackage, vcFolder } = sources;
-  const nativeFolder = join(postgresPackage, 'native');
-  const paths = (await listTree(nativeFolder))
-    .filter(({ path, isFolder }) => !isFolder && PROGRAM_FILE.test(path))
-    .map(({ path }) => join(nativeFolder, path));
-  const files: ProgramImports[] = [];
-  for (const path of paths) {
-    files.push(await importsOf(path));
+async function plannedNode({ program, sha256 }: StageSources['node']): Promise<PlannedFile> {
+  const bytes = await readFile(program);
+  requireNodeAlone(program, bytes);
+  const planned = plannedFile(NODE_PROGRAM, bytes, program);
+  if (planned.sha256 !== sha256) {
+    throw new Error(
+      `${program} has the sha256 ${planned.sha256} in place of ${sha256}, which its sources name`,
+    );
   }
+  return planned;
+}
+
+/** The Visual C++ libraries the programs need, each fit for them. */
+async function neededLibraries(
+  programs: readonly PackageProgram[],
+  vcFolder: string,
+): Promise<Library[]> {
   const libraries = await librariesIn(vcFolder);
   const given = new Map([...libraries].map(([key, { file }]) => [key, file]));
+  const files = programs.map(({ file }) => file);
   const { names, missing, newestLinker } = vcLibrariesNeeded(files, given);
   if (missing.length > 0) {
     throw new Error(`PostgreSQL needs ${missing.join(', ')}, not found in ${vcFolder}`);
   }
-  const carried = paths.find((path) => names.includes(basename(path).toLowerCase()));
+  const carried = programs.find(({ path }) => names.includes(basename(path).toLowerCase()));
   if (carried !== undefined) {
-    throw new Error(`the PostgreSQL package now carries its own Visual C++ library: ${carried}`);
+    throw new Error(
+      `the PostgreSQL package now carries its own Visual C++ library: ${carried.path}`,
+    );
   }
   // None is missing here, so each name has its library.
   const needed = names.flatMap((name) => libraries.get(name) ?? []);
@@ -147,94 +249,145 @@ async function neededLibraries(sources: StageSources): Promise<Library[]> {
   return needed;
 }
 
-async function writeParts(
-  sources: StageSources,
-  stageFolder: string,
-  bundle: Uint8Array,
-  libraries: readonly Library[],
-): Promise<void> {
-  const inStage = (path: string): string => join(stageFolder, path);
-  const inPackage = (path: string): string => join(stageFolder, STAGED_PACKAGE, path);
-  await mkdir(dirname(inStage(BACKEND_BUNDLE)), { recursive: true });
-  await writeFile(inStage(BACKEND_BUNDLE), bundle);
-  await copyFile(sources.node.program, inStage(NODE_PROGRAM));
-  for (const entry of PACKAGE_ENTRIES) {
-    await cp(join(sources.postgresPackage, entry), inPackage(entry), { recursive: true });
+/**
+ * Reads every source, one file at a time, and says what the stage is to hold. The bundle is not
+ * made yet, so it is not among the files.
+ */
+async function planStage(sources: StageSources): Promise<StagePlan> {
+  const { postgresPackage, migrationsFolder, licenceFolder } = sources;
+  const files = new Map<string, PlannedFile>();
+  const add = (file: PlannedFile): void => {
+    files.set(file.path, file);
+  };
+  add(await plannedNode(sources.node));
+  const programs: PackageProgram[] = [];
+  for (const name of await packageFiles(postgresPackage)) {
+    const path = join(postgresPackage, name);
+    const bytes = await readFile(path);
+    if (PROGRAM_FILE.test(name)) {
+      programs.push({ path, file: importsIn(path, bytes) });
+    }
+    add(plannedFile(posix.join(STAGED_PACKAGE, name), bytes, path));
   }
+  // After the package's own files: a package the program has run from holds manifests already.
+  for (const program of Object.values(PACKAGE_PROGRAMS)) {
+    const path = posix.join(STAGED_PACKAGE, manifestPath(program));
+    add(plannedFile(path, Buffer.from(UTF8_MANIFEST_TEXT), null));
+  }
+  const libraries = await neededLibraries(programs, sources.vcFolder);
+  for (const { planned } of libraries) {
+    add(planned);
+  }
+  for (const name of await filesBelow(migrationsFolder)) {
+    add(await plannedCopy(posix.join(STAGED_MIGRATIONS, name), join(migrationsFolder, name)));
+  }
+  for (const name of LICENCE_TEXTS) {
+    add(await plannedCopy(posix.join(LICENCE_FOLDER, name), join(licenceFolder, name)));
+  }
+  return { files, libraries };
+}
+
+async function copyPlanned(stageFolder: string, files: readonly PlannedFile[]): Promise<void> {
+  for (const { path, source } of files) {
+    if (source !== null) {
+      await copyFile(source, join(stageFolder, path), constants.COPYFILE_EXCL);
+    }
+  }
+}
+
+async function writeStage(
+  stageFolder: string,
+  plan: ReadonlyMap<string, PlannedFile>,
+  bundle: Uint8Array,
+): Promise<void> {
+  // Sorted, a folder comes before those in it.
+  for (const folder of [...foldersOf(plan.keys())].sort()) {
+    await mkdir(join(stageFolder, folder));
+  }
+  await writeFile(join(stageFolder, BACKEND_BUNDLE), bundle);
+  const files = [...plan.values()];
+  const isLicence = ({ path }: PlannedFile): boolean => path.startsWith(`${LICENCE_FOLDER}/`);
+  await copyPlanned(
+    stageFolder,
+    files.filter((file) => !isLicence(file)),
+  );
+  const inPackage = (path: string): string => join(stageFolder, STAGED_PACKAGE, path);
   await ensureUtf8Manifests({
     initdb: inPackage(PACKAGE_PROGRAMS.initdb),
     postgres: inPackage(PACKAGE_PROGRAMS.postgres),
     pgCtl: inPackage(PACKAGE_PROGRAMS.pgCtl),
   });
-  for (const { name } of libraries) {
-    const target = inPackage(posix.join(PROGRAM_FOLDER, name));
-    await copyFile(join(sources.vcFolder, name), target, constants.COPYFILE_EXCL);
-  }
-  await cp(sources.migrationsFolder, inStage(STAGED_MIGRATIONS), { recursive: true });
-  await mkdir(inStage(LICENCE_FOLDER));
-  for (const name of LICENCE_TEXTS) {
-    await copyFile(join(sources.licenceFolder, name), inStage(posix.join(LICENCE_FOLDER, name)));
-  }
+  await copyPlanned(stageFolder, files.filter(isLicence));
 }
 
-/** What lies below the folder of a tree: each path from that folder with its size, a folder's with a slash at its end. */
-function sizesBelow(tree: readonly TreeEntry[], folder: string): Map<string, number> {
-  const start = folder === '' ? '' : `${folder}/`;
-  const sizes = new Map<string, number>();
-  for (const { path, isFolder, bytes } of tree) {
-    if (path.startsWith(start)) {
-      sizes.set(`${path.slice(start.length)}${isFolder ? '/' : ''}`, bytes);
+/** How the tree differs from the files and the folders it was to have, by path. */
+function treeDifferences(
+  tree: readonly TreeEntry[],
+  files: ReadonlyMap<string, PlannedFile>,
+  folders: ReadonlySet<string>,
+): Map<string, string> {
+  const entries = new Map(tree.map((entry) => [entry.path, entry]));
+  const differences = new Map<string, string>();
+  for (const { path, bytes } of files.values()) {
+    const entry = entries.get(path);
+    if (entry === undefined) {
+      differences.set(path, 'is missing');
+    } else if (!entry.isFile) {
+      differences.set(path, 'is not a file');
+    } else if (entry.bytes !== bytes) {
+      differences.set(path, `has ${entry.bytes} bytes in place of ${bytes}`);
     }
   }
-  return sizes;
-}
-
-function requireSame(
-  what: string,
-  expected: ReadonlyMap<string, number>,
-  staged: ReadonlyMap<string, number>,
-): void {
-  const paths = new Set([...expected.keys(), ...staged.keys()]);
-  const different = [...paths].filter((path) => expected.get(path) !== staged.get(path));
-  if (different.length > 0) {
-    const told = different.slice(0, PATHS_TOLD).join(', ');
-    throw new Error(`the staged ${what} differ from their source in ${different.length}: ${told}`);
-  }
-}
-
-/** What the staged package is to hold: the source's entries, the manifests and the libraries. */
-async function expectedPackage(
-  postgresPackage: string,
-  libraries: readonly Library[],
-): Promise<Map<string, number>> {
-  const expected = new Map<string, number>();
-  for (const [path, bytes] of sizesBelow(await listTree(postgresPackage), '')) {
-    const [top] = path.split('/');
-    if (PACKAGE_ENTRIES.some((entry) => entry === top)) {
-      expected.set(path, bytes);
+  for (const path of folders) {
+    const entry = entries.get(path);
+    if (entry === undefined) {
+      differences.set(path, 'is missing');
+    } else if (!entry.isFolder) {
+      differences.set(path, 'is not a folder');
     }
   }
-  for (const program of Object.values(PACKAGE_PROGRAMS)) {
-    expected.set(manifestPath(program), Buffer.byteLength(UTF8_MANIFEST_TEXT));
+  for (const path of entries.keys()) {
+    if (!files.has(path) && !folders.has(path)) {
+      differences.set(path, 'was not meant to be there');
+    }
   }
-  for (const { name, bytes } of libraries) {
-    expected.set(posix.join(PROGRAM_FOLDER, name), bytes);
+  return differences;
+}
+
+/** How the bytes of the files differ from those they were to have, by path. */
+async function contentDifferences(
+  stageFolder: string,
+  files: ReadonlyMap<string, PlannedFile>,
+): Promise<Map<string, string>> {
+  const differences = new Map<string, string>();
+  for (const { path, sha256 } of files.values()) {
+    const actual = await fileSha256(join(stageFolder, path));
+    if (actual !== sha256) {
+      differences.set(path, `has the sha256 ${actual} in place of ${sha256}`);
+    }
   }
-  return expected;
+  return differences;
+}
+
+function requireNone(differences: ReadonlyMap<string, string>): void {
+  if (differences.size > 0) {
+    const told = [...differences.keys()]
+      .sort()
+      .slice(0, DIFFERENCES_TOLD)
+      .map((path) => `${path} ${differences.get(path)}`);
+    throw new Error(
+      `the stage is not what it was to hold, in ${differences.size}: ${told.join('; ')}`,
+    );
+  }
 }
 
 /** The running backend repairs a manifest it finds otherwise, and would write into the program's folder. */
-async function requireManifests(stageFolder: string, tree: readonly TreeEntry[]): Promise<void> {
+function requireManifestTimes(tree: readonly TreeEntry[]): void {
   const times = new Map(tree.map(({ path, mtimeNs }) => [path, mtimeNs]));
   for (const program of Object.values(PACKAGE_PROGRAMS)) {
     const path = posix.join(STAGED_PACKAGE, program);
-    const manifest = manifestPath(path);
-    const text = await readFile(join(stageFolder, manifest), 'utf8');
-    if (text !== UTF8_MANIFEST_TEXT) {
-      throw new Error(`the staged ${manifest} has another text than it was given`);
-    }
     const programTime = times.get(path);
-    const manifestTime = times.get(manifest);
+    const manifestTime = times.get(manifestPath(path));
     const isOlder =
       programTime === undefined || manifestTime === undefined || programTime < manifestTime;
     if (isOlder) {
@@ -243,34 +396,24 @@ async function requireManifests(stageFolder: string, tree: readonly TreeEntry[])
   }
 }
 
-/** Reads the stage back against its sources; returns every file the installer is to carry. */
-async function checkedFiles(
-  sources: StageSources,
+/** Reads the whole stage back: it holds what the plan names and its mark, and nothing else. */
+async function requireStaged(
   stageFolder: string,
-  libraries: readonly Library[],
-): Promise<StagedFile[]> {
-  const nodeSha256 = await fileSha256(join(stageFolder, NODE_PROGRAM));
-  if (nodeSha256 !== sources.node.sha256) {
-    throw new Error(
-      `the staged ${NODE_PROGRAM} has the sha256 ${nodeSha256} in place of ${sources.node.sha256}`,
-    );
-  }
+  plan: ReadonlyMap<string, PlannedFile>,
+): Promise<void> {
   const tree = await listTree(stageFolder);
-  const expected = await expectedPackage(sources.postgresPackage, libraries);
-  requireSame('PostgreSQL files', expected, sizesBelow(tree, STAGED_PACKAGE));
-  const migrations = sizesBelow(await listTree(sources.migrationsFolder), '');
-  requireSame('migrations', migrations, sizesBelow(tree, STAGED_MIGRATIONS));
-  await requireManifests(stageFolder, tree);
-  const carried = [`${RUNTIME_FOLDER}/`, `${LICENCE_FOLDER}/`];
-  return tree
-    .filter(({ path, isFolder }) => !isFolder && carried.some((folder) => path.startsWith(folder)))
-    .map(({ path, bytes }) => ({ path, bytes }));
+  const files = new Map(plan);
+  files.set(STAGE_MARK, plannedFile(STAGE_MARK, Buffer.from(STAGE_MARK_TEXT), null));
+  requireNone(treeDifferences(tree, files, foldersOf(plan.keys())));
+  requireNone(await contentDifferences(stageFolder, files));
+  requireManifestTimes(tree);
 }
 
 /**
  * Puts the program's files together in the stage folder, for an installer to carry. Every source
- * is checked before the first write, so a refusal leaves an earlier stage as it was. After it the
- * folder is emptied; a build that fails from there on leaves it without its stage.json.
+ * is read and checked before the first write, so a refusal leaves an earlier stage as it was.
+ * After it the folder is emptied; a build that fails from there on leaves it without its
+ * stage.json.
  */
 export async function buildStage(
   givenSources: StageSources,
@@ -278,18 +421,21 @@ export async function buildStage(
 ): Promise<StageReport> {
   // Copied before the first wait: the caller's object may change while the stage is built.
   const sources = structuredClone(givenSources);
-  await requireSources(sources);
-  await requireNodeAlone(sources.node.program);
-  const libraries = await neededLibraries(sources);
   const refusal = await stageFolderRefusal(stageFolder);
   if (refusal !== null) {
     throw new Error(refusal);
   }
+  await requireSources(sources);
+  const { files: plan, libraries } = await planStage(sources);
   const bundle = await bundleBackend(sources.backendEntry, sources.repositoryRoot);
+  plan.set(BACKEND_BUNDLE, plannedFile(BACKEND_BUNDLE, bundle, null));
 
   await emptyStageFolder(stageFolder);
-  await writeParts(sources, stageFolder, bundle, libraries);
-  const files = await checkedFiles(sources, stageFolder, libraries);
+  await writeStage(stageFolder, plan, bundle);
+  await requireStaged(stageFolder, plan);
+  const files = [...plan.values()]
+    .map(({ path, bytes }) => ({ path, bytes }))
+    .sort((left, right) => (left.path < right.path ? -1 : 1));
   const { version, sha256 } = sources.node;
   const report: StageReport = {
     node: { version, sha256 },
