@@ -34,6 +34,9 @@ const PROCESS_TABLE_LIMIT_MS = 20_000;
 // second, which the file cuts off, and 200 ms for a clock set back between the two readings. Both
 // are the system's clock, and a process is made before its own first reading of it.
 const OWN_START_ALLOWANCE_MS = 1_200;
+// How many more times a removal tries what it could not remove, a tenth of a second apart and
+// longer each time.
+const REMOVAL_RETRIES = 10;
 
 const roots: string[] = [];
 
@@ -153,8 +156,11 @@ function throwEvery(failures: readonly unknown[]): void {
   }
 }
 
-/** Removes every temporary root it may, forgets them all, and returns what went wrong. */
-async function removalFailures(): Promise<unknown[]> {
+/**
+ * Removes every temporary root it may, trying again as many times as given, forgets them all, and
+ * returns what went wrong.
+ */
+async function removalFailures(maxRetries: number): Promise<unknown[]> {
   // A folder made while this call waits is left to the next one.
   const examined = [...roots];
   const toRemove: string[] = [];
@@ -177,7 +183,7 @@ async function removalFailures(): Promise<unknown[]> {
   const unremoved: unknown[] = [];
   for (const root of [...toRemove, ...withoutServer]) {
     try {
-      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await rm(root, { recursive: true, force: true, maxRetries, retryDelay: 100 });
     } catch (error) {
       unremoved.push(error);
     }
@@ -197,7 +203,7 @@ async function removalFailures(): Promise<unknown[]> {
  * cannot be read, is kept, and the test fails naming it.
  */
 export async function removeTemporaryDataFolders(): Promise<void> {
-  throwEvery(await removalFailures());
+  throwEvery(await removalFailures(REMOVAL_RETRIES));
 }
 
 /**
@@ -215,6 +221,9 @@ export async function removeTemporaryDataFoldersAfter(
       failures.push(error);
     }
   }
-  failures.push(...(await removalFailures()));
+  // rm tries again at every level of the tree, so a folder some process still holds takes minutes:
+  // after a failed stop that would outlast the hook's limit, and the stop's reason would be lost.
+  const maxRetries = failures.length > 0 ? 0 : REMOVAL_RETRIES;
+  failures.push(...(await removalFailures(maxRetries)));
   throwEvery(failures);
 }

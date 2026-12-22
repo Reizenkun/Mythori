@@ -154,7 +154,7 @@ beforeAll(async () => {
 afterEach(async () => {
   // A test stopped by its own limit has not reached its finally.
   pgCtl.isNeverEnding = false;
-  postmasterRead.hold = null;
+  [postmasterRead.hold, postmasterRead.pause] = [null, null];
   for (const server of startedServers) {
     if (server.isRunning()) {
       await stopServer(programs, server);

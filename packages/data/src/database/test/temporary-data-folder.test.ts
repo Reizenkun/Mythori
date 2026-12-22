@@ -15,12 +15,13 @@ import {
 
 // Counts the readings of the process table, and lets a test give the table, make its reading
 // fail, or act while it is being read. The real table is read otherwise. The removal of the
-// folder it names as unremovable fails.
+// folder it names as unremovable fails. Keeps how many more tries each removal was given.
 const gate = vi.hoisted(() => ({
   readings: 0,
   table: null as Error | ProcessRow[] | null,
   whileReading: null as (() => Promise<void>) | null,
   unremovable: null as string | null,
+  removalRetries: [] as (number | undefined)[],
 }));
 const unremovableError = vi.hoisted(() => new Error('the folder of this test cannot be removed'));
 
@@ -29,6 +30,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...real,
     rm: async (...args: Parameters<typeof real.rm>): Promise<void> => {
+      gate.removalRetries.push(args[1]?.maxRetries);
       if (args[0] === gate.unremovable) {
         throw unremovableError;
       }
@@ -107,6 +109,8 @@ afterEach(async () => {
   for (const root of testRoots.splice(0)) {
     await rm(root, { recursive: true, force: true });
   }
+  // Last: the removals above are kept in it too.
+  gate.removalRetries.length = 0;
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('serverRowIn', () => {
@@ -302,12 +306,14 @@ describe('removeTemporaryDataFoldersAfter', { timeout: DATABASE_TEST_TIMEOUT_MS 
       () => undefined,
     );
     expect(existsSync(root)).toBe(false);
+    expect(gate.removalRetries).toEqual([10]);
   });
 
   test('removes the roots after a stop that fails, and fails with its error', async () => {
     const root = dirname(await dataFolderOfTest());
     expect(await removalError(removeTemporaryDataFoldersAfter(failingStop))).toBe(stopError);
     expect(existsSync(root)).toBe(false);
+    expect(gate.removalRetries).toEqual([0]);
   });
 
   test('runs the second stop after a first that fails', async () => {

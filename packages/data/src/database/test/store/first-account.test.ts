@@ -65,8 +65,9 @@ beforeAll(async () => {
 }, DATABASE_TEST_TIMEOUT_MS);
 
 afterAll(async () => {
-  await Promise.allSettled(opened.map((database) => database.close()));
-  await removeTemporaryDataFoldersAfter(() => testServer?.stop());
+  await removeTemporaryDataFoldersAfter(...opened.map((database) => () => database.close()), () =>
+    testServer?.stop(),
+  );
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('ensureFirstAccount', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
