@@ -6,14 +6,15 @@ import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 
 /**
  * The open database and what works on it, the queue's loop among it: its close stops the loop
- * before it closes the database.
+ * before it closes the database. A close that no call of stopLoop() came before rejects, once the
+ * database is closed, when the loop was passed by or ended with jobs in hand.
  */
 export interface OpenData extends LocalDatabase {
   hub: EventHub;
   control: RunControl;
   /**
-   * Asks the queue's loop to stop and waits for its end. The same promise for every call; never
-   * rejects.
+   * Asks the queue's loop to stop and waits for its end. The same promise for every call; it
+   * rejects, naming them, when the loop ended with jobs still in hand.
    */
   stopLoop(): Promise<void>;
 }

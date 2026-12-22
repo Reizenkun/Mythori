@@ -16,20 +16,20 @@ import { loopFaultJournal } from './loop-faults.ts';
  */
 export const LOOP_STOP_LIMIT_MS = 20_000;
 
-/**
- * How long the loop waits at a stop for its jobs in hand before it names in the journal those
- * still out. Longer than the 10 s after which a work that ignores its abort is given up, and 5 s
- * inside LOOP_STOP_LIMIT_MS, the most the release of the lead takes after it: the names are
- * written before the loop is passed by.
- */
-const LOOP_DRAIN_LIMIT_MS = 15_000;
-
 /** The stop of one loop. */
 interface LoopStop {
-  /** Asks the loop to stop, once, and resolves at its end. Never rejects. */
+  /**
+   * Asks the loop to stop, once. The same promise for every call: resolved when the loop ended
+   * with no job in hand, rejected with those still in hand when it ended with any.
+   */
   ask(): Promise<void>;
-  /** Asks, unless it is asked, and waits until LOOP_STOP_LIMIT_MS after the ask: whether it ended. */
+  /**
+   * Asks, unless it is asked, and waits until LOOP_STOP_LIMIT_MS after the ask: whether the loop
+   * ended. Never rejects, and makes no promise that can.
+   */
   endsInTime(): Promise<boolean>;
+  /** Whether ask() was ever called: its caller is told how the loop ended. */
+  hasAsker(): boolean;
 }
 
 /**
@@ -55,21 +55,15 @@ export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) =>
       const control = createRunControl({ db, hub });
       const queue = createQueue(db);
       const onFault = faults.sink;
-      const loop = startLoop({
-        queue,
-        control,
-        registry,
-        hub,
-        limits,
-        waiting,
-        worker,
-        onFault,
-        timing: { drainLimitMs: LOOP_DRAIN_LIMIT_MS },
-      });
+      // No timing is given. The loop's own drain limit is longer than LOOP_STOP_LIMIT_MS, so the loop
+      // goes on waiting for its jobs for as long as the backend waits for the loop; the jobs still in
+      // hand then are named here. A shorter drain limit would end that wait early, and the loop's
+      // waits after a lost lead and a failed cycle with it.
+      const loop = startLoop({ queue, control, registry, hub, limits, waiting, worker, onFault });
       const loopStop = stopOf(loop, tell);
       let closing: Promise<void> | null = null;
       const close = (): Promise<void> => {
-        closing ??= closeInOrder({ database, loopStop, faults, tell });
+        closing ??= closeInOrder({ database, loop, loopStop, faults, tell });
         return closing;
       };
       return { db, account, hub, control, stopLoop: loopStop.ask, close };
@@ -91,8 +85,15 @@ function unthrowing(journal: JournalWrite): JournalWrite {
   };
 }
 
+/** "2 jobs still in hand: 7, 9" */
+function jobsLeft(ids: readonly number[]): string {
+  return `${ids.length} jobs still in hand: ${ids.join(', ')}`;
+}
+
 function stopOf(loop: Loop, tell: JournalWrite): LoopStop {
+  // The loop's own end, which never rejects, and what a caller of ask() is told of it.
   let ending: Promise<void> | null = null;
+  let told: Promise<void> | null = null;
   let askedAt = 0;
   let hasEnded = false;
   const stopOnce = async (): Promise<void> => {
@@ -104,12 +105,24 @@ function stopOf(loop: Loop, tell: JournalWrite): LoopStop {
     }
     hasEnded = true;
   };
-  const ask = (): Promise<void> => {
+  const end = (): Promise<void> => {
     ending ??= stopOnce();
     return ending;
   };
+  const endInOrder = async (): Promise<void> => {
+    await end();
+    const left = loop.inHand();
+    if (left.length > 0) {
+      throw new Error(`it stopped with ${jobsLeft(left)}`);
+    }
+  };
+  const ask = (): Promise<void> => {
+    told ??= endInOrder();
+    return told;
+  };
   const endsInTime = async (): Promise<boolean> => {
-    const ended = ask();
+    // Not ask(): with no caller of its own, what it gives would be a rejection nobody handles.
+    const ended = end();
     // A loop that ended long after it was asked has ended all the same.
     if (hasEnded) {
       return true;
@@ -117,7 +130,7 @@ function stopOf(loop: Loop, tell: JournalWrite): LoopStop {
     const leftMs = LOOP_STOP_LIMIT_MS - (performance.now() - askedAt);
     return leftMs > 0 && (await endsWithin(ended, leftMs));
   };
-  return { ask, endsInTime };
+  return { ask, endsInTime, hasAsker: () => told !== null };
 }
 
 /** Whether the promise, which never rejects, resolves within the limit. */
@@ -133,25 +146,38 @@ async function endsWithin(ended: Promise<void>, limitMs: number): Promise<boolea
   }
 }
 
+/** What is wrong with a loop the database is about to be closed under; null when nothing is. */
+function faultOf(hasEnded: boolean, left: readonly number[]): string | null {
+  if (hasEnded) {
+    return left.length === 0 ? null : `the queue's loop stopped with ${jobsLeft(left)}`;
+  }
+  const late = `the queue's loop had not stopped ${LOOP_STOP_LIMIT_MS} ms after it was asked`;
+  return left.length === 0 ? late : `${late}, with ${jobsLeft(left)}`;
+}
+
 /**
  * Stops the loop before the database it works on is closed. A loop that does not stop in time is
- * passed by: it still holds connections, and the database's close tells of them.
+ * passed by, and one that ended with jobs in hand is closed under: the jobs are named first, and a
+ * close that no stop came before then rejects once the database is closed.
  */
 async function closeInOrder(open: {
   database: LocalDatabase;
+  loop: Loop;
   loopStop: LoopStop;
   faults: { flush(): void };
   tell: JournalWrite;
 }): Promise<void> {
-  const { database, loopStop, faults, tell } = open;
-  if (!(await loopStop.endsInTime())) {
-    tell(
-      `backend: the queue's loop had not stopped ${LOOP_STOP_LIMIT_MS} ms after it was asked; ` +
-        'the database is closed without it\n',
-    );
+  const { database, loop, loopStop, faults, tell } = open;
+  const hasEnded = await loopStop.endsInTime();
+  const fault = faultOf(hasEnded, loop.inHand());
+  if (fault !== null) {
+    tell(`backend: ${fault}; the database is closed ${hasEnded ? 'under them' : 'without it'}\n`);
   }
   faults.flush();
   await database.close();
+  if (fault !== null && !loopStop.hasAsker()) {
+    throw new Error(fault);
+  }
 }
 
 /** Closes a database whose loop did not start. Never rejects: the loop's own error is what is told. */

@@ -14,9 +14,12 @@ const START = '2026-12-22T10:00:00.000Z';
 const LOOP_ASKED = 'the loop is asked to stop';
 const DATABASE_CLOSES = 'the database closes';
 
-const LATE_LINE =
-  "backend: the queue's loop had not stopped 20000 ms after it was asked; " +
-  'the database is closed without it\n';
+const LATE = "the queue's loop had not stopped 20000 ms after it was asked";
+const LATE_LINE = `backend: ${LATE}; the database is closed without it\n`;
+const LATE_WITH_JOBS = `${LATE}, with 2 jobs still in hand: 7, 9`;
+const LATE_WITH_JOBS_LINE = `backend: ${LATE_WITH_JOBS}; the database is closed without it\n`;
+const ENDED_WITH_JOB = "the queue's loop stopped with 1 jobs still in hand: 7";
+const ENDED_WITH_JOB_LINE = `backend: ${ENDED_WITH_JOB}; the database is closed under them\n`;
 const LEAD_LOST: Fault = { where: 'lead', message: 'the lead of the queue was lost: gone' };
 const LEAD_LOST_LINE = `backend: the queue's loop at ${START}, lead: ${LEAD_LOST.message}\n`;
 const LEAD_LOST_COUNT = `backend: the queue's loop, lead, 1 more of the same since ${START}: ${LEAD_LOST.message}\n`;
@@ -55,11 +58,13 @@ function benchOf(given: Partial<OpenDataParts> = {}) {
     happened.push(LOOP_ASKED);
     return stopped.promise;
   });
+  let inHand: readonly number[] = [];
   const open = vi.fn<OpenDataParts['open']>(async () => database);
   const startLoop = vi.fn<OpenDataParts['startLoop']>(() => ({
     isLeading: () => true,
     nudge: () => undefined,
     stop,
+    inHand: () => [...inHand],
   }));
   const parts: OpenDataParts = {
     open,
@@ -80,6 +85,10 @@ function benchOf(given: Partial<OpenDataParts> = {}) {
     startLoop,
     /** Ends the loop's stop, asked already or not. */
     endLoop: stopped.resolve,
+    /** Sets the jobs the loop has in hand: none until it is called. */
+    holdJobs: (...ids: number[]): void => {
+      inHand = ids;
+    },
     breakJournal: (isNowBroken: boolean): void => {
       isJournalBroken = isNowBroken;
     },
@@ -151,12 +160,10 @@ describe('the opener', () => {
     expect(setup.control).toBe(data.control);
   });
 
-  test('gives the loop a drain limit inside its own stop limit, with room for the release of the lead', async () => {
+  test('gives the loop no timing: the loop waits for its jobs by its own', async () => {
     const bench = benchOf();
     await dataOpener(bench.parts)(SETUP);
-    expect(bench.loopSetup().timing).toEqual({ drainLimitMs: 15_000 });
-    // The release of the lead after the drain takes 5 s at most.
-    expect(LOOP_STOP_LIMIT_MS - 15_000).toBeGreaterThanOrEqual(5_000);
+    expect(bench.loopSetup().timing).toBeUndefined();
   });
 
   test('reads its parts once: what changes in them while the database opens reaches no loop', async () => {
@@ -301,6 +308,42 @@ describe("the stop of the queue's loop", () => {
       DATABASE_CLOSES,
     ]);
   });
+
+  test('rejects with the jobs still in hand when the loop ends with any, the same promise for every call, and the close after it names them and resolves', async () => {
+    const bench = benchOf();
+    bench.holdJobs(7, 9);
+    const data = await dataOpener(bench.parts)(SETUP);
+    const stopped = data.stopLoop();
+    bench.endLoop();
+    await expect(stopped).rejects.toThrow(/^it stopped with 2 jobs still in hand: 7, 9$/);
+    expect(data.stopLoop()).toBe(stopped);
+    await data.close();
+    expect(bench.happened).toEqual([
+      LOOP_ASKED,
+      "backend: the queue's loop stopped with 2 jobs still in hand: 7, 9; the database is closed under them\n",
+      DATABASE_CLOSES,
+    ]);
+  });
+
+  test('rejects with a job that then leaves hand, and the close after it names no job', async () => {
+    const bench = benchOf();
+    bench.holdJobs(7);
+    bench.endLoop();
+    const data = await dataOpener(bench.parts)(SETUP);
+    await expect(data.stopLoop()).rejects.toThrow(/^it stopped with 1 jobs still in hand: 7$/);
+    bench.holdJobs();
+    await data.close();
+    expect(bench.happened).toEqual([LOOP_ASKED, DATABASE_CLOSES]);
+  });
+
+  test('rejects with a job that came to hand after the loop was asked', async () => {
+    const bench = benchOf();
+    const data = await dataOpener(bench.parts)(SETUP);
+    const stopped = data.stopLoop();
+    bench.holdJobs(7);
+    bench.endLoop();
+    await expect(stopped).rejects.toThrow(/^it stopped with 1 jobs still in hand: 7$/);
+  });
 });
 
 describe('the close', () => {
@@ -372,10 +415,54 @@ describe('the close', () => {
     onFault(LEAD_LOST);
     onFault(LEAD_LOST);
     bench.breakJournal(true);
-    const closed = data.close();
+    const refused = expect(data.close()).rejects.toThrow(new Error(LATE));
+    await vi.advanceTimersByTimeAsync(LOOP_STOP_LIMIT_MS);
+    await refused;
+    expect(bench.happened).toEqual([LEAD_LOST_LINE, LOOP_ASKED, DATABASE_CLOSES]);
+  });
+
+  test('of a loop that ends with a job in hand names it first, and rejects once the database is closed when no stop came before', async () => {
+    const bench = benchOf();
+    bench.holdJobs(7);
+    bench.endLoop();
+    const data = await dataOpener(bench.parts)(SETUP);
+    await expect(data.close()).rejects.toThrow(new Error(ENDED_WITH_JOB));
+    expect(bench.happened).toEqual([LOOP_ASKED, ENDED_WITH_JOB_LINE, DATABASE_CLOSES]);
+  });
+
+  test('of a loop that does not stop names the jobs in hand at the limit, and rejects once the database is closed when no stop came before', async () => {
+    const bench = benchOf();
+    bench.holdJobs(7, 9, 11);
+    const data = await dataOpener(bench.parts)(SETUP);
+    const refused = expect(data.close()).rejects.toThrow(new Error(LATE_WITH_JOBS));
+    await vi.advanceTimersByTimeAsync(LOOP_STOP_LIMIT_MS - 1);
+    expect(bench.happened).toEqual([LOOP_ASKED]);
+    bench.holdJobs(7, 9);
+    await vi.advanceTimersByTimeAsync(1);
+    await refused;
+    expect(bench.happened).toEqual([LOOP_ASKED, LATE_WITH_JOBS_LINE, DATABASE_CLOSES]);
+  });
+
+  test('of a loop that does not stop names the jobs, and resolves when a stop came before', async () => {
+    const bench = benchOf();
+    bench.holdJobs(7, 9);
+    const data = await dataOpener(bench.parts)(SETUP);
+    void data.stopLoop();
+    const closed = expect(data.close()).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(LOOP_STOP_LIMIT_MS);
     await closed;
-    expect(bench.happened).toEqual([LEAD_LOST_LINE, LOOP_ASKED, DATABASE_CLOSES]);
+    expect(bench.happened).toEqual([LOOP_ASKED, LATE_WITH_JOBS_LINE, DATABASE_CLOSES]);
+  });
+
+  test("of a loop that ends with a job in hand rejects with the database's own error when that does not close", async () => {
+    const bench = benchOf();
+    bench.holdJobs(7);
+    bench.endLoop();
+    const error = new Error('2 connections are still taken');
+    bench.close.mockRejectedValue(error);
+    const data = await dataOpener(bench.parts)(SETUP);
+    await expect(data.close()).rejects.toBe(error);
+    expect(bench.happened).toEqual([LOOP_ASKED, ENDED_WITH_JOB_LINE]);
   });
 
   test("twice is one stop, one close of the database and one promise, which rejects with the database's error", async () => {

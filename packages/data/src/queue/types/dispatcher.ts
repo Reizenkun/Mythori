@@ -203,7 +203,15 @@ export interface Loop {
    * the term does. Past that it writes a 'stop' fault and gives the lead up itself when nobody
    * has, waiting for that no longer than STOP_MARGIN_MS more, and resolves, though the loop may
    * still be running. It does not wait for the jobs of an earlier term that did not drain, nor for
-   * a work that was given up. Never rejects; a second call returns the first call's promise.
+   * a work that was given up. Never rejects; a second call returns the first call's promise. A job
+   * still in hand when it resolves is read by inHand().
    */
   stop(): Promise<void>;
+  /**
+   * The ids of the jobs whose runs have not resolved, of every term of this loop: the oldest term
+   * first, each term's in the order they were started. A new array at each call. Not among them: a
+   * job whose work was given up, and a job claimed as its pass ended, which is handed back without
+   * a run.
+   */
+  inHand(): number[];
 }
