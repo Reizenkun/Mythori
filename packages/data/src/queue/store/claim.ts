@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
-import { and, asc, eq, inArray, lt, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobAttempts, jobs, runs } from '../../database/index.ts';
 import type { Claimed, JobFilter, Querier, QueueStore, Taker } from '../types/queue.ts';
@@ -8,7 +8,7 @@ import { limitLockWait, startedOverWhenAsked } from './ownership.ts';
 
 /**
  * The jobs the filter names: by workspace and project when given, by kinds when it lists any,
- * without the ids it leaves out.
+ * without the ids it leaves out, and by the deaths of their worker in a row when given.
  */
 export function matching(filter: JobFilter): SQL | undefined {
   const conditions: SQL[] = [];
@@ -27,6 +27,12 @@ export function matching(filter: JobFilter): SQL | undefined {
     // A copy: drizzle types the list of notInArray, unlike that of inArray, as one it may change.
     conditions.push(notInArray(jobs.id, [...exceptIds]));
   }
+  if (filter.minWorkerDeaths !== undefined) {
+    conditions.push(gte(jobs.workerDeaths, filter.minWorkerDeaths));
+  }
+  if (filter.belowWorkerDeaths !== undefined) {
+    conditions.push(lt(jobs.workerDeaths, filter.belowWorkerDeaths));
+  }
   return and(...conditions);
 }
 
@@ -35,7 +41,7 @@ export function matching(filter: JobFilter): SQL | undefined {
  * limited to the active ones, the list the claim index's predicate is built from, so that the
  * condition implies the predicate and the index can serve it.
  */
-function claimable(now: Date): SQL | undefined {
+export function claimable(now: Date): SQL | undefined {
   return and(
     inArray(jobs.status, activeJobStatus.options),
     or(eq(jobs.status, 'queued'), lt(jobs.leaseUntil, now)),
@@ -89,12 +95,14 @@ export function claim(
   // taken for one run and its attempt recorded for another worker, and one that changes its
   // filter, a job it did not name at the call.
   const { worker, runId } = taker;
-  const { workspaceId, projectId } = filter;
+  const { workspaceId, projectId, minWorkerDeaths, belowWorkerDeaths } = filter;
   const named: JobFilter = {
     workspaceId,
     projectId,
     kinds: [...(filter.kinds ?? [])],
     exceptIds: [...(filter.exceptIds ?? [])],
+    minWorkerDeaths,
+    belowWorkerDeaths,
   };
   const attemptId = randomUUID();
   return store.db.transaction(async (transaction) => {

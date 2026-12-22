@@ -62,6 +62,8 @@ export const jobs = pgTable(
     attemptId: uuid('attempt_id'),
     leaseUntil: timestamptz('lease_until'),
     attempts: integer('attempts').notNull().default(0),
+    // How many times in a row the job's worker died while it ran, counted at each return of it.
+    workerDeaths: integer('worker_deaths').notNull().default(0),
     errorClass: text('error_class'),
     closedReason: text('closed_reason'),
     basis: jsonb('basis'),
@@ -82,6 +84,11 @@ export const jobs = pgTable(
     index('jobs_claim')
       .on(table.priority, table.id)
       .where(oneOf(table.status, activeJobStatus.options)),
+    // The active jobs whose worker has died at least once, by workspace: few at any time, so a
+    // look among them reads none of the other waiting jobs.
+    index('jobs_worker_deaths')
+      .on(table.workspaceId, table.id)
+      .where(sql`${table.workerDeaths} > 0 and ${oneOf(table.status, activeJobStatus.options)}`),
     // One standing job per scope, every status but superseded, an empty project counted as a
     // value: the index is NULLS NOT DISTINCT. drizzle's index builder has no such word, so the
     // migration that made the index has it written in by hand. A migration that makes this index
