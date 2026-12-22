@@ -90,6 +90,36 @@ describe('a new key', () => {
   });
 });
 
+describe('the check that starts by itself after a saved key', () => {
+  test('keeps the name of a service that a reading took off meanwhile', async () => {
+    const { checks, checkedIds, keys, lists, services } = await ready();
+    services.replaceKey(FIRST_ID, 'a-key');
+    services.reread();
+    await lists.give(1, ok([FIRST]));
+    expect(services.gone).toEqual(['Second']);
+
+    await keys.give(0, ok(FIRST_SAVED));
+    expect(checkedIds).toEqual([FIRST_ID]);
+    expect(services.gone).toEqual(['Second']);
+    await checks.give(0, ok(FIRST_WORKS));
+
+    expect(services.gone).toEqual(['Second']);
+  });
+
+  test('keeps the name of a service that was deleted meanwhile', async () => {
+    const { checks, keys, removes, services } = await ready();
+    services.remove(FIRST_ID);
+    services.replaceKey(SECOND_ID, 'a-key');
+    await removes.give(0, ok({ ok: true }));
+    expect(services.gone).toEqual(['First']);
+
+    await keys.give(0, ok(SECOND));
+
+    expect(checks.count).toBe(1);
+    expect(services.gone).toEqual(['First']);
+  });
+});
+
 describe('nothing is sent', () => {
   test.each([
     { name: 'a blank key', key: '  ', baseUrl: null, fault: 'key_missing' },

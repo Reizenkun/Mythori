@@ -113,7 +113,7 @@ export interface Services {
   readonly isAdding: boolean;
   /**
    * The names of the services the page deleted, or that an answer or a good reading found no longer
-   * there. Each is told once; the next action empties the list.
+   * there. Each is told once; the next action the user presses empties the list.
    */
   readonly gone: readonly string[];
   /** Why the newest quiet reading of the list failed: what is shown may be old. */

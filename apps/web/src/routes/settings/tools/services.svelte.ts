@@ -143,6 +143,7 @@ class ServicesState implements Services {
       return { kind: 'invalid', faults: reading.faults };
     }
     this.isAdding = true;
+    this.gone = [];
     const answer = await this.#doors.add(reading.draft);
     if (answer.status === 'ok') {
       this.#takeAdded(answer.value);
@@ -158,8 +159,12 @@ class ServicesState implements Services {
     return { kind: 'trouble', trouble: answer, isInDoubt };
   }
 
-  async check(id: string): Promise<void> {
-    const started = this.#begin(id, 'check');
+  check(id: string): Promise<void> {
+    return this.#check(id, false);
+  }
+
+  async #check(id: string, isOwn: boolean): Promise<void> {
+    const started = this.#begin(id, 'check', isOwn);
     if (started === null) {
       return;
     }
@@ -256,7 +261,7 @@ class ServicesState implements Services {
   }
 
   // Marks the card as busy and gives it as it stands; null when no action may start on it.
-  #begin(id: string, action: CardAction): ServiceCard | null {
+  #begin(id: string, action: CardAction, isOwn = false): ServiceCard | null {
     const card = cardOf(this.list, id);
     const isBusy = this.busy[id] !== undefined;
     if (this.#isStopped || isBusy || card === null) {
@@ -264,7 +269,11 @@ class ServicesState implements Services {
     }
     this.busy = { ...this.busy, [id]: action };
     this.notes = without(this.notes, id);
-    this.gone = [];
+    // Only a press empties the names of the gone: a check the program starts by itself would take a
+    // line away before anyone read it.
+    if (!isOwn) {
+      this.gone = [];
+    }
     return card;
   }
 
@@ -282,7 +291,7 @@ class ServicesState implements Services {
     }
     this.#putCard(card);
     this.isAdding = false;
-    void this.check(card.id);
+    void this.#check(card.id, true);
   }
 
   // The check of the new key is not waited for: the card tells of it.
@@ -292,7 +301,7 @@ class ServicesState implements Services {
     }
     this.#end(id, 'key');
     this.#takeCard(card);
-    void this.check(id);
+    void this.#check(id, true);
   }
 
   // By the name the card had at the press.

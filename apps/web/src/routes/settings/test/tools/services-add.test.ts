@@ -84,6 +84,35 @@ describe('an added service', () => {
   });
 });
 
+describe('the names of the gone', () => {
+  test('stay when the check of the added service starts by itself', async () => {
+    const { adds, checks, lists, services } = await ready();
+    services.add(typed());
+    services.reread();
+    await lists.give(1, ok([]));
+    expect(services.gone).toEqual(['First']);
+
+    await adds.give(0, ok(ADDED));
+
+    expect(checks.count).toBe(1);
+    expect(services.gone).toEqual(['First']);
+  });
+
+  test('go when an add is sent, and stay when a faulty draft sends nothing', async () => {
+    const { adds, lists, services } = await ready();
+    services.reread();
+    await lists.give(1, ok([]));
+
+    expect(await services.add(typed({ name: ' ' }))).toEqual({ kind: 'invalid', faults: ['name'] });
+    expect(adds.count).toBe(0);
+    expect(services.gone).toEqual(['First']);
+    services.add(typed());
+
+    expect(adds.count).toBe(1);
+    expect(services.gone).toEqual([]);
+  });
+});
+
 describe('nothing is sent', () => {
   test('of a faulty draft', async () => {
     const { adds, lists, services } = await ready();
