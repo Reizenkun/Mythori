@@ -35,6 +35,7 @@ const NULL_CHARACTER = '\u0000';
 
 interface FailedResponse {
   status: number;
+  /** The start of the answer's words; empty for a redirect, whose body is not read. */
   body: string;
 }
 
@@ -44,7 +45,11 @@ interface WatchedFetch {
   lastFailure(): FailedResponse | null;
 }
 
-/** The fetch the check lists with: every request ends at the deadline, and a failed answer is kept. */
+/**
+ * The fetch the check lists with: every request ends at the deadline, and a failed answer is kept.
+ * A redirect is told by its status alone, so its body is let go unread: one that broke off or did
+ * not end made the service look unreachable.
+ */
 function watchFetch(fetchImpl: typeof fetch, deadline: AbortSignal): WatchedFetch {
   let lastFailure: FailedResponse | null = null;
   const watched: typeof fetch = async (input, init) => {
@@ -53,6 +58,12 @@ function watchFetch(fetchImpl: typeof fetch, deadline: AbortSignal): WatchedFetc
     const response = await fetchImpl(input, { ...init, signal });
     if (response.ok) {
       lastFailure = null;
+      return response;
+    }
+    if (isRedirectStatus(response.status)) {
+      lastFailure = { status: response.status, body: '' };
+      // Not waited for, and a body that broke off refuses it: the answer is known either way.
+      response.body?.cancel().catch(() => {});
       return response;
     }
     const body = await response.clone().text();
