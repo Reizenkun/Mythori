@@ -343,13 +343,14 @@ impl Keeper {
     }
 
     // The backend has given its port. Its address is told only while no stop is asked. Says
-    // whether a stop has already given up on the start.
+    // whether a stop has already given up on the start; the input is held then too, so that the
+    // backend does not see it end before its tree is ended.
     fn take_in(&self, address: BackendAddress, stdin: ChildStdin) -> bool {
         let mut launch = self.lock();
+        launch.input = Some(stdin);
         if launch.is_forced {
             return true;
         }
-        launch.input = Some(stdin);
         let stage = if launch.is_stop_asked {
             Stage::Stopping
         } else {
@@ -973,6 +974,27 @@ mod tests {
         assert!(detail.starts_with(cause), "{detail}");
         trial.assert_stopped();
         assert_ended(&process, "the backend");
+    }
+
+    #[test]
+    fn the_input_of_a_backend_whose_start_was_given_up_stays_open_until_the_launch_is_over() {
+        let trial = Trial::new(json!({}), Limits::default());
+        let keeper = &trial.backend.keeper;
+        keeper.lock().is_forced = true;
+        let mut late = start_stand_in();
+        let input = late.stdin.take().expect("the stand-in's input");
+        let address = BackendAddress {
+            port: 1,
+            token: "a".repeat(43),
+        };
+
+        assert!(keeper.take_in(address, input));
+
+        assert!(keeper.lock().input.is_some(), "its input was closed");
+        keeper.settle(None, None);
+        assert!(keeper.lock().input.is_none(), "its input is still held");
+        late.kill().expect("the stand-in could not be killed");
+        late.wait().expect("the stand-in's exit could not be read");
     }
 
     #[test]
