@@ -69,6 +69,27 @@ export async function allHolds(db: Database): Promise<RoleHold[]> {
     .orderBy(asc(roleHolds.workspaceId), asc(roleHolds.field));
 }
 
+/**
+ * Refuses every insert of a hold, one that would renew a hold too, until what this gives is
+ * called: do so in a finally. A trial, its return and a release go through.
+ */
+export async function refuseHolds(db: Database): Promise<() => Promise<void>> {
+  await db.transaction(async (transaction) => {
+    await transaction.execute(
+      sql`create function refuse_hold() returns trigger language plpgsql
+          as $$ begin raise exception 'a test refuses the hold'; end $$`,
+    );
+    await transaction.execute(
+      sql`create trigger refuse_hold before insert on ${roleHolds}
+          for each row execute function refuse_hold()`,
+    );
+  });
+  return async () => {
+    // The trigger goes with its function.
+    await db.execute(sql`drop function refuse_hold() cascade`);
+  };
+}
+
 /** A lock another connection's transaction keeps until released. Release it in a finally. */
 interface HeldLock {
   /** Rejects with the lock's own error. */
