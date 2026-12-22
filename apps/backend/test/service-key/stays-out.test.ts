@@ -32,15 +32,16 @@ import type { FilesRead, RowsRead } from './types/scans.ts';
 // that writes every key back. The tests after it look for a piece of a key in everything the
 // journey left: the answers, the journal, the output, the rows and the files of the database.
 // A part the entry starts that has no route is in this journey only when its author starts it in
-// real-program.ts. The journey does not exercise the cleaning of a failure's words: no route makes
-// a model call, and a check of a service keeps a word only; that cleaning has its tests in the
-// data package.
-// The run of this journey has no jobs: its report gives no reasons, its snapshot lists no job at
-// work, and the only events are `run.state`. The change that starts the queue's loop in the entry
-// must bring a job here that fails through the echo service. Nothing turns red without it: the
-// routes of the run and of the events already count as asked.
+// real-program.ts; the queue's loop is started there, with no kind of job, as the entry has none.
+// The journey does not exercise the cleaning of a failure's words: no route makes a model call,
+// and a check of a service keeps a word only; that cleaning has its tests in the data package.
+// The run of this journey has no jobs, and the loop ends it: its report gives no reasons and its
+// snapshot lists no job at work and no role that waits. Not covered until a job fails here through
+// the echo service: the rows of its calls, its role's hold, its reason in the report, the loop's
+// line about it in the journal. Nothing turns red without that job.
 
-// A request on the loopback address; a check of a service has a limit of 20 s of its own.
+// A request on the loopback address; a check of a service has a limit of 20 s of its own. The read
+// of the events waits for the loop to end the run; the loop rests 2 s between two looks.
 const REQUEST_LIMIT_MS = 30_000;
 const REQUESTS_AND_SEARCH_MS = 180_000;
 const MARGIN_MS = 60_000;
