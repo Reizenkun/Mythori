@@ -70,9 +70,10 @@ afterEach(async () => {
   ending.abort(new Error('the test has ended'));
   baselineDelay?.disable();
   runDelay?.disable();
-  // A start that failed is not closed here: its error has failed the test. One that failed after
-  // its loop began, a listener that could not open, leaves that loop running until the test's
-  // process ends.
+  // A start that failed is not closed here. Its error has failed the test, unless it came after
+  // the start's own limit: the test has then failed by that limit, and the error is dropped here.
+  // A start that failed after its loop began, a listener that could not open, leaves that loop
+  // running until the test's process ends.
   const served = await starting?.catch(() => undefined);
   await served?.close();
 }, BACKEND_CLOSE_TIMEOUT_MS);
@@ -172,20 +173,21 @@ function reportedRuns({ data }: LiveBackend): Set<number> {
 
 /**
  * How many jobs were at work at the asks: the least, the tenth percentile and the median, and how
- * many asks of the window's later half met every place taken.
+ * many asks of the window's later half, of how many, met every place taken.
  */
-function atWorkLine(atWork: readonly number[], fullLate: number): string {
+function atWorkLine(atWork: readonly number[], atWorkLater: readonly number[]): string {
   const shown = (p: number): string => String(percentile(atWork, p) ?? 'n/a');
   const least = atWork.length === 0 ? 'n/a' : Math.min(...atWork);
+  const full = atWorkLater.filter((count) => count >= AT_ONCE).length;
   return (
     `jobs at work when those answers were asked: least ${least}, ` +
     `tenth percentile ${shown(FEWER_AT_WORK_SHARE)}, median ${shown(0.5)}, ` +
-    `all ${AT_ONCE} met by ${fullLate} asks of the later half`
+    `all ${AT_ONCE} met by ${full} of the ${atWorkLater.length} asks of the later half`
   );
 }
 
 describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, () => {
-  test('a route that reads the database answers within its limits while the loop keeps ten jobs at work', async () => {
+  test('a route that reads the database answers within its limits beside the jobs of the loop: ten at work at one moment, and at least five at nine asks in ten', async () => {
     // Read once: the body goes by the signal of its own test, whatever the hooks make later.
     const { signal } = ending;
     const { kind, works } = timedKind({ name: KIND, atOnce: AT_ONCE, jobs: JOBS });
@@ -263,13 +265,16 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
         ? []
         : answers.filter((each) => each.due >= windowStart && each.due < windowEnd);
     const atWork = measured.map((each) => each.value);
-    // How many asks of the window's later half met every place taken. Printed, not judged: the jobs
-    // at work follow from how long a claim takes, so no count of them tells a loop that keeps fewer
-    // places from a slow machine. With each claim 120 ms slower 4 asks met all ten, with 300 ms none.
+    // Two counts of the jobs at work are judged below, and tell whether the load was there: the most
+    // at once, and the tenth percentile at the asks. A loop that fills its ten places once and then
+    // keeps six to nine passes both. How many asks of the window's later half met all ten would
+    // show such a loop, and is printed, not judged: on a slow machine right code gives none either,
+    // from about the claim time at which the most at once falls under ten, or a little before it:
+    // nobody has measured which. With each claim 120 ms slower 4 asks met all ten.
     const middle = ((windowStart ?? Number.NaN) + (windowEnd ?? Number.NaN)) / 2;
-    const fullLate = measured.filter((each) => each.due >= middle && each.value >= AT_ONCE).length;
+    const atWorkLater = measured.filter((each) => each.due >= middle).map((each) => each.value);
     console.log(summary('answers over HTTP while the jobs ran', measured, runHistogram));
-    console.log(atWorkLine(atWork, fullLate));
+    console.log(atWorkLine(atWork, atWorkLater));
 
     const shown = await request("the run's snapshot", `${baseUrl}${RUN_PATH}`, { headers });
     expect(shown.status).toBe(200);
