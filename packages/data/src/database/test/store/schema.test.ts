@@ -167,8 +167,7 @@ beforeAll(async () => {
 }, DATABASE_TEST_TIMEOUT_MS);
 
 afterAll(async () => {
-  const stops = [() => database?.close(), () => testServer?.stop()];
-  await removeTemporaryDataFoldersAfter(...stops);
+  await removeTemporaryDataFoldersAfter(...[() => database?.close(), () => testServer?.stop()]);
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('the smallest row of each table, and the defaults it gives back', () => {
@@ -268,6 +267,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       attemptId: null,
       leaseUntil: null,
       attempts: 0,
+      workerDeaths: 0,
       errorClass: null,
       closedReason: null,
       basis: null,

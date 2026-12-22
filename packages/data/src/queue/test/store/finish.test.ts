@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
@@ -47,6 +48,9 @@ const CHANGED_BASIS: JobBasis = { card: '2' };
 const STALE_REASON = 'card 1 is now 2';
 // Why a job given up stands: it cannot be divided further.
 const GIVE_UP_REASON = 'one line, nowhere to split';
+// The deaths of earlier workers a running job is given by hand: the returns that count them are
+// the lead's, and their tests hold them.
+const EARLIER_DEATHS = 2;
 
 let database: QueueDatabase;
 let db: Database;
@@ -185,6 +189,56 @@ test('a hand-back keeps the basis and leaves the job with no attempt and no leas
     leaseUntil: null,
     basis: { card: '1' },
   });
+});
+
+test.each<{
+  case: string;
+  end: (claimed: Claimed) => Promise<unknown>;
+  answer: unknown;
+  workerDeaths: number;
+}>([
+  {
+    case: 'a failure that waits again starts it over',
+    end: (claimed) => queue.fail(claimed, 'transient', { retry: true }),
+    answer: 'queued',
+    workerDeaths: 0,
+  },
+  {
+    case: 'a failure that waits again in place of a hand-back keeps it',
+    end: (claimed) => queue.fail(claimed, 'internal', { retry: true, keepsWorkerDeaths: true }),
+    answer: 'queued',
+    workerDeaths: EARLIER_DEATHS,
+  },
+  {
+    case: 'a failure that stands keeps it',
+    end: (claimed) => queue.fail(claimed, 'refusal', { retry: false }),
+    answer: 'failed',
+    workerDeaths: EARLIER_DEATHS,
+  },
+  {
+    case: 'a hand-back keeps it',
+    end: (claimed) => queue.handBack(claimed),
+    answer: true,
+    workerDeaths: EARLIER_DEATHS,
+  },
+  {
+    case: 'a checkpoint keeps it',
+    end: (claimed) => queue.checkpoint(claimed, { read: 300 }, noWrite),
+    answer: true,
+    workerDeaths: EARLIER_DEATHS,
+  },
+  {
+    case: 'a completion keeps it',
+    end: (claimed) => queue.complete(claimed, noWrite),
+    answer: 'done',
+    workerDeaths: EARLIER_DEATHS,
+  },
+])('the count of worker deaths: $case', async ({ end, answer, workerDeaths }) => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  await db.update(jobs).set({ workerDeaths: EARLIER_DEATHS }).where(eq(jobs.id, id));
+  const claimed = await claimOne(queue);
+  expect(await end(claimed)).toBe(answer);
+  expect((await jobRow(db, id)).workerDeaths).toBe(workerDeaths);
 });
 
 test('a failed attempt can requeue the job', async () => {

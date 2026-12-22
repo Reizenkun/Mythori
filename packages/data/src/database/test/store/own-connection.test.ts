@@ -1,13 +1,15 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool, PoolClient } from 'pg';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { connect, localPoolConfig, takenCountOf } from '../../store/connect.ts';
-import { ownConnection, takenConnections } from '../../store/own-connection.ts';
+import { databaseOn, ownConnection, takenConnections } from '../../store/own-connection.ts';
 import type { Database } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import { shortenWait } from '../pool-wait.ts';
+import { sqlState } from '../sql-state.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   removeTemporaryDataFoldersAfter,
@@ -23,6 +25,8 @@ const WAIT_MS = 300;
 const EARLY_TIMER_MS = 5;
 const POLL_MS = 5;
 const POLL_LIMIT_MS = 2000;
+/** PostgreSQL's code for a division by zero. */
+const DIVISION_BY_ZERO = '22012';
 
 let testServer: TestServer;
 const pools: Pool[] = [];
@@ -67,6 +71,18 @@ async function untilPool(check: () => boolean, what: string): Promise<void> {
 async function answerOf(client: PoolClient): Promise<unknown> {
   const result = await client.query('select 1 as one');
   return result.rows[0]?.one;
+}
+
+/**
+ * A database over a pool of its own, one connection taken out of it, and the database over that
+ * connection alone.
+ */
+async function ownSession(): Promise<{ db: Database; client: PoolClient; own: Database }> {
+  const { db } = await pooledDatabase();
+  const client = await ownConnection(db);
+  // Released after the test, whatever comes of it: the pool's close waits for it.
+  taken.push(client);
+  return { db, client, own: databaseOn(client) };
 }
 
 beforeAll(async () => {
@@ -159,6 +175,41 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     taken.push(client);
     expect(() => client.emit('error', new Error('cut'))).not.toThrow();
     expect(log).toEqual(['the database connection was lost: cut\n']);
+  });
+});
+
+describe('databaseOn', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test("a transaction through it runs in the connection's own session", async () => {
+    const { client, own } = await ownSession();
+    const session = await client.query('select pg_backend_pid() as pid');
+    const pid: unknown = session.rows[0]?.pid;
+    expect(pid).toEqual(expect.any(Number));
+    const inTransaction = await own.transaction(async (transaction) => {
+      const result = await transaction.execute(sql`select pg_backend_pid() as pid`);
+      return result.rows[0]?.pid;
+    });
+    expect(inTransaction).toBe(pid);
+  });
+
+  test('after a transaction the connection is still taken by its holder', async () => {
+    const { db, own } = await ownSession();
+    await own.transaction(async (transaction) => {
+      await transaction.execute(sql`select 1`);
+    });
+    expect(takenConnections(db)).toBe(1);
+  });
+
+  test('a transaction that throws is rolled back, and the next query answers', async () => {
+    const { own } = await ownSession();
+    // A table of the session alone: a query in another session would not find it.
+    await own.execute(sql`create temporary table marks (mark integer)`);
+    const failing = own.transaction(async (transaction) => {
+      await transaction.execute(sql`insert into marks values (1)`);
+      await transaction.execute(sql`select 1 / 0`);
+    });
+    expect(await sqlState(failing)).toBe(DIVISION_BY_ZERO);
+    const marks = await own.execute(sql`select count(*)::int as count from marks`);
+    expect(marks.rows[0]?.count).toBe(0);
   });
 });
 

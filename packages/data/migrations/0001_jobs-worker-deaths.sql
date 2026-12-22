@@ -1,0 +1,2 @@
+ALTER TABLE "jobs" ADD COLUMN "worker_deaths" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE INDEX "jobs_worker_deaths" ON "jobs" USING btree ("workspace_id","id") WHERE "jobs"."worker_deaths" > 0 and "jobs"."status" in ('queued', 'running');
