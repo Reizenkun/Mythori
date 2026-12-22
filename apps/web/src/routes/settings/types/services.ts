@@ -20,6 +20,15 @@ export interface ServiceCard {
   isPlainHttpOutside: boolean;
 }
 
+/** What the page is doing with a service. */
+export type CardAction = 'check';
+
+/** How the last action on a service ended, when it did not end well. */
+export type CardNote =
+  | { kind: 'trouble'; action: CardAction; trouble: Trouble }
+  /** The service was changed while it was checked: the backend dropped what the check found. */
+  | { kind: 'changed' };
+
 /** Where the list stands. A list that is ready stays ready. */
 export type ListState =
   | { step: 'loading' }
@@ -29,14 +38,21 @@ export type ListState =
 /** All the logic of the services reaches outside itself: the backend. None rejects. */
 export interface ServiceDoors {
   list(): Promise<ApiAnswer<ServiceCard[]>>;
+  /** Has the backend ask the service, and gives the service with what was found. */
+  check(id: string): Promise<ApiAnswer<ServiceCard>>;
 }
 
 export interface Services {
   readonly list: ListState;
+  /** By the service's id. */
+  readonly busy: Readonly<Record<string, CardAction>>;
+  /** By the service's id. */
+  readonly notes: Readonly<Record<string, CardNote>>;
   /** A service the page acted on was no longer there. */
   readonly isGone: boolean;
   /** Reads the list, or reads it again after a failure. */
   load(): Promise<void>;
+  check(id: string): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;
 }

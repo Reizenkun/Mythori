@@ -29,6 +29,14 @@ function heldCalls<T>() {
 /** Stand-in doors whose answers the test lets go one by one. */
 export function heldDoors() {
   const lists = heldCalls<ServiceCard[]>();
-  const doors: ServiceDoors = { list: lists.ask };
-  return { doors, lists };
+  const checks = heldCalls<ServiceCard>();
+  const checkedIds: string[] = [];
+  const doors: ServiceDoors = {
+    list: lists.ask,
+    check: (id) => {
+      checkedIds.push(id);
+      return checks.ask();
+    },
+  };
+  return { doors, lists, checks, checkedIds };
 }

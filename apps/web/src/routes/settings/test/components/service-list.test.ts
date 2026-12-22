@@ -53,11 +53,28 @@ function showLoading() {
 
 // The services in one state, with nothing behind them.
 function still(list: ListState, isGone = false): Services {
-  return { list, isGone, load: async () => {}, stop: () => {} };
+  return {
+    list,
+    busy: {},
+    notes: {},
+    isGone,
+    load: async () => {},
+    check: async () => {},
+    stop: () => {},
+  };
 }
 
 function cards(): Element[] {
   return [...document.querySelectorAll('article')];
+}
+
+// The button that checks the service of this card, the first being 0.
+function checkButton(index: number): HTMLButtonElement {
+  const button = cards()[index]?.querySelector<HTMLButtonElement>('[data-probe=service-check]');
+  if (!button) {
+    throw new Error(`no button to check the service of card ${index}`);
+  }
+  return button;
 }
 
 function alertLines(): (string | null)[] {
@@ -168,6 +185,40 @@ describe('the list', () => {
     expect(wordsOf(detail)).toBe('server.unexpected');
     expect(detail?.lang).toBe('en');
   });
+});
+
+test('a check holds the button of its own card alone, and is told on that card', async () => {
+  const { lists, checks, checkedIds } = showLoading();
+  await lists.give(0, ok(TWO_CARDS));
+
+  checkButton(1).click();
+  flushSync();
+
+  expect(checkedIds).toEqual([SECOND_ID]);
+  expect(checkButton(0).disabled).toBe(false);
+  expect(checkButton(1).disabled).toBe(true);
+  expect(cards().map((article) => wordsOf(probe('service-busy', article)))).toEqual([
+    null,
+    'Checking the service',
+  ]);
+
+  await checks.give(0, ok(card({ id: SECOND_ID, status: 'ok' })));
+
+  expect(checkButton(1).disabled).toBe(false);
+  expect(probe('service-busy')).toBeNull();
+  expect(wordsOf(probe('service-status', cards()[1]))).toBe('The service works');
+});
+
+test('a service that was gone when it was checked leaves the list, and a line says so', async () => {
+  const { lists, checks } = showLoading();
+  await lists.give(0, ok(TWO_CARDS));
+
+  checkButton(0).click();
+  await checks.give(0, refused(404, 'service.not_found'));
+
+  expect(cards().map((article) => wordsOf(article.querySelector('h3')))).toEqual(['Second']);
+  expect(wordsOf(probe('service-gone'))).toBe('This service is no longer there');
+  expect(alertLines()).toEqual([]);
 });
 
 test('a service that is no longer there is told only while the state says so', async () => {

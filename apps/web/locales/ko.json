@@ -63,6 +63,7 @@
     "Settings": "설정"
   },
   "src/routes/settings/components/service-card.svelte": {
+    "Check": "점검",
     "Key saved": "키가 저장되었습니다",
     "No key": "키가 없습니다"
   },
@@ -74,11 +75,14 @@
     "Try again": "다시 시도"
   },
   "src/routes/settings/tools/service-text.ts": {
+    "Checking the service": "서비스를 점검하는 중입니다",
     "Data sent to this address is not protected": "이 주소로 보내는 데이터는 보호되지 않습니다",
     "Not checked yet": "아직 점검하지 않았습니다",
     "Other service": "기타 서비스",
     "The saved key cannot be read": "저장된 키를 읽을 수 없습니다",
     "The service account has run out of funds": "서비스 계정의 잔액이 부족합니다",
+    "The service changed during the check. Check it again": "점검하는 동안 서비스가 변경되었습니다. 다시 점검하세요",
+    "The service could not be checked": "서비스를 점검하지 못했습니다",
     "The service did not accept the key": "서비스가 키를 받아들이지 않았습니다",
     "The service did not pass the check": "서비스가 점검을 통과하지 못했습니다",
     "The service does not answer at this address": "이 주소에서 서비스가 응답하지 않습니다",

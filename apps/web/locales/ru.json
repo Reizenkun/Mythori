@@ -63,6 +63,7 @@
     "Settings": "Настройки"
   },
   "src/routes/settings/components/service-card.svelte": {
+    "Check": "Проверить",
     "Key saved": "Ключ сохранён",
     "No key": "Ключа нет"
   },
@@ -74,11 +75,14 @@
     "Try again": "Повторить"
   },
   "src/routes/settings/tools/service-text.ts": {
+    "Checking the service": "Проверяем сервис",
     "Data sent to this address is not protected": "Данные на этот адрес передаются без защиты",
     "Not checked yet": "Ещё не проверен",
     "Other service": "Другой сервис",
     "The saved key cannot be read": "Сохранённый ключ не читается",
     "The service account has run out of funds": "На счёте сервиса закончились средства",
+    "The service changed during the check. Check it again": "Сервис изменился во время проверки. Проверьте ещё раз",
+    "The service could not be checked": "Не получилось проверить сервис",
     "The service did not accept the key": "Сервис не принял ключ",
     "The service did not pass the check": "Сервис не прошёл проверку",
     "The service does not answer at this address": "Сервис не отвечает по этому адресу",

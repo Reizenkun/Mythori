@@ -77,6 +77,24 @@ test('a page taken away while the services are asked for ends without a fault', 
   expect(calls).toHaveLength(1);
 });
 
+test('a page taken away during a check asks nothing more', async () => {
+  const answer = Promise.withResolvers<Response>();
+  const calls = stubFetch(({ method }) =>
+    method === 'POST' ? answer.promise : Response.json([backendService()]),
+  );
+  show();
+  await settle();
+  probe('service-check')?.click();
+  await settle();
+  expect(calls.map(({ method }) => method)).toEqual(['GET', 'POST']);
+
+  await takeAway();
+  answer.resolve(Response.json({ error: { code: 'service.changed' } }, { status: 409 }));
+  await settle();
+
+  expect(calls).toHaveLength(2);
+});
+
 test.each(['ru', 'zh-Hans', 'ko'] as const)('in %s the headings are of its script', (language) => {
   stubFetch(() => Response.json([]));
   show();

@@ -1,5 +1,17 @@
 import type { ApiAnswer } from '../../../lib/types/api.ts';
-import type { ListState, ServiceCard, ServiceDoors, Services } from '../types/services.ts';
+import type { Trouble } from '../../../lib/types/trouble.ts';
+import type {
+  CardAction,
+  CardNote,
+  ListState,
+  ServiceCard,
+  ServiceDoors,
+  Services,
+} from '../types/services.ts';
+
+const NOT_FOUND = 404;
+const CONFLICT = 409;
+const CHANGED = 'service.changed';
 
 function afterLoad(answer: ApiAnswer<ServiceCard[]>): ListState {
   if (answer.status === 'ok') {
@@ -8,13 +20,63 @@ function afterLoad(answer: ApiAnswer<ServiceCard[]>): ListState {
   return { step: 'failed', trouble: answer };
 }
 
+function hasCard(list: ListState, id: string): boolean {
+  return list.step === 'ready' && list.services.some((service) => service.id === id);
+}
+
+function withCard(list: ListState, card: ServiceCard): ListState {
+  if (list.step !== 'ready') {
+    return list;
+  }
+  const services = list.services.map((service) => (service.id === card.id ? card : service));
+  return { step: 'ready', services };
+}
+
+function withoutCard(list: ListState, id: string): ListState {
+  if (list.step !== 'ready') {
+    return list;
+  }
+  return { step: 'ready', services: list.services.filter((service) => service.id !== id) };
+}
+
+function without<T>(byId: Readonly<Record<string, T>>, id: string): Readonly<Record<string, T>> {
+  return Object.fromEntries(Object.entries(byId).filter(([key]) => key !== id));
+}
+
+function isNotFound(trouble: Trouble): boolean {
+  return trouble.status === 'refused' && trouble.refusal.httpStatus === NOT_FOUND;
+}
+
+function isChanged(trouble: Trouble): boolean {
+  if (trouble.status !== 'refused') {
+    return false;
+  }
+  const { httpStatus, code } = trouble.refusal;
+  return httpStatus === CONFLICT && code === CHANGED;
+}
+
+function noteAfterCheck(trouble: Trouble): CardNote {
+  return isChanged(trouble) ? { kind: 'changed' } : { kind: 'trouble', action: 'check', trouble };
+}
+
+// Whether the backend may hold other services than the page shows. A call without an answer may
+// have been carried out.
+function isListInDoubt(trouble: Trouble): boolean {
+  return trouble.status === 'failed' || isNotFound(trouble) || isChanged(trouble);
+}
+
 class ServicesState implements Services {
   list = $state.raw<ListState>({ step: 'loading' });
+  busy = $state.raw<Readonly<Record<string, CardAction>>>({});
+  notes = $state.raw<Readonly<Record<string, CardNote>>>({});
   isGone = $state.raw(false);
 
   readonly #doors: ServiceDoors;
   #isLoading = false;
   #isStopped = false;
+  #isReading = false;
+  // The page changed, or asked for another reading, after the reading that is out was sent.
+  #isReadingOld = false;
 
   constructor(doors: ServiceDoors) {
     this.#doors = doors;
@@ -36,8 +98,87 @@ class ServicesState implements Services {
     this.list = afterLoad(answer);
   }
 
+  async check(id: string): Promise<void> {
+    if (!this.#begin(id, 'check')) {
+      return;
+    }
+    const answer = await this.#doors.check(id);
+    if (this.#isStopped) {
+      return;
+    }
+    this.#end(id, 'check');
+    if (answer.status === 'ok') {
+      this.#takeCard(answer.value);
+      return;
+    }
+    if (isNotFound(answer)) {
+      this.list = withoutCard(this.list, id);
+      this.isGone = true;
+    } else {
+      this.notes = { ...this.notes, [id]: noteAfterCheck(answer) };
+    }
+    if (isListInDoubt(answer)) {
+      await this.#readAgain();
+    }
+  }
+
   stop(): void {
     this.#isStopped = true;
+  }
+
+  // Marks the card as busy; false when no action may start on it.
+  #begin(id: string, action: CardAction): boolean {
+    const isBusy = this.busy[id] !== undefined;
+    if (this.#isStopped || isBusy || !hasCard(this.list, id)) {
+      return false;
+    }
+    this.busy = { ...this.busy, [id]: action };
+    this.notes = without(this.notes, id);
+    this.isGone = false;
+    return true;
+  }
+
+  #end(id: string, action: CardAction): void {
+    const isOwnMark = this.busy[id] === action;
+    if (isOwnMark) {
+      this.busy = without(this.busy, id);
+    }
+  }
+
+  // A card that a reading took off the list meanwhile does not come back.
+  #takeCard(card: ServiceCard): void {
+    if (!hasCard(this.list, card.id)) {
+      return;
+    }
+    this.list = withCard(this.list, card);
+    if (this.#isReading) {
+      this.#isReadingOld = true;
+    }
+  }
+
+  // Reads the ready list once more without a word on the screen. One reading is out at a time. An
+  // answer older than what the page shows is dropped, and the list is read anew.
+  async #readAgain(): Promise<void> {
+    if (this.list.step !== 'ready') {
+      return;
+    }
+    if (this.#isReading) {
+      this.#isReadingOld = true;
+      return;
+    }
+    this.#isReading = true;
+    let answer = await this.#doors.list();
+    while (this.#isReadingOld && !this.#isStopped) {
+      this.#isReadingOld = false;
+      answer = await this.#doors.list();
+    }
+    if (this.#isStopped) {
+      return;
+    }
+    this.#isReading = false;
+    if (answer.status === 'ok') {
+      this.list = { step: 'ready', services: answer.value };
+    }
   }
 }
 

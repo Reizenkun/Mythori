@@ -1,6 +1,6 @@
 import type { ServiceCheckFailure, ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { t } from 'yapyak';
-import type { ServiceCard } from '../types/services.ts';
+import type { CardAction, CardNote, ServiceCard } from '../types/services.ts';
 
 /** The name of a kind of service: a product's own name is the same in every language. */
 export function kindName(kind: ServiceKind): string {
@@ -50,6 +50,29 @@ function checkFailureText(detail: ServiceCheckFailure | null): string {
       return t('The service did not pass the check');
     default:
       return detail satisfies never;
+  }
+}
+
+/** What is being done with the service. */
+export function busyText(action: CardAction): string {
+  switch (action) {
+    case 'check':
+      return t('Checking the service');
+    default:
+      return action satisfies never;
+  }
+}
+
+/** The first line of a note; a trouble has its reason beside it. */
+export function noteTitle(note: CardNote): string {
+  if (note.kind === 'changed') {
+    return t('The service changed during the check. Check it again');
+  }
+  switch (note.action) {
+    case 'check':
+      return t('The service could not be checked');
+    default:
+      return note.action satisfies never;
   }
 }
 

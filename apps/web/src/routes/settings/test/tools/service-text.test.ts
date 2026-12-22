@@ -3,8 +3,15 @@ import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
 import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
-import { kindName, statusText, unprotectedText } from '../../tools/service-text.ts';
-import type { ServiceCard } from '../../types/services.ts';
+import {
+  busyText,
+  kindName,
+  noteTitle,
+  statusText,
+  unprotectedText,
+} from '../../tools/service-text.ts';
+import type { CardNote, ServiceCard } from '../../types/services.ts';
+import { failed } from '../fakes/api-answers.ts';
 import { card } from '../fakes/service-cards.ts';
 
 const TRANSLATED = ['ru', 'zh-Hans', 'ko'] as const;
@@ -42,6 +49,12 @@ const KINDS: { kind: ServiceKind; name: string }[] = [
   { kind: 'openrouter', name: 'OpenRouter' },
   { kind: 'openai-compatible', name: 'Other service' },
 ];
+
+const NOT_CHECKED: CardNote = {
+  kind: 'trouble',
+  action: 'check',
+  trouble: failed({ kind: 'timeout' }),
+};
 
 function statusTexts(): string[] {
   return STATUSES.map(({ found }) => statusText(card(found)));
@@ -93,5 +106,26 @@ describe('unprotectedText', () => {
     setLocale(language);
 
     expect(isInScript(language, unprotectedText())).toBe(true);
+  });
+});
+
+describe('a check', () => {
+  test('is told while it runs, and by its end', () => {
+    expect(busyText('check')).toBe('Checking the service');
+    expect(noteTitle(NOT_CHECKED)).toBe('The service could not be checked');
+    expect(noteTitle({ kind: 'changed' })).toBe(
+      'The service changed during the check. Check it again',
+    );
+  });
+
+  test.each(TRANSLATED)('in %s its three texts differ and are of its script', (language) => {
+    setLocale(language);
+
+    const texts = [busyText('check'), noteTitle(NOT_CHECKED), noteTitle({ kind: 'changed' })];
+
+    expect(new Set(texts).size).toBe(3);
+    for (const text of texts) {
+      expect(isInScript(language, text)).toBe(true);
+    }
   });
 });

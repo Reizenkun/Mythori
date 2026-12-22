@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { stubFetch } from '../../../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
 import { windowServiceDoors } from '../../tools/service-doors.ts';
-import { backendService, card } from '../fakes/service-cards.ts';
+import { backendService, card, FIRST_ID } from '../fakes/service-cards.ts';
 
 const TOKEN = '0123456789abcdef'.repeat(4);
 const LIST_URL = 'http://127.0.0.1:4100/api/model-services';
@@ -34,4 +34,20 @@ describe('list()', () => {
       failure: { kind: 'unreadable', httpStatus: 200 },
     });
   });
+});
+
+test('check() posts to the service without a body, with the launch token', async () => {
+  const calls = stubFetch(() => Response.json(backendService({ status: 'ok' })));
+
+  const answer = await windowServiceDoors().check(FIRST_ID);
+
+  expect(answer).toEqual({ status: 'ok', value: card({ status: 'ok' }) });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({
+    url: `${LIST_URL}/${FIRST_ID}/check`,
+    method: 'POST',
+    body: null,
+  });
+  expect(calls[0]?.headers.has('content-type')).toBe(false);
+  expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
 });
