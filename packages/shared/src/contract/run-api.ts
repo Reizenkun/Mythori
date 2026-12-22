@@ -17,13 +17,21 @@ export const runStateAnswer = eventKinds['run.state'].payload;
 export const JOBS_AT_WORK_LIMIT = 100;
 
 /**
- * The run as the database holds it. An event of the stream says it changed: the page reads it
- * again and does no arithmetic on its counts. Two events of one run can come out of order.
+ * The run as the database holds it: the workspace's newest run, its counts and the jobs at work.
+ * The page reads it again at each event of the work channel and at the first frame of each
+ * connection of the stream, and does no arithmetic on its counts. An event only says "read
+ * again": events can come in any order, and one can come with nothing changed.
+ * An event comes when a run starts, changes its state or ends, and when a job starts, ends, fails
+ * or is split. These changes of jobs send none: a job enqueued, requeued or cancelled; a claimed
+ * job handed back before its run began; the jobs a dead worker left running, returned to the queue.
  */
 export const runSnapshot = z.object({
   /**
-   * The newest stored event when the reading began, 0 when none was ever stored. Every stored
-   * event up to it is in the snapshot; a later one may be too.
+   * The newest stored event when the reading began, 0 when none was ever stored. What the stored
+   * events up to it tell of the run's state, of a live run's counts and of the jobs at work is in
+   * the snapshot; what a later one tells may be too. An ended run's counts are those of its end.
+   * The snapshot holds no hold of a model role and no single job's failure: an event up to this id
+   * that tells of one is not sent again to a page that follows from here.
    */
   lastEventId: z.number().int().nonnegative(),
   /** The workspace's newest run, live or ended; null when it never had one. */
