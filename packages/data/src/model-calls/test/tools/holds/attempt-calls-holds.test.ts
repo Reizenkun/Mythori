@@ -377,7 +377,7 @@ describe('a job whose call the service fails again', { timeout: TEST_TIMEOUT_MS 
     });
     await passPause();
     expect(await work.ended(work.refused, REFUSED)).toEqual(TRANSIENT);
-    // Every listed job has had its turn: the list begins anew.
+    // A job already listed failed by the hold's trial: the list begins anew, with itself alone.
     expect(await bench.holdOfField('strong')).toMatchObject({ failedJobIds: [work.refusedId] });
   });
 

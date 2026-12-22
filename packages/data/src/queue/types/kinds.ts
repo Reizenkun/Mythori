@@ -28,8 +28,9 @@ export type JobOutcome =
       kind: 'failed';
       errorClass: string;
       /**
-       * Why, in words: written on the job when it is given up. Text with something in it and no
-       * null character.
+       * Why, in words: written on the job when this failure gives it up. A failure that divides
+       * the job (the class of an answer cut short) ends by the division, whose reasons are its
+       * own: these words are not read. Text with something in it and no null character.
        */
       reason?: string;
       usage?: AttemptUsage;
