@@ -109,7 +109,8 @@ interface End<T> {
  *
  * A role whose service fails waits: its hold is written, and a call that reads it before its time
  * has come is not made. A call that had read the role before the hold was written goes out all the
- * same. Once the time has come, one call tries the role, and an answer releases the hold.
+ * same. Once the time has come, one call tries the role, and an answer releases the hold. A save of
+ * the role's settings removes the hold too, and a call that read them before the save writes none.
  */
 export function createModelCalls(setup: ModelCallsSetup): ModelCalls {
   // One for all the attempts: the changes of a role keep their order whichever attempt asks them.

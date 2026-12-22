@@ -32,12 +32,14 @@ const LOCK_POLL_MS = 10;
 const LOCK_WAITER_LIMIT_MS = 5000;
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
-// Longer than a change's wait for a row, so that the wait's own limit ends it first.
-const HELD_TEST_TIMEOUT_MS = 15_000;
-// The longest a held row stays held: past a change's limit on its wait, so that the limit ends
-// the wait first, and short of a held test's timeout, so that a wait the change does not end
-// fails with its own reason instead of holding the row from the tests after it.
-const ROW_HOLD_LIMIT_MS = 10_000;
+// The longest a held row's transaction waits for its own locks: the database ends the wait.
+const LOCK_TAKEN_LIMIT_MS = 20_000;
+// The longest a held row stays held, counted from its lock: past a change's limit on its wait and
+// what the change does before it comes to the row, so that the limit ends the wait first.
+const ROW_HOLD_LIMIT_MS = SERVICE_LOCK_WAIT_LIMIT_MS + 25_000;
+// Past both, so that each ends with its own reason instead of the test's timeout, and no row stays
+// held from the tests after it.
+const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
 const HOUR_MS = 3_600_000;
 const NEW_ADDRESS = 'https://models.example/v1';
 
@@ -126,8 +128,9 @@ async function heldNow(ofWorkspace: string = workspaceId): Promise<ModelField[]>
 
 /**
  * A transaction of another connection that runs `hold` and stays open until released, or for
- * ROW_HOLD_LIMIT_MS at most, its own waits limited as a change's are. `locked` rejects when the
- * transaction fails. Release it in a finally.
+ * ROW_HOLD_LIMIT_MS at most, counted from the end of `hold`: on a loaded machine the connection
+ * and the taking of the lock can last seconds, which are not to shorten the time the row is held.
+ * `locked` rejects when the transaction fails. Release it in a finally.
  */
 function holder(hold: (transaction: Transaction) => Promise<unknown>): {
   locked: Promise<void>;
@@ -136,20 +139,20 @@ function holder(hold: (transaction: Transaction) => Promise<unknown>): {
 } {
   const locked = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
-  const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
   const done = db.transaction(async (transaction) => {
-    await transaction.execute(sql.raw(`set local lock_timeout = ${SERVICE_LOCK_WAIT_LIMIT_MS}`));
+    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
     await hold(transaction);
-    locked.resolve();
-    await released.promise;
+    const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
+    try {
+      locked.resolve();
+      await released.promise;
+    } finally {
+      clearTimeout(holdLimit);
+    }
   });
   // A failed hold ends the wait for it with its own error, not with the test's timeout.
   done.catch((error: unknown) => locked.reject(error));
-  const release = (): void => {
-    clearTimeout(holdLimit);
-    released.resolve();
-  };
-  return { locked: locked.promise, release, done };
+  return { locked: locked.promise, release: () => released.resolve(), done };
 }
 
 /** Waits until a request of this database waits on a lock: the change behind a locked row. */

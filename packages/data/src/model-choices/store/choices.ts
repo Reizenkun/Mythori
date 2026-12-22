@@ -2,6 +2,7 @@ import type { ModelChoiceInput, ModelField } from '@mythori/shared/types/model-c
 import { and, asc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { modelChoices, modelServices, roleHolds } from '../../database/index.ts';
+import type { HoldReason } from '../../model-calls/index.ts';
 import type { ChoiceRow, SetChoiceOutcome } from '../types/model-choices.ts';
 
 /**
@@ -13,7 +14,7 @@ import type { ChoiceRow, SetChoiceOutcome } from '../types/model-choices.ts';
 export const CHOICE_LOCK_WAIT_LIMIT_MS = 5000;
 
 /** The reason of the hold of a field with no model to call. */
-const NO_MODEL_REASON = 'no_model';
+const NO_MODEL_REASON: HoldReason = 'no_model';
 
 /** The workspace's choices: a row for each field ever chosen, a cleared one included. */
 export function listChoices(db: Database, workspaceId: string): Promise<ChoiceRow[]> {
