@@ -65,7 +65,10 @@ export interface DispatcherTiming {
   leadRetryMs: number;
   /** Given to every job's run as its abort limit; 0 is allowed. Shorter than the drain limit. */
   abortLimitMs: number;
-  /** How long a pass waits for the limits of one workspace. */
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
   /**
    * How long a call of the pass to the database may take before it is told as a fault; the pass
@@ -82,6 +85,25 @@ export interface DispatcherTiming {
 
 /** The calls at once each role may make in a workspace; a role left out has the default. */
 export type RoleLimits = Partial<Record<ModelField, number>>;
+
+/** One model role's hold as the loop needs it. */
+export interface RoleWait {
+  field: ModelField;
+  /** Its time to try again is ahead: no job of the role is claimed. */
+  isWaiting: boolean;
+  /** The jobs whose calls failed while the hold stands, oldest first. */
+  failedJobIds: readonly number[];
+}
+
+/** The holds of a workspace's model roles as they are now; a role with none is left out. */
+export type WaitingRoles = (workspaceId: string) => Promise<readonly RoleWait[]>;
+
+/** A role whose hold no longer waits: one job at a time tries it. */
+export interface RoleOnTrial {
+  field: ModelField;
+  /** The jobs whose calls failed while the hold stands, or the newest of them when they are many. */
+  jobIds: readonly number[];
+}
 
 /**
  * The places of the jobs in hand. A place is counted per workspace and per role; a kind with no
@@ -126,7 +148,18 @@ export interface PassSetup {
   runner: JobRunner;
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
-  /** How long a pass waits for the limits of one workspace. */
+  /**
+   * The holds of the workspace's roles as they are now. The pass asks before the looks for a job
+   * that must run alone of each run and before each ordinary claim, and leaves out the kinds of the
+   * roles that wait. A role whose hold no longer waits is tried by one job at a time, one whose call
+   * has not failed while the hold stands when it has one. A job the look found is claimed on the
+   * look's answer. When no kind in question has a role it does not ask.
+   */
+  waiting: WaitingRoles;
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
   /** How long a call of the pass may take before it is told as a fault. */
   callLimitMs: number;
@@ -148,6 +181,14 @@ export interface LoopSetup {
   hub: EventHub;
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
+  /**
+   * The holds of the workspace's roles as they are now. The loop asks before the looks for a job
+   * that must run alone of each run and before each ordinary claim, and on that answer claims no job
+   * of a role that waits. A role whose hold no longer waits is tried by one job at a time, one whose
+   * call has not failed while the hold stands when it has one. A job the look found is claimed on
+   * the look's answer. When no kind in question has a role it does not ask.
+   */
+  waiting: WaitingRoles;
   /** The worker the jobs are claimed for: one name for one start of the program. */
   worker: string;
   /**
@@ -180,7 +221,16 @@ export interface Loop {
    * the term does. Past that it writes a 'stop' fault and gives the lead up itself when nobody
    * has, waiting for that no longer than STOP_MARGIN_MS more, and resolves, though the loop may
    * still be running. It does not wait for the jobs of an earlier term that did not drain, nor for
-   * a work that was given up. Never rejects; a second call returns the first call's promise.
+   * a work that was given up. Never rejects; a second call returns the first call's promise. A job
+   * still in hand when it resolves is read by inHand().
    */
   stop(): Promise<void>;
+  /**
+   * The ids of the jobs whose runs have not resolved, of every term of this loop: the oldest term
+   * first, each term's in the order they were started. A new array at each call. A job whose work
+   * was given up stays among them while its hand-back or its end is being written, and leaves once
+   * its run has resolved, though the work itself may still go on. Not among them: a job claimed as
+   * its pass ended, which is handed back without a run.
+   */
+  inHand(): number[];
 }

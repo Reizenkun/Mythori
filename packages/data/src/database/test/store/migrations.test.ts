@@ -1,8 +1,10 @@
 import { type SQL, sql } from 'drizzle-orm';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { ensureFirstAccount } from '../../store/first-account.ts';
 import { MIGRATIONS_FOLDER, MIGRATIONS_RECORD } from '../../store/migrate.ts';
 import { openLocalDatabase, openServerDatabase } from '../../store/open.ts';
+import { roleHolds } from '../../store/schema/model-services.ts';
 import type { Database, OpenDatabase } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import {
@@ -201,5 +203,15 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
     expect(indexDefinition(serverCatalog, 'jobs_parent')).toBe(
       'CREATE INDEX jobs_parent ON public.jobs USING btree (parent_id) WHERE (parent_id IS NOT NULL)',
     );
+  });
+
+  // The rows of the other tables are in schema.test.ts.
+  test('the smallest row of role_holds gives back its defaults, that of a column added later too', async () => {
+    const { db } = await openByString(await testServer.newDatabase());
+    const { workspaceId } = await ensureFirstAccount(db);
+    const given = { workspaceId, field: 'strong', reason: 'reason' } as const;
+    const [row] = await db.insert(roleHolds).values(given).returning();
+    const unset = { detail: null, retryAt: null, failedJobIds: [] };
+    expect(row).toEqual({ ...given, ...unset, since: expect.any(Date) });
   });
 });

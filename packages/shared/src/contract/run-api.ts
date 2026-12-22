@@ -34,9 +34,10 @@ export const roleHoldView = z.object({
    */
   since: z.number(),
   /**
-   * When the role may be tried again. A time ahead is the end of its pause, or the latest end of a
-   * trial whose call is under way, died with the program or ended with its release not written: the
-   * snapshot does not tell which. Null or past: the role's next call tries it.
+   * When the role may be tried again. A time ahead does not say why: its pause runs, a call is
+   * trying the role, or such a call died with the program or ended without its last write. A call
+   * moves the time on while it tries the role, and no event tells of it: the call may still run
+   * when the time shown has passed. Null, or past at the reading: the role's next call may try it.
    */
   retryAt: z.number().nullable(),
 });
@@ -48,14 +49,14 @@ export const roleHoldView = z.object({
  * connection of the stream, and takes every number from one snapshot: nothing is counted from the
  * events. An event only says "read again": events can come in any order, and one can come with
  * nothing changed.
- * An event comes when a run starts, changes its state or ends, when a job starts, ends, fails or
- * is split, and when a model role begins to wait, has its hold renewed or stops waiting. These
- * changes send none: a job enqueued, requeued or cancelled; a claimed job handed back before its
- * run began; the jobs a dead worker left running, returned to the queue; a hold's `retryAt` and
- * `since`, moved by a call that tries the role. A change of the run whose event could not be
- * stored sends none either, so a page also reads the snapshot again after a control call that
- * failed. A hold placed or lifted whose event could not be stored shows at the page's next
- * reading.
+ * An event comes when a run starts, changes its state or ends, when a job starts, leaves work,
+ * fails or is split, and when a model role begins to wait, has its hold renewed or stops waiting.
+ * These changes send none: a job enqueued, requeued or cancelled; a hold's `retryAt` and `since`,
+ * moved by a call that tries the role. A change of the run whose event could not be stored sends
+ * none either, so a page also reads the snapshot again after a control call that failed. Nor does
+ * a return of the jobs a dead worker left, when its answer was lost after its commit: a page that
+ * read those jobs at work shows them so until its next event or connection. A hold placed or lifted
+ * whose event could not be stored shows at the page's next reading.
  */
 export const runSnapshot = z.object({
   /**

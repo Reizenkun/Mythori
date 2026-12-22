@@ -370,6 +370,37 @@ describe('a choice', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
   });
 });
 
+describe('stopLoop()', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
+  test('resolves at once with no database open, before a choice and while one opens', async () => {
+    const fake = fakeSetup();
+    fake.open.mockImplementation(heldCall<OpenData>().fake);
+    const data = await startLocalData(fake.setup);
+    await data.stopLoop();
+    await data.choose(TYPED);
+    expect(data.location()).toEqual({ state: 'opening', folder: FOLDER });
+    await data.stopLoop();
+    expect(fake.database.stopLoop).not.toHaveBeenCalled();
+  });
+
+  test("asks the open data's loop, waits for its end, and leaves the database open", async () => {
+    const fake = fakeSetup();
+    const stopping = heldCall<void>();
+    fake.database.stopLoop.mockImplementation(stopping.fake);
+    const data = await readyData(fake);
+    let hasStopped = false;
+    const stopped = data.stopLoop().then(() => {
+      hasStopped = true;
+    });
+    await settle();
+    expect(fake.database.stopLoop).toHaveBeenCalledTimes(1);
+    expect(hasStopped).toBe(false);
+    stopping.answer.resolve();
+    await stopped;
+    expect(data.database()).toBe(fake.database);
+    expect(fake.database.close).not.toHaveBeenCalled();
+  });
+});
+
 describe('close()', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
   test('while the database opens: the database that arrives is closed, never ready', async () => {
     const fake = fakeSetup();

@@ -159,6 +159,9 @@ export const modelCalls = pgTable(
     costUsd: numeric('cost_usd', { mode: 'number' }).notNull().default(0),
     response: text('response'),
     errorDetail: text('error_detail'),
+    // The count of saves of the field's settings the call read; null in a row from before the
+    // column.
+    generation: integer('generation'),
     // When the call was recorded, so that use can be counted over time.
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },

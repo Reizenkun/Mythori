@@ -123,8 +123,8 @@ export async function claimOne(queue: Queue, worker = 'w'): Promise<Claimed> {
 
 /**
  * Returns the jobs left running as the next leader does: takes the lead, returns every running job
- * but those left out, and gives the lead up, also when the return failed. Throws when the lead is
- * not free.
+ * but those left out, and gives the lead up, also when the return failed. Gives how many jobs were
+ * returned. Throws when the lead is not free.
  */
 export async function returnedByLead(
   queue: Queue,
@@ -137,7 +137,8 @@ export async function returnedByLead(
     throw new Error('the lead was not free');
   }
   try {
-    return await lead.returnAbandoned(leftOut);
+    const returned = await lead.returnAbandoned(leftOut);
+    return returned.length;
   } finally {
     await lead.release();
   }

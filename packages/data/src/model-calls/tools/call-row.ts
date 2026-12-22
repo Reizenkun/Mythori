@@ -146,6 +146,7 @@ export function callRow(facts: CallFacts): CallRecord {
     attemptId: facts.attemptId,
     seq: facts.seq,
     field: facts.field,
+    generation: facts.generation,
     serviceId: facts.model.serviceId,
     modelId: facts.model.modelId,
     outcome: facts.outcome,

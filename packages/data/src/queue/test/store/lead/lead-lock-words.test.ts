@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { LeadLock, Returning } from '../../../types/lead.ts';
+import type { LeadLock, ReturnedJob, Returning } from '../../../types/lead.ts';
 import {
   heldOn,
   heldReturning,
@@ -53,7 +53,7 @@ async function heldWithLosses(returning?: Returning) {
 function heardAtRejection(
   lead: LeadLock,
   losses: readonly string[],
-  returning: Promise<number>,
+  returning: Promise<ReturnedJob[]>,
 ): Promise<{ error: unknown; isHeld: boolean; losses: string[] }> {
   return returning.then(
     () => {
