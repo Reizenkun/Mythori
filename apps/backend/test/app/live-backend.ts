@@ -80,7 +80,6 @@ export async function liveBackend(
     startLoop,
     kinds,
     limits,
-    waiting: async () => [],
     journal: write,
   });
   const data = await open({ dataFolder, onLog: () => undefined });

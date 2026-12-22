@@ -110,7 +110,6 @@ async function startBacked(places: Places): Promise<Backed> {
       startLoop,
       kinds: [],
       limits: async () => ({}),
-      waiting: async () => [],
       journal: write,
     }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
