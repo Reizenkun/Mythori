@@ -169,6 +169,16 @@ describe('a call that comes to its role', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(asked).toEqual([]);
     trial.stop();
   });
+
+  test('whose hold comes due while it is read takes the trial, from that later time', async () => {
+    clock.now = T - 1;
+    const taking = trialTaken();
+    // The reading of the hold has not ended yet.
+    clock.now = T + SECOND_MS;
+    const trial = await taking;
+    expect(trial.at).toEqual(at(SECOND_MS + TRIAL_MS));
+    trial.stop();
+  });
 });
 
 test('a hold of settings saved since the call read them tells no event, and says so', {
