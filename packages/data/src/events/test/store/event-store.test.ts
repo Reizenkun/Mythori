@@ -271,19 +271,23 @@ describe('the limit of an insert', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
 
 describe('an insert whose commit was not answered', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
   test('a commit that fails leaves the outcome unknown, with its reason, and ends its session', async () => {
+    // The pool ends an idle connection by a timer of its own, before the wait for the sessions
+    // would run out: a connection given back would be gone in time.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const broken = new Error('Connection terminated unexpectedly');
     answerCommits(() => Promise.reject(broken));
-    const taken = takenConnections(db);
-    const refusal = await refusalOf(store.insert(jobFailed()));
-    expect(refusal).toBeInstanceOf(EventOutcomeUnknownError);
-    expect(refusal.message).toBe(
-      'the event may be stored or not: its commit failed: Connection terminated unexpectedly',
-    );
-    expect(refusal.cause).toBe(broken);
-    expect(takenConnections(db)).toBe(taken);
-
+    // Taken before the insert: taken after it, the watcher could be given the insert's own
+    // connection, and a watcher does not count itself.
     const watcher = await ownConnection(db);
     try {
+      const taken = takenConnections(db);
+      const refusal = await refusalOf(store.insert(jobFailed()));
+      expect(refusal).toBeInstanceOf(EventOutcomeUnknownError);
+      expect(refusal.message).toBe(
+        'the event may be stored or not: its commit failed: Connection terminated unexpectedly',
+      );
+      expect(refusal.cause).toBe(broken);
+      expect(takenConnections(db)).toBe(taken);
       await untilSessions(watcher, IS_AT_WORK, 0);
     } finally {
       watcher.release();

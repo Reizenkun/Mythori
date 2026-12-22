@@ -23,6 +23,8 @@ export const JOBS_AT_WORK_LIMIT = 100;
  * again": events can come in any order, and one can come with nothing changed.
  * An event comes when a run starts, changes its state or ends, and when a job starts, leaves work,
  * fails or is split. These changes of jobs send none: a job enqueued, requeued or cancelled.
+ * A change of the run whose event could not be stored sends none either, so a page also reads the
+ * snapshot again after a control call that failed.
  */
 export const runSnapshot = z.object({
   /**

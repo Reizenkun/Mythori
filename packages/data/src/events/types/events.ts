@@ -18,7 +18,7 @@ export interface NewEvent {
 }
 
 export interface HubEvent extends NewEvent {
-  /** null for a fleeting event, which is never stored. */
+  /** null for a fleeting event, which is never stored, and for one that may be stored or not. */
   id: number | null;
   /** Milliseconds since the epoch. */
   createdAt: number;
