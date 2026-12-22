@@ -16,7 +16,8 @@ export async function enter(setup: RoleWaitSetup, role: Role): Promise<Entry> {
   }
   const trialAt = await takeTrial(setup.db, { ...role, now, forMs: TRIAL_MS });
   if (trialAt === null) {
-    // Another call was first and has the trial.
+    // Another call was first and has the trial, or the hold was released meanwhile: then this
+    // call waits for nothing, and the job's next one finds the role free.
     return { kind: 'waits', reason: hold.reason };
   }
   return { kind: 'go', trial: { at: trialAt } };

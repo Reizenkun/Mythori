@@ -94,8 +94,9 @@ interface End<T> {
  * and the call's result stands. An attempt has one point: a second one would number its calls
  * from 1 again, and the log would refuse its rows.
  *
- * A role whose service fails waits: its hold is written, and until the hold's time no call of the
- * role is made. Then one call tries it, and an answer releases the hold.
+ * A role whose service fails waits: its hold is written, and a call that reads it before its time
+ * has come is not made. A call that had read the role before the hold was written goes out all the
+ * same. Once the time has come, one call tries the role, and an answer releases the hold.
  */
 export function createModelCalls(setup: ModelCallsSetup): ModelCalls {
   // One for all the attempts: the changes of a role keep their order whichever attempt asks them.

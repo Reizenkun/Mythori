@@ -6,6 +6,7 @@ import type { StructuredCallResult, structuredCall } from '../../../../model-lay
 import type { Claimed } from '../../../../queue/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { placeHold } from '../../../store/role-holds.ts';
+import { HOLD_EVENT_WAIT_MS, HOLD_TURN_WAIT_MS } from '../../../tools/hold-changes.ts';
 import { TRIAL_MS } from '../../../tools/hold-rule.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, CallFault, RoleCall } from '../../../types/model-calls.ts';
@@ -240,6 +241,22 @@ test('a hold of a role with no model that cannot be written ends the call', {
 });
 
 describe('behind the event of the hold, not stored yet', { timeout: TEST_TIMEOUT_MS }, () => {
+  // The limits of a change would run through the steps of the second call, which last as long as
+  // the machine makes them: past the event's limit the write behind it is right to go on. So these
+  // two last longer than the test, and every other timer keeps its time.
+  beforeEach(() => {
+    const setTimer = globalThis.setTimeout;
+    const stretched = (run: () => void, ms?: number, ...rest: []): NodeJS.Timeout => {
+      const isLimit = ms === HOLD_EVENT_WAIT_MS || ms === HOLD_TURN_WAIT_MS;
+      return setTimer(run, isLimit ? 2 * TEST_TIMEOUT_MS : ms, ...rest);
+    };
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(stretched as typeof setTimeout);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   test.each([
     { step: 'a release', answer: READ, result: OK, event: 'role.released', after: null },
     {
