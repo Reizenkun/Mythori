@@ -616,9 +616,12 @@ prove_home_unchanged() {
   local names_after gone changed
   local -a counted=() runner_logs=()
   local -A work_counts=() cache_counts=() name_counts=()
+  local names_status=0
   local scan_status=0
   local verdict=0
-  names_after=$(home_names)
+  # The cleanup goes on after a failed command, so the listing's status is read here: names
+  # that could not all be read are not a home folder that kept its names.
+  names_after=$(home_names) || names_status=$?
   gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
   # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line: a
   # letter for what is newer than the start (w: the time of writing, r: the record alone), a
@@ -628,7 +631,8 @@ prove_home_unchanged() {
     \( -newermt "$start_time" -printf 'w%y%D:%i %p\0' -o -printf 'r%y%D:%i %p\0' \) |
     tr '\n\0' '?\n') || scan_status=$?
   sort_changes
-  if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && ${#counted[@]} -eq 0 ]]; then
+  if [[ $names_status -eq 0 && $scan_status -eq 0 && $names_after == "$home_names_before" &&
+    ${#counted[@]} -eq 0 ]]; then
     if ((${#runner_logs[@]} + ${#work_counts[@]} + ${#cache_counts[@]} +
       ${#name_counts[@]} == 0)); then
       echo 'check-linux: home folder unchanged: yes'
@@ -639,6 +643,9 @@ prove_home_unchanged() {
   else
     verdict=1
     echo 'check-linux: home folder unchanged: NO'
+    if [[ $names_status -ne 0 ]]; then
+      echo "check-linux: could not list the home folder (exit $names_status)"
+    fi
     if [[ $scan_status -ne 0 ]]; then
       echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
     fi

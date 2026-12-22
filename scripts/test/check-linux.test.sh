@@ -46,6 +46,7 @@ readonly line_yes='check-linux: home folder unchanged: yes'
 readonly line_apart='check-linux: home folder unchanged: yes, apart from what GitHub Actions runners and installs by bun wrote, which is not counted'
 readonly line_no='check-linux: home folder unchanged: NO'
 readonly line_scan_failed='check-linux: the scan of the home folder failed (find exit 1)'
+readonly line_listing_failed='check-linux: could not list the home folder (exit 1)'
 readonly label_changed='check-linux: changed in the home folder'
 readonly label_gone='check-linux: gone from the home folder'
 readonly label_not_counted='check-linux: not counted, a runner writes its own logs in ~/actions-runner-*/_diag'
@@ -307,6 +308,21 @@ scan_without_temp_files() {
     prove_home_unchanged 2>&1
   ) | cat
   return "${PIPESTATUS[0]}"
+}
+
+# The scan when the listing of the home folder's names prints them all and then fails: of the
+# script's two calls of find, that listing alone names a -maxdepth.
+scan_with_failed_listing() {
+  find() {
+    local argument
+    command find "$@" || return
+    for argument in "$@"; do
+      if [[ $argument == -maxdepth ]]; then
+        return 1
+      fi
+    done
+  }
+  prove_home_unchanged
 }
 
 # The many files' row: 700 names of 108 bytes make a list of changed paths longer than a pipe
@@ -824,6 +840,10 @@ expect 1 "$line_no" "$label_gone: gone.txt"
 
 run_case 'a folder the scan cannot read' make_closed_folder nothing
 expect 1 "$line_no" "$line_scan_failed"
+
+run_case 'the listing of the names fails after printing them' nothing nothing \
+  scan_with_failed_listing
+expect 1 "$line_no" "$line_listing_failed"
 
 run_case "a runner's log written" nothing append_log_one
 expect 0 "$line_apart" "$label_not_counted: $case_home/actions-runner-one/_diag/Runner_1.log"
