@@ -8,6 +8,7 @@ import { stubFetch } from '../../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
 import { ANSWER_DEADLINE_MS } from '../../../lib/tools/api/request.ts';
+import { PAGE_HEAD } from '../../../lib/tools/focus/index.ts';
 import Page from '../+page.svelte';
 import { button, offered, press } from './fakes/controls.ts';
 import { backendModel, fiveChoices } from './fakes/model-choices.ts';
@@ -142,6 +143,16 @@ test('the window is named after the page', () => {
 
   expect(document.title).toBe('Mythori settings');
   expect(document.querySelectorAll('h2')).toHaveLength(2);
+});
+
+test("the page's heading can take the focus of what leaves above it", () => {
+  stubLists([]);
+
+  show();
+
+  const heading = document.querySelector('h1');
+  expect(heading?.id).toBe(PAGE_HEAD);
+  expect(heading?.getAttribute('tabindex')).toBe('-1');
 });
 
 test('its own link is the current one', () => {

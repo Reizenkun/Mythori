@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { t } from 'yapyak';
   import PageLinks from '../../lib/components/page-links.svelte';
+  import { PAGE_HEAD } from '../../lib/tools/focus/index.ts';
   import ModelFields from './components/model-fields.svelte';
   import ServiceList from './components/service-list.svelte';
   import { windowChoiceDoors } from './tools/choice-doors.ts';
@@ -27,7 +28,7 @@
 
 <main>
   <PageLinks current="settings" />
-  <h1>{t('Settings')}</h1>
+  <h1 id={PAGE_HEAD} tabindex="-1">{t('Settings')}</h1>
   <ServiceList {services} />
   <ModelFields {choices} services={known} />
 </main>
