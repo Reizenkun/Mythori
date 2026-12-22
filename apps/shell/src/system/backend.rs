@@ -247,7 +247,7 @@ struct Launch {
     failure: Option<LaunchFailure>,
     // There before the backend is spawned, so that a stop which gives up on a start can end
     // whatever the start has spawned by then. It stays after a launch whose tree is not known to
-    // be gone, to be counted again.
+    // be gone, to be counted and ended again.
     job: Option<Arc<KillOnCloseJob>>,
     input: Option<ChildStdin>,
     journal: Option<Arc<Journal>>,
@@ -276,6 +276,29 @@ impl Launch {
     // Why there is no backend: the failure of the state, or else that it was stopped on purpose.
     fn failure_or(&self, detail: &str) -> LaunchFailure {
         self.failure.clone().unwrap_or_else(|| stopped(detail))
+    }
+}
+
+// What the stop's own ends met, read before each end that succeeded.
+#[derive(Default)]
+struct Forced {
+    // The most processes one count found.
+    found: u32,
+    // The error of the last count that failed.
+    unread: Option<String>,
+}
+
+impl Forced {
+    // An empty job takes the end without an error too, so the count before it tells whether there
+    // was anything to end. That it ended is told by the tree's count afterwards.
+    fn end(&mut self, job: &KillOnCloseJob) -> io::Result<()> {
+        let counted = job.active_processes();
+        job.end_all(TREE_END_EXIT_CODE)?;
+        match counted {
+            Ok(count) => self.found = self.found.max(count),
+            Err(error) => self.unread = Some(error.to_string()),
+        }
+        Ok(())
     }
 }
 
@@ -434,9 +457,12 @@ impl Keeper {
     }
 
     // Counts anew what a launch that is over has left. None when nothing is: its job is forgotten
-    // then, and so is the failure that told of it.
+    // then, and so is the failure that told of it. What is left is ended once more, but this call
+    // still refuses: Windows only begins the end, and nothing is waited for under the lock. The
+    // next start or stop counts first and finds what came of it.
     fn left_of_last(&self, launch: &mut Launch) -> Option<String> {
-        let counted = launch.job.as_ref()?.active_processes();
+        let job = launch.job.as_ref()?;
+        let counted = job.active_processes();
         if matches!(counted, Ok(0)) {
             launch.job = None;
             let failure = launch.failure.as_ref();
@@ -445,13 +471,8 @@ impl Keeper {
             }
             return None;
         }
-        let detail = match counted {
-            Ok(left) => {
-                let text = alive(left, None);
-                format!("the last backend's process tree has not ended: {text}")
-            }
-            Err(error) => format!("the last backend's processes could not be counted: {error}"),
-        };
+        let end_error = job.end_all(TREE_END_EXIT_CODE).err();
+        let detail = last_left_text(&counted, end_error.as_ref());
         let failure = launch_failure(FailureCode::Job, detail.clone());
         self.change(launch, Stage::Stopped, Some(failure));
         Some(detail)
@@ -577,10 +598,11 @@ impl Keeper {
     fn force_end(&self, mut launch: MutexGuard<'_, Launch>, cause: &str) -> StopOutcome {
         launch.is_forced = true;
         let deadline = Instant::now() + self.limits.tree_end + STOPPED_MARGIN;
+        let mut forced = Forced::default();
         let mut last_error = None;
         while !launch.is_stopped() && Instant::now() < deadline {
             if let Some(job) = &launch.job
-                && let Err(error) = job.end_all(TREE_END_EXIT_CODE)
+                && let Err(error) = forced.end(job)
             {
                 last_error = Some(error.to_string());
             }
@@ -592,7 +614,7 @@ impl Keeper {
             return StopOutcome::NotEnded { detail };
         }
         let tree = launch.tree.as_ref();
-        let detail = format!("{cause}; {}", end_text(tree));
+        let detail = format!("{cause}; {}", end_text(tree, &forced));
         match tree.and_then(alive_text) {
             Some(_) => StopOutcome::NotEnded { detail },
             None => StopOutcome::Ended { detail },
@@ -709,11 +731,46 @@ fn alive_text(tree: &TreeEnd) -> Option<String> {
     }
 }
 
-// What became of the tree of a launch that is over; no tree when nothing had been started.
-fn end_text(tree: Option<&TreeEnd>) -> String {
-    match tree {
-        None => "nothing had been started".to_owned(),
-        Some(tree) => tree_text(tree).unwrap_or_else(|| "no process of it was left".to_owned()),
+// What became of the tree of a launch that is over, after a forced end.
+fn end_text(tree: Option<&TreeEnd>, forced: &Forced) -> String {
+    // A launch that had a job always settles with a tree: no tree means no job and no end.
+    let Some(tree) = tree else {
+        return "nothing had been started".to_owned();
+    };
+    if let Some(text) = alive_text(tree) {
+        return text;
+    }
+    let found_after = match tree {
+        TreeEnd::Ended { found } => *found,
+        TreeEnd::Empty | TreeEnd::NotEnded { .. } | TreeEnd::Unread { .. } => 0,
+    };
+    let ended = found_after.max(forced.found);
+    if ended > 0 {
+        return format!("processes ended by force: {ended}");
+    }
+    match &forced.unread {
+        Some(error) => format!(
+            "a forced end was made, and the processes before it could not be counted: {error}"
+        ),
+        None => "no process of it was left".to_owned(),
+    }
+}
+
+// What a count of the last launch's job and the end after it say, when something may be left.
+fn last_left_text(counted: &io::Result<u32>, end_error: Option<&io::Error>) -> String {
+    let end_error = end_error.map(ToString::to_string);
+    match counted {
+        Ok(left) => {
+            let text = alive(*left, end_error.as_deref());
+            format!("the last backend's process tree has not ended: {text}")
+        }
+        Err(error) => {
+            let text = format!("the last backend's processes could not be counted: {error}");
+            match end_error {
+                Some(error) => format!("{text}; they could not be ended: {error}"),
+                None => text,
+            }
+        }
     }
 }
 
@@ -762,6 +819,7 @@ fn launch_failure(code: FailureCode, detail: String) -> LaunchFailure {
 mod tests {
     use std::fs;
     use std::os::windows::io::{AsHandle, OwnedHandle};
+    use std::process::Child;
     use std::thread::JoinHandle;
 
     use serde_json::{Value, json};
@@ -784,6 +842,11 @@ mod tests {
     // For the limits a test expects to pass.
     const SHORT_LIMIT: Duration = Duration::from_millis(300);
     const TURN_PAUSE: Duration = Duration::from_millis(200);
+    // A port that comes after more than half of the stop's limit: what is left then differs from
+    // what has passed. The 5 s left are for the stand-in's poll and its port line, and for the two
+    // threads of the keeper to wake.
+    const LATE_ASK_LIMIT: Duration = Duration::from_secs(12);
+    const LATE_PORT_PAUSE: Duration = Duration::from_secs(7);
     const KILLED: u32 = 77;
     const GO: &str = "go";
     const NEVER: &str = "never";
@@ -846,6 +909,29 @@ mod tests {
         fn wait_for_the_ask(&self) {
             let is_asked = holds_within(END_LIMIT, || self.is_stop_asked());
             assert!(is_asked, "the stop was not asked");
+        }
+
+        fn wait_for_the_force(&self) {
+            let is_forced = holds_within(END_LIMIT, || self.backend.keeper.lock().is_forced);
+            assert!(is_forced, "the stop did not give up");
+        }
+
+        // Puts a job into the keeper, as a launch does before it spawns the backend.
+        fn put_job(&self) -> Arc<KillOnCloseJob> {
+            let job = KillOnCloseJob::create().expect("the job could not be created");
+            let job = Arc::new(job);
+            self.backend.keeper.lock().job = Some(Arc::clone(&job));
+            job
+        }
+
+        // A process that lives in the keeper's job. It is kept whole, with its input: a stand-in
+        // whose input closes leaves by itself, and that would prove nothing.
+        fn put_survivor(&self) -> Child {
+            let survivor = start_stand_in();
+            self.put_job()
+                .hold(survivor.as_handle())
+                .expect("the job did not take the stand-in");
+            survivor
         }
 
         // For the end of a test that has started a backend for its answer only: nothing of it may
@@ -913,6 +999,23 @@ mod tests {
         }
     }
 
+    fn assert_exited(survivor: &mut Child) {
+        let has_exited = holds_within(END_LIMIT, || {
+            let exit = survivor.try_wait();
+            exit.expect("the survivor could not be polled").is_some()
+        });
+        assert!(has_exited, "the survivor lives on");
+    }
+
+    // No exact number: the backend's console host may be counted beside its processes.
+    fn assert_forced(detail: &str, cause: &str) {
+        let ended = detail
+            .strip_prefix(cause)
+            .and_then(|rest| rest.strip_prefix("processes ended by force: "))
+            .and_then(|count| count.parse::<u32>().ok());
+        assert!(ended.is_some_and(|ended| ended >= 1), "{detail}");
+    }
+
     fn assert_ended(process: &OwnedHandle, what: &str) {
         assert!(has_ended_within(process, END_LIMIT), "{what} lives on");
     }
@@ -973,8 +1076,7 @@ mod tests {
         let StopOutcome::Ended { detail } = outcome else {
             panic!("{outcome:?}");
         };
-        let cause = "the backend did not stop within 0.3 s; ";
-        assert!(detail.starts_with(cause), "{detail}");
+        assert_forced(&detail, "the backend did not stop within 0.3 s; ");
         assert_ended(&helper, "the helper");
         trial.assert_stopped();
         let note = format!("[shell] the backend's stop: {detail}\n");
@@ -1163,8 +1265,7 @@ mod tests {
         };
         let (trial, gate) = held_in_preparation(limits);
         let stopping = trial.stop_on_thread();
-        let has_given_up = holds_within(END_LIMIT, || trial.backend.keeper.lock().is_forced);
-        assert!(has_given_up, "the stop did not give up");
+        trial.wait_for_the_force();
 
         gate.open();
 
@@ -1189,10 +1290,92 @@ mod tests {
         let StopOutcome::Ended { detail } = outcome else {
             panic!("{outcome:?}");
         };
-        let cause = "the start had not settled within 0.3 s; ";
-        assert!(detail.starts_with(cause), "{detail}");
+        assert_forced(&detail, "the start had not settled within 0.3 s; ");
         trial.assert_stopped();
         assert_ended(&process, "the backend");
+    }
+
+    // The forced end's own deadline is far from every wait of the two rows below.
+    fn limits_of_a_forced_end() -> Limits {
+        Limits {
+            stop: SHORT_LIMIT,
+            tree_end: START_LIMIT,
+            ..Limits::default()
+        }
+    }
+
+    #[test]
+    fn a_forced_end_names_the_processes_it_found() {
+        let trial = Trial::new(json!({}), limits_of_a_forced_end());
+        let keeper = &trial.backend.keeper;
+        let mut survivor = trial.put_survivor();
+        keeper.change(&mut keeper.lock(), Stage::Starting, None);
+        let stopping = trial.stop_on_thread();
+        trial.wait_for_the_force();
+        // Only the stop can have ended it.
+        assert_exited(&mut survivor);
+        // At least one more round, over a job that is empty by now.
+        thread::sleep(TURN_PAUSE);
+
+        keeper.settle(Some(TreeEnd::Empty), None);
+
+        let detail =
+            "the start had not settled within 0.3 s; processes ended by force: 1".to_owned();
+        assert_eq!(joined(stopping), StopOutcome::Ended { detail });
+        trial.assert_stopped();
+    }
+
+    #[test]
+    fn a_forced_end_of_an_empty_job_says_that_nothing_was_left() {
+        let trial = Trial::new(json!({}), limits_of_a_forced_end());
+        let keeper = &trial.backend.keeper;
+        trial.put_job();
+        keeper.change(&mut keeper.lock(), Stage::Starting, None);
+        let stopping = trial.stop_on_thread();
+        trial.wait_for_the_force();
+        thread::sleep(TURN_PAUSE);
+
+        keeper.settle(Some(TreeEnd::Empty), None);
+
+        let detail = "the start had not settled within 0.3 s; no process of it was left".to_owned();
+        assert_eq!(joined(stopping), StopOutcome::Ended { detail });
+        trial.assert_stopped();
+    }
+
+    #[test]
+    fn a_backend_asked_after_its_start_is_told_the_time_it_had() {
+        let limits = Limits {
+            port: START_LIMIT,
+            stop: LATE_ASK_LIMIT,
+            ..Limits::default()
+        };
+        let plan = json!({ "portAfter": GO, "stopCode": null, "helper": GO });
+        let trial = Trial::new(plan, limits);
+        trial.backend.start().expect("the start was refused");
+        // The stand-in's script runs from here on: the start of node is outside the stop's limit.
+        trial.helper();
+        let stopping = trial.stop_on_thread();
+        trial.wait_for_the_ask();
+        let asked = Instant::now();
+        thread::sleep(LATE_PORT_PAUSE);
+        let before_go = Instant::now();
+
+        trial.make(GO);
+
+        let outcome = joined(stopping);
+        let StopOutcome::Ended { detail } = outcome else {
+            panic!("{outcome:?}");
+        };
+        let given = detail
+            .strip_prefix("the backend did not stop within the ")
+            .and_then(|rest| rest.split_once(" s that its start left of the stop's 12 s; "))
+            .and_then(|(given, _)| given.parse::<f64>().ok())
+            .unwrap_or_else(|| panic!("no time left in {detail:?}"));
+        let left = LATE_ASK_LIMIT.saturating_sub(before_go - asked);
+        let rounding = 0.05;
+        let is_true = given > 0.0 && given <= left.as_secs_f64() + rounding;
+        assert!(is_true, "at most {left:?} were left: {detail}");
+        trial.assert_stopped();
     }
 
     #[test]
@@ -1421,47 +1604,134 @@ mod tests {
         assert!(backend.journal().is_none());
     }
 
-    #[test]
-    fn no_backend_is_started_while_a_process_of_the_last_one_is_counted() {
+    const SURVIVOR_COUNTED: &str =
+        "the last backend's process tree has not ended: processes still alive: 1";
+
+    // A launch that is over, and a process of it that outlived the end of its tree.
+    fn over_with_a_survivor() -> (Trial, Child) {
         let trial = Trial::new(json!({}), Limits::default());
-        let keeper = &trial.backend.keeper;
-        let mut survivor = start_stand_in();
-        let job = KillOnCloseJob::create().expect("the job could not be created");
-        job.hold(survivor.as_handle())
-            .expect("the job did not take the stand-in");
-        keeper.lock().job = Some(Arc::new(job));
+        let survivor = trial.put_survivor();
         let left = TreeEnd::NotEnded {
             left: 1,
             error: None,
         };
+        trial.backend.keeper.settle(Some(left), None);
+        (trial, survivor)
+    }
 
-        keeper.settle(Some(left), None);
-
+    #[test]
+    fn no_backend_is_started_while_a_process_of_the_last_one_is_counted() {
+        let (trial, mut survivor) = over_with_a_survivor();
         let state = trial.backend.state();
         let code = state.failure.map(|failure| failure.code);
         assert_eq!(
             (state.phase, code),
             (Phase::Stopped, Some(FailureCode::Job))
         );
-        let detail =
-            "the last backend's process tree has not ended: processes still alive: 1".to_owned();
-        let failure = launch_failure(FailureCode::Job, detail.clone());
-        assert_eq!(trial.backend.start(), Err(failure.clone()));
-        assert_eq!(trial.backend.state().failure, Some(failure));
-        assert_eq!(trial.backend.stop(), StopOutcome::NotEnded { detail });
 
-        survivor.kill().expect("the stand-in could not be killed");
-        survivor
-            .wait()
-            .expect("the stand-in's exit could not be read");
+        let refused = trial.backend.start();
+
+        let failure = launch_failure(FailureCode::Job, SURVIVOR_COUNTED.to_owned());
+        assert_eq!(refused, Err(failure.clone()));
+        assert_eq!(trial.backend.state().failure, Some(failure));
+        // Only the refused start can have ended it. The job's count may trail its exit by a moment.
+        assert_exited(&mut survivor);
+        let is_taken = holds_within(END_LIMIT, || trial.backend.start() == Ok(()));
+        assert!(is_taken, "{:?}", trial.backend.state());
+        trial.wait_for(Phase::Running, START_LIMIT);
+        assert_eq!(trial.backend.stop(), StopOutcome::InOrder);
+        trial.assert_stopped();
+    }
+
+    #[test]
+    fn a_stop_counts_what_the_last_backend_left_and_ends_it() {
+        let (trial, mut survivor) = over_with_a_survivor();
+
+        let outcome = trial.backend.stop();
+
+        let detail = SURVIVOR_COUNTED.to_owned();
+        assert_eq!(outcome, StopOutcome::NotEnded { detail });
+        // Only that stop can have ended it. The job's count may trail its exit by a moment.
+        assert_exited(&mut survivor);
         let is_over = holds_within(END_LIMIT, || {
             trial.backend.stop() == StopOutcome::NothingRan
         });
         assert!(is_over, "{:?}", trial.backend.state());
         trial.assert_stopped();
-        assert_eq!(trial.backend.start(), Ok(()));
-        trial.wait_for(Phase::Running, START_LIMIT);
-        assert_eq!(trial.backend.stop(), StopOutcome::InOrder);
+    }
+
+    #[test]
+    fn a_forced_end_is_told_by_the_tree_and_by_the_counts() {
+        let no_count = "a forced end was made, and the processes before it could not be counted: ";
+        let ended = |found| Some(TreeEnd::Ended { found });
+        let alive = |error: Option<&str>| {
+            let error = error.map(str::to_owned);
+            Some(TreeEnd::NotEnded { left: 1, error })
+        };
+        let unread = || {
+            let detail = "the processes could not be counted: no right".to_owned();
+            Some(TreeEnd::Unread { detail })
+        };
+        let cases = [
+            (None, 0, None, "nothing had been started".to_owned()),
+            (alive(None), 2, None, "processes still alive: 1".to_owned()),
+            (
+                alive(Some("no right")),
+                0,
+                None,
+                "processes still alive: 1; no right".to_owned(),
+            ),
+            (
+                unread(),
+                2,
+                None,
+                "the processes could not be counted: no right".to_owned(),
+            ),
+            (ended(1), 2, None, "processes ended by force: 2".to_owned()),
+            (ended(3), 0, None, "processes ended by force: 3".to_owned()),
+            (
+                Some(TreeEnd::Empty),
+                1,
+                Some("no count"),
+                "processes ended by force: 1".to_owned(),
+            ),
+            (
+                Some(TreeEnd::Empty),
+                0,
+                Some("no count"),
+                format!("{no_count}no count"),
+            ),
+            (
+                Some(TreeEnd::Empty),
+                0,
+                None,
+                "no process of it was left".to_owned(),
+            ),
+        ];
+        for (tree, found, unread, text) in cases {
+            let unread = unread.map(str::to_owned);
+            let forced = Forced { found, unread };
+            assert_eq!(end_text(tree.as_ref(), &forced), text, "{tree:?}, {found}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_names_the_count_and_the_end_that_failed() {
+        let no_count = || Err(io::Error::other("no count"));
+        let no_end = io::Error::other("no end");
+        let counted = "the last backend's process tree has not ended: processes still alive: 2";
+        let not_counted = "the last backend's processes could not be counted: no count";
+
+        assert_eq!(last_left_text(&Ok(2), None), counted);
+        assert_eq!(
+            last_left_text(&Ok(2), Some(&no_end)),
+            format!("{counted}; no end")
+        );
+        assert_eq!(last_left_text(&no_count(), None), not_counted);
+        assert_eq!(
+            last_left_text(&no_count(), Some(&no_end)),
+            format!("{not_counted}; they could not be ended: no end")
+        );
     }
 
     #[test]
