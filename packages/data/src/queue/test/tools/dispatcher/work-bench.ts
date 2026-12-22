@@ -81,7 +81,6 @@ export function recordingHub(): {
     },
     page: readNothing,
     bounds: readNothing,
-    prune: readNothing,
   };
   const hub = new EventHub(store);
   hub.subscribe((event) => {
@@ -402,6 +401,7 @@ export function passBench(
     registry,
     runner: { queue, hub, leaseMs: DATABASE_LEASE_MS, abortLimitMs, onFault: unthrowing(onFault) },
     limits: async () => ({}),
+    waiting: async () => [],
     limitsWaitMs: timing.limitsWaitMs ?? DEFAULT_TIMING.limitsWaitMs,
     callLimitMs: timing.callLimitMs ?? DEFAULT_TIMING.callLimitMs,
     worker: 'loop',

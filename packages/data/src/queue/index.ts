@@ -10,6 +10,7 @@ export type {
   Loop,
   LoopSetup,
   RoleLimits,
+  WaitingRoles,
 } from './types/dispatcher.ts';
 export type { JobContext, JobKind, JobOutcome, KindRegistry } from './types/kinds.ts';
 export type { LeadLock } from './types/lead.ts';

@@ -171,8 +171,9 @@ async function* live(
   let sent = replayedId;
   while (!signal.aborted) {
     for (const event of inbox.drain()) {
-      // A stored event that came in during the replay may have been sent by it already. A
-      // fleeting one has no id and is never replayed, so it always goes out.
+      // A stored event that came in during the replay may have been sent by it already. One
+      // without an id, fleeting or one that may be stored, has nothing to compare: it always
+      // goes out.
       const { id } = event;
       if (id !== null && id <= sent) {
         continue;
@@ -207,7 +208,16 @@ export async function* streamEvents(
   request: StreamRequest,
 ): AsyncGenerator<StreamFrame> {
   const { signal } = request;
+  if (signal.aborted) {
+    return;
+  }
   const inbox = new Inbox(hub, request.scope);
+  // At the abort itself: a read of the store can take seconds, and the stream sees the abort only
+  // after it.
+  const leave = (): void => {
+    inbox.close();
+  };
+  signal.addEventListener('abort', leave, { once: true });
   try {
     // Elysia builds the response only at the first frame, so a store that cannot be read here
     // becomes an error answer instead of an event stream that closes at once.
@@ -234,6 +244,7 @@ export async function* streamEvents(
     }
     yield* live(inbox, signal, replayedId);
   } finally {
+    signal.removeEventListener('abort', leave);
     inbox.close();
   }
 }

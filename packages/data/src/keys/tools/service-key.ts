@@ -16,6 +16,8 @@ const MESSAGES: Record<KeyUnreadableReason, string> = {
   unknown_format: 'the stored service key is not in a known form',
   not_authentic:
     'the stored service key was encrypted with another master key, or was changed after it was stored',
+  not_sendable:
+    'the stored service key holds a character a request header cannot carry; enter the key again',
 };
 
 /** A stored service key that cannot be read back. Its message never holds the key or the stored text. */

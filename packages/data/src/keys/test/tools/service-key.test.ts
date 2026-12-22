@@ -196,6 +196,16 @@ describe('a stored text in no known form', () => {
   });
 });
 
+describe('a stored key a request header cannot carry', () => {
+  test('is refused in words that ask for the key again', () => {
+    const error = new KeyUnreadableError('not_sendable');
+    expect(error.reason).toBe('not_sendable');
+    expect(error.message).toBe(
+      'the stored service key holds a character a request header cannot carry; enter the key again',
+    );
+  });
+});
+
 describe('the hint', () => {
   const outsideBasicPlane = String.fromCodePoint(0x1f511, 0x1d11e, 0x10348, 0x1f600);
 
