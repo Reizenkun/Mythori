@@ -11,12 +11,23 @@ export const BLOCK_BEGIN = '; mythori: begin';
 export const BLOCK_END = '; mythori: end';
 /** How many such blocks the template holds. */
 export const BLOCKS = 2;
+/** For each block, how many lines of the bundler's file stand before it. */
+export const BLOCK_PLACES: readonly number[] = [514, 798];
+/**
+ * Of JSON.stringify(blocksOf(the template)): our two blocks as they stand. Whoever changes a block
+ * changes this value, and reads again what the check of the generated script does not see: no check
+ * judges what a block's instructions do.
+ */
+export const BLOCKS_SHA256 = 'eafa3ccf5e47890db45363c3deb8f2db76b358e36d966310c7873d1fffbe6777';
 
-const COMMENT_MARKS = [';', '#'];
+const TAG_PREFIX = 'tauri-cli-v';
 
 interface Block {
   /** The number of its begin line, counted from 1. */
   beginsAt: number;
+  /** How many lines outside any block stand before it. */
+  place: number;
+  /** Trimmed, its two marks left out. */
   lines: string[];
 }
 
@@ -28,24 +39,29 @@ interface Parts {
   findings: Finding[];
 }
 
-function takeApart(lines: readonly string[]): Parts {
+function sha256Of(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function takeApart(text: string): Parts {
   const blocks: Block[] = [];
   const rest: string[] = [];
   const findings: Finding[] = [];
   let open: Block | null = null;
+  const lines = text.replaceAll('\r\n', '\n').split('\n');
   for (const [index, line] of lines.entries()) {
     const at = index + 1;
-    const mark = line.trim();
-    if (mark === BLOCK_BEGIN) {
+    const trimmed = line.trim();
+    if (trimmed === BLOCK_BEGIN) {
       if (open !== null) {
         const detail = `line ${at} begins a block inside the block of line ${open.beginsAt}`;
         findings.push({ what: 'begin_inside_block', detail });
         continue;
       }
-      open = { beginsAt: at, lines: [] };
+      open = { beginsAt: at, place: rest.length, lines: [] };
       continue;
     }
-    if (mark === BLOCK_END) {
+    if (trimmed === BLOCK_END) {
       if (open === null) {
         findings.push({ what: 'end_without_begin', detail: `line ${at} ends a block never begun` });
         continue;
@@ -54,8 +70,11 @@ function takeApart(lines: readonly string[]): Parts {
       open = null;
       continue;
     }
-    const part = open === null ? rest : open.lines;
-    part.push(line);
+    if (open === null) {
+      rest.push(line);
+    } else {
+      open.lines.push(trimmed);
+    }
   }
   if (open !== null) {
     const detail = `the block of line ${open.beginsAt} has no end`;
@@ -64,48 +83,53 @@ function takeApart(lines: readonly string[]): Parts {
   return { blocks, rest, findings };
 }
 
-function isInstruction(line: string): boolean {
-  const text = line.trim();
-  return text !== '' && !COMMENT_MARKS.some((mark) => text.startsWith(mark));
+/** The lines of each whole block of a text, trimmed, its two marks left out. */
+export function blocksOf(text: string): string[][] {
+  return takeApart(text).blocks.map(({ lines }) => lines);
 }
 
-function blockFindings({ beginsAt, lines }: Block): Finding[] {
+function placeFindings(blocks: readonly Block[]): Finding[] {
   const findings: Finding[] = [];
-  if (!lines.some(isInstruction)) {
-    const detail = `the block of line ${beginsAt} holds no instruction`;
-    findings.push({ what: 'no_instruction', detail });
-  }
-  for (const [index, line] of lines.entries()) {
-    const at = beginsAt + 1 + index;
-    // Either would let a block swallow the lines after it, which are the bundler's own.
-    if (line.includes('/*')) {
-      findings.push({ what: 'block_comment', detail: `line ${at} holds /*` });
-    }
-    if (line.endsWith('\\')) {
-      findings.push({ what: 'continued_line', detail: `line ${at} ends with \\` });
+  for (const [index, place] of BLOCK_PLACES.entries()) {
+    const block = blocks[index];
+    if (block !== undefined && block.place !== place) {
+      const detail = `before the block of line ${block.beginsAt} stand ${block.place} lines of the bundler's file, not ${place}`;
+      findings.push({ what: 'block_place', detail });
     }
   }
   return findings;
 }
 
 /**
- * What keeps the text from being the bundler's template of TEMPLATE_TAG with our marked blocks
- * and nothing else added. Neither the place of a block nor what it does is judged.
+ * What keeps the text from being the bundler's template of TEMPLATE_TAG with our two blocks, as
+ * pinned, at their places.
  */
 export function checkTemplate(templateText: string): Finding[] {
-  const lines = templateText.replaceAll('\r\n', '\n').split('\n');
-  const { blocks, rest, findings } = takeApart(lines);
-  for (const block of blocks) {
-    findings.push(...blockFindings(block));
-  }
+  const { blocks, rest, findings } = takeApart(templateText);
   if (blocks.length !== BLOCKS) {
     const detail = `whole blocks of ours in the template: ${blocks.length}, not ${BLOCKS}`;
     findings.push({ what: 'block_count', detail });
   }
-  const sha256 = createHash('sha256').update(rest.join('\n')).digest('hex');
-  if (sha256 !== TEMPLATE_SHA256) {
-    const detail = `outside our blocks the text is not the template of ${TEMPLATE_TAG}: its sha256 is ${sha256}`;
+  findings.push(...placeFindings(blocks));
+  const blocksSha256 = sha256Of(JSON.stringify(blocks.map(({ lines }) => lines)));
+  if (blocksSha256 !== BLOCKS_SHA256) {
+    const detail = `our blocks are not the pinned ones: their sha256 is ${blocksSha256}`;
+    findings.push({ what: 'blocks_differ', detail });
+  }
+  const restSha256 = sha256Of(rest.join('\n'));
+  if (restSha256 !== TEMPLATE_SHA256) {
+    const detail = `outside our blocks the text is not the template of ${TEMPLATE_TAG}: its sha256 is ${restSha256}`;
     findings.push({ what: 'rest_differs', detail });
   }
   return findings;
+}
+
+/** The finding `bundler_release` when the installed bundler is not the template's release. */
+export function releaseFinding(installedVersion: string): Finding | null {
+  const release = TEMPLATE_TAG.slice(TAG_PREFIX.length);
+  if (installedVersion === release) {
+    return null;
+  }
+  const detail = `the installed bundler is of the release ${installedVersion}, the template of ${release}`;
+  return { what: 'bundler_release', detail };
 }
