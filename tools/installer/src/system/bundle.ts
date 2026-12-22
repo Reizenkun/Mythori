@@ -22,6 +22,27 @@ const POSTGRES_PACKAGES = '@embedded-postgres/';
 const REQUIRE_BANNER =
   "import { createRequire as __stageCreateRequire } from 'node:module'; const require = __stageCreateRequire(import.meta.url);";
 
+// Any account of the machine can make C:\node_modules, and for whatever the bundle does not find
+// beside itself Node looks there, in NODE_PATH, in the home folder and beside its own folder. So
+// what lies outside the bundle's folder is not loaded: it is answered as a package that is not
+// there, with the code Node gives then, which the callers' own checks read. A lookup Node itself
+// does not resolve passes through untouched.
+const OUTSIDE_GUARD = String.raw`import { registerHooks as __stageRegisterHooks } from 'node:module';
+const __stageHome = new URL('./', import.meta.url).href;
+__stageRegisterHooks({
+  resolve(specifier, context, nextResolve) {
+    const found = nextResolve(specifier, context);
+    if (found.url.startsWith('file:') && !found.url.startsWith(__stageHome)) {
+      process.stderr.write('not loaded, it lies outside the program: ' + specifier + ' at ' + found.url + '\n');
+      const refusal = new Error("Cannot find package '" + specifier + "': it lies outside the program, at " + found.url);
+      refusal.code = context.conditions.includes('import') ? 'ERR_MODULE_NOT_FOUND' : 'MODULE_NOT_FOUND';
+      throw refusal;
+    }
+    return found;
+  },
+});
+`;
+
 const OPTIONS = {
   bundle: true,
   write: false,
@@ -31,7 +52,7 @@ const OPTIONS = {
   // Elysia reads the text of its handlers, which shorter names would change.
   minify: false,
   external: [`${POSTGRES_PACKAGES}*`, 'pg-native'],
-  banner: { js: REQUIRE_BANNER },
+  banner: { js: `${REQUIRE_BANNER}\n${OUTSIDE_GUARD}` },
   // Read by the database's code: where the migrations lie, seen from the bundle.
   define: { MYTHORI_MIGRATIONS_PLACE: '"./migrations"' },
   metafile: true,
@@ -89,6 +110,26 @@ function absentPackages({ metafile }: Bundle): string[] {
   return [...names].sort();
 }
 
+const THREADS = ['node:worker_threads', 'worker_threads'];
+
+/** Why the bundle could load code past its guard. */
+function waysPastGuard({ metafile }: Bundle): string[] {
+  const reasons = new Set<string>();
+  for (const output of Object.values(metafile.outputs)) {
+    for (const { path, external, kind } of output.imports) {
+      if (external && kind === 'import-statement' && !isBuiltin(path)) {
+        reasons.add(`it imports ${path} before its first line runs`);
+      }
+      if (THREADS.includes(path)) {
+        reasons.add(
+          'it imports node:worker_threads, and a thread it starts would not carry the guard',
+        );
+      }
+    }
+  }
+  return [...reasons].sort();
+}
+
 /**
  * The program that begins at the entry file, as one file of JavaScript. Every package its sources
  * name is inside the file, except PostgreSQL's and those of `ABSENT_AT_RUN`. The names of its
@@ -111,6 +152,10 @@ export async function bundleBackend(
     throw new Error(
       `the bundle would look for ${absent.join(', ')} when it runs, and the staged program does not hold them`,
     );
+  }
+  const reasons = waysPastGuard(bundle);
+  if (reasons.length > 0) {
+    throw new Error(`the bundle of ${entry} would get past its guard: ${reasons.join('; ')}`);
   }
   const [file, ...others] = bundle.outputFiles;
   if (file === undefined || others.length > 0) {
