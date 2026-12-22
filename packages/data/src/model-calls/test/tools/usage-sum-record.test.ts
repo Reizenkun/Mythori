@@ -2,7 +2,7 @@ import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
-import { jobAttempts, jobs } from '../../../database/index.ts';
+import { jobAttempts } from '../../../database/index.ts';
 import type { Claimed, Queue } from '../../../queue/index.ts';
 import { createQueue } from '../../../queue/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
@@ -33,8 +33,6 @@ beforeAll(async () => {
 afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
-  // A job handed back waits in the queue, where the next claim would take it before a new one.
-  await db.delete(jobs);
   claimed = await claimNew();
 });
 
