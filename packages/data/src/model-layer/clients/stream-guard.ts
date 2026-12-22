@@ -67,9 +67,15 @@ function handedOn(answer: Response, reader: Reader, chunks: readonly Uint8Array[
   const body = new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        const chunk = chunks[given++] ?? (await reader.read()).value;
-        if (chunk === undefined) controller.close();
-        else controller.enqueue(chunk);
+        const kept = chunks[given];
+        if (kept !== undefined) {
+          given += 1;
+          controller.enqueue(kept);
+          return;
+        }
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
       },
       cancel: (reason) => reader.cancel(reason),
     },

@@ -1,7 +1,9 @@
 // Tells a stream of events from any other body a service sends in its place, and makes of such a
 // body an error the classifier reads: an error as JSON, a page, a text, a whole answer, nothing.
-// Two such bodies are not told and go to the SDK, which drops them: one that holds a line that
-// begins with `data:`, and one that reaches the bound.
+// Two such bodies are not told and go to the SDK: one that holds a line that begins with `data:` or
+// is `data` alone, and one that reaches the bound. The SDK reads an event only from the `data`
+// lines: what the other lines say is lost, and what a `data` line says is read as an event and may
+// be lost too.
 
 import type { NoStreamAnswer } from '../types/no-stream-answer.ts';
 
@@ -41,7 +43,8 @@ export function dataLineFinder(): (chunk: Uint8Array) => boolean {
   // How many bytes of the name the line holds, when it holds nothing else.
   let nameRead = 0;
 
-  const isOfMarks = (byte: number): boolean => {
+  /** Passes over a byte of the marks. Gives false for the first byte behind them, which is the line's. */
+  const passMarkByte = (byte: number): boolean => {
     const isSecondAlone = marksRead === 0 && byte === START_MARKS[SECOND_MARK_AT];
     if (isSecondAlone) marksRead = SECOND_MARK_AT;
     if (byte === START_MARKS[marksRead]) {
@@ -54,7 +57,8 @@ export function dataLineFinder(): (chunk: Uint8Array) => boolean {
     return false;
   };
 
-  const endsName = (byte: number): boolean => {
+  /** Reads a byte of a line. Gives true for the one that tells the line is an event's data. */
+  const readLineByte = (byte: number): boolean => {
     const isWhole = nameRead === DATA_NAME.length;
     if (byte === LINE_FEED || byte === CARRIAGE_RETURN) {
       nameRead = 0;
@@ -66,8 +70,16 @@ export function dataLineFinder(): (chunk: Uint8Array) => boolean {
   };
 
   return (chunk) => {
-    isFound ||= chunk.some((byte) => !(isAtStart && isOfMarks(byte)) && endsName(byte));
-    return isFound;
+    if (isFound) return true;
+    for (const byte of chunk) {
+      if (isAtStart) {
+        const isPassedOver = passMarkByte(byte);
+        if (isPassedOver) continue;
+      }
+      isFound = readLineByte(byte);
+      if (isFound) return true;
+    }
+    return false;
   };
 }
 

@@ -70,13 +70,14 @@ export type StructuredCallResult<T> =
    * event in another service's form that comes first in a stream of the anthropic kind; an answer
    * of that kind in plain text, when the SDK asks the model through a tool (asked natively, a
    * name it does not know as Claude's or an older Claude): even a whole and right one ends as
-   * `invalid_json`; a body that is no stream of events and holds a line that begins with `data:`,
-   * or reaches `NO_STREAM_BODY_MAX_BYTES`: it goes to the SDK, which reads no event from it; a
-   * body, text or an error event not yet whole when the connection broke, the time limit ended or
-   * the call was stopped, the part already read included; a failure deeper than four causes.
-   * Neither field, nor the failure's `detail`, is made fit for a database column: a null character
-   * or half of a surrogate pair stays as it came, and the cut of `errorBody` or of `detail` can
-   * leave such a half.
+   * `invalid_json`; a body that is no stream of events and holds a line that begins with `data:`
+   * or is `data` alone, or that reaches `NO_STREAM_BODY_MAX_BYTES`: it goes to the SDK, which reads
+   * an event only from its `data` lines, so what the other lines say is lost, and what a `data`
+   * line says is read as an event and may be lost too; a body, text or an error event not yet whole
+   * when the connection broke, the time limit ended or the call was stopped, the part already read
+   * included; a failure deeper than four causes. Neither field, nor the failure's `detail`, is made
+   * fit for a database column: a null character or half of a surrogate pair stays as it came, and
+   * the cut of `errorBody` or of `detail` can leave such a half.
    */
   | {
       kind: 'failed';
