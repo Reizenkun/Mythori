@@ -88,3 +88,20 @@ export interface EventsFollower {
   /** The last event id of the snapshot the page read: the position, while none is known. */
   snapshotAt: (lastEventId: number) => void;
 }
+
+/**
+ * Reads a page's snapshot again whenever it is asked to: one reading at a time, each starting at
+ * least REREAD_GAP_MS after the start of the one before it.
+ */
+export interface Rereader {
+  /**
+   * Asks for a reading that starts after this call; the promise resolves when it has ended. Asks
+   * that wait together share one reading.
+   */
+  ask(): Promise<void>;
+  /**
+   * Starts nothing more. Every ask resolves, also one whose reading is still out, and so does each
+   * later one. The reading that is out is its owner's to end.
+   */
+  stop(): void;
+}
