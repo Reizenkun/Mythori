@@ -91,8 +91,8 @@ export type AddOutcome =
   /** Nothing was sent. */
   | { kind: 'invalid'; faults: DraftFault[] }
   /**
-   * In doubt: this request, or an earlier add that no carried-out add has followed, may have reached
-   * the backend, so a service may have been added.
+   * In doubt: this request may have reached the backend, or an earlier add did and the list has not
+   * been read well since, so a service may have been added.
    */
   | { kind: 'trouble'; trouble: Trouble; isInDoubt: boolean }
   /** Nothing was sent: the list is not ready, another add is out, or the page is stopped. */

@@ -34,17 +34,14 @@ export type ChoiceAction = 'save' | 'clear';
 
 /** Why the last action was not carried out as far as the page knows. */
 export interface EditTrouble {
-  /**
-   * The action the line is about: the newest one, or, while a doubt stays from an earlier action,
-   * that earlier one.
-   */
+  /** The newest action. */
   action: ChoiceAction;
   /** How the newest action ended. */
   trouble: Trouble;
   /**
    * Nobody knows whether `action` was carried out: its request may have reached the backend, and
-   * neither rows nor a later answer have told how it ended. A later action that was refused or never
-   * sent tells nothing about it.
+   * neither rows nor a later answer have told how it ended. The same request sent again and refused,
+   * or never sent, tells nothing about it.
    */
   isInDoubt: boolean;
   /** What the editor held when `action` was sent. */

@@ -239,19 +239,52 @@ describe.each([
   });
 });
 
+describe.each([
+  { first: 'save', second: 'clear' },
+  { first: 'clear', second: 'save' },
+] as const)('a $second after a $first in doubt', ({ first, second }) => {
+  test.each([
+    { name: 'refused', answer: BROKEN },
+    { name: 'never sent', answer: NOT_SENT },
+  ])('is told by itself when it is $name, and the choices are read again', async ({ answer }) => {
+    const { choices, lists, sets } = await inDoubt(first);
+    const trouble = {
+      action: second,
+      trouble: answer,
+      isInDoubt: false,
+      picked: { serviceId: FIRST_ID, modelId: SMALL.id },
+    };
+
+    choices[second]();
+    await sets.give(1, answer);
+    expect(choices.editing?.trouble).toEqual(trouble);
+    expect(lists.asked).toHaveLength(3);
+    await lists.give(2, TIMEOUT);
+
+    expect(choices.stale).toEqual(TIMEOUT);
+    expect(choices.editing?.trouble).toEqual(trouble);
+  });
+});
+
 describe('a save in doubt', () => {
-  test('stays the one told of when a clearing after it is refused', async () => {
-    const { choices, sets } = await inDoubt('save');
-
-    choices.clear();
-    await sets.give(1, BROKEN);
-
-    expect(choices.editing?.trouble).toEqual({
+  test('gives way to a refused save of another model, also when the rows then show the first', async () => {
+    const { choices, lists, sets } = await inDoubt('save');
+    const trouble = {
       action: 'save',
       trouble: BROKEN,
-      isInDoubt: true,
-      picked: { serviceId: FIRST_ID, modelId: SMALL.id },
-    });
+      isInDoubt: false,
+      picked: { serviceId: FIRST_ID, modelId: THIRD.id },
+    };
+    choices.pickModel(THIRD.id);
+
+    choices.save();
+    await sets.give(1, BROKEN);
+    expect(choices.editing?.trouble).toEqual(trouble);
+    expect(lists.asked).toHaveLength(3);
+    await lists.give(2, ok(fiveChoices(CHANGED)));
+
+    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(CHANGED) });
+    expect(choices.editing).toMatchObject({ modelId: THIRD.id, trouble });
   });
 
   test('gives way to a save of another model that got no answer either', async () => {

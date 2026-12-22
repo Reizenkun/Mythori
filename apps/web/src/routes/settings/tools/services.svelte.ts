@@ -126,7 +126,7 @@ class ServicesState implements Services {
   readonly #reading: QuietReading;
   #isLoading = false;
   #isStopped = false;
-  // An add got no answer, and no add has been carried out since.
+  // An add got no answer, and since then the list was not read well and no add was carried out.
   #isAddInDoubt = false;
 
   constructor(doors: ServiceDoors) {
@@ -176,7 +176,8 @@ class ServicesState implements Services {
     if (!this.#isStopped) {
       this.isAdding = false;
     }
-    return { kind: 'trouble', trouble: answer, isInDoubt: this.#isAddInDoubt };
+    const isInDoubt = isOutcomeUnknown(answer) || this.#isAddInDoubt;
+    return { kind: 'trouble', trouble: answer, isInDoubt };
   }
 
   check(id: string): Promise<void> {
@@ -375,6 +376,8 @@ class ServicesState implements Services {
     this.gone = [...this.gone, ...namesMissing(this.list, answer.value)];
     this.list = { step: 'ready', services: answer.value };
     this.stale = null;
+    // "See the list" points to this reading: what a later add says is about that add alone.
+    this.#isAddInDoubt = false;
   }
 }
 

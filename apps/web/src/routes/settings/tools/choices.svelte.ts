@@ -7,6 +7,7 @@ import type {
   Choices,
   ChoicesState,
   Editing,
+  EditTrouble,
   FieldChoice,
   ModelOption,
   ModelsState,
@@ -69,6 +70,16 @@ function isCarriedOut(
     return row.modelId === null;
   }
   return row.serviceId === aim.serviceId && row.modelId === aim.modelId;
+}
+
+// Whether the action asks again for what the action in doubt asked for.
+function isRepeatOf(doubt: EditTrouble, action: ChoiceAction, editing: Editing): boolean {
+  if (doubt.action !== action) {
+    return false;
+  }
+  const { picked } = doubt;
+  const isPickSame = picked.serviceId === editing.serviceId && picked.modelId === editing.modelId;
+  return action === 'clear' || isPickSame;
 }
 
 function modelsOf(editing: Editing | null): ModelOption[] {
@@ -280,7 +291,8 @@ class ModelChoices implements Choices {
   }
 
   async #send(editing: Editing, action: ChoiceAction, choice: FieldChoice): Promise<void> {
-    const earlier = editing.trouble?.isInDoubt === true ? editing.trouble : null;
+    const doubt = editing.trouble?.isInDoubt === true ? editing.trouble : null;
+    const earlier = doubt !== null && isRepeatOf(doubt, action, editing) ? doubt : null;
     this.editing = { ...editing, sending: action, trouble: null };
     const answer = await this.#doors.set(choice);
     if (this.#isStopped || this.editing === null) {
@@ -308,11 +320,17 @@ class ModelChoices implements Choices {
     }
     const picked = { serviceId: editing.serviceId, modelId: editing.modelId };
     const own = { action, trouble: answer, isInDoubt, picked };
-    // A refusal, or a call never sent, proves nothing about an earlier action that got no answer:
-    // its doubt stays, beside the reason of the newest action.
+    // A refusal, or a call never sent, proves nothing about the same request sent earlier without an
+    // answer: its doubt stays, beside the reason of the newest try.
     const trouble = isInDoubt || earlier === null ? own : { ...earlier, trouble: answer };
     // The models may have come since the press: the editor is read anew.
     this.editing = { ...this.editing, sending: null, trouble };
+    const isDoubtReplaced = doubt !== null && earlier === null;
+    if (isDoubtReplaced && !isInDoubt) {
+      // Another action's failure takes the doubt's place on the page: the rows are read again, so
+      // that they show what is stored or the page says they may be old.
+      void this.#readAgain();
+    }
   }
 
   // An action that ended well shows the backend is there: rows that may be old are read again.

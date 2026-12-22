@@ -557,7 +557,8 @@ describe.each(['ru', 'zh-Hans', 'ko'] as const)('in %s', (language) => {
     const SAVE = 0;
     const CLEAR = 2;
     const found: (string | null)[] = [];
-    // Each on a change opened anew: the doubt a save left would stay over the clearing.
+    // Each on a change opened anew: after a save in doubt the choices are read again, and that
+    // reading would still be out at the next press.
     for (const place of [SAVE, CLEAR]) {
       const { lists, sets } = await openStrong();
       const action = buttons()[place] ?? '';

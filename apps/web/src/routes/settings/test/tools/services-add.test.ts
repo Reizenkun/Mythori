@@ -240,19 +240,19 @@ describe('an add that did not end well', () => {
 });
 
 describe('an add after one without an answer', () => {
-  // The services after an add without an answer, and no reading out.
+  // The services after an add without an answer; the list was not read since, and no reading is out.
   async function inDoubt() {
     const all = await ready();
     all.services.add(typed());
     await all.adds.give(0, TIMEOUT);
-    await all.lists.give(1, ok([FIRST]));
+    await all.lists.give(1, TIMEOUT);
     return all;
   }
 
   test.each([
     { name: 'is refused', answer: BROKEN },
     { name: 'is never sent', answer: NOT_SENT },
-  ])('leaves the doubt when it $name', async ({ answer }) => {
+  ])('leaves the doubt when it $name and the list was not read since', async ({ answer }) => {
     const { adds, lists, services } = await inDoubt();
 
     const adding = services.add(typed());
@@ -271,6 +271,33 @@ describe('an add after one without an answer', () => {
     await adds.give(2, BROKEN);
 
     expect(await adding).toEqual({ kind: 'trouble', trouble: BROKEN, isInDoubt: false });
+  });
+
+  test.each([
+    { name: 'with the added service', list: [FIRST, ADDED] },
+    { name: 'without it', list: [FIRST] },
+  ])('is told by itself when the list came $name after the first', async ({ list }) => {
+    const { adds, lists, services } = await ready();
+    const first = services.add(typed());
+    await adds.give(0, TIMEOUT);
+    await lists.give(1, ok(list));
+    expect(await first).toEqual({ kind: 'trouble', trouble: TIMEOUT, isInDoubt: true });
+
+    const adding = services.add(typed({ name: 'Other' }));
+    await adds.give(1, BROKEN);
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: BROKEN, isInDoubt: false });
+  });
+
+  test('is told by itself when the list came only at a later reading', async () => {
+    const { adds, lists, services } = await inDoubt();
+    services.reread();
+    await lists.give(2, ok([FIRST]));
+
+    const adding = services.add(typed());
+    await adds.give(1, NOT_SENT);
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: NOT_SENT, isInDoubt: false });
   });
 });
 
