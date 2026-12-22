@@ -55,7 +55,8 @@ function keptTrial(setup: RoleWaitSetup, role: Role, trialAt: Date): HeldTrial {
     const movedTo = await extendTrial(setup.db, extension);
     if (movedTo === null) {
       // The hold has moved on or is gone. The call's release or return changes nothing then; its
-      // hold is still written where none is left, or over one that is due.
+      // hold is still written where none is left, or over one that is due, unless the field's
+      // settings were saved since the call read them.
       trial.stop();
     } else {
       // Also after a stop that came meanwhile: the hold carries this time now, and the call's last

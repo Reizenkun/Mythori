@@ -1,11 +1,16 @@
 import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { EventStore, NewEvent } from '../../../../events/index.ts';
-import { EventHub } from '../../../../events/index.ts';
+import {
+  EventHub,
+  EventNotStoredError,
+  EventOutcomeUnknownError,
+} from '../../../../events/index.ts';
 import {
   createHoldChanges,
   HOLD_EVENT_WAIT_MS,
   HOLD_TURN_WAIT_MS,
+  tellReleased,
 } from '../../../tools/hold-changes.ts';
 import type { ChangeEnd, HoldEvent, Role } from '../../../types/role-holds.ts';
 
@@ -29,7 +34,7 @@ const RELEASED_ROW: NewEvent = {
 };
 
 const LATE_WORDS =
-  'the event role.hold of middle was not stored within 15000 ms; it may still be stored later';
+  'the event role.hold of middle may not have been stored: no answer came within 15000 ms; it may still be stored later';
 const TURN_WORDS = `the hold of middle of workspace ${WORKSPACE} did not get its turn within 30000 ms`;
 
 function unused(): never {
@@ -229,16 +234,32 @@ describe('the order of changes', () => {
   });
 });
 
-describe('an event that is not stored', () => {
-  test('because the store refuses it: one fault, and the next change runs', async () => {
+describe('an event not known to be stored', () => {
+  test.each([
+    {
+      name: 'the store refuses it',
+      error: new EventNotStoredError('the table is full', new Error('the table is full')),
+      told: 'was not stored: the table is full',
+    },
+    {
+      name: 'the store gives its insert up',
+      error: new Error("the event's insert did not answer within 4000 ms"),
+      told: "was not stored: the event's insert did not answer within 4000 ms",
+    },
+    {
+      name: 'its commit brings no success',
+      error: new EventOutcomeUnknownError('its commit did not answer within 4000 ms'),
+      told: 'may not have been stored: its commit did not answer within 4000 ms',
+    },
+  ])('because $name: one fault with its reason once, and the next change runs', async (row) => {
+    const { error, told } = row;
     const { store, faults, changes } = bench();
-    const error = new Error('the table is full');
     const insert = store.hold();
     const change = changes.change(ROLE, async () => HELD);
     await turn();
     insert.reject(error);
     expect(await change).toEqual(DONE);
-    const message = 'the event role.hold of middle was not stored: the table is full';
+    const message = `the event role.hold of middle ${told}`;
     expect(faults).toStrictEqual([{ message, cause: error }]);
     expect(await changes.change(ROLE, async () => RELEASED)).toEqual(DONE);
     expect(store.stored).toEqual([RELEASED_ROW]);
@@ -319,6 +340,59 @@ describe('an event that is not stored', () => {
     } finally {
       process.off('unhandledRejection', onRejection);
     }
+  });
+});
+
+describe('a hold removed by a save', () => {
+  test('is told once to the work channel, with its field', async () => {
+    const store = new KeepingStore();
+    const onFault = vi.fn();
+    await tellReleased({ hub: new EventHub(store), onFault }, ROLE);
+    expect(store.stored).toEqual([RELEASED_ROW]);
+    expect(onFault).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('whose event is refused: one fault, and nothing is left unheard', async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+    try {
+      const error = new Error('refused');
+      const faults: { message: string; cause: unknown }[] = [];
+      const onFault = (fault: { message: string; cause: unknown }): void => {
+        faults.push(fault);
+      };
+      // A plain function: a mock follows the promise it gives, and its rejection would be heard.
+      const publish = async (): Promise<never> => {
+        throw error;
+      };
+      await tellReleased({ hub: { publish }, onFault }, ROLE);
+      const message = 'the event role.released of middle was not stored: refused';
+      expect(faults).toStrictEqual([{ message, cause: error }]);
+      await turn();
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  test('whose event is never answered: one fault at the limit, and the telling ends', async () => {
+    const onFault = vi.fn();
+    const publish = (): Promise<never> => new Promise(() => {});
+    let isEnded = false;
+    const telling = tellReleased({ hub: { publish }, onFault }, ROLE).then(() => {
+      isEnded = true;
+    });
+    await advance(HOLD_EVENT_WAIT_MS - 1);
+    expect(onFault).not.toHaveBeenCalled();
+    expect(isEnded).toBe(false);
+    await advance(1);
+    expect(onFault).toHaveBeenCalledOnce();
+    expect(isEnded).toBe(true);
+    await telling;
   });
 });
 

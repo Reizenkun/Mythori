@@ -109,6 +109,17 @@ export function heldHold(db: Database, { workspaceId, field }: Role): HeldLock {
   });
 }
 
+/** The field's choice locked as a save under way holds it: a write of the role's hold waits. */
+export function heldChoice(db: Database, { workspaceId, field }: Role): HeldLock {
+  return heldLock(db, async (transaction) => {
+    await transaction
+      .select({ field: modelChoices.field })
+      .from(modelChoices)
+      .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.field, field)))
+      .for('no key update');
+  });
+}
+
 /** The choices of every field locked, reading included: the reading of a field's model waits. */
 export function heldChoices(db: Database): HeldLock {
   return heldLock(db, async (transaction) => {

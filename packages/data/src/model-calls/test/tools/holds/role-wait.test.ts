@@ -128,8 +128,8 @@ const LAST_WRITES: {
   {
     name: 'hold',
     last: (trial) => {
-      const cause = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
-      return hold(setup, role, trial, cause);
+      const why = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
+      return hold(setup, role, trial, { ...why, generation: 0 });
     },
     event: { type: 'role.hold', reason: 'transient' },
     // The hold is as old as one beat, and lasts as long again.

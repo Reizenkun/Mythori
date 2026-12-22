@@ -80,6 +80,7 @@ describe('the waiting roles the loop is given', { timeout: READING_TEST_TIMEOUT_
     const { data, setup } = await openedData();
     try {
       expect(await setup.waiting(workspaceId)).toEqual(['junior']);
+      expect(await setup.waiting(otherWorkspaceId)).toEqual(['uncensored']);
       vi.setSystemTime(T + 2 * HOUR_MS);
       expect(await setup.waiting(workspaceId)).toEqual([]);
     } finally {

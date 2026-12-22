@@ -2,6 +2,7 @@ import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { and, asc, eq, gt, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { roleHolds } from '../../database/index.ts';
+import { generationHeld } from '../../model-choices/index.ts';
 import { DETAIL_MAX_CHARACTERS } from '../tools/call-row.ts';
 import { LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
 import { loggedText } from '../tools/logged-text.ts';
@@ -96,33 +97,37 @@ export async function extendTrial(db: Database, extension: TrialExtension): Prom
  * its code on the error's cause.
  */
 export async function returnTrial(db: Database, back: TrialReturn): Promise<boolean> {
-  const ofRole = isOf(back);
-  const now = new Date(back.now);
-  const trialAt = new Date(back.trialAt);
-  return await withLockLimit(db, async (transaction) => {
-    const returned = await transaction
-      .update(roleHolds)
-      .set({ retryAt: now })
-      .where(and(ofRole, eq(roleHolds.retryAt, trialAt)))
-      .returning({ field: roleHolds.field });
-    return returned.length === 1;
-  });
+  const { workspaceId, field } = back;
+  const given = {
+    workspaceId,
+    field,
+    now: new Date(back.now),
+    trialAt: new Date(back.trialAt),
+  };
+  return await withLockLimit(db, (transaction) => makeDue(transaction, given));
 }
 
 /**
  * Writes the hold of a failed call: a new one, or a renewal of one that is due or whose trial the
- * call took. A hold that stands otherwise is left, and null is given. Throws what the database
- * refuses, its code on the error's cause.
+ * call took. A hold that stands otherwise is left, and null is given. A hold of settings that were
+ * saved since the call read them is not written: null is given, and the call's trial is given
+ * back. Throws what the database refuses, its code on the error's cause.
  */
 export async function placeHold(db: Database, hold: NewHold): Promise<RoleHold | null> {
-  const { workspaceId, field, reason, leastPauseMs } = hold;
+  const { workspaceId, field, reason, leastPauseMs, generation } = hold;
   const detail = hold.detail === null ? null : loggedText(hold.detail, DETAIL_MAX_CHARACTERS);
   const now = new Date(hold.now);
   const retryAt = new Date(now.getTime() + leastPauseMs);
-  const isOwnTrial =
-    hold.trialAt === undefined ? undefined : eq(roleHolds.retryAt, new Date(hold.trialAt));
+  const trialAt = hold.trialAt === undefined ? undefined : new Date(hold.trialAt);
+  const isOwnTrial = trialAt === undefined ? undefined : eq(roleHolds.retryAt, trialAt);
   const isFresh = sql`(${ne(roleHolds.reason, reason)} or ${isStale(now)})`;
   return await withLockLimit(db, async (transaction) => {
+    if ((await generationHeld(transaction, workspaceId, field)) !== generation) {
+      if (trialAt !== undefined) {
+        await makeDue(transaction, { workspaceId, field, now, trialAt });
+      }
+      return null;
+    }
     const [placed] = await transaction
       .insert(roleHolds)
       .values({ workspaceId, field, reason, detail, since: now, retryAt })
@@ -162,6 +167,16 @@ async function withLockLimit<T>(
     await transaction.execute(sql.raw(`set local lock_timeout = ${HOLD_LOCK_WAIT_LIMIT_MS}`));
     return await write(transaction);
   });
+}
+
+/** Makes the hold due now when it still carries the trial's time; false when it does not. */
+async function makeDue(transaction: Transaction, back: TrialReturn): Promise<boolean> {
+  const returned = await transaction
+    .update(roleHolds)
+    .set({ retryAt: back.now })
+    .where(and(isOf(back), eq(roleHolds.retryAt, back.trialAt)))
+    .returning({ field: roleHolds.field });
+  return returned.length === 1;
 }
 
 function isOf(role: Role): SQL | undefined {
