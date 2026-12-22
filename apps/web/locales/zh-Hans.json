@@ -106,11 +106,23 @@
   },
   "src/routes/work/+page.svelte": {
     "Loading the progress": "正在加载工作进度",
+    "Sending the command": "正在发送请求",
     "The progress did not load": "无法加载工作进度",
     "Try again": "重试",
     "What is shown may be out of date": "显示的内容可能已过时",
     "Work progress": "工作进度",
     "Work progress in Mythori": "Mythori 工作进度"
+  },
+  "src/routes/work/components/run-controls.svelte": {
+    "Pause": "暂停",
+    "Resume": "继续",
+    "Start work": "开始工作",
+    "Stop": "停止",
+    "The command did not go through": "操作未成功",
+    "The work has already ended": "工作已经结束"
+  },
+  "src/routes/work/components/stream-note.svelte": {
+    "Progress is not updating. Reconnecting": "进度没有更新，正在重新连接"
   },
   "src/routes/work/tools/work-text.ts": {
     "Work has ended": "工作已结束",

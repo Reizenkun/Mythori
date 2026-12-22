@@ -106,11 +106,23 @@
   },
   "src/routes/work/+page.svelte": {
     "Loading the progress": "작업 진행 상황을 불러오는 중입니다",
+    "Sending the command": "명령을 보내는 중입니다",
     "The progress did not load": "작업 진행 상황을 불러오지 못했습니다",
     "Try again": "다시 시도",
     "What is shown may be out of date": "표시된 내용이 최신이 아닐 수 있습니다",
     "Work progress": "작업 진행",
     "Work progress in Mythori": "Mythori 작업 진행"
+  },
+  "src/routes/work/components/run-controls.svelte": {
+    "Pause": "일시 중지",
+    "Resume": "계속",
+    "Start work": "작업 시작",
+    "Stop": "중지",
+    "The command did not go through": "명령이 처리되지 않았습니다",
+    "The work has already ended": "작업이 이미 끝났습니다"
+  },
+  "src/routes/work/components/stream-note.svelte": {
+    "Progress is not updating. Reconnecting": "진행 상황이 갱신되지 않습니다. 다시 연결하는 중입니다"
   },
   "src/routes/work/tools/work-text.ts": {
     "Work has ended": "작업이 끝났습니다",

@@ -2,16 +2,13 @@ import type { RunSnapshot } from '@mythori/shared/types/runs.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
 import type { ApiAnswer } from '../../../../lib/types/api.ts';
-import type {
-  EventsHandlers,
-  ResyncReason,
-  ServerEvent,
-  StreamState,
-} from '../../../../lib/types/events.ts';
+import type { ResyncReason, ServerEvent, StreamState } from '../../../../lib/types/events.ts';
 import type { Trouble } from '../../../../lib/types/trouble.ts';
 import { createWork } from '../../tools/work.svelte.ts';
-import type { WorkDoors } from '../../types/work.ts';
+import { pass } from '../fakes/clock.ts';
+import { heldDoors } from '../fakes/held-doors.ts';
 import { snapshotOf } from '../fakes/snapshot.ts';
+import { watched } from '../fakes/watched.ts';
 
 const TIMEOUT: Trouble = { status: 'failed', failure: { kind: 'timeout' } };
 const REFUSED: Trouble = {
@@ -43,66 +40,6 @@ function eventOf(channel: string, id: number | null): ServerEvent {
   };
 }
 
-// Moves the clock and lets every promise reaction run.
-async function pass(ms: number): Promise<void> {
-  await vi.advanceTimersByTimeAsync(ms);
-}
-
-// Stand-in doors: each reading stays out until the test gives its answer, and the test tells the
-// page what the stream brings.
-function heldDoors() {
-  const readings: (PromiseWithResolvers<ApiAnswer<RunSnapshot>> & { signal: AbortSignal })[] = [];
-  const followed: EventsHandlers[] = [];
-  const stop = vi.fn();
-  const snapshotAt = vi.fn();
-  const doors: WorkDoors = {
-    snapshot: (signal) => {
-      const reading = { ...Promise.withResolvers<ApiAnswer<RunSnapshot>>(), signal };
-      readings.push(reading);
-      return reading.promise;
-    },
-    follow: (handlers) => {
-      followed.push(handlers);
-      return {
-        // Like the real follower, it tells the page of its own stop.
-        stop: () => {
-          stop();
-          handlers.onState({ status: 'stopped' });
-        },
-        snapshotAt,
-      };
-    },
-  };
-  const reading = (index: number) => {
-    const asked = readings[index];
-    if (asked === undefined) {
-      throw new Error(`${readings.length} readings were asked, and ${index} is not among them`);
-    }
-    return asked;
-  };
-  return {
-    doors,
-    readings,
-    followed,
-    stop,
-    snapshotAt,
-    reading,
-    /** Answers one reading, the first being 0, and waits until the answer is taken. */
-    give: async (index: number, answer: ApiAnswer<RunSnapshot>): Promise<void> => {
-      reading(index).resolve(answer);
-      await pass(0);
-    },
-    /** What the page does with the stream it follows. */
-    stream: (): EventsHandlers => {
-      const [handlers] = followed;
-      if (handlers === undefined) {
-        throw new Error('The stream is not followed yet.');
-      }
-      return handlers;
-    },
-  };
-}
-
 function fresh() {
   const held = heldDoors();
   return { ...held, work: createWork(held.doors) };
@@ -117,15 +54,6 @@ async function afterFirst(answer: ApiAnswer<RunSnapshot>) {
   await pass(REREAD_GAP_MS);
   expect(opened.readings).toHaveLength(1);
   return opened;
-}
-
-// Whether the promise has resolved.
-function watched(promise: Promise<void>) {
-  const watch = { hasEnded: false };
-  promise.then(() => {
-    watch.hasEnded = true;
-  });
-  return watch;
 }
 
 beforeEach(() => {
@@ -339,13 +267,13 @@ describe('stop()', () => {
     { name: 'a good answer', answer: good(snapshotOf('running')) },
     { name: 'a failed one', answer: TIMEOUT },
   ])('aborts the reading that is out, and $name after it changes nothing', async ({ answer }) => {
-    const { work, reading, give, stop, snapshotAt } = fresh();
+    const { work, readings, give, stop, snapshotAt } = fresh();
     work.start();
-    expect(reading(0).signal.aborted).toBe(false);
+    expect(readings[0]?.given.aborted).toBe(false);
 
     work.stop();
     work.stop();
-    expect(reading(0).signal.aborted).toBe(true);
+    expect(readings[0]?.given.aborted).toBe(true);
     expect(stop).toHaveBeenCalledTimes(1);
     await give(0, answer);
 

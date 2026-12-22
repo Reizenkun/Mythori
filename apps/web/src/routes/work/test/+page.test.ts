@@ -1,35 +1,18 @@
 // @vitest-environment happy-dom
-import type { RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
+import type { RunState } from '@mythori/shared/types/runs.ts';
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
-import { fakeStream, stubFetch } from '../../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
+import { ANSWER_DEADLINE_MS } from '../../../lib/tools/api/request.ts';
+import { FIRST_RETRY_MS } from '../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../lib/tools/events/index.ts';
 import Page from '../+page.svelte';
+import { backend, PING, pausedFrame } from './fakes/backend.ts';
+import { pass } from './fakes/clock.ts';
+import { alertLines, commandButton, commandsShown, probe, words } from './fakes/on-screen.ts';
 import { snapshotOf } from './fakes/snapshot.ts';
-
-const EVENTS_URL = 'http://127.0.0.1:4100/api/events';
-const RUN_URL = 'http://127.0.0.1:4100/api/run';
-
-const CREATED_AT = 1_796_185_571_949;
-const PING = `event: ping\ndata: ${CREATED_AT}\n\n`;
-
-type FetchCall = Parameters<Parameters<typeof stubFetch>[0]>[0];
-
-// A frame of the work channel that says the run is paused; without an id it may be stored or not.
-function pausedFrame(id: number | null): string {
-  const event = {
-    id,
-    channel: 'work',
-    type: 'run.state',
-    payload: { runId: 1, state: 'paused' },
-    createdAt: CREATED_AT,
-  };
-  const idLine = id === null ? '' : `id: ${id}\n`;
-  return `${idLine}event: run.state\ndata: ${JSON.stringify(event)}\n\n`;
-}
 
 let mounted: Record<string, unknown> | null = null;
 
@@ -44,61 +27,6 @@ async function takeAway(): Promise<void> {
     mounted = null;
     await unmount(page);
   }
-}
-
-// Moves the clock, lets every promise reaction run and brings the page up to the state.
-async function pass(ms: number): Promise<void> {
-  await vi.advanceTimersByTimeAsync(ms);
-  flushSync();
-}
-
-// The backend behind the page: each reading stays out until the test answers it, and the test
-// writes the stream as it goes.
-function backend() {
-  const readings: { call: FetchCall; answer: PromiseWithResolvers<Response> }[] = [];
-  const streams: { call: FetchCall; body: ReturnType<typeof fakeStream> }[] = [];
-  stubFetch((call) => {
-    if (call.url === EVENTS_URL) {
-      const body = fakeStream(call);
-      streams.push({ call, body });
-      return body.response;
-    }
-    if (call.url !== RUN_URL || call.method !== 'GET') {
-      throw new Error(`The page has no call ${call.method} ${call.url}`);
-    }
-    const answer = Promise.withResolvers<Response>();
-    readings.push({ call, answer });
-    return answer.promise;
-  });
-  const give = async (index: number, response: Response | Error): Promise<void> => {
-    const reading = readings[index];
-    if (reading === undefined) {
-      throw new Error(`${readings.length} readings were asked, and ${index} is not among them`);
-    }
-    if (response instanceof Error) {
-      reading.answer.reject(response);
-    } else {
-      reading.answer.resolve(response);
-    }
-    await pass(0);
-  };
-  return {
-    readings,
-    streams,
-    /** Answers one reading, the first being 0; an error is an answer that never came. */
-    give,
-    good: (index: number, snapshot: RunSnapshot) => give(index, Response.json(snapshot)),
-    refuse: (index: number, code: string) =>
-      give(index, Response.json({ error: { code } }, { status: 500 })),
-    fail: (index: number) => give(index, new TypeError('fetch failed')),
-    /** Writes frames into the first connection of the stream. */
-    send: async (...frames: string[]): Promise<void> => {
-      for (const frame of frames) {
-        streams[0]?.body.send(frame);
-      }
-      await pass(0);
-    },
-  };
 }
 
 // The page with its first reading out and the stream's connection made, with no frame yet.
@@ -133,18 +61,6 @@ async function failing() {
   return served;
 }
 
-function probe(name: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`[data-probe=${name}]`);
-}
-
-function words(element: Element | null): string | null {
-  return element?.textContent?.trim() ?? null;
-}
-
-function alertLines(name: string): (string | null)[] {
-  return [...document.querySelectorAll(`[data-probe=${name}][role=alert] > p`)].map(words);
-}
-
 // "Try again", which must be on the page.
 function retry(): HTMLButtonElement {
   const button = document.querySelector<HTMLButtonElement>('button[data-probe=snapshot-reread]');
@@ -158,10 +74,10 @@ function heading(): HTMLElement | null {
   return document.querySelector<HTMLElement>('h1');
 }
 
-// Puts the focus on "Try again" and presses it, as a click or a key does.
-async function press(): Promise<void> {
-  retry().focus();
-  retry().click();
+// Puts the focus on a button and presses it, as a click or a key does.
+async function press(button = retry()): Promise<void> {
+  button.focus();
+  button.click();
   await pass(0);
 }
 
@@ -188,12 +104,21 @@ describe('the page', () => {
     expect(words(heading())).toBe('Work progress');
   });
 
-  test('gives the focus a place on the heading, and never on the region', async () => {
+  test('leads to the settings, and its own link is the current one', async () => {
+    await opened();
+
+    expect(document.querySelector('nav [aria-current=page]')?.getAttribute('href')).toBe('/work');
+    expect(words(document.querySelector('nav a[href="/settings"]'))).toBe('Settings');
+  });
+
+  test('gives the focus a place on the heading, and never on a region', async () => {
     await opened();
 
     expect(heading()?.getAttribute('tabindex')).toBe('-1');
-    expect(probe('work-status')?.getAttribute('role')).toBe('status');
-    expect(probe('work-status')?.hasAttribute('tabindex')).toBe(false);
+    for (const name of ['work-status', 'stream-status']) {
+      expect(probe(name)?.getAttribute('role')).toBe('status');
+      expect(probe(name)?.hasAttribute('tabindex')).toBe(false);
+    }
   });
 
   test.each(['ru', 'zh-Hans', 'ko'] as const)(
@@ -202,7 +127,7 @@ describe('the page', () => {
       setLocale(language);
       const labels: (string | null)[] = [];
 
-      const { fail, good, send } = await opened();
+      const { fail, good, send, streams } = await opened();
       labels.push(document.title, words(heading()), words(probe('work-status')));
       await fail(0);
       labels.push(alertLines('snapshot-failed')[0] ?? null, words(retry()));
@@ -214,8 +139,11 @@ describe('the page', () => {
       await send(PING);
       await fail(2);
       labels.push(alertLines('snapshot-stale')[0] ?? null);
+      streams[0]?.body.end();
+      await press(commandButton('pause'));
+      labels.push(words(probe('stream-note')), words(probe('work-status')));
 
-      expect(new Set(labels).size).toBe(7);
+      expect(new Set(labels).size).toBe(9);
       for (const label of labels) {
         expect(isInScript(language, label ?? '')).toBe(true);
       }
@@ -229,6 +157,8 @@ describe('the state of the work', () => {
 
     expect(words(probe('work-status'))).toBe('Loading the progress');
     expect(probe('run-state')).toBeNull();
+    expect(probe('stream-status')?.childElementCount).toBe(0);
+    expect(document.querySelector('button')).toBeNull();
   });
 
   test('of a workspace with no run is told in the region that was there before', async () => {
@@ -241,7 +171,8 @@ describe('the state of the work', () => {
     expect(probe('run-state')?.parentElement).toBe(region);
     expect(probe('run-state')?.dataset.value).toBe('none');
     expect(words(region)).toBe('Work has not started');
-    expect(document.querySelector('button')).toBeNull();
+    expect(commandsShown()).toEqual(['Start work']);
+    expect(document.querySelectorAll('button')).toHaveLength(1);
     expect(document.querySelector('[role=alert]')).toBeNull();
   });
 
@@ -259,6 +190,21 @@ describe('the state of the work', () => {
 
     expect(words(probe('work-status'))).toBe('Work is paused');
     expect(probe('run-state')?.dataset.value).toBe('paused');
+  });
+
+  test.each<{ state: RunState; told: string; commands: string[] }>([
+    { state: 'running', told: 'Work is running', commands: ['Pause', 'Stop'] },
+    { state: 'paused', told: 'Work is paused', commands: ['Resume', 'Stop'] },
+    { state: 'stopping', told: 'Work is stopping', commands: [] },
+    { state: 'ended', told: 'Work has ended', commands: ['Start work'] },
+  ])('that an event changes to $state brings its commands', async ({ state, told, commands }) => {
+    const { good, send } = await showing(null);
+
+    await send(pausedFrame(5));
+    await good(2, snapshotOf(state));
+
+    expect(words(probe('work-status'))).toBe(told);
+    expect(commandsShown()).toEqual(commands);
   });
 
   test('is not read again while nothing happens', async () => {
@@ -308,6 +254,7 @@ describe('a reading that failed', () => {
     expect(probe('technical-detail')?.lang).toBe('en');
     expect(words(retry())).toBe('Try again');
     expect(words(probe('work-status'))).toBe('');
+    expect(commandsShown()).toEqual(['Start work']);
   });
 
   test('by a refusal, is told with its words and its code', async () => {
@@ -321,6 +268,7 @@ describe('a reading that failed', () => {
     ]);
     expect(words(probe('technical-detail'))).toBe('server.unexpected');
     expect(words(retry())).toBe('Try again');
+    expect(commandsShown()).toEqual(['Start work']);
   });
 
   test('later, is told beside the last state, and a good one takes it away', async () => {
@@ -384,6 +332,22 @@ describe('"Try again"', () => {
     expect(words(probe('work-status'))).toBe('');
   });
 
+  test('leaves the focus on a command that took it meanwhile', async () => {
+    const { good, fail, send } = await showing('running');
+    await send(pausedFrame(5));
+    await fail(2);
+    await pass(REREAD_GAP_MS);
+    await press();
+    const pause = commandButton('pause');
+
+    pause.focus();
+    await good(3, snapshotOf('running'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(commandButton('pause')).toBe(pause);
+    expect(document.activeElement).toBe(pause);
+  });
+
   test('gives the focus to the heading when the reading is good', async () => {
     const { good } = await failing();
     await press();
@@ -394,6 +358,102 @@ describe('"Try again"', () => {
     expect(probe('snapshot-reread')).toBeNull();
     expect(words(probe('work-status'))).toBe('Work has ended');
     expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('a command', () => {
+  test('is told while it is out, keeps the focus, and is sent once', async () => {
+    const { commands } = await showing(null);
+    const start = commandButton('start');
+
+    await press(start);
+    await press(start);
+
+    expect(commands.map(({ call }) => call.url)).toEqual(['http://127.0.0.1:4100/api/run/start']);
+    expect(words(probe('work-status'))).toBe('Sending the command');
+    expect(probe('run-state')).toBeNull();
+    expect(commandButton('start')).toBe(start);
+    expect(start.disabled).toBe(false);
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(start);
+  });
+
+  test('that did its work tells the new state, and the focus goes to the heading', async () => {
+    const { good, done } = await showing(null);
+    const region = probe('work-status');
+    await press(commandButton('start'));
+
+    await done(0, { runId: 1, state: 'running' });
+    expect(words(region)).toBe('Sending the command');
+    await good(2, snapshotOf('running'));
+
+    expect(probe('run-state')?.parentElement).toBe(region);
+    expect(words(region)).toBe('Work is running');
+    expect(commandsShown()).toEqual(['Pause', 'Stop']);
+    expect(commandButton('pause').hasAttribute('aria-disabled')).toBe(false);
+    expect(commandButton('stop').hasAttribute('aria-disabled')).toBe(false);
+    expect(probe('control-note')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('that got no answer says so, and its button stays with the focus', async () => {
+    const { readings, good } = await showing('running');
+    const pause = commandButton('pause');
+    await press(pause);
+
+    await pass(ANSWER_DEADLINE_MS);
+    expect(readings).toHaveLength(3);
+    await good(2, snapshotOf('running'));
+
+    expect(alertLines('control-note')).toEqual([
+      'The command did not go through',
+      'The data service did not answer in 30 seconds',
+    ]);
+    expect(words(probe('work-status'))).toBe('Work is running');
+    expect(commandButton('pause')).toBe(pause);
+    expect(pause.hasAttribute('aria-disabled')).toBe(false);
+    expect(document.activeElement).toBe(pause);
+  });
+
+  test('that found no live run says so beside the start', async () => {
+    const { good, conflict } = await showing('running');
+    await press(commandButton('pause'));
+
+    await conflict(0, 'run.none');
+    await good(2, snapshotOf('ended'));
+
+    expect(alertLines('control-note')).toEqual(['The work has already ended']);
+    expect(words(probe('work-status'))).toBe('Work has ended');
+    expect(commandsShown()).toEqual(['Start work']);
+    expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('a stream that broke', () => {
+  test('is told in the region that was there before, until the next first frame', async () => {
+    const { readings, streams, send } = await showing('running');
+    const region = probe('stream-status');
+    expect(region?.childElementCount).toBe(0);
+
+    streams[0]?.body.end();
+    await pass(0);
+    expect(region?.isConnected).toBe(true);
+    expect(probe('stream-note')?.parentElement).toBe(region);
+    expect(words(region)).toBe('Progress is not updating. Reconnecting');
+    expect(region?.nextElementSibling).toBe(probe('technical-details'));
+    expect(words(probe('technical-detail'))).toBe('ended');
+    expect(words(probe('work-status'))).toBe('Work is running');
+
+    await pass(FIRST_RETRY_MS);
+    expect(streams).toHaveLength(2);
+    expect(words(region)).toBe('Progress is not updating. Reconnecting');
+    expect(readings).toHaveLength(2);
+
+    await send(PING);
+    expect(probe('stream-status')).toBe(region);
+    expect(region?.childElementCount).toBe(0);
+    expect(probe('technical-details')).toBeNull();
+    expect(readings).toHaveLength(3);
   });
 });
 

@@ -41,7 +41,7 @@ test('on the work page its own link is the current one', () => {
 
   expect(sectionsName()).toBe('Sections');
   expect(links()).toEqual([
-    { address: '/', words: 'Work progress', current: 'page' },
+    { address: '/work', words: 'Work progress', current: 'page' },
     { address: '/settings', words: 'Settings', current: null },
   ]);
 });
@@ -50,7 +50,7 @@ test('on the settings page its own link is the current one', () => {
   show('settings');
 
   expect(links()).toEqual([
-    { address: '/', words: 'Work progress', current: null },
+    { address: '/work', words: 'Work progress', current: null },
     { address: '/settings', words: 'Settings', current: 'page' },
   ]);
 });

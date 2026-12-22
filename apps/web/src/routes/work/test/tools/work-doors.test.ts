@@ -1,4 +1,5 @@
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
+import type { RunAction } from '@mythori/shared/types/runs.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { stubFetch } from '../../../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
@@ -64,5 +65,28 @@ test('a snapshot refused with 500 is a refusal with its code', async () => {
   expect(await read()).toEqual({
     status: 'refused',
     refusal: { httpStatus: 500, code: 'server.unexpected', details: {} },
+  });
+});
+
+test.each<{ action: RunAction; url: string }>([
+  { action: 'pause', url: 'http://127.0.0.1:4100/api/run/pause' },
+  { action: 'stop', url: 'http://127.0.0.1:4100/api/run/stop' },
+])('$action is posted without a body and names no content type', async ({ action, url }) => {
+  const answer = { runId: 7, state: 'stopping' };
+  const calls = stubFetch(() => Response.json({ ...answer, addedLater: true }));
+
+  expect(await windowWorkDoors().act(action)).toEqual({ status: 'ok', value: answer });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ url, method: 'POST', body: null });
+  expect(calls[0]?.headers.has('content-type')).toBe(false);
+  expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
+});
+
+test('a broken answer to a command is unreadable', async () => {
+  stubFetch(() => Response.json({ runId: 7, state: 'sleeping' }));
+
+  expect(await windowWorkDoors().act('pause')).toEqual({
+    status: 'failed',
+    failure: { kind: 'unreadable', httpStatus: 200 },
   });
 });

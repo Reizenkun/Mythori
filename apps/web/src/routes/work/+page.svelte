@@ -1,18 +1,33 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { t } from 'yapyak';
+  import PageLinks from '../../lib/components/page-links.svelte';
   import TechnicalDetails from '../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
+  import RunControls from './components/run-controls.svelte';
+  import StreamNote from './components/stream-note.svelte';
+  import { isFocusLost } from './tools/focus.ts';
   import { createWork } from './tools/work.svelte.ts';
   import { windowWorkDoors } from './tools/work-doors.ts';
-  import { runStateText } from './tools/work-text.ts';
+  import { controlsOf, runStateText } from './tools/work-text.ts';
 
   const work = createWork(windowWorkDoors());
   const shown = $derived(work.snapshot);
   const isLoading = $derived(
     shown.step === 'loading' || (shown.step === 'failed' && work.isReading),
   );
+
+  const actions = $derived.by(() => {
+    switch (shown.step) {
+      case 'loading':
+        return [];
+      case 'failed':
+        return controlsOf('unknown');
+      case 'shown':
+        return controlsOf(shown.snapshot.run?.state ?? null);
+    }
+  });
 
   // Takes the focus when the button that had it is gone.
   let head = $state<HTMLHeadingElement>();
@@ -21,11 +36,6 @@
     work.start();
     return () => work.stop();
   });
-
-  function isFocusLost(): boolean {
-    const focused = document.activeElement;
-    return focused === null || focused === document.body || !focused.isConnected;
-  }
 
   async function readAgain(): Promise<void> {
     if (work.isReading) {
@@ -59,11 +69,14 @@
 {/snippet}
 
 <main>
+  <PageLinks current="work" />
   <h1 tabindex="-1" bind:this={head}>{t('Work progress')}</h1>
   <!-- One region for the page's whole life: a screen reader tells what changes inside it, not a
     region that comes with its words. -->
   <div role="status" data-probe="work-status">
-    {#if isLoading}
+    {#if work.sending !== null}
+      <p>{t('Sending the command')}</p>
+    {:else if isLoading}
       <p>{t('Loading the progress')}</p>
     {:else if shown.step === 'shown'}
       <p data-probe="run-state" data-value={shown.snapshot.run?.state ?? 'none'}>
@@ -71,9 +84,11 @@
       </p>
     {/if}
   </div>
+  <StreamNote stream={work.stream} />
   {#if shown.step === 'failed'}
     {@render failedReading('snapshot-failed', t('The progress did not load'), shown.trouble)}
   {:else if shown.step === 'shown' && shown.stale !== null}
     {@render failedReading('snapshot-stale', t('What is shown may be out of date'), shown.stale)}
   {/if}
+  <RunControls {work} {actions} tohead={() => head?.focus()} />
 </main>

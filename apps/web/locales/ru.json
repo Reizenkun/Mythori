@@ -106,11 +106,23 @@
   },
   "src/routes/work/+page.svelte": {
     "Loading the progress": "Загружаем ход работы",
+    "Sending the command": "Отправляем команду",
     "The progress did not load": "Не получилось загрузить ход работы",
     "Try again": "Повторить",
     "What is shown may be out of date": "Данные на экране могли устареть",
     "Work progress": "Ход работы",
     "Work progress in Mythori": "Ход работы в Mythori"
+  },
+  "src/routes/work/components/run-controls.svelte": {
+    "Pause": "Поставить на паузу",
+    "Resume": "Продолжить",
+    "Start work": "Начать работу",
+    "Stop": "Остановить",
+    "The command did not go through": "Команда не прошла",
+    "The work has already ended": "Работа уже закончилась"
+  },
+  "src/routes/work/components/stream-note.svelte": {
+    "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
   },
   "src/routes/work/tools/work-text.ts": {
     "Work has ended": "Работа закончена",
