@@ -118,6 +118,7 @@ async function requeueStanding(transaction: Transaction, job: NewJob): Promise<n
     .set({
       status: 'queued',
       attempts: 0,
+      workerDeaths: 0,
       errorClass: null,
       finishedAt: null,
       basis: job.basis ?? null,

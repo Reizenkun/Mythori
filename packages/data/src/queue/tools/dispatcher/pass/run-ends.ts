@@ -1,6 +1,7 @@
 import type { Run } from '../../../../runs/index.ts';
 import { EndNotAnnouncedError } from '../../../../runs/index.ts';
 import type { PassSetup, Term } from '../../../types/dispatcher.ts';
+import { toldOf } from './call-limit.ts';
 
 /**
  * Whether the run has nothing more to do: it was asked to stop, or it runs and no job of a
@@ -18,7 +19,11 @@ async function isOver(setup: PassSetup, run: Run): Promise<boolean> {
   if (kinds.length === 0) {
     return true;
   }
-  return !(await setup.queue.anyActive({ workspaceId: run.workspaceId, kinds }));
+  const isAnyLeft = await toldOf(setup, {
+    what: `the look for jobs left of run ${run.id} of workspace ${run.workspaceId}`,
+    ask: () => setup.queue.anyActive({ workspaceId: run.workspaceId, kinds }),
+  });
+  return !isAnyLeft;
 }
 
 /**
@@ -36,7 +41,10 @@ export async function endIfOver(
     return;
   }
   try {
-    const ended = await setup.control.end(run.id);
+    const ended = await toldOf(setup, {
+      what: `the end of run ${run.id} of workspace ${run.workspaceId}`,
+      ask: () => setup.control.end(run.id),
+    });
     if (ended !== null) {
       term.runAborts.delete(run.id);
     }
