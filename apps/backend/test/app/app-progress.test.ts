@@ -6,6 +6,12 @@ import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '@mythori/data/test-database/index.ts';
 import { readFrames } from '@mythori/data/test-stream/index.ts';
 import { DATABASE_OPENING, LOCATION_NEEDED } from '@mythori/shared/contract/location.ts';
+import {
+  RUN_NONE,
+  RUN_PATH,
+  runSnapshot,
+  runStateAnswer,
+} from '@mythori/shared/contract/run-api.ts';
 import { streamEvent, WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
@@ -35,6 +41,8 @@ const CANCEL_SEEN_WAIT_MS = 10_000;
 const POLL_MS = 10;
 const DATA_LINE = 'data: ';
 const PING_FRAME = /^event: ping\ndata: \d+$/;
+// Longer than ten waits for a frame, for the test that makes many waits one after another.
+const RUN_TEST_TIMEOUT_MS = 10 * FRAME_WAIT_MS + 10_000;
 
 let database: TestDatabase;
 // Ends every stream a test opened, whatever came of the test.
@@ -126,6 +134,19 @@ async function publish(backend: LiveBackend, event: EventInput<'run.state'>) {
   return { id, channel, type, payload, createdAt };
 }
 
+/** Asks for the run, or with an action calls its control: the status and the body of the answer. */
+async function askRun(backend: LiveBackend, action?: string) {
+  const { baseUrl, headers } = backend;
+  const asking =
+    action === undefined
+      ? fetch(`${baseUrl}${RUN_PATH}`, { headers })
+      : fetch(`${baseUrl}${RUN_PATH}/${action}`, { method: 'POST', headers });
+  const what = action === undefined ? 'the snapshot' : `the answer to ${action}`;
+  const answer = await within(asking, what);
+  const body: unknown = await within(answer.json(), `the body of ${what}`);
+  return { status: answer.status, body };
+}
+
 /** A reader of the answer's body that has read the first ping. */
 async function readerPastPing(answer: Response) {
   if (answer.body === null) {
@@ -167,12 +188,19 @@ afterEach(() => {
   leave.abort();
 });
 
-describe('the event stream before the database is ready', () => {
+describe.each([
+  { method: 'GET', path: EVENTS_PATH },
+  { method: 'GET', path: RUN_PATH },
+  { method: 'POST', path: `${RUN_PATH}/start` },
+  // No such action: the gate and the guard come before the check of the request.
+  { method: 'POST', path: `${RUN_PATH}/bogus` },
+])('$method $path before the database is ready', ({ method, path }) => {
   function ask(answer: LocationAnswer, headers: Record<string, string>): Promise<Response> {
     const local = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: HANDLE_PORT };
     const host = `${LOOPBACK_HOST}:${HANDLE_PORT}`;
     const app = buildApp(local, { ...readyBacking(), data: fakeData(answer) });
-    const request = new Request(`http://${host}${EVENTS_PATH}`, { headers: { host, ...headers } });
+    const init = { method, headers: { host, ...headers } };
+    const request = new Request(`http://${host}${path}`, init);
     return app.handle(request);
   }
 
@@ -246,6 +274,39 @@ describe('the event stream over a socket', { timeout: SOCKET_TEST_TIMEOUT_MS }, 
     const other = await publish(backend, paused(2, 'other'));
     const frames = await stream.until((read) => eventsOf(read).length >= 1, FRAME_WAIT_MS);
     expect(eventsOf(frames)).toEqual([other]);
+  });
+
+  test('carries every change a control call makes to the run, and the snapshot read after it shows it', {
+    timeout: RUN_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stream = await openStream(backend);
+    const refused = { status: 409, body: { error: { code: RUN_NONE } } };
+    expect(await askRun(backend, 'pause')).toEqual(refused);
+
+    const runIds = new Set<number>();
+    const steps = [
+      { action: 'start', state: 'running' },
+      { action: 'pause', state: 'paused' },
+      { action: 'resume', state: 'running' },
+      { action: 'stop', state: 'stopping' },
+    ];
+    for (const [index, { action, state }] of steps.entries()) {
+      const answer = await askRun(backend, action);
+      expect(answer).toMatchObject({ status: 200, body: { state } });
+      const { runId } = runStateAnswer.parse(answer.body);
+      runIds.add(runId);
+
+      const frames = await stream.until((read) => eventsOf(read).length > index, FRAME_WAIT_MS);
+      const event = eventsOf(frames)[index];
+      expect(event).toMatchObject({ type: 'run.state', payload: { runId, state } });
+
+      const shown = await askRun(backend);
+      expect(shown.status).toBe(200);
+      const { run, lastEventId } = runSnapshot.parse(shown.body);
+      expect(run).toMatchObject({ id: runId, state });
+      expect(lastEventId).toBeGreaterThanOrEqual(event?.id ?? Number.NaN);
+    }
+    expect(runIds.size).toBe(1);
   });
 
   test('leaves no listener once its client cancels the read', async () => {

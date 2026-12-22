@@ -7,6 +7,7 @@ import {
   type ModelServicesAccess,
   modelServicesRoutes,
 } from '@mythori/data/model-services/index.ts';
+import { type RunsAccess, runsRoutes } from '@mythori/data/runs/index.ts';
 import {
   type JournalWrite,
   unexpectedErrorAnswer,
@@ -63,7 +64,8 @@ export function buildApp(
     .use(machineLinkRoutes())
     .use(modelServicesRoutes(access))
     .use(modelChoicesRoutes(access))
-    .use(eventsRoutes(() => eventsAccessOf(backing)));
+    .use(eventsRoutes(() => eventsAccessOf(backing)))
+    .use(runsRoutes(() => runsAccessOf(backing)));
 }
 
 // Read on each request: the database opens after the app is built, and close() takes it away. The
@@ -85,6 +87,11 @@ function modelsAccessOf(backing: AppBacking): ModelServicesAccess {
 function eventsAccessOf(backing: AppBacking): EventsAccess {
   const { hub, account } = openDataOf(backing);
   return { hub, workspaceId: account.workspaceId };
+}
+
+function runsAccessOf(backing: AppBacking): RunsAccess {
+  const { db, control, hub, account } = openDataOf(backing);
+  return { db, control, hub, workspaceId: account.workspaceId, userId: account.userId };
 }
 
 /** The answer to an error that escaped the app, with the window's CORS headers. */
