@@ -76,6 +76,13 @@ test('a service without a key, at an address that protects nothing', () => {
   expect(probe('service-key')?.dataset.value).toBe('none');
 });
 
+test('a service without a key that asks for one is not told its key was refused', () => {
+  show(card({ hasKey: false, status: 'error', statusDetail: 'key_rejected' }));
+
+  expect(lines()).toEqual(['Main service', 'Anthropic', 'The service asks for a key', 'No key']);
+  expect(document.body.textContent).not.toContain('did not accept');
+});
+
 test.each(['ru', 'zh-Hans', 'ko'] as const)(
   'in %s every label is of its script',
   async (language) => {

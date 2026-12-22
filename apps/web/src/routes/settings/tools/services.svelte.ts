@@ -10,7 +10,6 @@ function afterLoad(answer: ApiAnswer<ServiceCard[]>): ListState {
 
 class ServicesState implements Services {
   list = $state.raw<ListState>({ step: 'loading' });
-  isGone = $state.raw(false);
 
   readonly #doors: ServiceDoors;
   #isLoading = false;
@@ -27,7 +26,6 @@ class ServicesState implements Services {
     }
     this.#isLoading = true;
     this.list = { step: 'loading' };
-    this.isGone = false;
     const answer = await this.#doors.list();
     if (this.#isStopped) {
       return;

@@ -53,6 +53,16 @@ test('the page reads the services and shows no part of a key', async () => {
   expect(document.body.innerHTML).not.toContain('wxyz');
 });
 
+test('the window is named after the page', () => {
+  document.title = 'another page';
+  stubFetch(() => Response.json([]));
+
+  show();
+
+  expect(document.title).toBe('Mythori settings');
+  expect(document.querySelectorAll('h2')).toHaveLength(1);
+});
+
 test('its own link is the current one', () => {
   stubFetch(() => Response.json([]));
 
@@ -78,6 +88,7 @@ test('a page taken away while the services are asked for ends without a fault', 
 });
 
 test.each(['ru', 'zh-Hans', 'ko'] as const)('in %s the headings are of its script', (language) => {
+  document.title = 'another page';
   stubFetch(() => Response.json([]));
   show();
 
@@ -88,4 +99,5 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)('in %s the headings are of its scrip
   expect(title).not.toBe(section);
   expect(isInScript(language, title ?? '')).toBe(true);
   expect(isInScript(language, section ?? '')).toBe(true);
+  expect(isInScript(language, document.title)).toBe(true);
 });

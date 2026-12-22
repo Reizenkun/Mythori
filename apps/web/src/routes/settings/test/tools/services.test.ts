@@ -22,7 +22,6 @@ describe('load()', () => {
     await lists.give(0, ok([card()]));
 
     expect(services.list).toEqual({ step: 'ready', services: [card()] });
-    expect(services.isGone).toBe(false);
   });
 
   test('a list that did not come is failed, and the next load asks again', async () => {

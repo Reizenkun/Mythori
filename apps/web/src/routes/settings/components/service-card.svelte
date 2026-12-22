@@ -1,9 +1,9 @@
 <script lang="ts">
   import { t } from 'yapyak';
   import { kindName, statusText, unprotectedText } from '../tools/service-text.ts';
-  import type { ServiceCard, Services } from '../types/services.ts';
+  import type { ServiceCard } from '../types/services.ts';
 
-  let { service }: { services: Services; service: ServiceCard } = $props();
+  let { service }: { service: ServiceCard } = $props();
 </script>
 
 <article>

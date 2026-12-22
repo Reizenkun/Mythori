@@ -33,8 +33,6 @@ export interface ServiceDoors {
 
 export interface Services {
   readonly list: ListState;
-  /** A service the page acted on was no longer there. */
-  readonly isGone: boolean;
   /** Reads the list, or reads it again after a failure. */
   load(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */

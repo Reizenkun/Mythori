@@ -52,8 +52,12 @@ function showLoading() {
 }
 
 // The services in one state, with nothing behind them.
-function still(list: ListState, isGone = false): Services {
-  return { list, isGone, load: async () => {}, stop: () => {} };
+function still(list: ListState): Services {
+  return { list, load: async () => {}, stop: () => {} };
+}
+
+function heading(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('h2');
 }
 
 function cards(): Element[] {
@@ -170,15 +174,28 @@ describe('the list', () => {
   });
 });
 
-test('a service that is no longer there is told only while the state says so', async () => {
-  show(still({ step: 'ready', services: [] }, true));
-  expect(probe('service-gone')?.getAttribute('role')).toBe('status');
-  expect(wordsOf(probe('service-gone'))).toBe('This service is no longer there');
-  await takeAway();
+describe('the focus', () => {
+  test('can be put on the heading, and never on the region', () => {
+    show(still({ step: 'loading' }));
 
-  show(still({ step: 'ready', services: [] }, false));
+    expect(wordsOf(heading())).toBe('Model services');
+    expect(heading()?.getAttribute('tabindex')).toBe('-1');
+    expect(probe('services-status')?.hasAttribute('tabindex')).toBe(false);
+  });
 
-  expect(probe('service-gone')).toBeNull();
+  test('goes to the heading when a press takes "Try again" off the page', async () => {
+    const { lists } = showLoading();
+    await lists.give(0, UNREACHABLE);
+    retry()?.focus();
+    expect(document.activeElement).toBe(retry());
+
+    retry()?.click();
+    flushSync();
+
+    expect(retry()).toBeNull();
+    expect(document.activeElement).toBe(heading());
+    expect(lists.count).toBe(2);
+  });
 });
 
 test.each(['ru', 'zh-Hans', 'ko'] as const)(
@@ -193,8 +210,8 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     show(still({ step: 'failed', trouble: UNREACHABLE }));
     labels.push(...alertLines(), wordsOf(retry()));
     await takeAway();
-    show(still({ step: 'ready', services: [] }, true));
-    labels.push(wordsOf(probe('service-gone')), wordsOf(emptyLine()));
+    show(still({ step: 'ready', services: [] }));
+    labels.push(wordsOf(heading()), wordsOf(emptyLine()));
 
     expect(new Set(labels).size).toBe(6);
     for (const label of labels) {

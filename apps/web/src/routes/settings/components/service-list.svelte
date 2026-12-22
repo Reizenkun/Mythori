@@ -8,8 +8,17 @@
   let { services }: { services: Services } = $props();
 
   const list = $derived(services.list);
+
+  // Takes the focus when a press removes the button that had it.
+  let head = $state<HTMLHeadingElement>();
+
+  function loadAgain(): void {
+    head?.focus();
+    void services.load();
+  }
 </script>
 
+<h2 tabindex="-1" bind:this={head}>{t('Model services')}</h2>
 <!-- One region for the section's whole life: a screen reader tells what changes inside it, not a
   region that comes with its words. -->
 <div role="status" data-probe="services-status">
@@ -17,19 +26,16 @@
     <p>{t('Loading the model services')}</p>
   {/if}
 </div>
-{#if services.isGone}
-  <p role="status" data-probe="service-gone">{t('This service is no longer there')}</p>
-{/if}
 {#if list.step === 'failed'}
   <div role="alert">
     <p>{t('The model services did not load')}</p>
     <p>{troubleText(list.trouble)}</p>
     <TechnicalDetails detail={troubleDetail(list.trouble)} isEnglish={true} />
   </div>
-  <button type="button" onclick={() => services.load()}>{t('Try again')}</button>
+  <button type="button" onclick={loadAgain}>{t('Try again')}</button>
 {:else if list.step === 'ready'}
   {#each list.services as service (service.id)}
-    <ServiceCard {services} {service} />
+    <ServiceCard {service} />
   {:else}
     <p>{t('No model services yet')}</p>
   {/each}

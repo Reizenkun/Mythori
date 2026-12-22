@@ -14,11 +14,12 @@
   });
 </script>
 
+<svelte:head><title>{t('Mythori settings')}</title></svelte:head>
+
 <main>
   <PageLinks current="settings" />
   <h1>{t('Settings')}</h1>
   <section>
-    <h2>{t('Model services')}</h2>
     <ServiceList {services} />
   </section>
 </main>
