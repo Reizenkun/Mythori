@@ -514,22 +514,28 @@ run_steps() {
 }
 
 # The kernel's list of the scope's processes: whatever the steps started, in any folder
-# and under any name, stays in it.
+# and under any name, stays in it. Fails when the list could not be read, which is not the
+# same as an empty one.
 scope_pids() {
   local cgroup=$1
-  if [[ -n $cgroup ]]; then
-    cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2> /dev/null
+  if [[ -z $cgroup ]]; then
+    return 1
   fi
+  cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2> /dev/null
 }
 
-# Prints "<pid> <command line>" for each process of the scope.
+# Prints "<pid> <command line>" for each process of the scope. Fails when scope_pids does.
 scope_processes() {
-  local pid
+  local pids pid
   local -a args
-  for pid in $(scope_pids "$1"); do
+  pids=$(scope_pids "$1") || return 1
+  for pid in $pids; do
     args=()
-    mapfile -d '' -t args 2> /dev/null < "/proc/$pid/cmdline" || continue
-    echo "$pid ${args[*]}"
+    if mapfile -d '' -t args 2> /dev/null < "/proc/$pid/cmdline"; then
+      echo "$pid ${args[*]}"
+    else
+      echo "$pid (ended before its command line was read)"
+    fi
   done
 }
 
@@ -598,7 +604,7 @@ clean_up() {
   wait_for_inactive_scope "$SETTLE_TENTHS"
   if [[ $(scope_state) != inactive ]]; then
     cgroup=$(scope_cgroup)
-    found=$(scope_processes "$cgroup")
+    found=$(scope_processes "$cgroup") || found="processes of $SCOPE that could not be listed"
     print_each 'stopping a process left by the run' "$found"
     stop_scope "$cgroup"
   fi

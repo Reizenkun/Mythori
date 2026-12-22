@@ -2,6 +2,7 @@
 # Tries how the Linux check closes the home folder to its steps, on fake home folders under
 # /tmp: that nothing there can be written, that the steps still have what they need, and that
 # the proof says yes only where both the kernel's mount table and a try at a folder say so.
+# Then that a list of left processes which could not be read is not taken for an empty one.
 # Everything it writes lies in one folder under /tmp, removed at the end. Run it in WSL, from
 # the repository root:
 #   wsl.exe -d Ubuntu-24.04 -- bash scripts/test/check-linux.test.sh
@@ -523,6 +524,43 @@ new_row 'the mount table: the file is empty'
 read_table /home/u
 expect_status 1
 expect_last ''
+end_row
+
+# The list of the processes a run left. Runs a line of bash after the script's functions are
+# defined; the line replaces scope_pids where the row is about what is made of its list.
+run_sourced() {
+  run_row bash -c 'source "$1"; '"$1" bash "$script"
+}
+
+new_row 'the list of processes: the scope has no cgroup'
+run_sourced 'scope_pids ""'
+expect_status 1
+expect_last ''
+end_row
+
+new_row 'the list of processes: the cgroup does not exist'
+run_sourced 'scope_pids /mythori-check-absent.scope'
+expect_status 1
+expect_last ''
+end_row
+
+new_row 'the list of processes: a list that could not be read fails the lines made of it'
+run_sourced 'scope_pids() { return 1; }; scope_processes /any.scope'
+expect_status 1
+expect_last ''
+end_row
+
+# The number is above the largest pid Linux gives, so no process has it.
+new_row 'the list of processes: a process that ended is still named'
+run_sourced 'scope_pids() { echo 4194305; }; scope_processes /any.scope'
+expect_status 0
+expect_last '4194305 (ended before its command line was read)'
+end_row
+
+new_row 'the list of processes: a living process is named with its command line'
+run_sourced 'scope_pids() { echo "$$"; }; echo "$$"; scope_processes /any.scope'
+expect_status 0
+expect_last_like "${row_said[0]-} *bash*"
 end_row
 
 if ((failed_rows > 0)); then
