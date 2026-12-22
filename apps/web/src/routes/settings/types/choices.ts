@@ -36,8 +36,13 @@ export type ChoiceAction = 'save' | 'clear';
 export interface EditTrouble {
   action: ChoiceAction;
   trouble: Trouble;
-  /** The choices could not be read again: the page does not know whether the action was carried out. */
+  /**
+   * The request may have reached the backend, and no rows have shown the action since: the page does
+   * not know whether it was carried out.
+   */
   isInDoubt: boolean;
+  /** What the editor held when the action was sent. */
+  picked: { serviceId: string | null; modelId: string | null };
 }
 
 /** A field's choice while the user changes it. */
@@ -57,7 +62,11 @@ export interface Editing {
 export interface ChoiceDoors {
   /** Always the five fields. */
   list(): Promise<ApiAnswer<FieldChoice[]>>;
-  /** Sets the field's choice whole and gives it as stored; both ids null clear it. */
+  /**
+   * Sets the field's choice whole and gives it as stored; both ids null clear it. It takes no
+   * signal: an action the user pressed is sent to its end also when the page is left; its answer
+   * then reaches no one.
+   */
   set(choice: FieldChoice): Promise<ApiAnswer<FieldChoice>>;
   /** The service's stored list, which a check of the service renews. */
   models(serviceId: string): Promise<ApiAnswer<ModelOption[]>>;
@@ -82,6 +91,11 @@ export interface Choices {
   load(): Promise<void>;
   open(field: ModelField): void;
   pickService(serviceId: string | null): void;
+  /**
+   * The picked service left the list: the pick is emptied, and what the last action left to say
+   * stays.
+   */
+  dropService(): void;
   pickModel(modelId: string | null): void;
   filter(text: string): void;
   reloadModels(): void;

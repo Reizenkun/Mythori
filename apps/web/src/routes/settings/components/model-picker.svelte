@@ -47,7 +47,7 @@
     const isGone = editing.serviceId !== null && card === undefined;
     const isRenewed = card !== undefined && card.id === seenCard?.id && card !== seenCard;
     if (isGone) {
-      untrack(() => choices.pickService(null));
+      untrack(() => choices.dropService());
     }
     if (isRenewed) {
       untrack(() => choices.reloadModels());
@@ -66,11 +66,11 @@
   function troubleTitle({ action, isInDoubt }: EditTrouble): string {
     if (action === 'save') {
       return isInDoubt
-        ? t('The choice may not be saved. Save again')
+        ? t('The choice may not have been saved. Save again')
         : t('The choice was not saved');
     }
     return isInDoubt
-      ? t('The choice may not be cleared. Clear it again')
+      ? t('The choice may not have been cleared. Clear it again')
       : t('The choice was not cleared');
   }
 

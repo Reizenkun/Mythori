@@ -12,6 +12,7 @@ import type {
   ModelsState,
 } from '../types/choices.ts';
 import type { QuietReading } from '../types/quiet-reading.ts';
+import { isOutcomeUnknown } from './answers.ts';
 import { createQuietReading } from './quiet-reading.ts';
 
 function afterLoad(answer: ApiAnswer<FieldChoice[]>): ChoicesState {
@@ -183,6 +184,13 @@ class ModelChoices implements Choices {
     }
   }
 
+  dropService(): void {
+    const editing = this.#idleEditor();
+    if (editing !== null) {
+      void this.#edit({ ...editing, serviceId: null, modelId: null, filter: '' });
+    }
+  }
+
   pickModel(modelId: string | null): void {
     const editing = this.#idleEditor();
     if (editing !== null) {
@@ -281,24 +289,33 @@ class ModelChoices implements Choices {
       this.#reading.changed();
       this.state = withChoice(this.state, answer.value);
       this.#close();
+      this.#readIfStale();
       return;
     }
-    let isInDoubt = false;
-    if (answer.status === 'failed') {
-      // The backend may have carried the action out without a word of it: only the rows tell.
+    const isInDoubt = isOutcomeUnknown(answer);
+    if (isInDoubt) {
+      // The backend may have carried the action out without a word of it. Rows that show it end the
+      // doubt; rows that do not show it prove nothing.
       await this.#readAgain();
       if (this.#isStopped || this.editing === null) {
         return;
       }
-      isInDoubt = this.stale !== null;
-      if (!isInDoubt && isCarriedOut(this.state, action, choice)) {
+      if (this.stale === null && isCarriedOut(this.state, action, choice)) {
         this.#close();
         return;
       }
     }
+    const picked = { serviceId: editing.serviceId, modelId: editing.modelId };
+    const trouble = { action, trouble: answer, isInDoubt, picked };
     // The models may have come since the press: the editor is read anew.
-    const trouble = { action, trouble: answer, isInDoubt };
     this.editing = { ...this.editing, sending: null, trouble };
+  }
+
+  // An action that ended well shows the backend is there: rows that may be old are read again.
+  #readIfStale(): void {
+    if (this.stale !== null) {
+      void this.#readAgain();
+    }
   }
 
   // Reads the ready choices once more behind the rows.
@@ -321,18 +338,23 @@ class ModelChoices implements Choices {
     this.#settleDoubt();
   }
 
-  // A trouble in doubt ends with the first rows that come: they tell whether the action was
-  // carried out.
+  // A doubt ends with the first rows that show the action; rows that do not show it leave it.
   #settleDoubt(): void {
     const { editing } = this;
     if (editing === null || editing.trouble === null || !editing.trouble.isInDoubt) {
       return;
     }
-    if (isCarriedOut(this.state, editing.trouble.action, editing)) {
+    const { action, picked } = editing.trouble;
+    if (!isCarriedOut(this.state, action, { field: editing.field, ...picked })) {
+      return;
+    }
+    const isPickSame = editing.serviceId === picked.serviceId && editing.modelId === picked.modelId;
+    if (isPickSame) {
       this.#close();
       return;
     }
-    this.editing = { ...editing, trouble: { ...editing.trouble, isInDoubt: false } };
+    // What was picked since the send is not yet sent: the change stays for it.
+    this.editing = { ...editing, trouble: null };
   }
 }
 

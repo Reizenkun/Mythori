@@ -200,6 +200,23 @@ describe('the selects', () => {
     expect(sets.asked).toEqual([]);
   });
 
+  test('go back too when the service leaves during a save, and its refusal stays told', async () => {
+    const { page, checks, models, sets } = await openOverPage();
+    await models.give(0, ok([LARGE]));
+    press('Save');
+    page.check(FIRST_ID);
+    await checks.give(0, refused(404, 'service.not_found'));
+
+    await sets.give(0, REFUSED);
+
+    expect(alertLines()).toEqual([
+      'The choice was not saved',
+      'The data service refused the request',
+    ]);
+    expect(picked('Service')).toBe('Choose a service');
+    expect(offered('Model')).toEqual(['Choose a model']);
+  });
+
   test('of a stored service the page does not have leave the choice to be cleared', async () => {
     const { models, sets } = await open('strong', () => [SPARE]);
     await models.give(0, ok([LARGE]));
@@ -450,9 +467,12 @@ describe('the end of the change', () => {
       action: 'Save',
       trouble: failed({ kind: 'unreadable', httpStatus: 200 }),
       reading: ok(fiveChoices(STRONG)),
-      told: ['The choice was not saved', 'The data service gave an unreadable answer'],
+      told: [
+        'The choice may not have been saved. Save again',
+        'The data service gave an unreadable answer',
+      ],
       detail: '200',
-      absent: 'may not',
+      absent: 'was not',
     },
     {
       name: 'a save in doubt',
@@ -460,7 +480,7 @@ describe('the end of the change', () => {
       trouble: TIMEOUT,
       reading: UNREACHABLE,
       told: [
-        'The choice may not be saved. Save again',
+        'The choice may not have been saved. Save again',
         'The data service did not answer in 30 seconds',
       ],
       detail: null,
@@ -481,7 +501,7 @@ describe('the end of the change', () => {
       trouble: TIMEOUT,
       reading: UNREACHABLE,
       told: [
-        'The choice may not be cleared. Clear it again',
+        'The choice may not have been cleared. Clear it again',
         'The data service did not answer in 30 seconds',
       ],
       detail: null,

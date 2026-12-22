@@ -515,17 +515,16 @@ test('good rows leave the focus where the user moved it meanwhile', async () => 
   expect(document.activeElement).toBe(opener('middle'));
 });
 
-test('a save in doubt is told as not saved by good rows without it', async () => {
+test('a save in doubt stays told as such over good rows without it', async () => {
   const { lists } = await showInDoubt();
 
   probe('choices-reread')?.click();
   await lists.give(2, ok(fiveChoices(STRONG)));
 
   expect(alertLines()).toEqual([
-    'The choice was not saved',
+    'The choice may not have been saved. Save again',
     'The data service did not answer in 30 seconds',
   ]);
-  expect(document.body.textContent).not.toContain('Save again');
 });
 
 test('a save in doubt ends well by the rows that hold it, and the heading takes the focus', async () => {

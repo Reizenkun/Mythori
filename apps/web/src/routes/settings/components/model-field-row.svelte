@@ -25,11 +25,12 @@
   let head = $state<HTMLHeadingElement>();
   let opener = $state<HTMLButtonElement>();
 
-  function open(): void {
-    if (isOut) {
-      return;
+  function toggle(): void {
+    if (isOpen) {
+      choices.cancel();
+    } else {
+      choices.open(choice.field);
     }
-    choices.open(choice.field);
   }
 
   // A disabled button takes no focus.
@@ -59,7 +60,7 @@
     aria-disabled={isOut ? 'true' : undefined}
     disabled={!hasServices}
     bind:this={opener}
-    onclick={open}
+    onclick={toggle}
   >
     {choice.modelId === null ? t('Choose a model') : t('Change')}
   </button>

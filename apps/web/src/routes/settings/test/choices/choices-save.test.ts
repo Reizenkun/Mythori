@@ -102,10 +102,10 @@ describe('save()', () => {
   });
 
   test.each([
-    { name: 'a refusal', trouble: REFUSED, readings: [] },
-    { name: 'no answer', trouble: TIMEOUT, readings: [fiveChoices(STORED)] },
+    { name: 'a refusal', trouble: REFUSED, readings: [], isInDoubt: false },
+    { name: 'no answer', trouble: TIMEOUT, readings: [fiveChoices(STORED)], isInDoubt: true },
   ])('$name keeps the editor, and a second save drops the trouble', async (given) => {
-    const { trouble, readings } = given;
+    const { trouble, readings, isInDoubt } = given;
     const { choices, lists, sets } = await editing();
     choices.pickModel(SMALL.id);
     choices.filter('sm');
@@ -121,7 +121,7 @@ describe('save()', () => {
       modelId: SMALL.id,
       filter: 'sm',
       sending: null,
-      trouble: { action: 'save', trouble, isInDoubt: false },
+      trouble: { action: 'save', trouble, isInDoubt },
     });
     expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(STORED) });
 
@@ -139,6 +139,24 @@ describe('save()', () => {
     choices.pickService(SECOND_ID);
 
     expect(choices.editing?.trouble).toBeNull();
+  });
+
+  test('keeps its trouble when the picked service is dropped', async () => {
+    const { choices, models, sets } = await editing();
+    choices.filter('la');
+    choices.save();
+    await sets.give(0, REFUSED);
+
+    choices.dropService();
+
+    expect(choices.editing).toMatchObject({
+      serviceId: null,
+      modelId: null,
+      filter: '',
+      models: null,
+      trouble: { action: 'save', trouble: REFUSED, isInDoubt: false },
+    });
+    expect(models.asked).toEqual([FIRST_ID]);
   });
 });
 
@@ -166,7 +184,7 @@ describe('clear()', () => {
     expect(choices.editing).toMatchObject({
       models: { step: 'ready', models: [LARGE] },
       sending: null,
-      trouble: { action: 'clear', trouble: TIMEOUT, isInDoubt: false },
+      trouble: { action: 'clear', trouble: TIMEOUT, isInDoubt: true },
     });
   });
 
@@ -189,6 +207,7 @@ describe.each([
   test.each([
     { name: 'open', act: 'open' },
     { name: 'pickService', act: 'pickService' },
+    { name: 'dropService', act: 'dropService' },
     { name: 'pickModel', act: 'pickModel' },
     { name: 'filter', act: 'filter' },
     { name: 'reloadModels', act: 'reloadModels' },
@@ -207,6 +226,7 @@ describe.each([
     const acts = {
       open: () => choices.open('junior'),
       pickService: () => choices.pickService(SECOND_ID),
+      dropService: () => choices.dropService(),
       pickModel: () => choices.pickModel(LARGE.id),
       filter: () => choices.filter('large'),
       reloadModels: () => choices.reloadModels(),
