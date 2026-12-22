@@ -847,6 +847,8 @@ mod tests {
     // threads of the keeper to wake.
     const LATE_ASK_LIMIT: Duration = Duration::from_secs(12);
     const LATE_PORT_PAUSE: Duration = Duration::from_secs(7);
+    // Over twice what the keeper's default limits allow two stops in turn.
+    const JOINED_LIMIT: Duration = Duration::from_secs(300);
     const KILLED: u32 = 77;
     const GO: &str = "go";
     const NEVER: &str = "never";
@@ -988,7 +990,13 @@ mod tests {
         (Trial { backend, folder }, gate)
     }
 
+    #[track_caller]
     fn joined<T>(thread: JoinHandle<T>) -> T {
+        let has_finished = holds_within(JOINED_LIMIT, || thread.is_finished());
+        assert!(
+            has_finished,
+            "a thread of the test did not end within {JOINED_LIMIT:?}"
+        );
         thread.join().expect("a thread of the test panicked")
     }
 

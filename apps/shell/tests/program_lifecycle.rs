@@ -41,7 +41,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SW_MINIMIZE,
-    ShowWindow, WM_CLOSE,
+    ShowWindowAsync, WM_CLOSE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -152,7 +152,7 @@ fn the_program_starts_once_and_takes_its_tree_down_when_killed() {
 
     let window = wait_for_window(first.child.id());
     minimize(window);
-    let is_minimized = holds_within(RESTORE_LIMIT, || is_iconic(window));
+    let is_minimized = holds_within(WINDOW_LIMIT, || is_iconic(window));
     assert!(is_minimized, "the window did not minimise");
 
     let mut second = start_program(&service, &webview, &[]);
@@ -538,9 +538,11 @@ struct Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
-        // Neither call has anyone to tell: the test's own failure is already on its way.
+        // Nobody is left to tell of either: the test's own failure is already on its way.
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = holds_within(TREE_END_LIMIT, || {
+            !matches!(self.child.try_wait(), Ok(None))
+        });
     }
 }
 
@@ -721,9 +723,12 @@ fn main_window_of(process_id: u32) -> Option<HWND> {
 }
 
 fn minimize(window: HWND) {
-    // SAFETY: the window belongs to the program this test started. The answer says whether the
-    // window was visible before, not whether the call worked, so it is not read.
-    let _ = unsafe { ShowWindow(window, SW_MINIMIZE) };
+    // Only asks: the call that minimises at once waits for the program's window thread, without a
+    // limit.
+    // SAFETY: the window belongs to the program this test started.
+    unsafe { ShowWindowAsync(window, SW_MINIMIZE) }
+        .ok()
+        .expect("the window could not be asked to minimise");
 }
 
 fn is_iconic(window: HWND) -> bool {

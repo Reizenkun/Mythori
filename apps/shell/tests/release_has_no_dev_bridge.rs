@@ -2,9 +2,18 @@
 // configuration that turns the bridge on. It inspects the build without the feature, also when the
 // tests themselves run with it. Evidence it cannot gather fails the check rather than passing it.
 
-use std::fs;
+#[path = "../src/test/test_child.rs"]
+mod test_child;
+#[path = "../src/test/test_folder.rs"]
+mod test_folder;
+
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use test_child::exit_within;
+use test_folder::TestFolder;
 
 const BRIDGE_CRATE: &str = "tauri-plugin-mcp-bridge";
 const BRIDGE_FEATURE: &str = "dev-bridge";
@@ -12,6 +21,8 @@ const OVERLAY_FILE: &str = "tauri.dev-bridge.conf.json";
 const RELEASE_CONFIG_FILE: &str = "tauri.conf.json";
 const WINDOWS_CONFIG_FILE: &str = "tauri.windows.conf.json";
 const CAPABILITIES_FOLDER: &str = "capabilities";
+// It takes a second or two, and may wait while another cargo downloads.
+const CARGO_TREE_LIMIT: Duration = Duration::from_secs(120);
 // withGlobalTauri is the key in a JSON configuration, with-global-tauri in a TOML one.
 const BRIDGE_WORDS: [&str; 4] = [
     "withGlobalTauri",
@@ -63,24 +74,39 @@ fn shell_folder() -> PathBuf {
 }
 
 // Dev-dependencies never reach the built program, so only normal and build edges count. --locked
-// reads the committed lock file, as a release build does, instead of resolving anew.
+// reads the committed lock file, as a release build does, instead of resolving anew. Cargo writes
+// into files, so that nothing has to read its output while it is waited for.
 fn dependency_tree(feature_args: &[&str]) -> String {
     let manifest = shell_folder().join("Cargo.toml");
-    let output = Command::new(env!("CARGO"))
+    let folder = TestFolder::new();
+    let tree_file = folder.path().join("tree.txt");
+    let errors_file = folder.path().join("errors.txt");
+    let mut cargo = Command::new(env!("CARGO"))
         .arg("tree")
         .arg("--manifest-path")
         .arg(&manifest)
         .args(["--edges", "normal,build", "--prefix", "none", "--locked"])
         .args(feature_args)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(create(&tree_file))
+        .stderr(create(&errors_file))
+        .spawn()
         .expect("cargo tree could not be started");
-    assert!(
-        output.status.success(),
-        "cargo tree {feature_args:?} failed with {}:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    let exit = exit_within(&mut cargo, CARGO_TREE_LIMIT);
+    let tree = fs::read_to_string(&tree_file);
+    let errors = fs::read_to_string(&errors_file);
+    match (exit, tree, errors) {
+        (Ok(status), Ok(tree), Ok(_)) if status.success() => tree,
+        (exit, tree, errors) => panic!(
+            "cargo tree {feature_args:?} gave no tree: {exit:?}, its output: {:?}, its errors:\n{}",
+            tree.err(),
+            errors.unwrap_or_else(|error| format!("they could not be read: {error}"))
+        ),
+    }
+}
+
+fn create(path: &Path) -> File {
+    File::create(path).unwrap_or_else(|error| panic!("cannot create {}: {error}", path.display()))
 }
 
 fn lists_crate(tree: &str, name: &str) -> bool {
