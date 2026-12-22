@@ -25,28 +25,34 @@ const LOCK_NOT_AVAILABLE = '55P03';
 /** PostgreSQL's code for a statement that ran past the time allowed. */
 const QUERY_CANCELED = '57014';
 
-/** How long the holder of the attempt's row waits to have it; the database ends that wait. */
+/**
+ * How long a holder of the attempt's row waits to have it, unless its test gives it a limit of its
+ * own; the database ends that wait.
+ */
 const LOCK_TAKEN_LIMIT_MS = 20_000;
 // The longest the attempt's row stays held: past the log's own limit on a wait for it, so that
 // the limit ends the wait first, also on a loaded machine.
 const ROW_HOLD_LIMIT_MS = 30_000;
 // Past the wait for the row and the hold of it, so that a wait the log does not end fails with
-// its own reason.
+// its own reason. The late lock fits in too: its second holder waits 34 s and holds 16 s at most.
 const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
 
-// How long a second holder waits for the first, from the moment its wait is seen. Its own 20 s for
-// the row count from the statement that waits, so 14 s and what the release takes fit in them; the
+// How long a second holder goes on waiting for the first, from the moment its wait is seen. The
 // first holder is released after at most 10 s of the look and these 14 s, within its 30 s.
 const LATE_LOCK_MS = 14_000;
 // Counted from the hold's start it is past the log's five seconds by eleven, and within those
-// eleven the write has to start its wait; counted from the start of its wait for the row, two
-// seconds of it would be left.
+// eleven the write has to start its wait; counted from the start of its wait for the row, at
+// most two seconds of it would be left.
 const SHORT_HOLD_MS = 16_000;
 
 /** How often the late-lock test looks for the second holder's wait. */
 const LOCK_POLL_MS = 50;
 // Under a full run a new connection and the holder's two statements take seconds.
 const LOCK_WAITER_LIMIT_MS = 10_000;
+// How long the second holder waits to have the row. The database counts it from the statement that
+// waits, so it runs on while that wait is looked for and through the late moment after it; the
+// last 10 s are for the first holder's release.
+const LATE_LOCK_TAKEN_LIMIT_MS = LOCK_WAITER_LIMIT_MS + LATE_LOCK_MS + 10_000;
 
 let db: Database;
 let workspaceId: string;
@@ -100,9 +106,13 @@ async function rowsOfAttempt() {
 
 /**
  * The attempt's row locked for update by a transaction of another connection, until released and
- * for the hold limit at most, counted from the moment the row is held. Release it in a finally.
+ * for the hold limit at most, counted from the moment the row is held. The wait for the row before
+ * that ends at the taken limit. Release it in a finally.
  */
-function heldAttempt(holdLimitMs = ROW_HOLD_LIMIT_MS): {
+function heldAttempt({
+  takenLimitMs = LOCK_TAKEN_LIMIT_MS,
+  holdLimitMs = ROW_HOLD_LIMIT_MS,
+} = {}): {
   locked: Promise<void>;
   release: () => void;
   done: Promise<void>;
@@ -110,7 +120,7 @@ function heldAttempt(holdLimitMs = ROW_HOLD_LIMIT_MS): {
   const locked = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   const done = db.transaction(async (transaction) => {
-    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
+    await transaction.execute(sql.raw(`set local lock_timeout = ${takenLimitMs}`));
     await transaction
       .select({ attemptId: jobAttempts.attemptId })
       .from(jobAttempts)
@@ -218,7 +228,10 @@ test('a lock that comes late is still held for its whole limit', {
   const first = heldAttempt();
   try {
     await first.locked;
-    const second = heldAttempt(SHORT_HOLD_MS);
+    const second = heldAttempt({
+      takenLimitMs: LATE_LOCK_TAKEN_LIMIT_MS,
+      holdLimitMs: SHORT_HOLD_MS,
+    });
     try {
       await waitForLockWaiter();
       await delay(LATE_LOCK_MS);
