@@ -1,10 +1,10 @@
 import { EventEmitter, once } from 'node:events';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
-import { MAX_ATTEMPTS } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault } from '../../../types/dispatcher.ts';
-import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
-import type { AttemptUsage } from '../../../types/queue.ts';
+import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
+import { MAX_ATTEMPTS } from '../../../../tools/dispatcher/run-job.ts';
+import type { Fault } from '../../../../types/dispatcher.ts';
+import type { JobKind, JobOutcome } from '../../../../types/kinds.ts';
+import type { AttemptUsage } from '../../../../types/queue.ts';
 import {
   advance,
   callsOf,
@@ -21,7 +21,7 @@ import {
   standInQueue,
   started,
   unhandledDuring,
-} from './work-bench.ts';
+} from '../work-bench.ts';
 
 const USAGE: AttemptUsage = { modelId: 'model-a', outputTokens: 450, costUsd: 0.125 };
 

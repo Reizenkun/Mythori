@@ -7,11 +7,12 @@ export const WORK_CHANNEL = 'work';
 
 const rowId = z.number().int().positive();
 
-const jobIdentity = z.object({ id: rowId, kind: z.string(), scope: z.string() });
+export const jobIdentity = z.object({ id: rowId, kind: z.string(), scope: z.string() });
 
 // A stored event is written to the events table before it is sent, so a client that reconnects
-// is sent what it missed. A fleeting one reaches only the clients listening at that moment: the
-// screen rereads its snapshot on it instead.
+// is sent what it missed. A fleeting one reaches only the clients listening at that moment, and
+// has no id. A stored one comes without an id too when its commit brought no success: it may be
+// stored or not. So a client rereads its snapshot on any event with no id, whatever its kind.
 export const eventKinds = {
   'job.started': { isStored: false, payload: jobIdentity },
   'job.progress': { isStored: false, payload: jobIdentity },
@@ -36,7 +37,10 @@ export const eventKinds = {
   'role.released': { isStored: true, payload: z.object({ field: modelField }) },
 } as const;
 
-/** An event as the stream sends it; `id` is null for a fleeting one, `createdAt` is in ms. */
+/**
+ * An event as the stream sends it; `createdAt` is in ms. `id` is null for a fleeting one and for
+ * one that may be stored or not: a client rereads its snapshot on both.
+ */
 export const streamEvent = z.object({
   id: rowId.nullable(),
   channel: z.string(),
@@ -53,7 +57,10 @@ export const eventsReset = z.object({ reason: eventsResetReason });
 
 export const pingData = z.number();
 
+// The database keeps no null character in a text and refuses a query that holds one.
+const channelText = z.string().refine((text) => !text.includes('\u0000'), 'holds a null character');
+
 // The server's query reader hands a comma list, an encoded comma and a repeated key over as a list.
 export const eventsQuery = z.object({
-  channels: z.union([z.string(), z.array(z.string())]).optional(),
+  channels: z.union([channelText, z.array(channelText)]).optional(),
 });

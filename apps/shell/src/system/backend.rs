@@ -29,6 +29,8 @@ pub const STOPPED_MARGIN: Duration = Duration::from_secs(5);
 // The page stops waiting for the address after 40 s. The command answers before that: at the
 // latest after the port's 30 s and this margin.
 pub const SETTLE_MARGIN: Duration = Duration::from_secs(5);
+// How long one question of the window for the next state may wait for a change.
+pub const STATE_WAIT_LIMIT: Duration = Duration::from_secs(25);
 pub const STOP_ASKED_NOTE: &str = "the backend was asked to stop";
 pub const STOPPED_IN_ORDER_NOTE: &str = "the backend stopped in order";
 const BACKEND_THREAD: &str = "backend";
@@ -168,12 +170,16 @@ impl Backend {
     }
 
     pub fn state(&self) -> BackendState {
-        let launch = self.keeper.lock();
-        BackendState {
-            revision: launch.revision,
-            phase: launch.phase(),
-            failure: launch.failure.clone(),
-        }
+        self.keeper.lock().state()
+    }
+
+    // The state as soon as its revision is not the one seen, or as it is when the limit has
+    // passed. It waits, so it is called from a thread that may block.
+    pub fn state_after(&self, seen: Option<u64>, limit: Duration) -> BackendState {
+        let launch = self.keeper.wait_until(self.keeper.lock(), limit, |launch| {
+            Some(launch.revision) != seen
+        });
+        launch.state()
     }
 
     // Waits for a start under way, so it is called from a thread that may block.
@@ -266,6 +272,14 @@ impl Launch {
             Stage::Running(_) => Phase::Running,
             Stage::Stopping => Phase::Stopping,
             Stage::Stopped => Phase::Stopped,
+        }
+    }
+
+    fn state(&self) -> BackendState {
+        BackendState {
+            revision: self.revision,
+            phase: self.phase(),
+            failure: self.failure.clone(),
         }
     }
 
@@ -904,6 +918,16 @@ mod tests {
             thread::spawn(move || backend.stop())
         }
 
+        // The state that follows the one seen, and how long it took to come.
+        fn next_state_on_thread(&self, seen: u64) -> JoinHandle<(BackendState, Duration)> {
+            let backend = self.backend.clone();
+            thread::spawn(move || {
+                let asked = Instant::now();
+                let state = backend.state_after(Some(seen), START_LIMIT);
+                (state, asked.elapsed())
+            })
+        }
+
         fn is_stop_asked(&self) -> bool {
             self.backend.keeper.lock().is_stop_asked
         }
@@ -1097,7 +1121,12 @@ mod tests {
 
     #[test]
     fn a_killed_backend_is_noticed_and_can_be_started_again() {
-        let trial = Trial::running(json!({ "helper": GO }), Limits::default());
+        // The stop at the end may come before the second helper, a node process, has even started.
+        let limits = Limits {
+            leftover_grace: Duration::from_secs(30),
+            ..Limits::default()
+        };
+        let trial = Trial::running(json!({ "helper": GO }), limits);
         let first = trial.backend.address().expect("no address while running");
         let helper = trial.helper();
 
@@ -1523,6 +1552,7 @@ mod tests {
         let over_the_limit = Instant::now() + limits.stop + Duration::from_secs(1);
         assert_ended(&process, "the backend");
         thread::sleep(over_the_limit.saturating_duration_since(Instant::now()));
+        assert!(!stopping.is_finished(), "the stop did not wait for it");
 
         trial.make(GO);
 
@@ -1759,6 +1789,91 @@ mod tests {
             not_stopped(left, limit, true),
             "the backend did not stop within the 2.3 s that its start left of the stop's 30 s"
         );
+    }
+
+    #[test]
+    fn a_state_never_seen_is_told_at_once() {
+        let backend = Trial::new(json!({}), Limits::default()).backend;
+
+        let asked = Instant::now();
+        let state = backend.state_after(None, START_LIMIT);
+        let took = asked.elapsed();
+
+        assert_eq!(state, backend.state());
+        assert!(took < START_LIMIT, "it waited {took:?}");
+    }
+
+    #[test]
+    fn a_state_past_the_one_seen_is_told_at_once() {
+        let backend = Trial::new(json!({}), Limits::default()).backend;
+        let keeper = &backend.keeper;
+        keeper.change(&mut keeper.lock(), Stage::Starting, None);
+        keeper.change(&mut keeper.lock(), Stage::Stopped, None);
+        let limit = Duration::from_secs(5);
+
+        // The last one is of another run of the program: this one has never come so far.
+        for seen in [0, 1, 9] {
+            let asked = Instant::now();
+            let state = backend.state_after(Some(seen), limit);
+            let took = asked.elapsed();
+
+            assert_eq!(state.revision, 2);
+            assert!(took < limit, "after {seen} it waited {took:?}");
+        }
+    }
+
+    #[test]
+    fn a_state_that_does_not_change_is_told_again_at_the_limit() {
+        let backend = Trial::new(json!({}), Limits::default()).backend;
+        let before = backend.state();
+
+        let asked = Instant::now();
+        let state = backend.state_after(Some(before.revision), SHORT_LIMIT);
+        let took = asked.elapsed();
+
+        assert_eq!(state, before);
+        let is_at_the_limit = took >= SHORT_LIMIT && took < END_LIMIT;
+        assert!(is_at_the_limit, "it answered after {took:?}");
+    }
+
+    #[test]
+    fn a_wait_for_the_next_state_ends_when_the_backend_is_killed() {
+        let trial = Trial::running(json!({}), Limits::default());
+        let running = trial.backend.state();
+        let waiting = trial.next_state_on_thread(running.revision);
+        thread::sleep(TURN_PAUSE);
+        assert!(!waiting.is_finished(), "it did not wait for a change");
+
+        end_process(trial.process(), KILLED);
+
+        let (state, took) = joined(waiting);
+        // The thread that waited may come to read it only when the launch is over.
+        let has_ended = matches!(state.phase, Phase::Stopping | Phase::Stopped);
+        assert!(has_ended, "{state:?}");
+        assert!(state.revision > running.revision, "{state:?}");
+        assert!(took < END_LIMIT, "it was woken after {took:?}");
+    }
+
+    #[test]
+    fn a_wait_for_the_next_state_ends_when_a_stop_begins() {
+        let trial = Trial::running(json!({ "stopAfter": GO }), Limits::default());
+        let running = trial.backend.state();
+        let waiting = trial.next_state_on_thread(running.revision);
+        thread::sleep(TURN_PAUSE);
+        assert!(!waiting.is_finished(), "it did not wait for a change");
+
+        let stopping = trial.stop_on_thread();
+
+        let (state, took) = joined(waiting);
+        let expected = BackendState {
+            revision: running.revision + 1,
+            phase: Phase::Stopping,
+            failure: None,
+        };
+        assert_eq!(state, expected);
+        assert!(took < END_LIMIT, "it was woken after {took:?}");
+        trial.make(GO);
+        assert_eq!(joined(stopping), StopOutcome::InOrder);
     }
 
     #[test]

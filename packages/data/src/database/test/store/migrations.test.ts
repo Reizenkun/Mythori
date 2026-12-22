@@ -7,7 +7,7 @@ import type { Database, OpenDatabase } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
-  removeTemporaryDataFolders,
+  removeTemporaryDataFoldersAfter,
   temporaryDataFolder,
 } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
@@ -134,9 +134,9 @@ beforeAll(async () => {
 }, DATABASE_TEST_TIMEOUT_MS);
 
 afterAll(async () => {
-  await Promise.allSettled(opened.map((database) => database.close()));
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(...opened.map((database) => () => database.close()), () =>
+    testServer?.stop(),
+  );
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
@@ -191,6 +191,9 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
     );
     expect(indexDefinition(serverCatalog, 'jobs_claim')).toBe(
       "CREATE INDEX jobs_claim ON public.jobs USING btree (priority, id) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))",
+    );
+    expect(indexDefinition(serverCatalog, 'jobs_worker_deaths')).toBe(
+      "CREATE INDEX jobs_worker_deaths ON public.jobs USING btree (workspace_id, id) WHERE ((worker_deaths > 0) AND (status = ANY (ARRAY['queued'::text, 'running'::text])))",
     );
     expect(indexDefinition(serverCatalog, 'events_workspace_channel_id')).toBe(
       'CREATE INDEX events_workspace_channel_id ON public.events USING btree (workspace_id, channel, id)',

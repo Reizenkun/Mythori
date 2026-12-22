@@ -573,3 +573,28 @@ test('classifyThrown: a thrown value that is no error object is transient, and s
   expect(classifyThrown('boom')).toEqual({ errorClass: 'transient', detail: 'boom' });
   expect(classifyThrown(undefined)).toEqual({ errorClass: 'transient', detail: 'undefined' });
 });
+
+test.each([301, 302, 303, 307, 308])(
+  'classifyThrown: a redirect %i is for the user to settle',
+  (status) => {
+    const { errorClass, detail } = classifyThrown(apiError(status, ''));
+    expect(errorClass).toBe('fatal_config');
+    expect(detail).toBe(
+      `HTTP ${status}: the service answered with a redirect, which was not followed`,
+    );
+  },
+);
+
+test.each(['<a href="/billing">Found</a>', 'content policy violation'])(
+  'classifyThrown: a redirect is told before the words of its page: %s',
+  (body) => {
+    expect(classifyThrown(apiError(302, body))).toEqual({
+      errorClass: 'fatal_config',
+      detail: 'HTTP 302: the service answered with a redirect, which was not followed',
+    });
+  },
+);
+
+test.each([300, 304])('classifyThrown: an answer %i is no redirect to follow', (status) => {
+  expect(classifyThrown(apiError(status, '')).errorClass).toBe('transient');
+});
