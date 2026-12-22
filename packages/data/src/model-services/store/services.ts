@@ -17,6 +17,12 @@ import type {
  * a field's choice of it or that of the field's hold, before it gives up with PostgreSQL's error
  * 55P03. Without a limit, a transaction that holds the row and never ends would hold the request
  * for ever, with nothing on the screen.
+ *
+ * The save of a check waits for the service's own row with no limit. When the check passed, it then
+ * waits with this limit for the rows of the fields' choices and holds.
+ *
+ * The limit holds for each lock such a save waits for: behind several holders it can wait longer
+ * than this in all.
  */
 export const SERVICE_LOCK_WAIT_LIMIT_MS = 5_000;
 
@@ -171,10 +177,23 @@ async function liftHolds(transaction: Transaction, service: ServiceRow): Promise
     .set({ generation: sql`${modelChoices.generation} + 1` })
     .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.serviceId, service.id)))
     .returning({ field: modelChoices.field });
-  if (saved.length === 0) {
+  const fields = saved.map((choice) => choice.field);
+  return await removeHolds(transaction, workspaceId, fields);
+}
+
+/**
+ * Removes the holds of those fields of the workspace and gives the fields that had one, by field.
+ * With no field it sends nothing. The caller has locked the fields' choices: no field is moved to
+ * another service between its reading and this.
+ */
+export async function removeHolds(
+  transaction: Transaction,
+  workspaceId: string,
+  fields: readonly ModelField[],
+): Promise<ModelField[]> {
+  if (fields.length === 0) {
     return [];
   }
-  const fields = saved.map((choice) => choice.field);
   const lifted = await transaction
     .delete(roleHolds)
     .where(and(eq(roleHolds.workspaceId, workspaceId), inArray(roleHolds.field, fields)))
