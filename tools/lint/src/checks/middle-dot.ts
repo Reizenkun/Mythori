@@ -8,7 +8,8 @@ interface CommentMarks {
   hasMarkupComments: boolean;
 }
 
-const INTERFACE_SOURCE = 'apps/web/src/';
+// The interface's code and its translations: the screen shows the text of both.
+const INTERFACE_TEXT_FOLDERS = ['apps/web/src/', 'apps/web/locales/'];
 
 // The interface never joins parts with these signs: it uses a line break, separate elements or
 // a comma.
@@ -74,8 +75,8 @@ export function checkMiddleDot(repository: Repository): Violation[] {
   for (const path of repository.paths) {
     const extension = posix.extname(path);
     const marks = COMMENT_MARKS_BY_EXTENSION[extension];
-    const isInterfaceText = path.startsWith(INTERFACE_SOURCE) && marks !== undefined;
-    if (!isInterfaceText) {
+    const isInterfaceText = INTERFACE_TEXT_FOLDERS.some((folder) => path.startsWith(folder));
+    if (!isInterfaceText || marks === undefined) {
       continue;
     }
     const forms = formsOf(path, extension);

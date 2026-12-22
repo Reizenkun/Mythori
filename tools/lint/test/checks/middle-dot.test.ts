@@ -77,6 +77,16 @@ const FILES = {
     '  "title": "a \\u00B7 b"',
     '}',
   ),
+  'apps/web/locales/ru.json': textOf(
+    '{',
+    '  "src/routes/work/+page.svelte": {',
+    '    "Scenes and lines": "Сцены · строки",',
+    '    "Title": "a \\u2022 b",',
+    '    "a • b": "Сцены, строки",',
+    '    "Interface language": "Язык интерфейса"',
+    '  }',
+    '}',
+  ),
   'apps/web/src/app.html': textOf(
     '<!doctype html>',
     '<html>',
@@ -111,6 +121,7 @@ const FILES = {
     "export const escaped = 'a \\u00B7 b';",
   ),
   'apps/web/vite.config.ts': textOf("export const label = 'a · b';"),
+  'apps/web/yapyak.config.ts': textOf("export const label = 'a · b';"),
   'apps/web/src/lib/tools/notes.txt': textOf('a · b'),
   'apps/web/src/lib/tools/load.mts': textOf("export const label = 'a · b';"),
   'apps/web/src/lib/components/mark.svg': textOf(
@@ -162,6 +173,7 @@ test('a "·" or "•" outside a comment in the interface is reported at its line
     ),
     violationAt('apps/web/src/lib/tools/locales/en.json', 2),
     violationAt('apps/web/src/lib/tools/locales/en.json', 3),
+    ...[3, 4, 5].map((line) => violationAt('apps/web/locales/ru.json', line)),
     violationAt('apps/web/src/app.html', 4),
     violationAt('apps/web/src/app.css', 3),
     violationAt('apps/web/src/app.css', 6),

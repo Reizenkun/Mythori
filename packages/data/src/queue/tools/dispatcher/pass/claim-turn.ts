@@ -4,20 +4,14 @@ import type { PassSetup, RoleLimits, Term } from '../../../types/dispatcher.ts';
 import type { Claimed, JobFilter } from '../../../types/queue.ts';
 import { ALONE_FROM_WORKER_DEATHS, runJob } from '../run-job.ts';
 import { toldOf } from './call-limit.ts';
+import { typeWord } from './type-word.ts';
+import { openKinds } from './waiting-roles.ts';
 
 /** Marks limits that did not come within the wait: no answer of a provider can be it. */
 const LATE = Symbol('late');
 
 // The class of the failure a job falls back to when it cannot be handed back, as a run's does.
 const INTERNAL = 'internal';
-
-/** The word for the kind of a value, for a message that does not show the value itself. */
-function typeWord(value: unknown): string {
-  if (value === null) {
-    return 'null';
-  }
-  return Array.isArray(value) ? 'an array' : typeof value;
-}
 
 /**
  * The limits of the workspace, copied as they came, or LATE when they do not come within the
@@ -171,11 +165,14 @@ export async function claimOne(
 
 /**
  * One running run's claims in a pass: the jobs of its workspace, of the kinds that still have a
- * place under the workspace's limits, until a claim finds none or the pass is over. It never
- * claims a job that must run alone. A job the claim gave when the pass turns out to be over is
- * handed back with no run: it takes no place and is not put into busy. Throws when the limits
- * fail, are not an object or do not come in time, when a claim fails, and when a job's run cannot
- * be started, which hands the job back first rather than leave it running.
+ * place under the workspace's limits, until a claim finds none, every place is taken, the pass is
+ * over, or a job of the term has ended since the turn began: a place freed during the turn is
+ * filled by the next pass, which that end asks for. Before each claim it reads the roles that wait
+ * and leaves their kinds out; with every kind left out no claim is made. It never claims a job that
+ * must run alone. A job the claim gave when the pass turns out to be over is handed back with no
+ * run: it takes no place and is not put into busy. Throws when the limits fail, are not an object or
+ * do not come in time, when the roles that wait cannot be read, when a claim fails, and when a job's
+ * run cannot be started, which hands the job back first rather than leave it running.
  */
 export async function claimTurn(
   setup: PassSetup,
@@ -194,13 +191,25 @@ export async function claimTurn(
   if (!goesOn()) {
     return;
   }
-  let kinds = term.slots.freeKinds(workspaceId, limits);
-  while (kinds.length > 0) {
+  const inHandBefore = term.slots.size();
+  let started = 0;
+  // Fewer in hand than the turn found and started: a job has ended since the turn began.
+  while (term.slots.size() >= inHandBefore + started) {
+    // The places are read before the reading's wait: jobs can only have left meanwhile, so no place
+    // is taken twice.
+    const free = term.slots.freeKinds(workspaceId, limits);
+    if (free.length === 0) {
+      return;
+    }
+    const kinds = await openKinds(setup, workspaceId, free);
+    if (!goesOn() || kinds.length === 0) {
+      return;
+    }
     const exceptIds = [...setup.busy];
     const filter = { workspaceId, kinds, exceptIds, belowWorkerDeaths: ALONE_FROM_WORKER_DEATHS };
     if ((await claimOne(setup, term, run, { filter, goesOn })) !== 'started') {
       return;
     }
-    kinds = term.slots.freeKinds(workspaceId, limits);
+    started += 1;
   }
 }

@@ -23,8 +23,9 @@ const NODE_REPORT_END = 'Node.js v';
 // The entry journals a fault and ends within milliseconds; the limit gives a busy machine room
 // and ends a hung entry with what it said.
 const EXIT_LIMIT_MS = 10_000;
-// Node starting the entry from its sources takes a few seconds on a busy machine.
-const TEST_LIMIT_MS = 30_000;
+// A start of the entry from its sources, measured at about 54 s on a loaded machine, then the
+// exit, which has the limit above.
+const TEST_LIMIT_MS = 240_000;
 
 // Made once for the file, before the first test, with the file's own folders.
 let launchLine = '';
