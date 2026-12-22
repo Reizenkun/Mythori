@@ -51,8 +51,10 @@ export const roleHoldView = z.object({
  * fails or is split, and when a model role begins to wait, has its hold renewed or stops waiting.
  * These changes send none: a job enqueued, requeued or cancelled; a hold's `retryAt` and `since`,
  * moved by a call that tries the role. A change of the run whose event could not be stored sends
- * none either, so a page also reads the snapshot again after a control call that failed. A hold
- * placed or lifted whose event could not be stored shows at the page's next reading.
+ * none either, so a page also reads the snapshot again after a control call that failed. Nor does
+ * a return of the jobs a dead worker left, when its answer was lost after its commit: a page that
+ * read those jobs at work shows them so until its next event or connection. A hold placed or lifted
+ * whose event could not be stored shows at the page's next reading.
  */
 export const runSnapshot = z.object({
   /**
