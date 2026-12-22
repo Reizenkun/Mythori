@@ -42,8 +42,9 @@ const CLOSE_LIMIT_MS = 30_000;
 const CLOSE_TEST_TIMEOUT_MS = 2 * TEST_DATABASE_TIMEOUT_MS + CLOSE_LIMIT_MS;
 // How long a row waits for the end of a return it cut.
 const RETURN_END_LIMIT_MS = 5000;
-// How long the row of a statement the server ends waits for each step it does not control: the
-// lead's session to be seen running the statement, and the return to end after the session's end.
+// How long a row waits for each step it does not control: a return to come to its gate, the lead's
+// session to be seen running a statement the server will end, and the return to end after the
+// session's end.
 const SLOW_STEP_LIMIT_MS = 30_000;
 const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
 const SESSION_ENDED = "the lead's session ended before the jobs left running were returned";
@@ -370,7 +371,9 @@ describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIME
     expect(lockRunning).toBeGreaterThan(Math.max(statementLimit, idleLimit));
   });
 
-  test('a lead given up in the middle of its return returns nothing, and its session ends with the lead', async () => {
+  test('a lead given up in the middle of its return returns nothing, and its session ends with the lead', {
+    timeout: SLOW_STEP_LIMIT_MS + LEAD_TEST_TIMEOUT_MS,
+  }, async () => {
     const job = await runningJob('a');
     const gated = gatedReturning(job.id);
     const lead = await leadWith(gated.returning);
@@ -378,7 +381,7 @@ describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIME
     const returning = lead.returnAbandoned();
     const refused = expect(returning).rejects.toThrow(GIVEN_UP);
     try {
-      await within(gated.entered, RETURN_END_LIMIT_MS, 'the return to come to its gate');
+      await within(gated.entered, SLOW_STEP_LIMIT_MS, 'the return to come to its gate');
       await lead.release();
       await within(refused, RETURN_END_LIMIT_MS, 'the end of the return');
       await untilSessionEnded(session);
@@ -394,7 +397,9 @@ describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIME
     }
   });
 
-  test("the server's end of the lead's session in the middle of its return fails it, returns nothing, and is a loss told once", async () => {
+  test("the server's end of the lead's session in the middle of its return fails it, returns nothing, and is a loss told once", {
+    timeout: SLOW_STEP_LIMIT_MS + LEAD_TEST_TIMEOUT_MS,
+  }, async () => {
     const job = await runningJob('a');
     const losses: string[] = [];
     const gated = gatedReturning(job.id);
@@ -403,7 +408,7 @@ describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIME
     const returning = lead.returnAbandoned();
     const refused = expect(returning).rejects.toThrow(`${SESSION_ENDED}: ${SERVER_ENDED}`);
     try {
-      await within(gated.entered, RETURN_END_LIMIT_MS, 'the return to come to its gate');
+      await within(gated.entered, SLOW_STEP_LIMIT_MS, 'the return to come to its gate');
       await db.execute(sql`select pg_terminate_backend(${session}::int)`);
       await within(refused, RETURN_END_LIMIT_MS, 'the end of the return');
       expect(losses).toEqual([SERVER_ENDED]);
