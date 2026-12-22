@@ -1,6 +1,11 @@
 /** What an echo service does with every request it gets. */
 export type EchoMode =
-  | { kind: 'fail'; status: number }
+  | {
+      kind: 'fail';
+      status: number;
+      /** The words before the key; `refused` when left out. */
+      words?: string;
+    }
   | { kind: 'redirect'; to: string }
   | { kind: 'models' }
   | { kind: 'hang-up' };

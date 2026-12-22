@@ -34,6 +34,7 @@ import {
 } from './scans.ts';
 import type { EchoMode, EchoService } from './types/echo-service.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
+import type { Asked, SendOptions } from './types/requests.ts';
 import type { FilesRead, RowsRead } from './types/scans.ts';
 
 // The whole backend is taken through one journey with made-up service keys, against a service
@@ -110,30 +111,6 @@ const UNASKED_ROUTE_MESSAGE =
   'a replay of the stored events. A route that can make a model call must make one through the ' +
   "echo service in its fail mode, so that the service's words reach whatever that route stores.";
 
-interface Asked {
-  method: string;
-  /** The route as buildApp spells it, its parameters not filled. */
-  route: string;
-  status: number;
-  /** The status line, every header and the body. */
-  text: string;
-  body: string;
-}
-
-interface SendOptions {
-  /** Fill `:id`, `:field` and `:action` of the route. */
-  params?: Record<string, string>;
-  body?: string;
-  /** The body's type; JSON when left out. */
-  type?: string;
-  /** The answer goes on until it is let go: only its first event is read, or up to `until`. */
-  stream?: boolean;
-  /** A text of the event a stream is read to, that event included. */
-  until?: string;
-  /** Asks a stream to replay the stored events after this id. */
-  lastEventId?: string;
-}
-
 interface Checked {
   kind: ServiceKind;
   mode: EchoMode;
@@ -179,7 +156,7 @@ async function answerTo(
   options: SendOptions,
 ): Promise<Pick<Asked, 'status' | 'text' | 'body'>> {
   const { params = {}, body, type = 'application/json', stream = false } = options;
-  const { until = '', lastEventId } = options;
+  const { until = '', lastEventId, limitMs = REQUEST_LIMIT_MS } = options;
   const headers: Record<string, string> = { [LAUNCH_TOKEN_HEADER]: TOKEN };
   if (body !== undefined) {
     headers['content-type'] = type;
@@ -188,7 +165,7 @@ async function answerTo(
     headers['last-event-id'] = lastEventId;
   }
   const controller = new AbortController();
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_LIMIT_MS)]);
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(limitMs)]);
   const address = `${program.base}${filled(route, params)}`;
   const answer = await fetch(address, { method, headers, body, signal });
   const read = stream ? await eventsUntil(answer, until) : await answer.text();
@@ -451,7 +428,7 @@ async function journey(): Promise<void> {
     traces.closers.push(echo.close);
     other = await startEchoService();
     traces.closers.push(other.close);
-    program = await startRealProgram(traces);
+    program = await startRealProgram(traces, []);
     refuseClash(
       PIECES.filter((piece) => program.root.includes(piece)),
       "the path of the proof's folder",
