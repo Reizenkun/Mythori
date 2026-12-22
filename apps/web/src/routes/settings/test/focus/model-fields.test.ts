@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { mount, unmount } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
 import type { ApiAnswer } from '../../../../lib/types/api.ts';
@@ -10,7 +10,7 @@ import { createServices } from '../../tools/services.svelte.ts';
 import type { FieldChoice } from '../../types/choices.ts';
 import type { ServiceCard } from '../../types/services.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
-import { button, pick, press, textField } from '../fakes/controls.ts';
+import { button, pick, picked, press, textField, type } from '../fakes/controls.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
 import { fiveChoices, heldChoiceDoors } from '../fakes/model-choices.ts';
 import { probe, settle, wordsOf } from '../fakes/on-screen.ts';
@@ -138,6 +138,83 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+describe('the change takes the focus while it stays open', () => {
+  // The focus is on the block of the field's change, which is named after the field.
+  function expectOnChange(field: string): void {
+    const change = found(row(field).querySelector('fieldset'), `open change of ${field}`);
+    expect(document.activeElement).toBe(change);
+    expect(change.getAttribute('tabindex')).toBe('-1');
+    expect(change.getAttribute('aria-labelledby')).toBe(row(field).querySelector('h3')?.id);
+  }
+
+  // What Enter or the space bar does to a focused button.
+  function pressFocusedControl(): void {
+    (document.activeElement as HTMLElement).click();
+    flushSync();
+  }
+
+  test('when "Save" is switched off while the models load again, and the pick stays', async () => {
+    const { models, renewMain, sets } = await showOpen();
+    pick('Model', SMALL.id);
+    focusOn(button('Save'));
+
+    await renewMain();
+    expect(models.asked).toHaveLength(2);
+    expect(button('Save')?.matches(':disabled')).toBe(true);
+    expectOnChange('strong');
+    pressFocusedControl();
+    await models.give(1, ok([LARGE, SMALL]));
+
+    expect(picked('Model')).toBe(SMALL.id);
+    expect(button('Save')?.matches(':disabled')).toBe(false);
+    expect(sets.asked).toEqual([]);
+  });
+
+  test('when another card of the service takes "Try again" of its models away', async () => {
+    const { models, renewMain } = await showReady();
+    press('Change', row('strong'));
+    await models.give(0, TIMEOUT);
+    focusOn(button('Try again', row('strong')));
+
+    await renewMain();
+
+    expect(button('Try again')).toBeNull();
+    expect(models.asked).toHaveLength(2);
+    expectOnChange('strong');
+  });
+
+  test.each([
+    { left: 'another service stays', services: [MAIN, SPARE] },
+    { left: 'no service stays', services: [MAIN] },
+  ])('when the service leaves under the field that finds a model, and $left', async (given) => {
+    const { dropMain } = await showOpen(given.services);
+    focusOn(textField('Find a model'));
+
+    await dropMain();
+
+    expect(textField('Find a model')).toBeNull();
+    expectOnChange('strong');
+  });
+
+  test.each([
+    { end: 'fail', answer: TIMEOUT, told: 'The models of the service did not load' },
+    { end: 'come empty', answer: ok([]), told: null },
+  ])('when the models $end under the field that finds one', async ({ answer, told }) => {
+    const { models } = await showReady();
+    press('Change', row('strong'));
+    focusOn(textField('Find a model'));
+    type('Find a model', 'sm');
+
+    await models.give(0, answer);
+    expect(textField('Find a model')).toBeNull();
+    expectOnChange('strong');
+    pressFocusedControl();
+
+    expect(isAnyFieldOpen()).toBe(true);
+    expect(wordsOf(document.querySelector('[role=alert] > p'))).toBe(told);
+  });
+});
+
 describe('the button of the row takes the focus', () => {
   test.each([
     { end: 'a good save', words: 'Save', answer: ok(STRONG) },
@@ -171,55 +248,9 @@ describe('the button of the row takes the focus', () => {
     expect(isAnyFieldOpen()).toBe(false);
     expect(document.activeElement).toBe(opener('strong'));
   });
-
-  test('when another card of the service takes "Try again" of its models away', async () => {
-    const { models, renewMain } = await showReady();
-    press('Change', row('strong'));
-    await models.give(0, TIMEOUT);
-    focusOn(button('Try again', row('strong')));
-
-    await renewMain();
-
-    expect(button('Try again')).toBeNull();
-    expect(models.asked).toHaveLength(2);
-    expect(document.activeElement).toBe(opener('strong'));
-  });
-
-  test('when another card of the service switches "Save" off while its models load', async () => {
-    const { models, renewMain } = await showOpen();
-    const save = focusOn(button('Save'));
-
-    await renewMain();
-
-    expect(models.asked).toHaveLength(2);
-    expect(save.isConnected).toBe(true);
-    expect(save.matches(':disabled')).toBe(true);
-    expect(document.activeElement).toBe(opener('strong'));
-  });
-
-  test('when the service leaves under the field that finds a model, and another stays', async () => {
-    const { dropMain } = await showOpen();
-    focusOn(textField('Find a model'));
-
-    await dropMain();
-
-    expect(textField('Find a model')).toBeNull();
-    expect(document.activeElement).toBe(opener('strong'));
-  });
 });
 
 describe('the heading of the row takes the focus, its button being switched off', () => {
-  test('when the last service leaves under the field that finds a model', async () => {
-    const { dropMain } = await showOpen([MAIN]);
-    focusOn(textField('Find a model'));
-
-    await dropMain();
-
-    expect(textField('Find a model')).toBeNull();
-    expect(opener('strong').disabled).toBe(true);
-    expectOnHeading(row('strong').querySelector('h3'));
-  });
-
   test('when the last service leaves under the button itself', async () => {
     const { dropMain } = await showReady([MAIN]);
     focusOn(opener('strong'));

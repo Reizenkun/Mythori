@@ -15,7 +15,7 @@
   const uid = $props.id();
 
   // The picker's effect closes blocks when a service changes or leaves: its prop is read here too.
-  // A row holds this.
+  // A test holds that it is read.
   handOverFocus(() => {
     void choices.state;
     void choices.stale;
