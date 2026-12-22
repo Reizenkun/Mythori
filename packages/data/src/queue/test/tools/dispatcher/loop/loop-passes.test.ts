@@ -29,6 +29,8 @@ const JOBS = 20;
 const ENDLESS_REST_MS = 600_000;
 // The jobs a gate holds in hand at once; their role has as many places.
 const HELD_JOBS = 10;
+// How long a call of a pass may take before it is told, where a row holds one past it.
+const CALL_LIMIT_MS = 300;
 
 let database: QueueDatabase;
 let db: Database;
@@ -233,5 +235,30 @@ describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     const attempts = await attemptRows(db);
     expect(attempts.map((attempt) => attempt.worker)).toEqual(['loop-1']);
     expect(made.faults).toEqual([]);
+  });
+
+  test('a read of the live runs past its limit is told once, and holds the pass and not the lead', async () => {
+    // No run is started: each pass makes one call, the read of the live runs. The bench's short
+    // rest stays, so that a pass follows the held one by itself.
+    const made = benchOf([countingKind(KIND).kind], { timing: { callLimitMs: CALL_LIMIT_MS } });
+    const live = made.holdLive();
+    const loop = made.start();
+    const told =
+      `the read of the live runs has not answered for ${CALL_LIMIT_MS} ms: ` +
+      'the pass waits for it';
+
+    await until(
+      () => made.faults.some((fault) => fault.message === told),
+      'the held read to be told',
+      PASS_WAIT_MS,
+    );
+
+    expect(made.faults).toEqual([{ where: 'pass', message: told }]);
+    expect(loop.isLeading()).toBe(true);
+    expect(live.isEntered()).toBe(true);
+    expect(made.passes()).toBe(1);
+    live.open();
+    // The faults are not read after this: an honest read slower than the limit may be told too.
+    await until(() => made.passes() >= 2, 'the pass after the held one', PASS_WAIT_MS);
   });
 });

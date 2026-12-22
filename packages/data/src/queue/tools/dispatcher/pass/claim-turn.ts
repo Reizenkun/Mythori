@@ -3,6 +3,7 @@ import type { Run } from '../../../../runs/index.ts';
 import type { PassSetup, RoleLimits, Term } from '../../../types/dispatcher.ts';
 import type { Claimed, JobFilter } from '../../../types/queue.ts';
 import { ALONE_FROM_WORKER_DEATHS, runJob } from '../run-job.ts';
+import { toldOf } from './call-limit.ts';
 
 /** Marks limits that did not come within the wait: no answer of a provider can be it. */
 const LATE = Symbol('late');
@@ -98,12 +99,17 @@ function start(setup: PassSetup, term: Term, claimed: Claimed, runId: number): v
  * Hands back a claimed job whose run was not started. A hand-back that fails is a fault, and the
  * job is then failed to be tried again, whatever its attempts and with its count of worker deaths
  * kept, as a run's hand-back falls back; a failure that fails too is a second fault, and the job
- * stays running until its lease runs out. Never throws.
+ * stays running until its lease runs out. Either call, when it is late, is told and waited for.
+ * Never throws.
  */
 async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<void> {
   const { id } = claimed.job;
   try {
-    await setup.queue.handBack(claimed);
+    await toldOf(setup, {
+      what: `the hand-back of job ${id}, claimed and not started`,
+      ask: () => setup.queue.handBack(claimed),
+      jobId: id,
+    });
   } catch (error) {
     setup.runner.onFault({
       where: 'pass',
@@ -112,7 +118,11 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
       jobId: id,
     });
     try {
-      await setup.queue.fail(claimed, INTERNAL, { retry: true, keepsWorkerDeaths: true });
+      await toldOf(setup, {
+        what: `the failure of job ${id}, claimed and not started`,
+        ask: () => setup.queue.fail(claimed, INTERNAL, { retry: true, keepsWorkerDeaths: true }),
+        jobId: id,
+      });
     } catch (failError) {
       setup.runner.onFault({
         where: 'pass',
@@ -137,7 +147,10 @@ export async function claimOne(
   ask: { filter: JobFilter; goesOn: () => boolean },
 ): Promise<'started' | 'none' | 'over'> {
   const { filter, goesOn } = ask;
-  const claimed = await setup.queue.claim(setup.worker, filter, setup.runner.leaseMs, run.id);
+  const claimed = await toldOf(setup, {
+    what: `a claim for run ${run.id} of workspace ${run.workspaceId}`,
+    ask: () => setup.queue.claim(setup.worker, filter, setup.runner.leaseMs, run.id),
+  });
   if (claimed === null) {
     return 'none';
   }

@@ -16,6 +16,7 @@ const NAMES = [
   'leadRetryMs',
   'abortLimitMs',
   'limitsWaitMs',
+  'callLimitMs',
   'drainLimitMs',
 ] as const satisfies readonly (keyof DispatcherTiming)[];
 
@@ -48,6 +49,7 @@ test('no timing given: the defaults', () => {
     leadRetryMs: 2_000,
     abortLimitMs: ABORT_LIMIT_MS,
     limitsWaitMs: 10_000,
+    callLimitMs: 60_000,
     drainLimitMs: 45_000,
   });
   expect(DEFAULT_TIMING).toEqual(timingOf());
@@ -79,6 +81,8 @@ test.each<Partial<DispatcherTiming>>([
   { abortLimitMs: MAX_DRAIN_MS - 1, drainLimitMs: MAX_DRAIN_MS },
   { limitsWaitMs: 1 },
   { limitsWaitMs: MAX_MS },
+  { callLimitMs: 1 },
+  { callLimitMs: MAX_MS },
   { drainLimitMs: 1, abortLimitMs: 0 },
   { drainLimitMs: MAX_DRAIN_MS },
 ])('%o: taken over the defaults', (timings) => {

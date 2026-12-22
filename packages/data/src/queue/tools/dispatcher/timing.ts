@@ -8,6 +8,7 @@ export const DEFAULT_TIMING: DispatcherTiming = {
   leadRetryMs: 2_000,
   abortLimitMs: ABORT_LIMIT_MS,
   limitsWaitMs: 10_000,
+  callLimitMs: 60_000,
   drainLimitMs: 45_000,
 };
 
@@ -29,6 +30,7 @@ const LEAST: Readonly<Record<keyof DispatcherTiming, number>> = {
   leadRetryMs: 1,
   abortLimitMs: 0,
   limitsWaitMs: 1,
+  callLimitMs: 1,
   drainLimitMs: 1,
 };
 
