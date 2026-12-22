@@ -36,11 +36,16 @@ export async function enter(setup: RoleWaitSetup, role: Role): Promise<Entry> {
 /**
  * The trial, its end moved on every TRIAL_BEAT_MS until its `stop`: a call can last far longer
  * than a trial taken once. The extensions take their turns among the role's changes, so a write of
- * the call asked after one reads the time it left.
+ * the call asked after one reads the time it left. None is asked while the last one has not ended:
+ * a beat due meanwhile is a fault, once for the extension that waits. An extension that reached the
+ * database while its answer was lost leaves the hold with an end the call does not know: the
+ * keeping stops, and the hold stands until that end.
  */
 function keptTrial(setup: RoleWaitSetup, role: Role, trialAt: Date): HeldTrial {
   let isStopped = false;
   let isBeatUnderWay = false;
+  // Whether the beat that waits was told as one that has not answered.
+  let isSilenceTold = false;
   const extend = async (): Promise<null> => {
     if (isStopped) {
       return null;
@@ -49,7 +54,8 @@ function keptTrial(setup: RoleWaitSetup, role: Role, trialAt: Date): HeldTrial {
     const extension = { ...role, trialAt: trial.at, now, forMs: TRIAL_MS };
     const movedTo = await extendTrial(setup.db, extension);
     if (movedTo === null) {
-      // The hold has moved on: the call's own last write will be refused too.
+      // The hold has moved on or is gone. The call's release or return changes nothing then; its
+      // hold is still written where none is left, or over one that is due.
       trial.stop();
     } else {
       // Also after a stop that came meanwhile: the hold carries this time now, and the call's last
@@ -59,20 +65,27 @@ function keptTrial(setup: RoleWaitSetup, role: Role, trialAt: Date): HeldTrial {
     return null;
   };
   const beat = async (): Promise<void> => {
-    if (isBeatUnderWay) {
-      return;
-    }
     isBeatUnderWay = true;
+    isSilenceTold = false;
     const end = await setup.changes.change(role, extend);
     isBeatUnderWay = false;
     if (end.kind === 'not_written') {
       setup.onFault({
-        message: `a model role's trial could not be kept: ${reasonOf(end.error)}`,
+        message: `the trial of ${role.field} could not be kept: ${reasonOf(end.error)}`,
         cause: end.error,
       });
     }
   };
-  const timer = setInterval(() => void beat(), TRIAL_BEAT_MS);
+  const timer = setInterval(() => {
+    if (!isBeatUnderWay) {
+      void beat();
+    } else if (!isSilenceTold) {
+      isSilenceTold = true;
+      const what = `the extension of the trial of ${role.field}`;
+      const message = `${what} has not answered for ${TRIAL_BEAT_MS} ms`;
+      setup.onFault({ message, cause: undefined });
+    }
+  }, TRIAL_BEAT_MS);
   const trial: HeldTrial = {
     at: trialAt,
     stop: () => {

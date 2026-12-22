@@ -16,7 +16,7 @@ export const LONGEST_PAUSE_MS = 15 * 60_000;
 export const TRIAL_MS = 120_000;
 /**
  * How often a call that holds a trial moves its end on. Three beats fit into a trial, so two may
- * fail.
+ * fail when each ends within its beat: one that lasts longer takes the next one's place too.
  */
 export const TRIAL_BEAT_MS = 30_000;
 

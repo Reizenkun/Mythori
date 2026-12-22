@@ -4,6 +4,7 @@ import type { Database } from '../../../../database/index.ts';
 import { roleHolds } from '../../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { holdOf } from '../../../store/role-holds.ts';
+import { createHoldChanges } from '../../../tools/hold-changes.ts';
 import { FIRST_PAUSE_MS, TRIAL_BEAT_MS, TRIAL_MS } from '../../../tools/hold-rule.ts';
 import { enter, giveBack, hold, release } from '../../../tools/role-wait.ts';
 import type { CallFault } from '../../../types/model-calls.ts';
@@ -24,7 +25,12 @@ const TEST_TIMEOUT_MS = 60_000;
 const HOLD_WRITTEN_LIMIT_MS = 30_000;
 
 const DONE: ChangeEnd = { kind: 'done' };
-const NOT_KEPT = "a model role's trial could not be kept: ";
+const NOT_KEPT = 'the trial of strong could not be kept: ';
+/** What is told of a beat that has not ended when the next one is due. */
+const SILENT: CallFault = {
+  message: `the extension of the trial of strong has not answered for ${TRIAL_BEAT_MS} ms`,
+  cause: undefined,
+};
 
 /** A change the tool asked for: its write, not run yet, and its end, not settled yet. */
 interface AskedChange {
@@ -76,13 +82,17 @@ afterEach(() => {
   expect(told).toEqual([]);
 });
 
+function unused(): never {
+  throw new Error('the beat of a trial tells no event');
+}
+
 function at(ms: number): Date {
   return new Date(T + ms);
 }
 
 /** Takes the trial of the hold that is due; none given is an error. */
-async function trialTaken(): Promise<HeldTrial> {
-  const entry = await enter(setup, role);
+async function trialTaken(using = setup): Promise<HeldTrial> {
+  const entry = await enter(using, role);
   if (entry.kind === 'waits' || entry.trial === null) {
     throw new Error('the trial of a due hold was not given');
   }
@@ -106,6 +116,38 @@ function nextBeat(): void {
 async function storedRetryAt(): Promise<Date | null | undefined> {
   return (await holdOf(db, role))?.retryAt;
 }
+
+/** The writes one of which ends every trial, at the clock's TRIAL_BEAT_MS, and what each leaves. */
+const LAST_WRITES: {
+  name: string;
+  last: (trial: HeldTrial) => Promise<unknown>;
+  event: HoldEvent | null;
+  /** The time of the hold after it; undefined when it is gone. */
+  retryAt: Date | undefined;
+}[] = [
+  {
+    name: 'hold',
+    last: (trial) => {
+      const cause = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
+      return hold(setup, role, trial, cause);
+    },
+    event: { type: 'role.hold', reason: 'transient' },
+    // The hold is as old as one beat, and lasts as long again.
+    retryAt: at(2 * TRIAL_BEAT_MS),
+  },
+  {
+    name: 'release',
+    last: (trial) => release(setup, role, trial),
+    event: { type: 'role.released' },
+    retryAt: undefined,
+  },
+  {
+    name: 'return',
+    last: (trial) => giveBack(setup, role, trial),
+    event: null,
+    retryAt: at(TRIAL_BEAT_MS),
+  },
+];
 
 describe('a call that comes to its role', { timeout: TEST_TIMEOUT_MS }, () => {
   test('with no hold goes, and keeps no trial', async () => {
@@ -144,19 +186,22 @@ describe('the beat of a trial', { timeout: TEST_TIMEOUT_MS }, () => {
     changeAt(0).end.resolve(DONE);
   });
 
-  test('under way when the call is answered: the release behind it names the new end', async () => {
-    const trial = await trialTaken();
-    clock.now = T + TRIAL_BEAT_MS;
-    nextBeat();
-    const beating = changeAt(0).write();
-    const releasing = release(setup, role, trial);
-    expect(await beating).toBeNull();
-    expect(await changeAt(1).write()).toEqual({ type: 'role.released' });
-    expect(await holdOf(db, role)).toBeNull();
-    changeAt(0).end.resolve(DONE);
-    changeAt(1).end.resolve(DONE);
-    expect(await releasing).toEqual(DONE);
-  });
+  test.each(LAST_WRITES)(
+    'under way when the call ends: the $name behind it names the new end',
+    async ({ last, event, retryAt }) => {
+      const trial = await trialTaken();
+      clock.now = T + TRIAL_BEAT_MS;
+      nextBeat();
+      const beating = changeAt(0).write();
+      const ending = last(trial);
+      expect(await beating).toBeNull();
+      expect(await changeAt(1).write()).toEqual(event);
+      expect(await storedRetryAt()).toEqual(retryAt);
+      changeAt(0).end.resolve(DONE);
+      changeAt(1).end.resolve(DONE);
+      await ending;
+    },
+  );
 
   test('asked and not begun when the trial ends writes nothing', async () => {
     const trial = await trialTaken();
@@ -178,12 +223,45 @@ describe('the beat of a trial', { timeout: TEST_TIMEOUT_MS }, () => {
     nextBeat();
     nextBeat();
     expect(asked).toHaveLength(1);
+    expect(faults.splice(0)).toEqual([SILENT]);
     changeAt(0).end.resolve(DONE);
     await turn();
     nextBeat();
     expect(asked).toHaveLength(2);
     trial.stop();
     changeAt(1).end.resolve(DONE);
+  });
+
+  test('the store does not answer is told once, and so is the next such beat', async () => {
+    const changes = createHoldChanges({ hub: { publish: unused }, onFault: setup.onFault });
+    const kept: RoleWaitSetup = { ...setup, changes };
+    const trial = await trialTaken(kept);
+    // From here on the store answers only when the test lets it.
+    const answers: PromiseWithResolvers<Date>[] = [];
+    const transaction = (): Promise<Date> => {
+      const answer = Promise.withResolvers<Date>();
+      answers.push(answer);
+      return answer.promise;
+    };
+    kept.db = { transaction } as unknown as Database;
+    nextBeat();
+    await turn();
+    expect(answers).toHaveLength(1);
+    expect(faults).toEqual([]);
+    nextBeat();
+    expect(faults).toEqual([SILENT]);
+    nextBeat();
+    expect(faults).toEqual([SILENT]);
+    answers[0]?.resolve(at(TRIAL_BEAT_MS + TRIAL_MS));
+    await turn();
+    nextBeat();
+    await turn();
+    expect(answers).toHaveLength(2);
+    expect(faults).toEqual([SILENT]);
+    nextBeat();
+    expect(faults.splice(0)).toEqual([SILENT, SILENT]);
+    trial.stop();
+    answers[1]?.resolve(at(TRIAL_BEAT_MS + TRIAL_MS));
   });
 
   test('that could not be written is told, and the next one comes', async () => {
@@ -219,17 +297,7 @@ describe('the beat of a trial', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(await releasing).toEqual(DONE);
   });
 
-  test.each<{ name: string; last: (trial: HeldTrial) => Promise<unknown> }>([
-    {
-      name: 'hold',
-      last: (trial) => {
-        const cause = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
-        return hold(setup, role, trial, cause);
-      },
-    },
-    { name: 'release', last: (trial) => release(setup, role, trial) },
-    { name: 'return', last: (trial) => giveBack(setup, role, trial) },
-  ])("ends before the $name of the call's last write asks for its turn", async ({ last }) => {
+  test.each(LAST_WRITES)('ends before the $name asks for its turn', async ({ last }) => {
     const trial = await trialTaken();
     const ending = last(trial);
     expect(vi.getTimerCount()).toBe(0);
