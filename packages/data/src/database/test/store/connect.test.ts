@@ -13,7 +13,7 @@ import { shortenWait } from '../pool-wait.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   NON_LATIN_FOLDER_NAME,
-  removeTemporaryDataFolders,
+  removeTemporaryDataFoldersAfter,
 } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
 
@@ -144,8 +144,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(() => testServer?.stop());
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('connect', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {

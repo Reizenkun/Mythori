@@ -69,6 +69,8 @@ npm run lint -- <touched paths>
 
 The path after `--` in `npm test` is read from the package's folder; the paths of `npm run lint` are read from the root.
 
+A test that names no limit has vitest's 5 s, and a hook 10 s; no package sets another default. A test names a limit when its own waits are longer than that, or after a loaded run showed the need; either way it is first read for what it leans on.
+
 A package that others import touched:
 
 ```
