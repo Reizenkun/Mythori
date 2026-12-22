@@ -19,6 +19,7 @@ import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
 import { HELD_TEST_TIMEOUT_MS, heldChoices, waitsOnLock } from '../../calls-database.ts';
+import { seen } from '../../seen.ts';
 
 // Which call tries a waiting role, and what becomes of its trial. A stand-in answers in place of
 // the call, so no request leaves, and a test decides when each call ends.
@@ -68,6 +69,7 @@ beforeEach(async () => {
 }, CLEARING_LIMIT_MS);
 
 afterEach(() => {
+  vi.useRealTimers();
   expect(bench.faults.splice(0)).toEqual([]);
 });
 
@@ -84,9 +86,8 @@ function standIn(answer: () => CallResult | Promise<CallResult> = read): {
   return { asked, point: bench.calls(call as typeof structuredCall).ofAttempt(claimed) };
 }
 
-/** Waits until the stand-in has been called that many times. */
 async function calledTimes(asked: CallOptions[], times: number): Promise<void> {
-  await vi.waitFor(() => expect(asked).toHaveLength(times), { timeout: STAND_IN_CALLED_LIMIT_MS });
+  await seen(() => expect(asked).toHaveLength(times), STAND_IN_CALLED_LIMIT_MS);
 }
 
 function read(): CallResult {
@@ -159,6 +160,9 @@ describe('two calls of one role', { timeout: TEST_TIMEOUT_MS }, () => {
   });
 
   test('one after the end of the other: only the later trial releases the hold', async () => {
+    // The clock goes past the first trial's end: a beat that came then, on a machine that stalls,
+    // would move that end on before the second call takes its trial.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await dueHold();
     const first = Promise.withResolvers<CallResult>();
     const second = Promise.withResolvers<CallResult>();
@@ -214,6 +218,20 @@ describe('a hold', { timeout: TEST_TIMEOUT_MS }, () => {
       retryAt: at(11 * SECOND_MS),
     });
     expect(bench.events).toMatchObject([{ type: 'role.hold', payload: { reason } }]);
+  });
+
+  test('that stands makes no call wait that was stopped while it read the hold', async () => {
+    await dueHold();
+    const before = await bench.holdOfField('strong');
+    bench.clock.now = T - SECOND_MS;
+    const { asked, point } = standIn();
+    const stop = new AbortController();
+    const pending = point.call(aRequest({ signal: stop.signal }));
+    stop.abort();
+    expect(await pending).toEqual({ kind: 'aborted' });
+    expect(asked).toEqual([]);
+    expect(await bench.holdOfField('strong')).toEqual(before);
+    expect(bench.events).toEqual([]);
   });
 
   test.each([

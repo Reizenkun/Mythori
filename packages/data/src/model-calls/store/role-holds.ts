@@ -5,7 +5,15 @@ import { roleHolds } from '../../database/index.ts';
 import { DETAIL_MAX_CHARACTERS } from '../tools/call-row.ts';
 import { LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
 import { loggedText } from '../tools/logged-text.ts';
-import type { NewHold, Release, Role, RoleHold, Trial, TrialReturn } from '../types/role-holds.ts';
+import type {
+  NewHold,
+  Release,
+  Role,
+  RoleHold,
+  Trial,
+  TrialExtension,
+  TrialReturn,
+} from '../types/role-holds.ts';
 
 /**
  * How long a write of a hold waits for a lock of the role's row, which another transaction holds,
@@ -39,10 +47,11 @@ export async function waitingRoles(
 }
 
 /**
- * Takes the trial of a due hold for as long as its call may last: until the trial's end no other
- * call takes one. Gives that end, by which this call later releases the hold, renews it or gives
- * the trial back. Null when the role has no hold that is due. Throws a TypeError for a length that
- * makes no time, and what the database refuses, its code on the error's cause.
+ * Takes the trial of a due hold for the time given: until the trial's end, which the call that
+ * holds it can move on, no other call takes one. Gives that end, by which this call later releases
+ * the hold, renews it or gives the trial back. Null when the role has no hold that is due. Throws a
+ * TypeError for a length that makes no time, and what the database refuses, its code on the error's
+ * cause.
  */
 export async function takeTrial(db: Database, trial: Trial): Promise<Date | null> {
   // Copied before any wait, as in every write here: a caller that changes what it gave, or a
@@ -57,6 +66,27 @@ export async function takeTrial(db: Database, trial: Trial): Promise<Date | null
       .where(and(ofRole, isDue(now)))
       .returning({ retryAt: roleHolds.retryAt });
     return taken?.retryAt ?? null;
+  });
+}
+
+/**
+ * Moves the end of a trial on when the hold still carries the trial's time, and never back: a
+ * clock set back leaves the end where it was. Gives the end the hold carries now, by which the
+ * call goes on; null when the hold has moved on or is gone. Throws a TypeError for a length that
+ * makes no time, and what the database refuses, its code on the error's cause.
+ */
+export async function extendTrial(db: Database, extension: TrialExtension): Promise<Date | null> {
+  const ofRole = isOf(extension);
+  const now = new Date(extension.now);
+  const trialAt = new Date(extension.trialAt);
+  const end = trialEnd(now, extension.forMs);
+  return await withLockLimit(db, async (transaction) => {
+    const [extended] = await transaction
+      .update(roleHolds)
+      .set({ retryAt: sql`greatest(${roleHolds.retryAt}, ${end}::timestamptz)` })
+      .where(and(ofRole, eq(roleHolds.retryAt, trialAt)))
+      .returning({ retryAt: roleHolds.retryAt });
+    return extended?.retryAt ?? null;
   });
 }
 

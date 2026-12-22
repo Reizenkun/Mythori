@@ -29,10 +29,9 @@ export interface Role {
 export interface Trial extends Role {
   now: Date;
   /**
-   * How long the trial may last, in milliseconds: the time the whole call can take, and a margin.
-   * One call can be several requests: it waits at the service's gate after a refusal over the
-   * rate, and asks again without an option the service refused. With a shorter time a second call
-   * can try the role beside this one, and once it has the trial, this one's release is refused.
+   * How long the trial stands unless the call that holds it moves its end on (`extendTrial`), in
+   * milliseconds. Once the end has come and nothing moved it, a second call can try the role
+   * beside this one, and once it has the trial, this one's release is refused.
    */
   forMs: number;
 }
@@ -58,6 +57,13 @@ export interface Release extends Role {
 /** A trial given back by a call that learned nothing of the service. */
 export interface TrialReturn extends Release {
   now: Date;
+}
+
+/** A trial moved on by the call that holds it and still lives. */
+export interface TrialExtension extends Release {
+  now: Date;
+  /** How long the trial stands from now unless it is moved on again, in milliseconds. */
+  forMs: number;
 }
 
 /** What a change of a hold tells the screen. */
