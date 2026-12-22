@@ -579,7 +579,19 @@ test.each([301, 302, 303, 307, 308])(
   (status) => {
     const { errorClass, detail } = classifyThrown(apiError(status, ''));
     expect(errorClass).toBe('fatal_config');
-    expect(detail).toContain(`HTTP ${status}: the service answered with a redirect`);
+    expect(detail).toBe(
+      `HTTP ${status}: the service answered with a redirect, which was not followed`,
+    );
+  },
+);
+
+test.each(['<a href="/billing">Found</a>', 'content policy violation'])(
+  'classifyThrown: a redirect is told before the words of its page: %s',
+  (body) => {
+    expect(classifyThrown(apiError(302, body))).toEqual({
+      errorClass: 'fatal_config',
+      detail: 'HTTP 302: the service answered with a redirect, which was not followed',
+    });
   },
 );
 

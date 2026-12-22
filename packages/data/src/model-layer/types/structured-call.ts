@@ -42,5 +42,10 @@ export interface CallUsage {
 
 export type StructuredCallResult<T> =
   | { kind: 'ok'; data: T; usage: CallUsage }
-  /** `raw`: the answer's whole text, when one came and could not be read as asked (not JSON, or another shape). */
+  /**
+   * `raw`: the answer's whole text as the service sent it, when one came and could not be read as
+   * asked (not JSON, or another shape). It is the model's text, kept whole for the reading of
+   * lines, so the service's key is not taken out of it: what is stored or shown of it goes through
+   * `withoutKeyOf` first.
+   */
   | { kind: 'failed'; classified: Classified; usage: CallUsage; raw?: string };

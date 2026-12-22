@@ -151,8 +151,7 @@ describe('a redirect to another site', { timeout: TEST_TIMEOUT_MS }, () => {
       kind: 'failed',
       classified: {
         errorClass: 'fatal_config',
-        detail:
-          'HTTP 307: the service answered with a redirect, which a request that carries a key does not follow',
+        detail: 'HTTP 307: the service answered with a redirect, which was not followed',
       },
     });
     expectNothingLeftTheService();

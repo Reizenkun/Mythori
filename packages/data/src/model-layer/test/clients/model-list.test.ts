@@ -1,5 +1,6 @@
 import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { describe, expect, test } from 'vitest';
+import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import {
   confirmKey,
   listModels,
@@ -9,7 +10,6 @@ import {
 import { KEY_MARK } from '../../tools/key-free.ts';
 import type { ProviderConfig } from '../../types/provider-factory.ts';
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
-import { holdsPieceOf } from '../key-pieces.ts';
 
 type Route = (url: URL, init?: RequestInit) => { status?: number; body: unknown } | undefined;
 
