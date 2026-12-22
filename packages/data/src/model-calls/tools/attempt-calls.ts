@@ -119,7 +119,8 @@ interface End<T> {
  * has come is not made. A call that had read the role before the hold was written goes out all the
  * same. Once the time has come, one call tries the role, and an answer releases the hold. A save of
  * the role's settings removes the hold too, unless the field still has no model, and a call that
- * read them before the save writes none.
+ * read them before the save writes none. A check of the role's service that passes also removes the
+ * hold, but it counts as no save: a call under way when it passes may still write its hold.
  *
  * Such a failure costs its job nothing, but for one case: the service answered another job of the
  * role between this failure of the job and the one before it. Then it is the job's own, and the

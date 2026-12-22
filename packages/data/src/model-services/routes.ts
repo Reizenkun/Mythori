@@ -105,18 +105,22 @@ async function answerRemove(access: ModelServicesAccess, id: string) {
 
 /** A failed check is a service whose status says so, not a failed request. */
 async function answerCheck(access: ModelServicesAccess, id: string) {
-  const service = await findService(access.db, access.workspaceId, id);
+  const { db, workspaceId, masterKey, holdsLifted } = access;
+  const service = await findService(db, workspaceId, id);
   if (service === null) {
     return status(404, NOT_FOUND);
   }
   // No transaction is open while the service is asked: saveCheck reads the row again.
-  const outcome = await checkService(service, access.masterKey, fetch);
-  const saved = await saveCheck(access.db, access.workspaceId, service, outcome);
+  const outcome = await checkService(service, masterKey, fetch);
+  const saved = await saveCheck(db, workspaceId, service, outcome);
   if (saved.kind === 'not_found') {
     return status(404, NOT_FOUND);
   }
   if (saved.kind === 'changed') {
     return status(409, CHANGED);
+  }
+  if (saved.lifted.length > 0) {
+    holdsLifted(workspaceId, saved.lifted);
   }
   return cardOf(saved.service);
 }

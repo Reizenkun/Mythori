@@ -60,6 +60,7 @@ function benchOf(given: Partial<OpenDataParts> = {}) {
   });
   let inHand: readonly number[] = [];
   const open = vi.fn<OpenDataParts['open']>(async () => database);
+  const removeOldEvents = vi.fn<OpenDataParts['removeOldEvents']>(async () => undefined);
   const startLoop = vi.fn<OpenDataParts['startLoop']>(() => ({
     isLeading: () => true,
     nudge: () => undefined,
@@ -68,6 +69,7 @@ function benchOf(given: Partial<OpenDataParts> = {}) {
   }));
   const parts: OpenDataParts = {
     open,
+    removeOldEvents,
     startLoop,
     kinds: [],
     limits: async () => ({}),
@@ -81,6 +83,7 @@ function benchOf(given: Partial<OpenDataParts> = {}) {
     close,
     stop,
     open,
+    removeOldEvents,
     startLoop,
     /** Ends the loop's stop, asked already or not. */
     endLoop: stopped.resolve,
@@ -177,6 +180,8 @@ describe('the opener', () => {
     opened.resolve(bench.database);
     await opening;
 
+    expect(other.removeOldEvents).not.toHaveBeenCalled();
+    expect(bench.removeOldEvents).toHaveBeenCalledTimes(1);
     expect(other.startLoop).not.toHaveBeenCalled();
     const setup = bench.loopSetup();
     expect(setup.registry.names()).toEqual(['check']);
@@ -197,6 +202,98 @@ describe('the opener', () => {
     expect(second).toBe(first);
     expect(other).toMatch(/^backend-[0-9a-f-]{36}$/);
     expect(other).not.toBe(first);
+  });
+});
+
+describe('the old events', () => {
+  test('are removed once from the opened database before the loop starts, and nothing is told of it', async () => {
+    const bench = benchOf();
+    await dataOpener(bench.parts)(SETUP);
+    expect(bench.removeOldEvents).toHaveBeenCalledTimes(1);
+    expect(bench.removeOldEvents.mock.calls[0]?.[0]).toBe(bench.database.db);
+    expect(bench.removeOldEvents).toHaveBeenCalledBefore(bench.startLoop);
+    expect(bench.happened).toEqual([]);
+  });
+
+  test('are waited for: until their removal ends the database is not open and no loop starts', async () => {
+    const called = Promise.withResolvers<void>();
+    const removed = Promise.withResolvers<void>();
+    const removeOldEvents = (): Promise<void> => {
+      called.resolve();
+      return removed.promise;
+    };
+    const bench = benchOf({ removeOldEvents });
+    let isOpen = false;
+    const opening = dataOpener(bench.parts)(SETUP).then(() => {
+      isOpen = true;
+    });
+    await called.promise;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isOpen).toBe(false);
+    expect(bench.startLoop).not.toHaveBeenCalled();
+    removed.resolve();
+    await opening;
+    expect(bench.startLoop).toHaveBeenCalledTimes(1);
+  });
+
+  test.each<{ how: string; removeOldEvents: OpenDataParts['removeOldEvents']; told: string }>([
+    {
+      how: 'rejects',
+      removeOldEvents: () => Promise.reject(new Error('Query read timeout')),
+      told: 'Query read timeout',
+    },
+    {
+      how: 'throws a text at the call',
+      removeOldEvents: () => {
+        throw 'no pool';
+      },
+      told: 'no pool',
+    },
+    {
+      how: 'rejects with a reason of two lines',
+      removeOldEvents: () => Promise.reject(new Error('the connection\nis broken')),
+      told: 'the connection\n  is broken',
+    },
+  ])(
+    'whose removal $how keep nothing from opening: the journal has one record of it, and the loop starts',
+    async ({ removeOldEvents, told }) => {
+      const bench = benchOf({ removeOldEvents });
+      const data = await dataOpener(bench.parts)(SETUP);
+      expect(data.db).toBe(bench.database.db);
+      expect(bench.startLoop).toHaveBeenCalledTimes(1);
+      expect(bench.happened).toEqual([`backend: the removal of old events failed: ${told}\n`]);
+    },
+  );
+
+  test('whose removal fails keep nothing from opening when the journal takes no line either', async () => {
+    const bench = benchOf();
+    bench.removeOldEvents.mockRejectedValue(new Error('Query read timeout'));
+    bench.breakJournal(true);
+    await dataOpener(bench.parts)(SETUP);
+    expect(bench.startLoop).toHaveBeenCalledTimes(1);
+    expect(bench.close).not.toHaveBeenCalled();
+  });
+
+  test('are removed again at the next open, from the database it opened', async () => {
+    const [first, second] = [benchOf().database, benchOf().database];
+    const bench = benchOf();
+    bench.open.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const opener = dataOpener(bench.parts);
+    await opener(SETUP);
+    await opener(SETUP);
+    const cleared = bench.removeOldEvents.mock.calls.map(([db]) => db);
+    expect(cleared).toHaveLength(2);
+    // By identity: two stand-ins of a database are equal.
+    expect(cleared[0]).toBe(first.db);
+    expect(cleared[1]).toBe(second.db);
+  });
+
+  test('of a database that does not open are left alone', async () => {
+    const bench = benchOf();
+    const error = new Error('initdb ended with code 1');
+    bench.open.mockRejectedValue(error);
+    await expect(dataOpener(bench.parts)(SETUP)).rejects.toBe(error);
+    expect(bench.removeOldEvents).not.toHaveBeenCalled();
   });
 });
 

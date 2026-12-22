@@ -1,7 +1,11 @@
 import { setImmediate as turn } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { EventStore, NewEvent } from '../../../../events/index.ts';
-import { EventHub, EventOutcomeUnknownError } from '../../../../events/index.ts';
+import {
+  EventHub,
+  EventNotStoredError,
+  EventOutcomeUnknownError,
+} from '../../../../events/index.ts';
 import {
   createHoldChanges,
   HOLD_EVENT_WAIT_MS,
@@ -30,7 +34,7 @@ const RELEASED_ROW: NewEvent = {
 };
 
 const LATE_WORDS =
-  'the event role.hold of middle was not stored within 15000 ms; it may still be stored later';
+  'the event role.hold of middle may not have been stored: no answer came within 15000 ms; it may still be stored later';
 const TURN_WORDS = `the hold of middle of workspace ${WORKSPACE} did not get its turn within 30000 ms`;
 
 function unused(): never {
@@ -230,26 +234,32 @@ describe('the order of changes', () => {
   });
 });
 
-describe('an event that is not published', () => {
+describe('an event not known to be stored', () => {
   test.each([
     {
-      case: 'the store refuses it',
-      error: new Error('the event was not stored: the table is full'),
-      words: 'the event was not stored: the table is full',
+      name: 'the store refuses it',
+      error: new EventNotStoredError('the table is full', new Error('the table is full')),
+      told: 'was not stored: the table is full',
     },
     {
-      case: 'nobody knows whether it is stored',
-      error: new EventOutcomeUnknownError('its commit did not answer'),
-      words: 'the event may be stored or not: its commit did not answer',
+      name: 'the store gives its insert up',
+      error: new Error("the event's insert did not answer within 4000 ms"),
+      told: "was not stored: the event's insert did not answer within 4000 ms",
     },
-  ])('because $case: one fault, and the next change runs', async ({ error, words }) => {
+    {
+      name: 'its commit brings no success',
+      error: new EventOutcomeUnknownError('its commit did not answer within 4000 ms'),
+      told: 'may not have been stored: its commit did not answer within 4000 ms',
+    },
+  ])('because $name: one fault with its reason once, and the next change runs', async (row) => {
+    const { error, told } = row;
     const { store, faults, changes } = bench();
     const insert = store.hold();
     const change = changes.change(ROLE, async () => HELD);
     await turn();
     insert.reject(error);
     expect(await change).toEqual(DONE);
-    const message = `the event role.hold of middle was not published: ${words}`;
+    const message = `the event role.hold of middle ${told}`;
     expect(faults).toStrictEqual([{ message, cause: error }]);
     expect(await changes.change(ROLE, async () => RELEASED)).toEqual(DONE);
     expect(store.stored).toEqual([RELEASED_ROW]);
@@ -263,7 +273,7 @@ describe('an event that is not published', () => {
     };
     const changes = createHoldChanges({ hub: { publish }, onFault });
     expect(await changes.change(ROLE, async () => RELEASED)).toEqual(DONE);
-    const message = 'the event role.released of middle was not published: the hub is closed';
+    const message = 'the event role.released of middle was not stored: the hub is closed';
     expect(onFault.mock.calls).toStrictEqual([[{ message, cause: error }]]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -324,7 +334,7 @@ describe('an event that is not published', () => {
       };
       const changes = createHoldChanges({ hub, onFault });
       expect(await changes.change(ROLE, async () => HELD)).toEqual(DONE);
-      expect(told).toEqual(['the event role.hold of middle was not published: refused']);
+      expect(told).toEqual(['the event role.hold of middle was not stored: refused']);
       await turn();
       expect(rejections).toEqual([]);
     } finally {
@@ -360,7 +370,7 @@ describe('a hold removed by a save', () => {
         throw error;
       };
       await tellReleased({ hub: { publish }, onFault }, ROLE);
-      const message = 'the event role.released of middle was not published: refused';
+      const message = 'the event role.released of middle was not stored: refused';
       expect(faults).toStrictEqual([{ message, cause: error }]);
       await turn();
       expect(rejections).toEqual([]);
