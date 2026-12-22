@@ -11,7 +11,8 @@ export {
   providerOptionsFor,
 } from './clients/provider-factory.ts';
 export { structuredCall } from './clients/structured-call.ts';
-export { classifyThrown } from './tools/classify-error.ts';
+export { classifyThrown, isRedirectStatus } from './tools/classify-error.ts';
+export { KEY_MARK, withoutKeyOf } from './tools/key-free.ts';
 export { gateKeys, gateOf, resetGates } from './tools/service-gate.ts';
 export type { Classified, ErrorClass } from './types/classify-error.ts';
 export type { ModelInfo } from './types/model-list.ts';
