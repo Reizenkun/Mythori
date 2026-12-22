@@ -159,11 +159,16 @@ async fn backend_state(
 fn start_backend(shell: tauri::State<'_, Shell>) -> Result<(), LaunchFailure> {
     // Held over the start: a closing that begins beside it finds the start and stops it.
     let closing = shell.closing();
-    if closing.is_closing() {
+    let started = if closing.is_closing() {
         let detail = "the program is closing".to_owned();
-        return Err(launch_failure(FailureCode::Stopped, detail));
+        Err(launch_failure(FailureCode::Stopped, detail))
+    } else {
+        shell.backend.start()
+    };
+    if let Err(failure) = &started {
+        note_refused_start(&shell.backend, failure);
     }
-    shell.backend.start()
+    started
 }
 
 // The window goes at once, and the program follows it when the backend has stopped. Says whether
@@ -238,11 +243,19 @@ fn note_if_open(app: &AppHandle, text: &str) {
     }
 }
 
+// Before the journal opens there is no place to tell a failure.
+fn note_refused_start(backend: &Backend, failure: &LaunchFailure) {
+    if let Some(journal) = backend.journal() {
+        let detail = &failure.detail;
+        journal.note(&format!("the backend was not started: {detail}"));
+    }
+}
+
 // The window's call for the address answers with the reason of a start that is refused.
 fn begin_backend(app: &AppHandle) {
-    if let Err(failure) = app.state::<Shell>().backend.start() {
-        let detail = failure.detail;
-        note_if_open(app, &format!("the backend was not started: {detail}"));
+    let shell = app.state::<Shell>();
+    if let Err(failure) = shell.backend.start() {
+        note_refused_start(&shell.backend, &failure);
     }
 }
 
@@ -353,14 +366,18 @@ fn launch_failure(code: FailureCode, detail: String) -> LaunchFailure {
 #[cfg(test)]
 mod test {
     pub mod test_folder;
+    pub mod test_wait;
 }
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::fs;
     use std::path::Path;
     use std::time::{Duration, Instant};
 
     use mythori_launch::system::backend::Phase;
+    use mythori_launch::system::journal::JOURNAL_FILE;
     use serde_json::{Value, json};
     use tauri::ipc::{CallbackFn, InvokeBody};
     use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, noop_assets};
@@ -369,15 +386,29 @@ mod tests {
 
     use super::*;
     use crate::test::test_folder::TestFolder;
+    use crate::test::test_wait::holds_within;
 
     const DEV_URL: &str = "http://localhost:5173/";
     const DEV_ORIGIN: &str = "http://localhost:5173";
     const PORT: u16 = 49152;
     const UNCHANGED: Duration = Duration::from_millis(300);
+    const STOPPING_SEEN_LIMIT: Duration = Duration::from_secs(60);
+    // The keeper's own limit starts with the stop. On a loaded machine it could force the held
+    // stand-in out before the command is asked; the marker ends the stop long before this one.
+    const HELD_STOP_LIMIT: Duration = Duration::from_secs(600);
+    const REFUSED_START_NOTE: &str = "the backend was not started: ";
     // Gives its port at once and leaves in order on the stop line.
     const STAND_IN: &str = "\
         const lines = require('readline').createInterface({ input: process.stdin });\
         lines.on('line', (line) => { if (line === 'stop') process.exit(0); });\
+        process.stdout.write('MYTHORI_PORT=49152\\n');";
+    // Gives its port at once too, and leaves in order after the stop line only once the file that
+    // its argument names is there.
+    const HELD_STAND_IN: &str = "\
+        const { existsSync } = require('fs');\
+        const leaveOnceMarked = () => { if (existsSync(process.argv[1])) process.exit(0); };\
+        const lines = require('readline').createInterface({ input: process.stdin });\
+        lines.on('line', (line) => { if (line === 'stop') setInterval(leaveOnceMarked, 20); });\
         process.stdout.write('MYTHORI_PORT=49152\\n');";
 
     #[test]
@@ -540,11 +571,14 @@ mod tests {
             .map(|body| body.deserialize().expect("the answer is not JSON"))
     }
 
-    fn stand_in_parts(folder: &Path) -> LaunchParts {
+    // The script is its text and, after it, its arguments.
+    fn stand_in_parts(folder: &Path, script: &[OsString]) -> LaunchParts {
+        let mut arguments = vec![OsString::from("-e")];
+        arguments.extend_from_slice(script);
         LaunchParts {
             program: BackendProgram {
                 program: PathBuf::from("node"),
-                arguments: vec!["-e".into(), STAND_IN.into()],
+                arguments,
             },
             journal: Arc::new(Journal::open(folder).expect("the journal could not be opened")),
             window_origin: EMBEDDED_ORIGIN.to_owned(),
@@ -555,9 +589,18 @@ mod tests {
     }
 
     fn stand_in_backend(folder: &TestFolder) -> Backend {
+        backend_of(folder, vec![STAND_IN.into()], Limits::default())
+    }
+
+    fn backend_of(folder: &TestFolder, script: Vec<OsString>, limits: Limits) -> Backend {
         let path = folder.path().to_owned();
-        let prepare = Box::new(move || Ok(stand_in_parts(&path)));
-        Backend::new(prepare, Limits::default())
+        let prepare = Box::new(move || Ok(stand_in_parts(&path, &script)));
+        Backend::new(prepare, limits)
+    }
+
+    fn journal_text(folder: &TestFolder) -> String {
+        let path = folder.path().join(JOURNAL_FILE);
+        fs::read_to_string(path).expect("the journal could not be read")
     }
 
     // Its start is over, and every later one fails the same way.
@@ -687,5 +730,64 @@ mod tests {
         let expected = json!({ "code": "stopped", "detail": "the program is closing" });
         assert_eq!(answer, Err(expected));
         assert_eq!(backend.state().revision, 0);
+    }
+
+    #[test]
+    fn a_start_the_closing_program_refuses_is_noted_and_begins_nothing() {
+        let folder = TestFolder::new();
+        let backend = stand_in_backend(&folder);
+        backend.start().expect("the start was refused");
+        backend.address().expect("the stand-in did not start");
+        assert_eq!(backend.stop(), StopOutcome::InOrder);
+        let before = backend.state().revision;
+        let app = app_over(&backend);
+        assert!(app.state::<Shell>().closing().begin());
+
+        let answer = ask(&app, "start_backend", json!({}));
+
+        let expected = json!({ "code": "stopped", "detail": "the program is closing" });
+        assert_eq!(answer, Err(expected));
+        let state = backend.state();
+        assert_eq!((state.revision, state.phase), (before, Phase::Stopped));
+        let journal = journal_text(&folder);
+        let note = format!("{REFUSED_START_NOTE}the program is closing\n");
+        assert!(journal.contains(&note), "{journal}");
+    }
+
+    #[test]
+    fn a_start_the_keeper_refuses_is_told_to_the_window_and_noted() {
+        let folder = TestFolder::new();
+        let marker = folder.path().join("go");
+        let script = vec![HELD_STAND_IN.into(), marker.clone().into()];
+        let limits = Limits {
+            stop: HELD_STOP_LIMIT,
+            ..Limits::default()
+        };
+        let backend = backend_of(&folder, script, limits);
+        let app = app_over(&backend);
+        backend.start().expect("the start was refused");
+        backend.address().expect("the stand-in did not start");
+        let stopped = backend.clone();
+        let stopping = thread::spawn(move || stopped.stop());
+        let is_stopping = holds_within(STOPPING_SEEN_LIMIT, || {
+            backend.state().phase == Phase::Stopping
+        });
+
+        let answer = ask(&app, "start_backend", json!({}));
+        let refusal = backend.start();
+
+        // Before any assertion: a failed one would leave the stand-in held.
+        fs::write(&marker, b"").expect("the marker could not be made");
+        let outcome = stopping.join().expect("the stop panicked");
+        assert!(is_stopping, "the stop was not seen to begin");
+        let failure = refusal.expect_err("the keeper took a start during a stop");
+        assert_ne!(failure.detail, "the program is closing");
+        let expected = serde_json::to_value(&failure).expect("the failure is not JSON");
+        assert_eq!(answer, Err(expected));
+        let journal = journal_text(&folder);
+        let note = format!("{REFUSED_START_NOTE}{}\n", failure.detail);
+        assert!(journal.contains(&note), "{journal}");
+        assert_eq!(outcome, StopOutcome::InOrder);
+        assert_eq!(backend.state().phase, Phase::Stopped);
     }
 }
