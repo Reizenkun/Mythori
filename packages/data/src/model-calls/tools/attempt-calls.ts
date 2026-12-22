@@ -61,7 +61,11 @@ interface CalledRole {
   role: Role;
   /** The trial the call took; null when the role had no hold. */
   trial: HeldTrial | null;
-  /** Whether the call's last write of the hold has been asked: then no trial is left to give back. */
+  /**
+   * Whether the call has asked for its hold, the release of one or its trial's return, however that
+   * write ends: `giveTrialBack` then does nothing. `waitWithoutModel` gives the trial back itself
+   * when its hold could not be written.
+   */
   isLastWriteAsked: boolean;
 }
 
