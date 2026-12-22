@@ -69,6 +69,9 @@ npm run lint -- <touched paths>
 
 The path after `--` in `npm test` is read from the package's folder; the paths of `npm run lint` are read from the root.
 
+A test or a hook that names no limit of its own gets 240 s from its package's `vitest.config.ts`, the same file in six packages; `apps/web` keeps vitest's 5 s and 10 s. vitest reads that file only when it starts in the package's folder, as `npm test -w` starts it. A test names a limit only where it must be longer still.
+To find a hang quickly, pass the old limits: `npm test -w @mythori/<name> -- --testTimeout 5000 --hookTimeout 10000 <path>`. A limit a test names itself stays as it is, and the two tests that guard the default fail under such a run.
+
 A package that others import touched:
 
 ```

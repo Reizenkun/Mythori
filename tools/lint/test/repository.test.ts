@@ -1,9 +1,18 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { checkRepository, readRepository } from '../src/repository.ts';
+import config from '../vitest.config.ts';
 import { repositoryOf } from './repository-of.ts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -14,6 +23,10 @@ const MODULE_MANIFESTS = {
   'packages/machine/package.json': '{ "name": "@mythori/machine" }',
   'packages/system/package.json': '{ "name": "@mythori/system" }',
 };
+
+// Its tests start no process, and it keeps vitest's own limits.
+const KEEPS_VITEST_LIMITS = ['apps/web'];
+const VITEST_CONFIG = 'vitest.config.ts';
 
 function inTree<T>(files: Record<string, string>, use: (root: string) => T): T {
   const root = mkdtempSync(join(tmpdir(), 'mythori-repository-'));
@@ -27,6 +40,38 @@ function inTree<T>(files: Record<string, string>, use: (root: string) => T): T {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+function isMissing(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false }) === undefined;
+}
+
+function readJson(path: string) {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+/** The folders of the workspaces whose test script runs vitest, as paths from the root. */
+function vitestWorkspaces(): string[] {
+  const { workspaces }: { workspaces: string[] } = readJson(join(REPOSITORY_ROOT, 'package.json'));
+  const folders: string[] = [];
+  for (const pattern of workspaces) {
+    const parent = /^([^*/]+)\/\*$/.exec(pattern)?.[1];
+    if (parent === undefined) {
+      throw new Error(`The workspace pattern ${pattern} is not <folder>/*`);
+    }
+    for (const name of readdirSync(join(REPOSITORY_ROOT, parent))) {
+      const manifestPath = join(REPOSITORY_ROOT, parent, name, 'package.json');
+      // A folder without a manifest is no workspace: the shell is built by cargo alone.
+      if (isMissing(manifestPath)) {
+        continue;
+      }
+      const manifest: { scripts?: { test?: string } } = readJson(manifestPath);
+      if (/\bvitest\b/.test(manifest.scripts?.test ?? '')) {
+        folders.push(`${parent}/${name}`);
+      }
+    }
+  }
+  return folders.sort();
 }
 
 test('the reader walks apps, packages and tools and skips only node_modules and the generated folders', () => {
@@ -155,4 +200,23 @@ test('the repository meets its own checks', () => {
     return `${violation.path}${place}: ${violation.message}`;
   });
   expect(report).toEqual([]);
+});
+
+test('a test that names no limit gets the one this package configures', ({ task }) => {
+  expect(config.test?.hookTimeout).toBe(config.test?.testTimeout);
+  expect(
+    task.timeout,
+    'a limit passed on the command line replaces the default, and this test then fails',
+  ).toBe(config.test?.testTimeout);
+});
+
+test('every package that runs vitest holds the same configuration', () => {
+  const folders = vitestWorkspaces().filter((folder) => !KEEPS_VITEST_LIMITS.includes(folder));
+  expect(folders).toContain('tools/lint');
+  const expected = readFileSync(join(REPOSITORY_ROOT, 'tools/lint', VITEST_CONFIG), 'utf8');
+  const others = folders.filter((folder) => {
+    const path = join(REPOSITORY_ROOT, folder, VITEST_CONFIG);
+    return isMissing(path) || readFileSync(path, 'utf8') !== expected;
+  });
+  expect(others).toEqual([]);
 });
