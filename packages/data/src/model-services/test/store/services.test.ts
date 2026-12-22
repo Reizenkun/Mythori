@@ -1,8 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
-import type { ModelField } from '@mythori/shared/types/model-choices.ts';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database, Transaction } from '../../../database/index.ts';
+import type { Database } from '../../../database/index.ts';
 import {
   modelChoices,
   modelServiceModels,
@@ -19,9 +18,9 @@ import {
   findService,
   listServices,
   removeService,
-  SERVICE_LOCK_WAIT_LIMIT_MS,
 } from '../../store/services.ts';
 import type { NewService, ServiceChange, ServiceRow } from '../../types/model-services.ts';
+import { counts, HELD_TEST_TIMEOUT_MS, heldNow, holder } from '../services-database.ts';
 
 // The character of a UUID's text that names its version.
 const UUID_VERSION_INDEX = 14;
@@ -32,14 +31,6 @@ const LOCK_POLL_MS = 10;
 const LOCK_WAITER_LIMIT_MS = 5000;
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
-// The longest a held row's transaction waits for its own locks: the database ends the wait.
-const LOCK_TAKEN_LIMIT_MS = 20_000;
-// The longest a held row stays held, counted from its lock: past a change's limit on its wait and
-// what the change does before it comes to the row, so that the limit ends the wait first.
-const ROW_HOLD_LIMIT_MS = SERVICE_LOCK_WAIT_LIMIT_MS + 25_000;
-// Past both, so that each ends with its own reason instead of the test's timeout, and no row stays
-// held from the tests after it.
-const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
 const HOUR_MS = 3_600_000;
 const NEW_ADDRESS = 'https://models.example/v1';
 
@@ -105,54 +96,6 @@ async function heldFields(serviceId: string): Promise<void> {
       retryAt,
     })),
   );
-}
-
-/** How often each field of the workspace was saved. */
-async function counts(): Promise<Record<string, number>> {
-  const rows = await db
-    .select()
-    .from(modelChoices)
-    .where(eq(modelChoices.workspaceId, workspaceId));
-  return Object.fromEntries(rows.map((row) => [row.field, row.generation]));
-}
-
-/** The fields of the workspace that have a hold, by field. */
-async function heldNow(ofWorkspace: string = workspaceId): Promise<ModelField[]> {
-  const rows = await db
-    .select()
-    .from(roleHolds)
-    .where(eq(roleHolds.workspaceId, ofWorkspace))
-    .orderBy(asc(roleHolds.field));
-  return rows.map((row) => row.field);
-}
-
-/**
- * A transaction of another connection that runs `hold` and stays open until released, or for
- * ROW_HOLD_LIMIT_MS at most, counted from the end of `hold`: on a loaded machine the connection
- * and the taking of the lock can last seconds, which are not to shorten the time the row is held.
- * `locked` rejects when the transaction fails. Release it in a finally.
- */
-function holder(hold: (transaction: Transaction) => Promise<unknown>): {
-  locked: Promise<void>;
-  release: () => void;
-  done: Promise<void>;
-} {
-  const locked = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
-  const done = db.transaction(async (transaction) => {
-    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
-    await hold(transaction);
-    const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
-    try {
-      locked.resolve();
-      await released.promise;
-    } finally {
-      clearTimeout(holdLimit);
-    }
-  });
-  // A failed hold ends the wait for it with its own error, not with the test's timeout.
-  done.catch((error: unknown) => locked.reject(error));
-  return { locked: locked.promise, release: () => released.resolve(), done };
 }
 
 /** Waits until a request of this database waits on a lock: the change behind a locked row. */
@@ -387,9 +330,9 @@ describe('what a change does to the fields that chose the service', () => {
       await heldFields(service.id);
       const outcome = await changeService(db, workspaceId, service.id, change);
       expect(outcome).toMatchObject({ kind: 'changed', lifted: ['junior', 'strong'] });
-      expect(await counts()).toEqual(COUNTED);
-      expect(await heldNow()).toEqual(['middle', 'uncensored']);
-      expect(await heldNow(otherWorkspaceId)).toEqual(['junior']);
+      expect(await counts(db, workspaceId)).toEqual(COUNTED);
+      expect(await heldNow(db, workspaceId)).toEqual(['middle', 'uncensored']);
+      expect(await heldNow(db, otherWorkspaceId)).toEqual(['junior']);
     },
   );
 
@@ -400,8 +343,8 @@ describe('what a change does to the fields that chose the service', () => {
     await heldFields(service.id);
     const outcome = await changeService(db, workspaceId, service.id, { name: 'renamed' });
     expect(outcome).toMatchObject({ kind: 'changed', service: { name: 'renamed' }, lifted: [] });
-    expect(await counts()).toEqual(UNTOUCHED);
-    expect(await heldNow()).toEqual(['junior', 'middle', 'strong', 'uncensored']);
+    expect(await counts(db, workspaceId)).toEqual(UNTOUCHED);
+    expect(await heldNow(db, workspaceId)).toEqual(['junior', 'middle', 'strong', 'uncensored']);
   });
 
   test('a change its caller edits meanwhile is written, and lifts, as it was given', {
@@ -425,7 +368,7 @@ describe('what a change does to the fields that chose the service', () => {
   }, async () => {
     const service = await addService(db, workspaceId, { ...aService('first'), key: null });
     await heldFields(service.id);
-    const held = holder((transaction) =>
+    const held = holder(db, (transaction) =>
       transaction
         .select({ field: roleHolds.field })
         .from(roleHolds)
@@ -442,8 +385,8 @@ describe('what a change does to the fields that chose the service', () => {
       await held.done;
     }
     expect(await findService(db, workspaceId, service.id)).toEqual(service);
-    expect(await counts()).toEqual(UNTOUCHED);
-    expect(await heldNow()).toEqual(['junior', 'middle', 'strong', 'uncensored']);
+    expect(await counts(db, workspaceId)).toEqual(UNTOUCHED);
+    expect(await heldNow(db, workspaceId)).toEqual(['junior', 'middle', 'strong', 'uncensored']);
   });
 });
 
