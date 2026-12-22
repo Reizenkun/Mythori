@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { LocalDatabase, LocalDatabaseSetup } from '@mythori/data/database/index.ts';
+import type { Database, LocalDatabase, LocalDatabaseSetup } from '@mythori/data/database/index.ts';
 import { reasonOf } from '@mythori/data/errors/index.ts';
 import { createEventStore, EventHub } from '@mythori/data/events/index.ts';
 import type { Loop } from '@mythori/data/queue/index.ts';
@@ -35,11 +35,12 @@ interface LoopStop {
 /**
  * Opens a database together with what works on it, and starts the queue's loop there. One hub
  * serves the whole program: an event published on another hub would reach no stream of this one.
- * The parts are read here, once; a kind with no name, or a name two kinds share, throws here,
- * before any database is opened.
+ * The old events are removed before the hub and the loop are made, so nothing here reads them
+ * meanwhile. The parts are read here, once; a kind with no name, or a name two kinds share, throws
+ * here, before any database is opened.
  */
 export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) => Promise<OpenData> {
-  const { open, startLoop, limits, waiting, journal } = parts;
+  const { open, removeOldEvents, startLoop, limits, waiting, journal } = parts;
   const tell = unthrowing(journal);
   const registry = createRegistry(parts.kinds);
   // One name for one start of the program: the jobs it claims carry it.
@@ -51,6 +52,7 @@ export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) =>
     const faults = loopFaultJournal(journal, Date.now);
     try {
       const { db, account } = database;
+      await clearOldEvents(removeOldEvents, db, tell);
       const hub = new EventHub(createEventStore(db));
       const control = createRunControl({ db, hub });
       const queue = createQueue(db);
@@ -83,6 +85,19 @@ function unthrowing(journal: JournalWrite): JournalWrite {
       // The line is lost: the journal is the only place to tell it.
     }
   };
+}
+
+/** Removes the old events. Never rejects: a failure is told, and keeps nothing from opening. */
+async function clearOldEvents(
+  remove: OpenDataParts['removeOldEvents'],
+  db: Database,
+  tell: JournalWrite,
+): Promise<void> {
+  try {
+    await remove(db);
+  } catch (error) {
+    tell(`backend: the removal of old events failed: ${recordBody(reasonOf(error))}\n`);
+  }
 }
 
 /** "2 jobs still in hand: 7, 9" */

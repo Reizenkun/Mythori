@@ -1,4 +1,5 @@
 import { openLocalDatabase } from '@mythori/data/database/index.ts';
+import { removeOldEvents } from '@mythori/data/events/index.ts';
 import { startLoop } from '@mythori/data/queue/index.ts';
 import {
   checkDataFolder,
@@ -62,6 +63,7 @@ async function start(): Promise<StartedBackend> {
     journal: writeJournal,
     open: dataOpener({
       open: openLocalDatabase,
+      removeOldEvents,
       startLoop,
       // The program has no kind of job yet: a run that is started ends at the loop's next pass.
       kinds: [],
