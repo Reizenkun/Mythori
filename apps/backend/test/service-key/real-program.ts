@@ -20,6 +20,7 @@ import { startLocalData } from '../../src/location/tools/local-data.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
 import { dataOpener } from '../../src/tools/open-data/open-data.ts';
 import type { LocalAddress } from '../../src/types/launch.ts';
+import type { OpenData } from '../../src/types/open-data.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
 
 /** The launch token of the program: a request without it is refused. */
@@ -126,6 +127,15 @@ export async function startRealProgram(
   traces.closers.push(() => server.close());
   local.port = server.port;
   return { base: `http://${LOOPBACK_HOST}:${server.port}`, app, server, data, journal, root };
+}
+
+/** The program's open database and what works on it. Throws when none is open. */
+export function openDataOf({ data }: RealProgram): OpenData {
+  const database = data.database();
+  if (database === null) {
+    throw new Error('the database is not open');
+  }
+  return database;
 }
 
 /**

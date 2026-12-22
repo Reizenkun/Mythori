@@ -3,7 +3,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SERVER_PATIENCE_MS } from '@mythori/data/database/index.ts';
 import { locationAnswer } from '@mythori/shared/contract/location.ts';
 import { MACHINE_CONTRACT, MACHINE_PING_EVENT } from '@mythori/shared/contract/machine-link.ts';
-import { runSnapshot } from '@mythori/shared/contract/run-api.ts';
 import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type {
@@ -13,16 +12,25 @@ import type {
 } from '@mythori/shared/types/model-services.ts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { callingJob } from './calling-job.ts';
 import { startEchoService } from './echo-service.ts';
 import {
   captureOutput,
   closeTraces,
   createTraces,
   FENCE,
+  openDataOf,
   ROOT_NAME,
   startRealProgram,
   TOKEN,
 } from './real-program.ts';
+import {
+  EXPECTED_FACTS,
+  factsOf,
+  HOLD_LIMIT_MS,
+  JOB_END_LIMIT_MS,
+  workJob,
+} from './run-journey.ts';
 import {
   CIPHER_FORM,
   jsonOf,
@@ -35,27 +43,30 @@ import {
 import type { EchoMode, EchoService } from './types/echo-service.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
 import type { Asked, SendOptions } from './types/requests.ts';
+import type { CallingJob, RunTraces } from './types/run-journey.ts';
 import type { FilesRead, RowsRead } from './types/scans.ts';
 
 // The whole backend is taken through one journey with made-up service keys, against a service
 // that writes every key back. The tests after it look for a piece of a key in everything the
 // journey left: the answers, the journal, the output, the rows and the files of the database.
 // A part the entry starts that has no route is in this journey only when its author starts it in
-// real-program.ts; the queue's loop is started there, with no kind of job, as the entry has none.
-// The journey does not exercise the cleaning of a failure's words: no route makes a model call,
-// and a check of a service keeps a word only; that cleaning has its tests in the data package.
-// The run of this journey has no jobs, and the loop ends it: its report gives no reasons and its
-// snapshot lists no job at work and no role that waits. Not covered until a job fails here through
-// the echo service: the rows of its calls, its role's hold, its reason in the report, the loop's
-// line about it in the journal. Nothing turns red without that job.
+// real-program.ts; the queue's loop is started there, with the one kind of job of calling-job.ts.
+// No route makes a model call; the run's job makes them. The echo service first refuses as a
+// service that fails, so the job's role waits, then as a model that will not answer, so the job
+// fails for good. What that leaves is searched: the rows of the calls, the role's hold, the job's
+// reason, the run's report, the events and the loop's line in the journal.
+// Not covered: other kinds of service and other forms of an answer (the data package tests the
+// cleaning of a failure's words), words a kind writes itself instead of those it was handed, and
+// the answers to a pause, a resume and a stop of the run: the journey asks only the start.
 
-// A request on the loopback address; a check of a service has a limit of 20 s of its own. The read
-// of the events waits for the loop to end the run; the loop rests 2 s between two looks.
+// A request on the loopback address; a check of a service has a limit of 20 s of its own.
 const REQUEST_LIMIT_MS = 30_000;
 const REQUESTS_AND_SEARCH_MS = 180_000;
 const MARGIN_MS = 60_000;
-// One opening of the database and one closing, each ending by the database's own limits.
-const JOURNEY_LIMIT_MS = 2 * SERVER_PATIENCE_MS + REQUESTS_AND_SEARCH_MS + MARGIN_MS;
+// One opening of the database and one closing, each ending by the database's own limits. The close
+// first waits for the loop's stop, 20 s at most, inside the margin.
+const JOURNEY_LIMIT_MS =
+  2 * SERVER_PATIENCE_MS + REQUESTS_AND_SEARCH_MS + HOLD_LIMIT_MS + JOB_END_LIMIT_MS + MARGIN_MS;
 const CLEANUP_TIMEOUT_MS = 2 * SERVER_PATIENCE_MS + MARGIN_MS;
 const POLL_MS = 100;
 
@@ -129,6 +140,8 @@ let capture: OutputCapture;
 let echo: EchoService;
 let other: EchoService;
 let program: RealProgram;
+let job: CallingJob;
+let run: RunTraces;
 let rows: RowsRead;
 let files: FilesRead;
 let storedCipher: string;
@@ -337,16 +350,6 @@ async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
   await askJson(200, 'PATCH', SERVICE, { params: { id: ids.openai }, json: { name: 'renamed' } });
   const refused = { apiKey: KEYS.patchRefused };
   await askJson(422, 'PATCH', SERVICE, { params: { id: ids.google }, json: refused });
-  // The loop ends a run with no jobs at one of its next looks: only the start is sure to find it
-  // live.
-  await ask(200, 'POST', '/api/run/:action', { params: { action: 'start' } });
-  // Its first frame is a ping that holds only the time: it is read on to the report, which the loop
-  // publishes once the run's end is written.
-  const replay = { stream: true, until: 'event: run.report', lastEventId: '0' };
-  await ask(200, 'GET', '/api/events', replay);
-  // Read after the report, so that it holds the run as the loop ended it.
-  const run = await ask(200, 'GET', '/api/run');
-  expect(runSnapshot.parse(jsonOf(run.body, run.route)).run?.state).toBe('ended');
 }
 
 async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {
@@ -379,10 +382,7 @@ async function chooseAndRemove(ids: Record<ServiceKind, string>): Promise<void> 
 
 /** Takes the services' table away, so that a stored key travels in a query that fails. */
 async function failAndReadRows(): Promise<void> {
-  const db = program.data.database()?.db;
-  if (db === undefined) {
-    throw new Error('the database is not open');
-  }
+  const { db } = openDataOf(program);
   await db.execute(sql`alter table model_services rename to model_services_gone`);
   const late = { name: 'late', kind: 'openai', baseUrl: null, apiKey: KEYS.late };
   await askJson(500, 'POST', SERVICES, { json: late });
@@ -428,7 +428,8 @@ async function journey(): Promise<void> {
     traces.closers.push(echo.close);
     other = await startEchoService();
     traces.closers.push(other.close);
-    program = await startRealProgram(traces, []);
+    job = callingJob();
+    program = await startRealProgram(traces, [job.kind]);
     refuseClash(
       PIECES.filter((piece) => program.root.includes(piece)),
       "the path of the proof's folder",
@@ -442,6 +443,7 @@ async function journey(): Promise<void> {
     await passCheck(ids);
     await probeRedirect();
     await chooseAndRemove(ids);
+    run = await workJob({ ask, echo, program, job });
     const events = await ask(200, 'GET', '/machine/events', { stream: true });
     expect(events.body.includes(MACHINE_PING_EVENT), 'the first event is a ping').toBe(true);
     countedUntil = answers.length;
@@ -488,6 +490,11 @@ test('each check of a service ended as the mode of the echo service says', () =>
   expect(checked).toEqual(expected);
 });
 
+test("a run's job failed through the echo service, and its words were kept with no key", () => {
+  const seen = { journal: program.journal, echo, job, keys: KEYS };
+  expect(factsOf(run, seen)).toEqual(EXPECTED_FACTS);
+});
+
 test('no answer holds a key or the text of a stored one', () => {
   const holding = answers.map(({ method, route, text }) => ({
     route: `${method} ${route}`,
@@ -512,6 +519,8 @@ test('neither the journal nor the output holds a key or the text of a stored one
 
 test('no row of the database holds a key', () => {
   expect(keysIn(rows.text, KEYS)).toEqual([]);
+  // Read while the job's role waited: its hold is gone by the end of the run.
+  expect(keysIn(run.rowsAtHold.text, KEYS)).toEqual([]);
   expect(CIPHER_FORM.test(rows.text), 'the rows hold a stored key').toBe(true);
   // The rows are read as an echoing refusal left them: google, openrouter and anthropic.
   expect(rows.text.split('bad_response').length - 1).toBe(3);
@@ -522,6 +531,9 @@ test('no row of the database holds a key', () => {
       'public.model_service_models',
       'public.model_choices',
       'public.runs',
+      'public.jobs',
+      'public.job_attempts',
+      'public.model_calls',
       // The payloads the event stream sends are among the rows searched.
       'public.events',
     ]),
