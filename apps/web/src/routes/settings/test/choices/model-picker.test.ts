@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
 import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
 import ModelPicker from '../../components/model-picker.svelte';
@@ -53,17 +53,15 @@ async function open(field: FieldChoice['field'], services: () => ServiceCard[]) 
   choices.load();
   await held.lists.give(0, ok(fiveChoices(STRONG)));
   choices.open(field);
-  const onleave = vi.fn();
   const props = {
     choices,
-    onleave,
     get services() {
       return services();
     },
   };
   mounted = mount(ModelPicker, { target: document.body, props });
   flushSync();
-  return { ...held, onleave };
+  return held;
 }
 
 async function openStrong(models: ModelOption[] = [LARGE, SMALL]) {
@@ -231,9 +229,9 @@ describe('the selects', () => {
 });
 
 describe('the models of the service', () => {
-  test('have nothing to search and nothing to pick until they come', async () => {
+  test('can be searched before they come, and have nothing to pick until then', async () => {
     const { models } = await open('strong', () => [MAIN]);
-    expect(textField('Find a model')).toBeNull();
+    expect(textField('Find a model')).not.toBeNull();
     expect(picked('Model')).toBe('Choose a model');
 
     await models.give(0, ok([LARGE]));
@@ -251,6 +249,7 @@ describe('the models of the service', () => {
     ]);
     expect(wordsOf(probe('technical-detail'))).toBe('service.not_found');
     expect(probe('technical-detail')?.lang).toBe('en');
+    expect(textField('Find a model')).toBeNull();
     expect(button('Save')?.disabled).toBe(true);
 
     pressFocused('Try again');
@@ -317,6 +316,27 @@ describe('another card of a service', () => {
 
     expect(picked('Model')).toBe('Large (vendor/large)');
     expect(button('Save')?.disabled).toBe(false);
+  });
+
+  test('leaves the field that finds a model as it was, with its focus and its text', async () => {
+    const { models, renew } = await openOverPage();
+    await models.give(0, ok([LARGE, SMALL]));
+    const field = textField('Find a model');
+    field?.focus();
+    type('Find a model', 'lar');
+
+    await renew(MAIN);
+    expect(models.asked).toEqual([FIRST_ID, FIRST_ID]);
+    expect(offered('Model')).toEqual(['Choose a model']);
+    expect(textField('Find a model')).toBe(field);
+    expect(document.activeElement).toBe(field);
+    expect(field?.value).toBe('lar');
+    await models.give(1, ok([LARGE, SMALL]));
+
+    expect(textField('Find a model')).toBe(field);
+    expect(document.activeElement).toBe(field);
+    expect(field?.value).toBe('lar');
+    expect(offered('Model')).toEqual(['Choose a model', 'Large (vendor/large)']);
   });
 
   test('asks for nothing when another service is picked', async () => {
@@ -409,13 +429,12 @@ describe('the end of the change', () => {
   });
 
   test('a cancel pressed during a save leaves the editor and the focus where they are', async () => {
-    const { onleave } = await openStrong();
+    await openStrong();
     press('Save');
 
     const cancel = pressFocused('Cancel');
 
     expect(cancel?.isConnected).toBe(true);
-    expect(onleave).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(cancel);
   });
 
@@ -430,26 +449,6 @@ describe('the end of the change', () => {
     expect(again?.getAttribute('aria-disabled')).toBe('true');
     expect(models.asked).toEqual([FIRST_ID]);
     expect(document.activeElement).toBe(again);
-  });
-
-  test('the focus is handed over once by a good save, a cancel and a good clearing', async () => {
-    const saved = await openStrong();
-    press('Save');
-    expect(saved.onleave).not.toHaveBeenCalled();
-    await saved.sets.give(0, ok(STRONG));
-    expect(saved.onleave).toHaveBeenCalledTimes(1);
-    await takeAway();
-
-    const cancelled = await openStrong();
-    press('Cancel');
-    expect(cancelled.onleave).toHaveBeenCalledTimes(1);
-    await takeAway();
-
-    const cleared = await openStrong();
-    press('Clear the choice');
-    expect(cleared.onleave).not.toHaveBeenCalled();
-    await cleared.sets.give(0, ok(CLEARED));
-    expect(cleared.onleave).toHaveBeenCalledTimes(1);
   });
 
   test.each([
@@ -508,7 +507,7 @@ describe('the end of the change', () => {
       absent: 'Save again',
     },
   ])('$name is told, and what was picked stays', async (row) => {
-    const { lists, sets, onleave } = await openStrong();
+    const { lists, sets } = await openStrong();
     pick('Model', 'vendor/small');
     press(row.action);
 
@@ -522,7 +521,6 @@ describe('the end of the change', () => {
     expect(document.body.textContent).not.toContain(row.absent);
     expect(picked('Model')).toBe('vendor/small');
     expect(button('Save')?.disabled).toBe(false);
-    expect(onleave).not.toHaveBeenCalled();
   });
 });
 

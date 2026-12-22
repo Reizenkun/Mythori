@@ -22,9 +22,6 @@
   const isOpen = $derived(editing !== null);
   const isOut = $derived(choices.editing !== null && choices.editing.sending !== null);
 
-  let head = $state<HTMLHeadingElement>();
-  let opener = $state<HTMLButtonElement>();
-
   function toggle(): void {
     if (isOpen) {
       choices.cancel();
@@ -32,17 +29,10 @@
       choices.open(choice.field);
     }
   }
-
-  // A disabled button takes no focus.
-  function takeFocus(): void {
-    const isOpenerUsable = opener?.disabled === false;
-    const target = isOpenerUsable ? opener : head;
-    target?.focus();
-  }
 </script>
 
-<div data-probe="model-field" data-value={choice.field}>
-  <h3 id="{uid}-name" tabindex="-1" bind:this={head}>{fieldName(choice.field)}</h3>
+<div data-probe="model-field" data-value={choice.field} data-focus-to="{uid}-open {uid}-name">
+  <h3 id="{uid}-name" tabindex="-1">{fieldName(choice.field)}</h3>
   {#if choice.modelId === null}
     <p>{t('Not chosen')}</p>
   {:else}
@@ -59,7 +49,6 @@
     aria-expanded={isOpen ? 'true' : 'false'}
     aria-disabled={isOut ? 'true' : undefined}
     disabled={!hasServices}
-    bind:this={opener}
     onclick={toggle}
   >
     {choice.modelId === null ? t('Choose a model') : t('Change')}
@@ -86,6 +75,6 @@
     {/if}
   </div>
   {#if isOpen}
-    <ModelPicker {choices} services={services ?? []} onleave={takeFocus} />
+    <ModelPicker {choices} services={services ?? []} />
   {/if}
 </div>

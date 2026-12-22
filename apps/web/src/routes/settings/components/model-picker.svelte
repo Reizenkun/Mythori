@@ -3,17 +3,15 @@
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../../lib/tools/failure-text/index.ts';
-  import type { ChoiceAction, Choices, EditTrouble, ModelOption } from '../types/choices.ts';
+  import type { Choices, EditTrouble, ModelOption } from '../types/choices.ts';
   import type { ServiceCard } from '../types/services.ts';
 
   interface Props {
     choices: Choices;
     services: ServiceCard[];
-    /** Takes the focus from a button that leaves the page with the editor. */
-    onleave: () => void;
   }
 
-  let { choices, services, onleave }: Props = $props();
+  let { choices, services }: Props = $props();
 
   // The value of a select's first option, which picks nothing.
   const NOTHING = '';
@@ -74,24 +72,6 @@
       : t('The choice was not cleared');
   }
 
-  async function send(action: ChoiceAction): Promise<void> {
-    if (isOut) {
-      return;
-    }
-    await choices[action]();
-    if (choices.editing === null) {
-      onleave();
-    }
-  }
-
-  function cancel(): void {
-    if (isOut) {
-      return;
-    }
-    choices.cancel();
-    onleave();
-  }
-
   function loadModelsAgain(): void {
     if (isOut) {
       return;
@@ -116,7 +96,7 @@
       {/each}
     </select>
   </label>
-  {#if models?.step === 'ready' && models.models.length > 0}
+  {#if models?.step === 'loading' || (models?.step === 'ready' && models.models.length > 0)}
     <label>
       {t('Find a model')}
       <input
@@ -162,15 +142,19 @@
     type="button"
     aria-disabled={isOut ? 'true' : undefined}
     disabled={!choices.canSave && !isOut}
-    onclick={() => send('save')}
+    onclick={() => void choices.save()}
   >
     {t('Save')}
   </button>
-  <button type="button" aria-disabled={isOut ? 'true' : undefined} onclick={cancel}>
+  <button type="button" aria-disabled={isOut ? 'true' : undefined} onclick={() => choices.cancel()}>
     {t('Cancel')}
   </button>
   {#if hasStoredModel}
-    <button type="button" aria-disabled={isOut ? 'true' : undefined} onclick={() => send('clear')}>
+    <button
+      type="button"
+      aria-disabled={isOut ? 'true' : undefined}
+      onclick={() => void choices.clear()}
+    >
       {t('Clear the choice')}
     </button>
   {/if}

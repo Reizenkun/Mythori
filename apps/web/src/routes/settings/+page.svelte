@@ -29,7 +29,5 @@
   <PageLinks current="settings" />
   <h1>{t('Settings')}</h1>
   <ServiceList {services} />
-  <section>
-    <ModelFields {choices} services={known} />
-  </section>
+  <ModelFields {choices} services={known} />
 </main>

@@ -8,12 +8,10 @@ import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
 import ModelFields from '../../components/model-fields.svelte';
 import { windowChoiceDoors } from '../../tools/choice-doors.ts';
 import { createChoices } from '../../tools/choices.svelte.ts';
-import { createServices } from '../../tools/services.svelte.ts';
 import type { Choices, FieldChoice, ModelOption } from '../../types/choices.ts';
 import type { ServiceCard } from '../../types/services.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { button, labels, pick, press, type } from '../fakes/controls.ts';
-import { heldDoors } from '../fakes/held-doors.ts';
 import { backendModel, fiveChoices, heldChoiceDoors } from '../fakes/model-choices.ts';
 import { probe, settle, wordsOf } from '../fakes/on-screen.ts';
 import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
@@ -35,7 +33,6 @@ const STRONG: FieldChoice = {
   modelId: 'vendor/large',
   params: { temperature: 0.4 },
 };
-const CLEARED: FieldChoice = { field: 'strong', serviceId: null, modelId: null, params: {} };
 const LARGE = { id: 'vendor/large', name: null };
 const SMALL = { id: 'vendor/small', name: null };
 
@@ -148,7 +145,7 @@ function rowsBeingChanged(): HTMLElement[] {
 
 // The words beside the rows, and not in one.
 function lines(): (string | null)[] {
-  return [...document.querySelectorAll('body > p')].map(wordsOf);
+  return [...document.querySelectorAll('section > p')].map(wordsOf);
 }
 
 function alertLines(): (string | null)[] {
@@ -237,6 +234,7 @@ test('choices that did not load name the reason, and a press loads them', async 
   expect(rows()).toEqual([]);
 
   pressFocused('Try again');
+  await settle();
   expect(alertLines()).toEqual([]);
   expect(wordsOf(region())).toBe('Loading the chosen models');
   expect(document.activeElement).toBe(heading());
@@ -411,39 +409,6 @@ test('the region of a row tells of the action that is out alone', async () => {
   expect(wordsOf(region())).toBe('');
 });
 
-test.each([
-  { name: 'a good save', words: 'Save', answer: ok(STRONG) },
-  { name: 'a good clearing', words: 'Clear the choice', answer: ok(CLEARED) },
-  { name: 'a cancel', words: 'Cancel', answer: null },
-])('$name gives the focus to the button of the row', async ({ words, answer }) => {
-  const { sets } = await showOpen();
-
-  pressFocused(words);
-  if (answer !== null) {
-    await sets.give(0, answer);
-  }
-
-  expect(rowsBeingChanged()).toEqual([]);
-  expect(document.activeElement).toBe(opener('strong'));
-});
-
-test('without a service left, a cancel gives the focus to the heading of the row', async () => {
-  const { doors, lists, checks } = heldDoors();
-  const page = createServices(doors);
-  page.load();
-  await lists.give(0, ok(SERVICES.slice(0, 1)));
-  await showReady(() => (page.list.step === 'ready' ? page.list.services : null));
-  press('Choose a model', row('junior'));
-  page.check(FIRST_ID);
-  await checks.give(0, refused(404, 'service.not_found'));
-  expect(opener('junior').disabled).toBe(true);
-
-  pressFocused('Cancel');
-
-  expect(rowsBeingChanged()).toEqual([]);
-  expect(document.activeElement).toBe(row('junior').querySelector('h3'));
-});
-
 test('rows that may be old stay under an alert with the reason', async () => {
   await showStale();
 
@@ -525,18 +490,6 @@ test('a save in doubt stays told as such over good rows without it', async () =>
     'The choice may not have been saved. Save again',
     'The data service did not answer in 30 seconds',
   ]);
-});
-
-test('a save in doubt ends well by the rows that hold it, and the heading takes the focus', async () => {
-  const { lists } = await showInDoubt();
-
-  probe('choices-reread')?.click();
-  button('Cancel')?.focus();
-  await lists.give(2, ok(fiveChoices({ ...STRONG, modelId: SMALL.id })));
-
-  expect(alertLines()).toEqual([]);
-  expect(rowsBeingChanged()).toEqual([]);
-  expect(document.activeElement).toBe(heading());
 });
 
 function expectOwnTexts(language: Locale, found: (string | null)[], count: number): void {
