@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { answerOf, classifyThrown } from '../../tools/classify-error.ts';
+import { answerOf, classifyThrown, optionRefused } from '../../tools/classify-error.ts';
 import {
   dataLineFinder,
   NO_STREAM_BODY_MAX_BYTES,
@@ -220,12 +220,57 @@ describe('noStreamAnswer: a body that tells an error', () => {
     expect(answerOf(error)).toBe(body);
   });
 
-  test('a long message is cut', () => {
+  test('a long message is whole on the error and cut in the detail', () => {
     const body = JSON.stringify({ error: { message: 'x'.repeat(10_000) } });
     const error = errorOf(body);
-    expect(error.message).toBe(`HTTP 200 with an error: ${'x'.repeat(10_000)}`.slice(0, 300));
-    expect(classifyThrown(error)).toEqual({ errorClass: 'transient', detail: error.message });
+    const message = `HTTP 200 with an error: ${'x'.repeat(10_000)}`;
+    expect(error.message).toBe(message);
+    const detail = message.slice(0, 300);
+    expect(classifyThrown(error)).toEqual({ errorClass: 'transient', detail });
     expect(answerOf(error)).toBe(body);
+  });
+});
+
+describe('noStreamAnswer: a request option refused in the body', () => {
+  const NO_FLEX = "The service_tier 'flex' is not available for this model.";
+  const NO_ROOM = 'Resource unavailable for the flex tier. Please retry or use the default tier.';
+  const NO_EFFORT = 'This model does not support reasoning_effort.';
+  const TOO_LONG = `${NO_EFFORT}${'x'.repeat(320)}maximum context length is 128000 tokens`;
+
+  test.each<[string, string, number | undefined]>([
+    ['502', '{"error":{"code":502,"message":"x"}}', 502],
+    ['429', '{"error":{"code":429,"message":"x"}}', 429],
+    ['a number in a string', '{"error":{"code":"400","message":"x"}}', undefined],
+    ['null', '{"error":{"code":null,"message":"x"}}', undefined],
+    ['true', '{"error":{"code":true,"message":"x"}}', undefined],
+    ['an object', '{"error":{"code":{},"message":"x"}}', undefined],
+    ['absent', '{"error":{"message":"x"}}', undefined],
+    ['absent, the error a string', '{"error":"x"}', undefined],
+    ['absent from a page', '<html>', undefined],
+    ['absent from no bytes', '', undefined],
+  ])('its code %s: the status of the error', (_, body, status) => {
+    expect(errorOf(body).statusCode).toBe(status);
+  });
+
+  test.each<[string, object, 'tier' | 'reasoning' | null]>([
+    ['a tier the model does not have', { code: 400, message: NO_FLEX }, 'tier'],
+    ['a tier with no room', { code: 429, message: NO_ROOM }, 'tier'],
+    ['a tier named beside no message', { code: 400, param: 'service_tier' }, 'tier'],
+    ['an effort the model does not take', { code: 400, message: NO_EFFORT }, 'reasoning'],
+    ['thinking', { code: 422, message: 'thinking is not supported' }, 'reasoning'],
+    ['a tier, with no code', { message: NO_FLEX }, null],
+    ['a tier, with its code in a string', { code: '400', message: NO_FLEX }, null],
+    ['a tier, with the code of no such model', { code: 404, message: NO_FLEX }, null],
+    ['an effort, and far behind it a context too long', { code: 400, message: TOO_LONG }, null],
+  ])('of %s', (_, told, refused) => {
+    expect(optionRefused(errorOf(JSON.stringify({ error: told })))).toBe(refused);
+  });
+
+  test('is not read from the words of an answer', () => {
+    expect(optionRefused(errorOf(wholeAnswer(NO_FLEX)))).toBeNull();
+    const choices = [{ message: { content: NO_FLEX } }];
+    const beside = JSON.stringify({ error: { code: 400, message: 'busy' }, choices });
+    expect(optionRefused(errorOf(beside))).toBeNull();
   });
 });
 
@@ -319,7 +364,7 @@ describe('noStreamAnswer: every body', () => {
   });
 
   // The SDK wraps or renames an error by an abort's name or a network code, and the classifier
-  // reads a status or a body of its own by other rules.
+  // reads a body of its own by other rules.
   test.each([
     ['an error', '{"error":{"code":502,"message":"bad"}}'],
     ['a page', '<html>'],
@@ -330,23 +375,28 @@ describe('noStreamAnswer: every body', () => {
       const error = errorOf(body);
       expect(error).toBeInstanceOf(Error);
       expect(error.name).toBe('NoStreamAnswerError');
-      for (const field of ['code', 'statusCode', 'responseBody', 'cause']) {
+      for (const field of ['code', 'responseBody', 'cause']) {
         expect(error).not.toHaveProperty(field);
       }
     },
   );
 
-  test.each(['maximum ', 'content '])('a long error that repeats %j is read in time', (word) => {
-    const [head, tail] = ['{"error":{"code":400,"message":"', '"}}'];
-    const room = NO_STREAM_BODY_MAX_BYTES - head.length - tail.length;
-    const body = head + word.repeat(Math.ceil(room / word.length)).slice(0, room) + tail;
-    const bytes = utf8(body);
-    expect(bytes.length).toBe(65_536);
-    let told: ReturnType<typeof classifyThrown> | undefined;
-    const took = elapsedMs(() => {
-      told = classifyThrown(errorOf(bytes));
-    });
-    expect(took).toBeLessThan(READ_LIMIT_MS);
-    expect(told).toMatchObject({ errorClass: 'fatal_config' });
-  });
+  test.each(['maximum ', 'content ', 'reasoning ', 'service_tier '])(
+    'a long error that repeats %j is read in time',
+    (word) => {
+      const [head, tail] = ['{"error":{"code":400,"message":"', '"}}'];
+      const room = NO_STREAM_BODY_MAX_BYTES - head.length - tail.length;
+      const body = head + word.repeat(Math.ceil(room / word.length)).slice(0, room) + tail;
+      const bytes = utf8(body);
+      expect(bytes.length).toBe(65_536);
+      let told: ReturnType<typeof classifyThrown> | undefined;
+      const took = elapsedMs(() => {
+        const error = errorOf(bytes);
+        told = classifyThrown(error);
+        optionRefused(error);
+      });
+      expect(took).toBeLessThan(READ_LIMIT_MS);
+      expect(told).toMatchObject({ errorClass: 'fatal_config' });
+    },
+  );
 });

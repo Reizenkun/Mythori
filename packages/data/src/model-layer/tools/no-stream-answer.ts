@@ -11,8 +11,6 @@ import type { NoStreamAnswer } from '../types/no-stream-answer.ts';
  */
 export const NO_STREAM_BODY_MAX_BYTES = 65_536;
 
-const MESSAGE_MAX_CHARACTERS = 300;
-
 const LINE_FEED = 0x0a;
 const CARRIAGE_RETURN = 0x0d;
 const COLON = 0x3a;
@@ -75,16 +73,27 @@ export function dataLineFinder(): (chunk: Uint8Array) => boolean {
 
 /**
  * A service answered a streamed request with a good status and a body that is no stream of
- * events. It is shaped as the SDK's errors of an answer it could not read, so the classifier and
- * the kept body read it by the rules they have: `text` is the answer, whose words are not read
- * for the class; `value.error` is what a gateway put in the answer's place, read for the class,
- * with a number at its `code` as the status.
+ * events. The classifier and the kept body read it by the rules they have for the SDK's errors:
+ * `text` is the answer, as in an error of an answer the SDK could not read, and its words are not
+ * read for the class; `value.error` is what a gateway put in the answer's place, read for the
+ * class; `statusCode` is the status that error names, as in an error of an answer with one.
  */
 export class NoStreamAnswerError extends Error {
   /** The whole body as text, with the service's key as it came. Absent for an empty body. */
   readonly text?: string;
   /** The body's `error`, when the body is JSON that tells one. */
   readonly value?: { error: unknown };
+  /**
+   * The number at the told error's `code`: the status, as the classifier reads it there. By it
+   * and by the message a refused request option is told and asked again without (optionRefused).
+   * Absent when the body tells no error, or names no number there.
+   *
+   * The refusal and the length of the context are read from the error's `message`, or from the
+   * error as JSON when it has none. Words in another member of an error that has a message are not
+   * read: a refusal named only there is not asked again, and a request too long named only there
+   * does not keep the option from being left out.
+   */
+  readonly statusCode?: number;
   readonly responseHeaders: Record<string, string>;
 
   constructor(
@@ -96,6 +105,7 @@ export class NoStreamAnswerError extends Error {
     this.name = 'NoStreamAnswerError';
     this.text = body.text;
     this.value = body.value;
+    this.statusCode = statusOf(body.value?.error);
     this.responseHeaders = responseHeaders;
   }
 }
@@ -110,8 +120,15 @@ export function noStreamAnswer(answer: NoStreamAnswer): NoStreamAnswerError {
     const message = `HTTP ${status} with a body that is no event stream`;
     return new NoStreamAnswerError(message, headers, { text });
   }
-  const message = `HTTP ${status} with an error: ${told.words}`.slice(0, MESSAGE_MAX_CHARACTERS);
+  // Whole: a refused option and a request too long are told by it (optionRefused), and the
+  // classifier cuts every detail it makes.
+  const message = `HTTP ${status} with an error: ${told.words}`;
   return new NoStreamAnswerError(message, headers, { text, value: { error: told.error } });
+}
+
+function statusOf(error: unknown): number | undefined {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'number' ? code : undefined;
 }
 
 /** The `error` of a body that is JSON and tells one, and its words. Never throws. */
