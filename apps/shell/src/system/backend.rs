@@ -610,7 +610,7 @@ fn backend_exit(waited: io::Result<ExitStatus>) -> BackendExit {
     }
 }
 
-fn note_failed_launch(journal: &Journal, failure: &LaunchFailure) {
+pub fn note_failed_launch(journal: &Journal, failure: &LaunchFailure) {
     let LaunchFailure { code, detail } = failure;
     journal.note(&format!("launch failed: {code:?}: {detail}"));
 }
