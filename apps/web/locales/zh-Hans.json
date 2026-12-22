@@ -21,7 +21,7 @@
     "The data service could not be started": "无法启动数据服务",
     "The data service did not become ready in time": "数据服务未能按时就绪",
     "The data service gave an unreadable answer": "数据服务的响应无法读取",
-    "The data service is being stopped": "正在停止数据服务",
+    "The data service is not running": "数据服务未在运行",
     "The data service stopped before it was ready": "数据服务在就绪前已停止",
     "The data service stopped unexpectedly": "数据服务意外停止",
     "The program could not find the files of the data service": "程序找不到数据服务的文件",
