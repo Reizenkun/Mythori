@@ -5,6 +5,7 @@ import {
   callRow,
   costUsd,
   DETAIL_MAX_CHARACTERS,
+  detailWithWords,
   OUTCOME_ABORTED,
   OUTCOME_OK,
   RESPONSE_MAX_CHARACTERS,
@@ -208,6 +209,12 @@ describe('what a call spent', () => {
     ['the missing output costs', { ...FREE, output: 15 }, NO_OUTPUT, INPUT],
     ['the cached part of the missing input costs', { ...FREE, cacheRead: 0.5 }, NO_INPUT, OUTPUT],
     [
+      'the missing input costs and its cached part is free',
+      { ...FREE, input: 3 },
+      NO_INPUT,
+      OUTPUT,
+    ],
+    [
       'the input is missing and the output price is NaN',
       { ...FREE, output: Number.NaN },
       NO_INPUT,
@@ -225,6 +232,19 @@ describe('what a call spent', () => {
     ['no count is given and the prices are unknown', null, NONE, {}],
   ])('has no known cost when %s', (_name, pricing, given, known) => {
     expect(spentOf(given, pricing)).toStrictEqual(known);
+  });
+});
+
+describe("a failure's detail with the service's words", () => {
+  test.each([
+    ['both, on a line each', DETAIL, BODY, `${DETAIL}\n${BODY}`],
+    ['the detail alone', DETAIL, undefined, DETAIL],
+    ['the words alone', undefined, BODY, BODY],
+    ['nothing when neither is given', undefined, undefined, undefined],
+    ['the words after an empty detail', '', BODY, BODY],
+    ['the detail before empty words', DETAIL, '', DETAIL],
+  ])('is %s', (_name, detail, words, joined) => {
+    expect(detailWithWords(detail, words)).toBe(joined);
   });
 });
 

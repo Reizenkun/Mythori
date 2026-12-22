@@ -8,7 +8,7 @@ import type { ServiceStub, StubChatAnswer, StubRequest } from '../../../test-ser
 import { STUB_TOKENS, startServiceStub } from '../../../test-service/index.ts';
 import type { CallsBench } from '../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../types/model-calls.ts';
-import { closeCallsBench, openCallsBench } from '../calls-bench.ts';
+import { CLOCK_START_MS, closeCallsBench, openCallsBench } from '../calls-bench.ts';
 
 // The point against a service over real HTTP: the stub answers as a test orders, and the row is
 // read back from the database.
@@ -25,7 +25,7 @@ const SILENT_LIMIT_MS = 300;
 const ARRIVAL_LIMIT_MS = 20_000;
 // Past the arrival and the call's own limit after it.
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the choices in the database. */
+/** The limit of the hook that clears the holds and the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
 // A stopped call is stored with less than its own limit: one that ran into the limit was not
 // stopped by its caller, though it would be stored as stopped too.
@@ -62,6 +62,9 @@ afterAll(closeCallsBench, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(resetGates);
 
 beforeEach(async () => {
+  bench.clock.now = CLOCK_START_MS;
+  bench.events.splice(0);
+  await bench.clearHolds();
   await bench.clearChoices();
   const claimed = await bench.claimNew();
   attemptId = claimed.attemptId;
@@ -199,10 +202,7 @@ describe('a logged call against a service over HTTP', { timeout: TEST_TIMEOUT_MS
   test('an error answer leaves its body as the text', async () => {
     const message = 'The workers are resting.';
     await serviceOf(() => ({ kind: 'error', status: 500, message }));
-    expect(await point.call(aRequest())).toMatchObject({
-      kind: 'failed',
-      classified: { errorClass: 'transient' },
-    });
+    expect(await point.call(aRequest())).toEqual({ kind: 'waits', reason: 'transient' });
     expect(await onlyRow()).toMatchObject({
       outcome: 'transient',
       response: expect.stringContaining(message),
@@ -216,10 +216,7 @@ describe('a logged call against a service over HTTP', { timeout: TEST_TIMEOUT_MS
       status: 400,
       message: `${REFUSED} ${request.authorization}`,
     }));
-    expect(await point.call(aRequest())).toMatchObject({
-      kind: 'failed',
-      classified: { errorClass: 'fatal_config' },
-    });
+    expect(await point.call(aRequest())).toEqual({ kind: 'waits', reason: 'fatal_config' });
     expect(stub.requests.map((request) => request.authorization)).toEqual([`Bearer ${KEY}`]);
     const row = await onlyRow();
     expect(row).toMatchObject({
@@ -257,9 +254,9 @@ describe('a logged call against a service over HTTP', { timeout: TEST_TIMEOUT_MS
   // here waits for the stub's record of it.
   test('a service that never answers leaves a row with no text', async () => {
     await serviceOf(() => ({ kind: 'silent' }));
-    expect(await point.call(aRequest({ timeoutMs: SILENT_LIMIT_MS }))).toMatchObject({
-      kind: 'failed',
-      classified: { errorClass: 'timeout' },
+    expect(await point.call(aRequest({ timeoutMs: SILENT_LIMIT_MS }))).toEqual({
+      kind: 'waits',
+      reason: 'timeout',
     });
     expect(await onlyRow()).toMatchObject({ outcome: 'timeout', response: null });
   });
@@ -274,6 +271,7 @@ describe('a logged call against a service over HTTP', { timeout: TEST_TIMEOUT_MS
     const row = await onlyRow();
     expect(row).toMatchObject({ outcome: 'aborted', response: null, errorDetail: null });
     expect(row?.ms).toBeLessThan(STOPPED_MAX_MS);
+    expect(await bench.holdOfField('strong')).toBeNull();
   });
 
   test("a stop whose reason reads like a service's refusal is a stop all the same", async () => {

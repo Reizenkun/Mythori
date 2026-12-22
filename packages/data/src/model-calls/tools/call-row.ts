@@ -61,7 +61,8 @@ export function costUsd(tokens: CallTokens, pricing: ResolvedModel['pricing']): 
 /**
  * What the call spent, as far as it is known: an unknown field is left out, so that nothing takes
  * it for 0. The cached tokens are a part of the input, never more than it, and unknown without it.
- * A count the service did not give does not hide the cost when its price is 0.
+ * A count the service did not give does not hide the cost when its price is 0, and a missing count
+ * of the cached part, beside a known input, never does.
  */
 export function spentOf(usage: CallUsage, pricing: ResolvedModel['pricing']): CallSpent {
   const spent: CallSpent = {};
@@ -102,6 +103,18 @@ function notEmpty(text: string | undefined): string | undefined {
 }
 
 /**
+ * A failure's detail and, on a line of its own after it, what the service sent. An empty one
+ * counts as none; undefined when neither is given.
+ */
+export function detailWithWords(
+  detail: string | undefined,
+  words: string | undefined,
+): string | undefined {
+  const told = [notEmpty(detail), notEmpty(words)].filter((text) => text !== undefined);
+  return told.length === 0 ? undefined : told.join('\n');
+}
+
+/**
  * The texts the row keeps: of a call that was read as asked, and of one that was stopped, none.
  * Of a failed call, `response` is the model's text when it wrote any, else what the service sent
  * with the failure; `errorDetail` is the failure's detail and after it, on a line of its own,
@@ -119,11 +132,10 @@ function textsOf(facts: CallFacts): Pick<CallRecord, 'response' | 'errorDetail'>
   const answer = notEmpty(facts.raw);
   const body = notEmpty(facts.errorBody);
   // With no answer the service's words stand in its place.
-  const told = [notEmpty(facts.detail), answer === undefined ? undefined : body];
-  const detail = told.filter((text) => text !== undefined).join('\n');
+  const detail = detailWithWords(facts.detail, answer === undefined ? undefined : body);
   return {
     response: textOf(answer ?? body, RESPONSE_MAX_CHARACTERS),
-    errorDetail: textOf(notEmpty(detail), DETAIL_MAX_CHARACTERS),
+    errorDetail: textOf(detail, DETAIL_MAX_CHARACTERS),
   };
 }
 
