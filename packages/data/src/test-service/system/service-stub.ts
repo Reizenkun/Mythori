@@ -16,7 +16,6 @@ const CHAT_PATH = '/v1/chat/completions';
 /** The tokens the stub counts for every text answer it streams. */
 export const STUB_TOKENS = { input: 5, output: 7 } as const;
 
-/** What every event of a streamed answer holds. */
 const CHUNK_HEAD = { id: 'stub', object: 'chat.completion.chunk', created: 0, model: 'stub' };
 
 interface StubAnswer {
@@ -185,7 +184,6 @@ function play(response: ServerResponse, answer: StubChatAnswer): void {
   }
 }
 
-/** Writes what comes of the answer before the break, if anything, and destroys the connection. */
 function breakConnection(
   response: ServerResponse,
   answer: Extract<StubChatAnswer, { kind: 'broken' }>,
@@ -216,13 +214,11 @@ function writeStream(response: ServerResponse, content: string, finish: StubFini
   response.end('data: [DONE]\n\n');
 }
 
-/** The first event of a stream: the whole content, and no finish yet. */
 function contentEvent(content: string): string {
   const choices = [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }];
   return eventOf({ ...CHUNK_HEAD, choices });
 }
 
-/** A chunk as an event of a stream. */
 function eventOf(chunk: object): string {
   // JSON writes a line break of the content as an escape, so an event stays on its one line.
   return `data: ${JSON.stringify(chunk)}\n\n`;

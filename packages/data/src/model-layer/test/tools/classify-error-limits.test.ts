@@ -5,11 +5,9 @@ import { classifyThrown, optionRefused, parseStructured } from '../../tools/clas
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
 import { processorMs } from '../processor-time.ts';
 
-/** An error of Node's fetch (undici). */
 const undici = (name: string, code: string, message: string) =>
   Object.assign(new Error(message), { name, code });
 
-/** An error of the SDK over what fetch threw. */
 const sdk = (options: { message: string; cause: unknown; statusCode?: number }) =>
   new APICallError({
     url: 'https://example.test/v1/chat/completions',
@@ -250,7 +248,6 @@ describe('a failed connection tells what the runtime said of it', () => {
   const loop = new Error('loop');
   loop.cause = loop;
 
-  /** An error for each message, the first the outer one, each caused by the next. */
   function chained(first: string, ...later: string[]): Error {
     const [next, ...rest] = later;
     return new Error(first, { cause: next === undefined ? undefined : chained(next, ...rest) });

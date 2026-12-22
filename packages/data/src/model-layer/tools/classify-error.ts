@@ -130,7 +130,6 @@ function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
   return undefined;
 }
 
-/** Whether an error holds the answer it could not read. */
 function holdsAnswer(link: ApiErrorLike): boolean {
   return link.value !== undefined || link.text !== undefined;
 }
@@ -187,10 +186,8 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   return (detail || 'the connection timed out').slice(0, 300);
 }
 
-/** The most characters of a thrown failure's own words a detail keeps. */
 const SAID_MAX_CHARACTERS = 300;
 
-/** What one error of a chain says of itself: its message, or its code when it has no message; '' when neither is text. */
 function ownWords(link: ApiErrorLike): string {
   for (const field of ['message', 'code'] as const) {
     const said: unknown = link[field];

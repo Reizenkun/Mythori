@@ -28,7 +28,6 @@ const EVENT_END = '\n\n';
 
 const started: ServiceStub[] = [];
 
-/** A chat request to a stub that gives the answer, under the time limit of the signal. */
 async function ask(
   chatAnswer: StubChatAnswer,
 ): Promise<{ answer: Promise<Response>; signal: AbortSignal; stub: ServiceStub }> {
@@ -44,7 +43,6 @@ async function ask(
   return { answer, signal, stub };
 }
 
-/** The text of a body up to the read that throws, and what it threw: nothing for a body that ends. */
 async function readUntilThrown(answer: Response): Promise<{ text: string; thrown?: unknown }> {
   if (answer.body === null) throw new Error('the answer has no body');
   const reader = answer.body.getReader();
