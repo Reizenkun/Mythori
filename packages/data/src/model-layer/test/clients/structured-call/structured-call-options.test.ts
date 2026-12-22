@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ReasoningEffort } from '@mythori/shared/schemas/api.ts';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { createLanguageModel, providerOptionsFor } from '../../../clients/provider-factory.ts';
 import { STOPPED_DETAIL, structuredCall } from '../../../clients/structured-call.ts';
@@ -37,26 +37,33 @@ test('the service tier from the step profile is sent in the request body', async
   expect(bodies.at(-1)?.service_tier).toBe('flex');
 });
 
+/** How a refusal comes: with a status of its own, or named in a body that came with a good one and is no stream. */
+type Told = 'by its status' | 'in a body with a good status';
+
+interface Refusal {
+  status: number;
+  message: string;
+  param: string;
+}
+
+function refusalAnswer({ status, message, param }: Refusal, told: Told): Response {
+  const error = { message, type: 'invalid_request_error', param };
+  return told === 'by its status'
+    ? Response.json({ error }, { status })
+    : Response.json({ error: { code: status, ...error } });
+}
+
 /** An OpenAI-compatible endpoint that turns down `service_tier` with `refusal`, and answers otherwise. */
 function tierEndpoint(
-  refusal: { status: number; message: string; param: string } | null,
+  refusal: Refusal | null,
   params: CallParams = { serviceTier: 'flex' },
+  told: Told = 'by its status',
 ) {
   const bodies: Record<string, unknown>[] = [];
   const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     bodies.push(body);
-    if (refusal && body[refusal.param] !== undefined) {
-      return new Response(
-        JSON.stringify({
-          error: { message: refusal.message, type: 'invalid_request_error', param: refusal.param },
-        }),
-        {
-          status: refusal.status,
-          headers: { 'content-type': 'application/json' },
-        },
-      );
-    }
+    if (refusal && body[refusal.param] !== undefined) return refusalAnswer(refusal, told);
     return chatAnswer(body, '{"items":[{"n":1,"text":"Привет"}]}');
   }) as typeof globalThis.fetch;
   const provider = {
@@ -89,23 +96,27 @@ test('a model without Flex answers the same call on the ordinary tier', async ()
 });
 
 /** One model that turns Flex down with `refusal` before it answers, as one run's chunks share it; with which tier each request was sent, and when its gate let each go. */
-function sharedModel(refusal: { status: number; message: string }, apiKey: string) {
+function sharedModel(
+  refusal: { status: number; message: string },
+  apiKey: string,
+  told: Told = 'by its status',
+) {
   const sent: { tier: unknown }[] = [];
   const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     sent.push({ tier: body.service_tier ?? null });
     if (body.service_tier === undefined)
       return chatAnswer(body, '{"items":[{"n":1,"text":"Привет"}]}');
+    // A refusal not read as the tier's waits at the gate and comes again with the tier: a failure
+    // ends such a call at once.
+    const isRepeated = sent.at(-2)?.tier === 'flex';
+    if (told === 'in a body with a good status' && isRepeated)
+      return Response.json(
+        { error: { message: 'asked with Flex twice in a row' } },
+        { status: 500 },
+      );
     await sleep(100);
-    return new Response(
-      JSON.stringify({
-        error: { message: refusal.message, type: 'invalid_request_error', param: 'service_tier' },
-      }),
-      {
-        status: refusal.status,
-        headers: { 'content-type': 'application/json' },
-      },
-    );
+    return refusalAnswer({ ...refusal, param: 'service_tier' }, told);
   }) as typeof globalThis.fetch;
   const provider = {
     kind: 'openai-compatible' as const,
@@ -184,6 +195,61 @@ test('the reasoning effort reaches the request body, and a model that refuses it
     ['flex', 'none'],
     ['flex', null],
   ]);
+});
+
+describe('a refusal named in a body that came with a good status and is no stream', () => {
+  const told: Told = 'in a body with a good status';
+  const NO_FLEX = "The service_tier 'flex' is not available for this model.";
+
+  test('a model without Flex answers the same call on the ordinary tier', async () => {
+    const refusal = { status: 400, message: NO_FLEX, param: 'service_tier' };
+    const endpoint = tierEndpoint(refusal, { serviceTier: 'flex' }, told);
+    expect((await endpoint.call()).kind).toBe('ok');
+    expect(endpoint.bodies.map((b) => b.service_tier ?? null)).toEqual(['flex', null]);
+  });
+
+  test('such a model is asked without Flex from then on', async () => {
+    const model = sharedModel({ status: 400, message: NO_FLEX }, 'no-flex-in-body', told);
+    expect((await model.call()).kind).toBe('ok');
+    expect((await model.call()).kind).toBe('ok');
+    expect(model.sent.map((s) => s.tier)).toEqual(['flex', null, null]);
+    expect(model.passed).toHaveLength(3);
+  });
+
+  test('Flex with no room for now is asked again on the next call', async () => {
+    const message = 'Resource unavailable for the flex tier. Please retry or use the default tier.';
+    const model = sharedModel({ status: 429, message }, 'flex-busy-in-body', told);
+    expect((await model.call()).kind).toBe('ok');
+    expect((await model.call()).kind).toBe('ok');
+    expect(model.sent.map((s) => s.tier)).toEqual(['flex', null, 'flex', null]);
+    expect(model.passed).toHaveLength(4);
+  });
+
+  test('another request error is not repeated', async () => {
+    const refusal = {
+      status: 400,
+      message: 'Invalid value for temperature.',
+      param: 'temperature',
+    };
+    const endpoint = tierEndpoint(refusal, { serviceTier: 'flex' }, told);
+    expect((await endpoint.call()).kind).toBe('failed');
+    expect(endpoint.bodies).toHaveLength(1);
+  });
+
+  test('a model that refuses the reasoning effort answers without it', async () => {
+    const refusal = {
+      status: 400,
+      message: 'This model does not support reasoning_effort.',
+      param: 'reasoning_effort',
+    };
+    const endpoint = tierEndpoint(refusal, { serviceTier: 'flex', reasoning: 'none' }, told);
+    expect((await endpoint.call()).kind).toBe('ok');
+    const asked = endpoint.bodies.map((b) => [b.service_tier ?? null, b.reasoning_effort ?? null]);
+    expect(asked).toEqual([
+      ['flex', 'none'],
+      ['flex', null],
+    ]);
+  });
 });
 
 const TRANSLATED = '{"items":[{"n":1,"text":"Привет"}]}';

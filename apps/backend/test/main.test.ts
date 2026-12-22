@@ -19,8 +19,11 @@ const LISTENING = 'backend: listening on';
 // How long the entry must outlive the end of its standard input to count as staying up.
 const STAY_UP_MS = 1000;
 
-// Node starting the entry from its sources takes a few seconds on a busy machine.
-const START_TIMEOUT_MS = 30_000;
+// One start of the entry from its sources was measured at about 54 s beside two busy loops for
+// each logical processor and six other test files; three of these tests ran past 30 s on a busier
+// machine. But for the pause above, nothing here waits on a clock: the child's exit ends every
+// wait.
+const START_TIMEOUT_MS = 240_000;
 
 // Made once for the file, before the first test; every launch line names them.
 let folders: { serviceFolder: string; programFolder: string };

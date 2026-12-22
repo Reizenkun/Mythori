@@ -16,11 +16,12 @@ import { isStanding, TRIAL_BEAT_MS, TRIAL_MS } from './hold-rule.ts';
  * what the database refuses.
  */
 export async function enter(setup: RoleWaitSetup, role: Role): Promise<Entry> {
-  const now = new Date(setup.clock());
   const hold = await holdOf(setup.db, role);
   if (hold === null) {
     return { kind: 'go', trial: null };
   }
+  // Read once the hold is there: one that came due while it was read makes no call wait.
+  const now = new Date(setup.clock());
   if (isStanding(hold, now)) {
     return { kind: 'waits', reason: hold.reason };
   }
