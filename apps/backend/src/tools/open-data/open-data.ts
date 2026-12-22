@@ -35,9 +35,9 @@ interface LoopStop {
 /**
  * Opens a database together with what works on it, and starts the queue's loop there. One hub
  * serves the whole program: an event published on another hub would reach no stream of this one.
- * The old events are removed before the hub and the loop are made, so nothing here reads them
- * meanwhile. The parts are read here, once; a kind with no name, or a name two kinds share, throws
- * here, before any database is opened.
+ * The hub and the loop wait for the removal of old events; one not answered in time may still land
+ * after, and a stream then sends a reset to a client that missed them. The parts are read here,
+ * once; a kind with no name, or a name two kinds share, throws here, before any database is opened.
  */
 export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) => Promise<OpenData> {
   const { open, removeOldEvents, startLoop, limits, waiting, journal } = parts;
