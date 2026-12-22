@@ -1,4 +1,15 @@
-import { mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -9,7 +20,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { BUNDLE_LIMIT_MS } from '../../src/system/bundle.ts';
 import { buildStage } from '../../src/system/stage.ts';
-import { listTree } from '../../src/system/stage-folder.ts';
+import { listTree, removeTree } from '../../src/system/stage-folder.ts';
 import {
   BACKEND_BUNDLE,
   LICENCE_TEXTS,
@@ -30,20 +41,28 @@ import { peFile } from '../pe-file.ts';
 const TEST_LIMIT_MS = 2 * BUNDLE_LIMIT_MS + 60_000;
 // The fake sources written, or all of a test's files removed.
 const FILES_LIMIT_MS = 60_000;
+const CLEANUP_WINDOW_MS = 30_000;
 const BACK_MS = 10_000;
 const LIBRARIES = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
 
-// Run right after the build's last copy, before it reads the stage back; it spoils the stage.
-const lastCopy = vi.hoisted(() => ({ after: async (): Promise<void> => {} }));
+// Run right before the build's first copy, when it has read its sources, and right after its last
+// one, before it reads the stage back.
+const copies = vi.hoisted(() => ({
+  beforeFirst: async (): Promise<void> => {},
+  afterLast: async (): Promise<void> => {},
+}));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
   return {
     ...original,
     copyFile: async (from: string, to: string, mode?: number): Promise<void> => {
+      if (to.endsWith('node.exe')) {
+        await copies.beforeFirst();
+      }
       await original.copyFile(from, to, mode);
       if (to.endsWith('postgresql.txt')) {
-        await lastCopy.after();
+        await copies.afterLast();
       }
     },
   };
@@ -60,7 +79,9 @@ beforeEach(async () => {
 }, FILES_LIMIT_MS);
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  copies.beforeFirst = async () => {};
+  copies.afterLast = async () => {};
+  await removeTree(root, CLEANUP_WINDOW_MS);
 }, FILES_LIMIT_MS);
 
 function inStage(path: string): string {
@@ -69,6 +90,14 @@ function inStage(path: string): string {
 
 function inPackage(path: string): string {
   return join(stage, STAGED_PACKAGE, path);
+}
+
+/** Gives the file other bytes of the same size. */
+async function changeByte(path: string): Promise<void> {
+  const bytes = await readFile(path);
+  const last = bytes.length - 1;
+  bytes.writeUInt8(bytes.readUInt8(last) ^ 1, last);
+  await writeFile(path, bytes);
 }
 
 async function expectCopied(staged: string, source: string): Promise<void> {
@@ -272,6 +301,46 @@ describe('buildStage leaves an earlier stage as it was and refuses', {
     await expectRefused('main.ts:1:6: ERROR:');
   });
 
+  test('a Node with another sha256 than its sources name', async () => {
+    const { sha256 } = sources.node;
+    sources.node.sha256 = 'f'.repeat(64);
+    await expectRefused(`${sources.node.program} has the sha256 ${sha256}`, 'f'.repeat(64));
+  });
+
+  test.skipIf(process.platform !== 'win32').each<[string, () => string, () => string]>([
+    [
+      'a folder of the package',
+      () => join(sources.postgresPackage, 'native/link'),
+      () => join(root, 'linked'),
+    ],
+    [
+      'an entry of the package',
+      () => join(sources.postgresPackage, 'native'),
+      () => join(root, 'moved'),
+    ],
+    [
+      'a folder of the migrations',
+      () => join(sources.migrationsFolder, 'link'),
+      () => join(root, 'linked'),
+    ],
+  ])('a link in the place of %s', async (_name, link, target) => {
+    // What stands at the place moves to the target; where nothing does, the target is a new folder.
+    await mkdir(link(), { recursive: true });
+    await rename(link(), target());
+    await symlink(target(), link(), 'junction');
+    await expectRefused(`${link()} is neither`);
+  });
+
+  test.each<[string, () => string]>([
+    ['an empty folder of the package', () => join(sources.postgresPackage, 'native/empty')],
+    ['an entry of the package with nothing in it', () => join(sources.postgresPackage, 'dist')],
+    ['an empty folder of the migrations', () => join(sources.migrationsFolder, 'empty')],
+  ])('%s', async (_name, folder) => {
+    await rm(folder(), { recursive: true, force: true });
+    await mkdir(folder());
+    await expectRefused(`the folder ${folder()} holds none`);
+  });
+
   test('a stage folder that is not empty and has no mark, before it bundles', async () => {
     await rm(inStage(STAGE_MARK));
     await writeFiles(sources.repositoryRoot, { 'main.ts': 'const = 1;\n' });
@@ -279,45 +348,145 @@ describe('buildStage leaves an earlier stage as it was and refuses', {
   });
 });
 
-describe('buildStage reports no whole stage', { timeout: TEST_LIMIT_MS }, () => {
-  afterEach(() => {
-    lastCopy.after = async () => {};
+describe('buildStage goes by its sources as it first read them', {
+  timeout: TEST_LIMIT_MS,
+}, () => {
+  test('a library added to the package after that is not staged', async () => {
+    const late = join(sources.postgresPackage, 'native/lib/late.dll');
+    copies.beforeFirst = () => writeFile(late, peFile({ imports: ['VCOMP140.dll'] }));
+    const report = await buildStage(sources, stage);
+    expect(await readdir(inPackage('native/lib'))).toEqual(['ext.dll']);
+    expect(report.files.map(({ path }) => path)).not.toContain(
+      `${STAGED_PACKAGE}/native/lib/late.dll`,
+    );
+    // It was added all the same.
+    expect((await stat(late)).size).toBeGreaterThan(0);
   });
 
-  async function expectNoWholeStage(...reasons: string[]): Promise<void> {
-    const building = buildStage(sources, stage);
-    for (const reason of reasons) {
-      await expect(building).rejects.toThrow(reason);
-    }
-    expect(await readdir(stage)).not.toContain(STAGE_REPORT);
+  test('a file that has other bytes after that is told', async () => {
+    copies.beforeFirst = () => changeByte(join(sources.postgresPackage, 'native/share/a.txt'));
+    await expectNoWholeStage('native/share/a.txt has the sha256');
+  });
+});
+
+/** Builds, and expects the reasons and a stage that does not look whole. */
+async function expectNoWholeStage(...reasons: string[]): Promise<void> {
+  const building = buildStage(sources, stage);
+  for (const reason of reasons) {
+    await expect(building).rejects.toThrow(reason);
   }
+  expect(await readdir(stage)).not.toContain(STAGE_REPORT);
+}
 
-  test('when the staged Node has another sha256 than the source was said to have', async () => {
-    const { sha256 } = sources.node;
-    sources.node.sha256 = 'f'.repeat(64);
-    await expectNoWholeStage(sha256, 'f'.repeat(64));
+describe('buildStage reports no whole stage', { timeout: TEST_LIMIT_MS }, () => {
+  const migration = `${STAGED_MIGRATIONS}/0000_x.sql`;
+  const manifest = `${STAGED_PACKAGE}/${manifestPath(PACKAGE_PROGRAMS.postgres)}`;
+
+  test.each<[string, () => Promise<void>, string]>([
+    [
+      'the bundle did not come',
+      () => rm(inStage(BACKEND_BUNDLE)),
+      'in 1: runtime/backend/backend.mjs is missing',
+    ],
+    [
+      'the bundle has another byte',
+      () => changeByte(inStage(BACKEND_BUNDLE)),
+      'in 1: runtime/backend/backend.mjs has the sha256',
+    ],
+    [
+      'a licence text has another byte',
+      () => changeByte(inStage('licenses/node.txt')),
+      'in 1: licenses/node.txt has the sha256',
+    ],
+    [
+      'there is a file too many',
+      () => writeFile(inStage('runtime/stray.txt'), 'stray'),
+      'in 1: runtime/stray.txt was not meant to be there',
+    ],
+    [
+      'there is an empty folder too many',
+      () => mkdir(inStage('runtime/empty')),
+      'in 1: runtime/empty was not meant to be there',
+    ],
+    [
+      'there is a file too many at its top',
+      () => writeFile(inStage('other.txt'), 'other'),
+      'in 1: other.txt was not meant to be there',
+    ],
+    ['its mark is gone', () => rm(inStage(STAGE_MARK)), 'in 1: mythori-stage.txt is missing'],
+    [
+      'a folder stands in the place of a file',
+      async () => {
+        await rm(inPackage('native/share/a.txt'));
+        await mkdir(inPackage('native/share/a.txt'));
+      },
+      `in 1: ${STAGED_PACKAGE}/native/share/a.txt is not a file`,
+    ],
+    [
+      'a file stands in the place of a folder',
+      async () => {
+        await rm(inPackage('dist'), { recursive: true });
+        await writeFile(inPackage('dist'), '');
+      },
+      `in 2: ${STAGED_PACKAGE}/dist is not a folder; ${STAGED_PACKAGE}/dist/index.js is missing`,
+    ],
+    [
+      'a file of the package came out shorter',
+      () => writeFile(inPackage('native/share/a.txt'), ''),
+      `in 1: ${STAGED_PACKAGE}/native/share/a.txt has 0 bytes in place of 2`,
+    ],
+    [
+      'a file of the package has another byte',
+      () => changeByte(inPackage('native/share/a.txt')),
+      `in 1: ${STAGED_PACKAGE}/native/share/a.txt has the sha256`,
+    ],
+    [
+      'a Visual C++ library has another byte',
+      () => changeByte(inPackage('native/bin/msvcp140.dll')),
+      `in 1: ${STAGED_PACKAGE}/native/bin/msvcp140.dll has the sha256`,
+    ],
+    ['a migration did not come', () => rm(inStage(migration)), `in 1: ${migration} is missing`],
+    [
+      'a migration has another byte',
+      () => changeByte(inStage(migration)),
+      `in 1: ${migration} has the sha256`,
+    ],
+    [
+      'a manifest has another byte',
+      () => changeByte(inStage(manifest)),
+      `in 1: ${manifest} has the sha256`,
+    ],
+  ])('when %s', async (_name, spoil, reason) => {
+    copies.afterLast = spoil;
+    await expectNoWholeStage(reason);
   });
 
-  test('when a file of the package came out shorter', async () => {
-    lastCopy.after = () => writeFile(inPackage('native/share/a.txt'), '');
-    await expectNoWholeStage('the staged PostgreSQL files', 'in 1: native/share/a.txt');
+  test('when much is wrong, and names the first five, sorted', async () => {
+    const strays = ['s7', 's6', 's5', 's4', 's3', 's2', 's1'];
+    copies.afterLast = () =>
+      writeFiles(
+        inStage('runtime/backend'),
+        Object.fromEntries(strays.map((s) => [`${s}.txt`, s])),
+      );
+    const named = ['s1', 's2', 's3', 's4', 's5'].map(
+      (stray) => `runtime/backend/${stray}.txt was not meant to be there`,
+    );
+    const building = buildStage(sources, stage);
+    await expect(building).rejects.toHaveProperty(
+      'message',
+      `the stage is not what it was to hold, in 7: ${named.join('; ')}`,
+    );
+    expect(await readdir(stage)).not.toContain(STAGE_REPORT);
   });
 
-  test('when a migration did not come', async () => {
-    lastCopy.after = () => rm(join(inStage(STAGED_MIGRATIONS), '0000_x.sql'));
-    await expectNoWholeStage('the staged migrations', 'in 1: 0000_x.sql');
-  });
-
-  test('when a manifest has another text of the same length', async () => {
-    const text = UTF8_MANIFEST_TEXT.replace('>UTF-8<', '>UTF-7<');
-    expect(text).not.toBe(UTF8_MANIFEST_TEXT);
-    lastCopy.after = () => writeFile(manifestPath(inPackage(PACKAGE_PROGRAMS.postgres)), text);
-    await expectNoWholeStage('postgres.exe.manifest has another text');
+  test('when something else has put a file in the place of its own', async () => {
+    copies.beforeFirst = () => writeFile(inPackage('native/share/a.txt'), 'b\n');
+    await expectNoWholeStage('EEXIST');
   });
 
   test('when a program is older than its manifest', async () => {
     const back = new Date(Date.now() - BACK_MS);
-    lastCopy.after = () => utimes(inPackage(PACKAGE_PROGRAMS.pgCtl), back, back);
+    copies.afterLast = () => utimes(inPackage(PACKAGE_PROGRAMS.pgCtl), back, back);
     await expectNoWholeStage('pg_ctl.exe is older than its manifest');
   });
 });

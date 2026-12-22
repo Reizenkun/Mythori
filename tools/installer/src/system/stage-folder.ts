@@ -1,6 +1,8 @@
 import type { Stats } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { reasonText } from '@mythori/system/processes/index.ts';
 import {
   LICENCE_FOLDER,
   OWN_ENTRIES,
@@ -13,9 +15,13 @@ import type { TreeEntry } from '../types/stage.ts';
 
 const FOREIGN_NAMES_TOLD = 5;
 
-// A virus scanner holds a fresh file for a moment. A program that runs from the stage holds its
-// file for good, so the wait is short.
-const REMOVAL = { recursive: true, force: true, maxRetries: 2, retryDelay: 100 } as const;
+/**
+ * How long a refused removal is tried again, counted from its first refusal: a virus scanner holds
+ * a fresh file for a moment, and a program that runs from the stage holds its file for good.
+ */
+export const REMOVAL_WINDOW_MS = 2_000;
+const REMOVAL_PAUSE_MS = 200;
+const LEFT_TOLD = 5;
 
 /** What stands at the path itself, a link not followed; null when nothing does. */
 async function lookAt(path: string): Promise<Stats | null> {
@@ -27,6 +33,50 @@ async function lookAt(path: string): Promise<Stats | null> {
       return null;
     }
     throw error;
+  }
+}
+
+/** The files and the empty folders at the path, for a person to read. */
+async function leftAt(path: string): Promise<string> {
+  let left: string[];
+  try {
+    const stats = await lookAt(path);
+    const tree = stats?.isDirectory() ? await listTree(path) : [];
+    const holders = new Set(tree.map((entry) => posix.dirname(entry.path)));
+    left = tree.map((entry) => entry.path).filter((below) => !holders.has(below));
+  } catch (error) {
+    return `what is still there could not be listed: ${reasonText(error)}`;
+  }
+  const named = left.length === 0 ? ['.'] : left;
+  return `still there, ${named.length}: ${named.slice(0, LEFT_TOLD).join(', ')}`;
+}
+
+/**
+ * Removes the file, or the folder with all below it; nothing there is no error. A refusal is tried
+ * again for windowMs after the first one, then told with what is still there.
+ */
+export async function removeTree(
+  path: string,
+  windowMs: number = REMOVAL_WINDOW_MS,
+): Promise<void> {
+  let firstRefusedAt: number | null = null;
+  while (true) {
+    try {
+      // Node's own retries wait anew at each level of folders: a file held six folders down took
+      // minutes to be told.
+      await rm(path, { recursive: true, force: true, maxRetries: 0 });
+      return;
+    } catch (error) {
+      const now = performance.now();
+      firstRefusedAt ??= now;
+      if (now - firstRefusedAt >= windowMs) {
+        const left = await leftAt(path);
+        throw new Error(`could not remove ${path}: ${reasonText(error)}; ${left}`, {
+          cause: error,
+        });
+      }
+    }
+    await delay(REMOVAL_PAUSE_MS);
   }
 }
 
@@ -77,9 +127,9 @@ export async function emptyStageFolder(stageFolder: string): Promise<void> {
   // First of all, so a build cut off at any later point leaves a folder the next one may empty.
   await writeFile(join(stageFolder, STAGE_MARK), STAGE_MARK_TEXT);
   // Before what it tells of: a stage half removed must not look whole.
-  await rm(join(stageFolder, STAGE_REPORT), REMOVAL);
-  await rm(join(stageFolder, RUNTIME_FOLDER), REMOVAL);
-  await rm(join(stageFolder, LICENCE_FOLDER), REMOVAL);
+  await removeTree(join(stageFolder, STAGE_REPORT));
+  await removeTree(join(stageFolder, RUNTIME_FOLDER));
+  await removeTree(join(stageFolder, LICENCE_FOLDER));
 }
 
 /** Every file and folder below the folder, sorted by path; a link is not followed. */
@@ -92,6 +142,7 @@ export async function listTree(folder: string): Promise<TreeEntry[]> {
     tree.push({
       path: relative(folder, path).replaceAll(sep, '/'),
       isFolder,
+      isFile: stats.isFile(),
       bytes: isFolder ? 0 : Number(stats.size),
       mtimeNs: stats.mtimeNs,
     });

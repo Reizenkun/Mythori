@@ -64,6 +64,8 @@ export interface TreeEntry {
   /** From the listed folder, with forward slashes. */
   path: string;
   isFolder: boolean;
+  /** False for a folder, and for what is neither, such as a link. */
+  isFile: boolean;
   /** 0 for a folder. */
   bytes: number;
   mtimeNs: bigint;
