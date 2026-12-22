@@ -409,6 +409,17 @@ describe('the end of the change', () => {
     expect(buttonStates()).toEqual([{ isDisabled: true, ariaDisabled: null }, USABLE]);
   });
 
+  test('while the models load, "Save" is busy with a model picked and switched off with none', async () => {
+    const { sets } = await open('strong', () => [MAIN, SPARE]);
+    expect(buttonStates()).toEqual([UNDER_WAY, USABLE, USABLE]);
+    press('Save');
+    expect(sets.asked).toEqual([]);
+
+    pick('Service', 'Spare service');
+
+    expect(buttonStates()).toEqual([{ isDisabled: true, ariaDisabled: null }, USABLE, USABLE]);
+  });
+
   test('nothing can be changed while the choice is being saved', async () => {
     const { sets } = await openStrong();
     expect(buttonStates()).toEqual([USABLE, USABLE, USABLE]);

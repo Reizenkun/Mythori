@@ -153,21 +153,46 @@ describe('the change takes the focus while it stays open', () => {
     flushSync();
   }
 
-  test('when "Save" is switched off while the models load again, and the pick stays', async () => {
+  test('"Save" keeps the focus while the models load again, and saves when they are there', async () => {
     const { models, renewMain, sets } = await showOpen();
     pick('Model', SMALL.id);
-    focusOn(button('Save'));
+    const save = focusOn(button('Save'));
 
     await renewMain();
     expect(models.asked).toHaveLength(2);
-    expect(button('Save')?.matches(':disabled')).toBe(true);
-    expectOnChange('strong');
+    expect(save.matches(':disabled')).toBe(false);
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(save);
     pressFocusedControl();
+    expect(sets.asked).toEqual([]);
     await models.give(1, ok([LARGE, SMALL]));
 
     expect(picked('Model')).toBe(SMALL.id);
-    expect(button('Save')?.matches(':disabled')).toBe(false);
+    expect(save.matches(':disabled')).toBe(false);
+    expect(save.getAttribute('aria-disabled')).toBeNull();
+    expect(document.activeElement).toBe(save);
+    // The press made while the models loaded was not kept for later.
     expect(sets.asked).toEqual([]);
+    press('Save');
+    expect(sets.asked).toEqual([{ ...STRONG, modelId: SMALL.id }]);
+  });
+
+  test.each([
+    { end: 'the new list lacks the picked model', answer: ok([LARGE]) },
+    { end: 'the models do not load', answer: REFUSED },
+  ])('"Save" hands the focus to the open change when $end', async ({ answer }) => {
+    const { models, renewMain } = await showOpen();
+    pick('Model', SMALL.id);
+    const save = focusOn(button('Save'));
+
+    await renewMain();
+    expect(models.asked).toHaveLength(2);
+    expect(document.activeElement).toBe(save);
+    await models.give(1, answer);
+
+    expect(save.matches(':disabled')).toBe(true);
+    expect(save.getAttribute('aria-disabled')).toBeNull();
+    expectOnChange('strong');
   });
 
   test('when another card of the service takes "Try again" of its models away', async () => {
