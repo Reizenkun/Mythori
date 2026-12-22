@@ -21,6 +21,7 @@ const LINES = filledTemplate(TEMPLATE, {
   paths: PATHS,
 });
 const MODE_LINE = '!define INSTALLMODE "currentUser"';
+const DOWNGRADES_LINE = '!define ALLOWDOWNGRADES "false"';
 const SOURCE_LINE = `!define MAINBINARYSRCPATH "${PROGRAM_FILE}"`;
 const LANGUAGE_LINE = `!include "${SCRIPT_FOLDER}\\English.nsh"`;
 const PROGRAM_LINE = `File "$\{MAINBINARYSRCPATH}"`;
@@ -256,6 +257,14 @@ test.each<[string, string[]]>([
   ['taken back later', after(MODE_LINE, '!undef INSTALLMODE')],
 ])('the setup is for one user: %s', (_name, lines) => {
   expect(whatIsFound(lines)).toEqual(['install_mode']);
+});
+
+test.each<[string, string[]]>([
+  ['allowed', replaced(DOWNGRADES_LINE, '!define ALLOWDOWNGRADES "true"')],
+  ['allowed again later', after(DOWNGRADES_LINE, '!define /redef ALLOWDOWNGRADES "true"')],
+  ['not set', replaced(DOWNGRADES_LINE)],
+])('no older version goes over a newer one: %s', (_name, lines) => {
+  expect(whatIsFound(lines)).toEqual(['downgrades']);
 });
 
 test.each<[string, string[]]>([

@@ -9,6 +9,7 @@
       "target/stage/licenses/": "licenses/"
     },
     "windows": {
+      "allowDowngrades": false,
       "nsis": { "installMode": "currentUser", "template": "installer/installer.nsi" }
     }
   }
