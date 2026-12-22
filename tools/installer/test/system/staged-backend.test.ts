@@ -1,6 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -15,6 +15,7 @@ import {
   windowsSystemProgram,
 } from '@mythori/system/processes/index.ts';
 import { afterEach, describe, expect, test } from 'vitest';
+import { ABSENT_AT_RUN } from '../../src/system/bundle.ts';
 import { stageSources } from '../../src/system/sources.ts';
 import { buildStage } from '../../src/system/stage.ts';
 import { listTree, REMOVAL_WINDOW_MS, removeTree } from '../../src/system/stage-folder.ts';
@@ -24,6 +25,7 @@ import {
   PACKAGE_PROGRAMS,
   STAGED_PACKAGE,
 } from '../../src/tools/layout.ts';
+import { writeFiles } from '../fake-sources.ts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -34,6 +36,7 @@ const START_LIMIT_MS = 180_000;
 const ANSWER_LIMIT_MS = 30_000;
 const READY_LIMIT_MS = 300_000;
 const PG_CTL_LIMIT_MS = 60_000;
+const GUARD_LINE_LIMIT_MS = 30_000;
 const TEST_LIMIT_MS =
   CODE_PAGE_LIMIT_MS +
   STAGE_ALLOWANCE_MS +
@@ -41,6 +44,7 @@ const TEST_LIMIT_MS =
   3 * ANSWER_LIMIT_MS +
   READY_LIMIT_MS +
   PG_CTL_LIMIT_MS +
+  GUARD_LINE_LIMIT_MS +
   30_000;
 const CLEANUP_LIMIT_MS = KILL_DEADLINE_MS + 60_000;
 const FOLDER_WINDOW_MS = 30_000;
@@ -62,6 +66,14 @@ const CLUSTER_FOLDER = 'pg';
 const TOLD_CHARACTERS = 4000;
 // What would lead the staged Node to code outside the stage, or to run it otherwise than at a user's.
 const NODE_VARIABLES = ['NODE_OPTIONS', 'NODE_PATH', 'NODE_ENV'];
+
+// How the bundle's guard begins the line on a file it did not load.
+const GUARD_LINE = 'not loaded, it lies outside the program: ';
+// The packages the program looks for and does well without. A developer's home folder lies above
+// the test's folder and may hold one of them: the guard then refuses it and says so, as it should.
+const DONE_WITHOUT: readonly string[] = ['bufferutil', 'utf-8-validate', ...ABSENT_AT_RUN];
+const PLANTED_CODE =
+  "require('node:fs').writeFileSync(require('node:path').join(__dirname, 'ran.txt'), '');\n";
 
 interface Backend {
   child: ChildProcessWithoutNullStreams;
@@ -225,6 +237,31 @@ async function ask(started: Backend, url: string, choice?: { folder: string }): 
   return JSON.parse(text);
 }
 
+/** The whole lines the bundle's guard has written so far. */
+function guardLines(started: Backend): string[] {
+  return started.stderr
+    .split('\n')
+    .slice(0, -1)
+    .filter((line) => line.startsWith(GUARD_LINE));
+}
+
+/** Waits for the guard to say that it did not load the package planted above the stage. */
+async function plantedRefusal(started: Backend): Promise<void> {
+  await until(started, 'its look for bufferutil', GUARD_LINE_LIMIT_MS, async () => {
+    const refused = guardLines(started).find(
+      (line) =>
+        line.startsWith(`${GUARD_LINE}bufferutil at `) &&
+        line.endsWith('/node_modules/bufferutil/index.js'),
+    );
+    return refused ?? null;
+  });
+}
+
+function isDoneWithout(guardLine: string): boolean {
+  const [name = ''] = guardLine.slice(GUARD_LINE.length).split(' at ');
+  return DONE_WITHOUT.includes(name);
+}
+
 async function portOf(started: Backend): Promise<number> {
   const line = await until(started, 'its port', START_LIMIT_MS, async () => {
     const end = started.stdout.indexOf('\n');
@@ -249,11 +286,12 @@ async function readyFolder(started: Backend, base: string): Promise<string> {
 }
 
 describe.skipIf(process.platform !== 'win32')('the staged program', () => {
+  // This is the one start of the real backend's bundle with its guard.
   // The run does not show which copy of the Visual C++ libraries PostgreSQL loaded: a developer's
   // Windows has them in System32 too. The build checks that the staged copies are there by name
   // and are not older than PostgreSQL's programs.
   test(
-    'opens its database from the stage, and leaves the stage as it was',
+    'opens its database from the stage, loads nothing from outside it, and leaves the stage as it was',
     async () => {
       await requireOtherCodePage();
       root = await mkdtemp(join(tmpdir(), 'mythori-stage-'));
@@ -263,6 +301,11 @@ describe.skipIf(process.platform !== 'win32')('the staged program', () => {
       const dataFolder = join(place, `${NON_LATIN} data`);
       await mkdir(serviceFolder);
       await mkdir(dataFolder);
+      const planted = join(place, 'node_modules', 'bufferutil');
+      await writeFiles(planted, {
+        'package.json': '{"name":"bufferutil","version":"0.0.0","main":"index.js"}',
+        'index.js': PLANTED_CODE,
+      });
 
       const report = await buildStage(await stageSources(REPOSITORY_ROOT), stageFolder);
       const bundle = report.files.find(({ path }) => path === BACKEND_BUNDLE);
@@ -283,6 +326,7 @@ describe.skipIf(process.platform !== 'win32')('the staged program', () => {
       });
       const base = `http://127.0.0.1:${await portOf(started)}`;
       await ask(started, `${base}/api/health`);
+      await plantedRefusal(started);
       const answer = await ask(started, `${base}${LOCATION_PATH}`, { folder: dataFolder });
       const chosen = locationAnswer.parse(answer);
       expect(chosen.state).toBe('opening');
@@ -291,6 +335,9 @@ describe.skipIf(process.platform !== 'win32')('the staged program', () => {
       // The backend starts postgres.exe itself, so its run says nothing of pg_ctl's manifest.
       const pgCtl = join(stageFolder, STAGED_PACKAGE, PACKAGE_PROGRAMS.pgCtl);
       await runProgram(pgCtl, ['status', '-D', join(opened, CLUSTER_FOLDER)], PG_CTL_LIMIT_MS);
+
+      expect(guardLines(started).filter((line) => !isDoneWithout(line))).toEqual([]);
+      expect(await readdir(planted)).not.toContain('ran.txt');
 
       expect(await listTree(stageFolder)).toEqual(before);
     },
