@@ -142,6 +142,7 @@ export async function listTree(folder: string): Promise<TreeEntry[]> {
     tree.push({
       path: relative(folder, path).replaceAll(sep, '/'),
       isFolder,
+      isFile: stats.isFile(),
       bytes: isFolder ? 0 : Number(stats.size),
       mtimeNs: stats.mtimeNs,
     });

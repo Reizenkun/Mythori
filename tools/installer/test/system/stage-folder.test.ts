@@ -286,13 +286,13 @@ test(
     await writeFiles(root, { 'b/inner/c.txt': 'three', 'a.txt': '1', 'b.txt': '' });
     await mkdir(join(root, 'empty'));
     const tree = await listTree(root);
-    expect(tree.map(({ path, isFolder, bytes }) => ({ path, isFolder, bytes }))).toEqual([
-      { path: 'a.txt', isFolder: false, bytes: 1 },
-      { path: 'b', isFolder: true, bytes: 0 },
-      { path: 'b.txt', isFolder: false, bytes: 0 },
-      { path: 'b/inner', isFolder: true, bytes: 0 },
-      { path: 'b/inner/c.txt', isFolder: false, bytes: 5 },
-      { path: 'empty', isFolder: true, bytes: 0 },
+    expect(tree.map(({ mtimeNs, ...entry }) => entry)).toEqual([
+      { path: 'a.txt', isFolder: false, isFile: true, bytes: 1 },
+      { path: 'b', isFolder: true, isFile: false, bytes: 0 },
+      { path: 'b.txt', isFolder: false, isFile: true, bytes: 0 },
+      { path: 'b/inner', isFolder: true, isFile: false, bytes: 0 },
+      { path: 'b/inner/c.txt', isFolder: false, isFile: true, bytes: 5 },
+      { path: 'empty', isFolder: true, isFile: false, bytes: 0 },
     ]);
     for (const { mtimeNs } of tree) {
       expect(mtimeNs).toBeGreaterThan(0n);
@@ -307,9 +307,9 @@ test(
     await writeFiles(root, { 'target/a.txt': '1', 'listed/b.txt': '2' });
     await symlink(join(root, 'target'), join(root, 'listed', 'link'), 'junction');
     const tree = await listTree(join(root, 'listed'));
-    expect(tree.map(({ path, isFolder }) => ({ path, isFolder }))).toEqual([
-      { path: 'b.txt', isFolder: false },
-      { path: 'link', isFolder: false },
+    expect(tree.map(({ path, isFolder, isFile }) => ({ path, isFolder, isFile }))).toEqual([
+      { path: 'b.txt', isFolder: false, isFile: true },
+      { path: 'link', isFolder: false, isFile: false },
     ]);
   },
   FILES_LIMIT_MS,
