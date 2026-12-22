@@ -7,12 +7,24 @@ import {
 } from '@mythori/machine/src/data-folder/index.ts';
 import { buildApp, escapedErrorAnswer } from './app.ts';
 import { startLocalData } from './location/tools/local-data.ts';
+import type { LocalData } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
+import { dataOpener } from './tools/open-data.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
-import type { LocalAddress } from './types/launch.ts';
+import { exitAfterLastLine, runStop, stopSteps } from './tools/stop.ts';
+import { whenStopAsked } from './tools/stop-line.ts';
+import type { ListeningServer, LocalAddress } from './types/launch.ts';
+
+/** What a start leaves running, for the stop to close. */
+interface StartedBackend {
+  server: ListeningServer;
+  data: LocalData;
+  /** Resolves when the stop is asked. */
+  stopAsked: Promise<void>;
+}
 
 // Installed before the entry's own code runs; the imports above are already evaluated, and a fault
 // in them is Node's to report. Node's own report of a fault nothing caught prints every field of
@@ -27,8 +39,13 @@ watchProcessFaults({
 // Standard output carries the port line and nothing else, because the shell reads the port from
 // it; everything said for people goes to standard error, which the shell writes to its log.
 
-async function start(): Promise<void> {
-  const launch = await readLaunchLine(process.stdin);
+async function start(): Promise<StartedBackend> {
+  const stop = Promise.withResolvers<void>();
+  // The stop line's reader is attached in the turn in which the launch line is taken: attached
+  // after the wait, or after the start, it could miss that standard input ended or failed.
+  const launch = await readLaunchLine(process.stdin, () => {
+    void whenStopAsked(process.stdin, writeJournal).then(stop.resolve);
+  });
   const local: LocalAddress = { token: launch.token, windowOrigin: launch.windowOrigin, port: 0 };
   // Awaited before the listen, so that no request is answered before the record of the data
   // folder is read; a database the record names goes on opening after the port line.
@@ -36,7 +53,7 @@ async function start(): Promise<void> {
     serviceFolder: launch.serviceFolder,
     programFolder: launch.programFolder,
     journal: writeJournal,
-    open: openLocalDatabase,
+    open: dataOpener({ open: openLocalDatabase }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   const backing = { data, masterKey: launch.masterKey };
@@ -44,6 +61,7 @@ async function start(): Promise<void> {
   local.port = server.port;
   process.stderr.write(`backend: listening on ${LOOPBACK_HOST}:${server.port}\n`);
   process.stdout.write(portLine(server.port));
+  return { server, data, stopAsked: stop.promise };
 }
 
 function failToStart(error: unknown): void {
@@ -54,8 +72,22 @@ function failToStart(error: unknown): void {
   });
 }
 
-try {
-  await start();
-} catch (error) {
-  failToStart(error);
+async function stopWhenAsked({ server, data, stopAsked }: StartedBackend): Promise<void> {
+  await stopAsked;
+  writeJournal('backend: stop asked\n');
+  const end = await runStop(stopSteps(server, data), writeJournal);
+  exitAfterLastLine(end, process.stderr, (code) => process.exit(code));
 }
+
+async function run(): Promise<void> {
+  let backend: StartedBackend;
+  try {
+    backend = await start();
+  } catch (error) {
+    failToStart(error);
+    return;
+  }
+  await stopWhenAsked(backend);
+}
+
+await run();
