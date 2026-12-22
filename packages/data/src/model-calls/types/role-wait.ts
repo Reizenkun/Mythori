@@ -29,4 +29,6 @@ export interface HoldCause {
   reason: HoldReason;
   detail: string | null;
   leastPauseMs: number;
+  /** The count of saves of the field's settings the call read before its model. */
+  generation: number;
 }

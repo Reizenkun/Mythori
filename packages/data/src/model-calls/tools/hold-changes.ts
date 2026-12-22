@@ -1,6 +1,7 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { reasonOf } from '../../errors/index.ts';
 import type { EventHub, HubEvent } from '../../events/index.ts';
+import { EventNotStoredError, EventOutcomeUnknownError } from '../../events/index.ts';
 import type { ChangeEnd, HoldChanges, HoldEvent, Role } from '../types/role-holds.ts';
 
 /** How long a change waits for its event to be stored before it goes on without it. */
@@ -8,7 +9,7 @@ export const HOLD_EVENT_WAIT_MS = 15_000;
 /** How long a change waits for the role's changes before it to end. */
 export const HOLD_TURN_WAIT_MS = 30_000;
 
-/** Where a role's events go, and who hears of one that was not stored. */
+/** Where a role's events go, and who hears of one that is not known to be stored. */
 interface HoldChangesSetup {
   hub: Pick<EventHub, 'publish'>;
   onFault: (fault: { message: string; cause: unknown }) => void;
@@ -54,6 +55,16 @@ export function createHoldChanges(setup: HoldChangesSetup): HoldChanges {
   return { change, open: () => tails.size };
 }
 
+/**
+ * Tells `role.released` of a role whose hold a save of its settings removed, or a check of its
+ * service that passed. It is told beside the role's line of changes: against a call's event of the
+ * same role the order is not kept, and a client reads the snapshot again. Waits HOLD_EVENT_WAIT_MS
+ * at most; an event not known to be stored by then is a fault. Never rejects.
+ */
+export function tellReleased(setup: HoldChangesSetup, role: Role): Promise<void> {
+  return tellEvent(setup, role, { type: 'role.released' });
+}
+
 /** The change itself. What the write threw goes to the caller, who tells it: no fault here. */
 async function run(
   setup: HoldChangesSetup,
@@ -72,7 +83,11 @@ async function run(
   return { kind: 'done' };
 }
 
-/** Publishes the event, waiting for HOLD_EVENT_WAIT_MS at most: one not stored is a fault. */
+/**
+ * Publishes the event, waiting for HOLD_EVENT_WAIT_MS at most. One not known to be stored by then is
+ * a fault: the store refused it, its commit brought no success, or no answer came in time. After
+ * the last two it may be stored all the same.
+ */
 async function tellEvent(setup: HoldChangesSetup, role: Role, event: HoldEvent): Promise<void> {
   const what = `the event ${event.type} of ${role.field}`;
   const late = Promise.withResolvers<'late'>();
@@ -82,14 +97,24 @@ async function tellEvent(setup: HoldChangesSetup, role: Role, event: HoldEvent):
     // The race handles a rejection that comes after the limit: nothing else hears it.
     const end = await Promise.race([published.then(() => 'stored' as const), late.promise]);
     if (end === 'late') {
-      const words = `was not stored within ${HOLD_EVENT_WAIT_MS} ms; it may still be stored later`;
-      tellFault(setup, `${what} ${words}`, undefined);
+      const why = `no answer came within ${HOLD_EVENT_WAIT_MS} ms; it may still be stored later`;
+      tellFault(setup, `${what} may not have been stored: ${why}`, undefined);
     }
   } catch (error) {
-    tellFault(setup, `${what} was not published: ${reasonOf(error)}`, error);
+    tellFault(setup, `${what} ${outcomeOf(error)}`, error);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** What became of an event whose publish rejected, and why. */
+function outcomeOf(error: unknown): string {
+  if (error instanceof EventOutcomeUnknownError) {
+    return `may not have been stored: ${error.why}`;
+  }
+  // The message of the store's refusal names the outcome too: its reason alone is taken.
+  const why = error instanceof EventNotStoredError ? error.why : reasonOf(error);
+  return `was not stored: ${why}`;
 }
 
 function publish(

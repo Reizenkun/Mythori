@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { reasonOf } from '../../errors/index.ts';
 import { KeyUnreadableError } from '../../keys/index.ts';
 import type { ResolvedModel } from '../../model-choices/index.ts';
-import { resolveModel } from '../../model-choices/index.ts';
+import { generationOf, resolveModel } from '../../model-choices/index.ts';
 import type { ErrorClass, StructuredCallResult } from '../../model-layer/index.ts';
 import { structuredCall, withoutKeyOf } from '../../model-layer/index.ts';
 import type { Claimed } from '../../queue/index.ts';
@@ -53,7 +53,14 @@ interface Attempt {
   lastSeq: number;
   sum: ReturnType<typeof createUsageSum>;
   /** The model of each field the attempt has called, or the reading of it under way. */
-  models: Map<ModelField, Promise<ResolvedModel | null>>;
+  models: Map<ModelField, ModelReading>;
+}
+
+/** A reading of a field's model, under way or done. */
+interface ModelReading {
+  /** The count of saves of the field's settings it was made under. */
+  generation: number;
+  model: Promise<ResolvedModel | null>;
 }
 
 /** The role of one call, and what the call has of its hold. */
@@ -61,10 +68,12 @@ interface CalledRole {
   role: Role;
   /** The trial the call took; null when the role had no hold. */
   trial: HeldTrial | null;
+  /** The count of saves of the field's settings, read before the model; 0 until it is read. */
+  generation: number;
   /**
    * Whether the call has asked for its hold, the release of one or its trial's return, however that
-   * write ends: `giveTrialBack` then does nothing. `waitWithoutModel` gives the trial back itself
-   * when its hold could not be written.
+   * write ends: `giveTrialBack` then does nothing. The trial of a hold that could not be written is
+   * given back by `giveUnwrittenBack`.
    */
   isLastWriteAsked: boolean;
 }
@@ -100,7 +109,10 @@ interface End<T> {
  *
  * A role whose service fails waits: its hold is written, and a call that reads it before its time
  * has come is not made. A call that had read the role before the hold was written goes out all the
- * same. Once the time has come, one call tries the role, and an answer releases the hold.
+ * same. Once the time has come, one call tries the role, and an answer releases the hold. A save of
+ * the role's settings removes the hold too, and a call that read them before the save writes none.
+ * A check of the role's service that passes also removes the hold, but it counts as no save: a call
+ * under way when it passes may still write its hold.
  */
 export function createModelCalls(setup: ModelCallsSetup): ModelCalls {
   // One for all the attempts: the changes of a role keep their order whichever attempt asks them.
@@ -142,7 +154,7 @@ async function loggedCall<S extends z.ZodType>(
   if (entry.kind === 'waits') {
     return entry;
   }
-  const called: CalledRole = { role, trial: entry.trial, isLastWriteAsked: false };
+  const called: CalledRole = { role, trial: entry.trial, generation: 0, isLastWriteAsked: false };
   // Nothing waits between the trial and this guard: a trial nobody ends is kept, and its role
   // waits for as long as the program runs, with no call trying it.
   try {
@@ -160,7 +172,10 @@ async function callOfRole<S extends z.ZodType>(
   request: RoleCall<S>,
   called: CalledRole,
 ): Promise<RoleCallResult<z.infer<S>>> {
-  const found = await modelFound(attempt, request.field);
+  // Before the model: a call that reads old settings then has an old count, and its hold is
+  // refused. The other order would pair old settings with the count of the new ones.
+  called.generation = await generationOf(attempt.setup.db, attempt.workspaceId, request.field);
+  const found = await modelFound(attempt, request.field, called.generation);
   // Before the hold of a role with no model too: a call its caller stopped writes none.
   if (isStopped(request.signal)) {
     await giveTrialBack(attempt.wait, called);
@@ -194,20 +209,23 @@ async function callOfRole<S extends z.ZodType>(
 }
 
 /** Any refusal of the reading but an unreadable key is thrown on. */
-async function modelFound(attempt: Attempt, field: ModelField): Promise<ModelFound> {
+async function modelFound(
+  attempt: Attempt,
+  field: ModelField,
+  generation: number,
+): Promise<ModelFound> {
+  const known = { leastPauseMs: FIRST_PAUSE_MS, generation };
   try {
-    const resolved = await modelOf(attempt, field);
+    const resolved = await modelOf(attempt, field, generation);
     if (resolved !== null) {
       return { kind: 'model', resolved };
     }
-    const cause: HoldCause = { reason: 'no_model', detail: null, leastPauseMs: FIRST_PAUSE_MS };
-    return { kind: 'none', cause };
+    return { kind: 'none', cause: { reason: 'no_model', detail: null, ...known } };
   } catch (error) {
     if (!(error instanceof KeyUnreadableError)) {
       throw error;
     }
-    const why = { detail: error.reason, leastPauseMs: FIRST_PAUSE_MS };
-    return { kind: 'none', cause: { reason: 'key_unreadable', ...why } };
+    return { kind: 'none', cause: { reason: 'key_unreadable', detail: error.reason, ...known } };
   }
 }
 
@@ -222,11 +240,7 @@ async function waitWithoutModel(
 ): Promise<RoleCallResult<never>> {
   const end = await writeHold(wait, called, cause);
   if (end.kind === 'not_written') {
-    if (called.trial !== null) {
-      // Such a write may have reached the database all the same. The return names the trial's
-      // time, so it leaves a new hold as it is.
-      await giveBack(wait, called.role, called.trial);
-    }
+    await giveUnwrittenBack(wait, called);
     throw end.error;
   }
   return { kind: 'waits', reason: cause.reason };
@@ -261,9 +275,13 @@ async function resultByHold<T>(
     reason,
     detail: keyFree(model, cut),
     leastPauseMs: leastPauseMs(classified),
+    generation: called.generation,
   };
   const end = await writeHold(wait, called, cause);
   tellNotWritten(wait, `the hold of ${called.role.field}`, end);
+  if (end.kind === 'not_written') {
+    await giveUnwrittenBack(wait, called);
+  }
   return { kind: 'waits', reason };
 }
 
@@ -290,6 +308,15 @@ async function giveTrialBack(wait: RoleWaitSetup, called: CalledRole): Promise<v
   await giveBack(wait, called.role, called.trial);
 }
 
+/** Gives back the trial, when the call has one, after its hold could not be written. */
+async function giveUnwrittenBack(wait: RoleWaitSetup, called: CalledRole): Promise<void> {
+  if (called.trial !== null) {
+    // Such a write may have reached the database all the same. The return names the trial's
+    // time, so it leaves a new hold as it is.
+    await giveBack(wait, called.role, called.trial);
+  }
+}
+
 function tellNotWritten(wait: RoleWaitSetup, what: string, end: ChangeEnd): void {
   if (end.kind === 'not_written') {
     wait.onFault({
@@ -306,15 +333,23 @@ function isStopped(signal: AbortSignal | undefined): boolean {
 /**
  * The field's model, the same one for every call of the attempt: a tier or an effort the service
  * refused is remembered on the model. A field with no model, or whose model could not be read, is
- * read again by the next call.
+ * read again by the next call. After a save of the field's settings it is read again.
  */
-async function modelOf(attempt: Attempt, field: ModelField): Promise<ResolvedModel | null> {
+async function modelOf(
+  attempt: Attempt,
+  field: ModelField,
+  generation: number,
+): Promise<ResolvedModel | null> {
   const { setup, workspaceId, models } = attempt;
-  const kept = models.get(field) ?? resolveModel(setup.db, setup.masterKey, workspaceId, field);
+  const earlier = models.get(field);
+  const kept: ModelReading =
+    earlier?.generation === generation
+      ? earlier
+      : { generation, model: resolveModel(setup.db, setup.masterKey, workspaceId, field) };
   models.set(field, kept);
   let resolved: ResolvedModel | null = null;
   try {
-    resolved = await kept;
+    resolved = await kept.model;
     return resolved;
   } finally {
     // Another call may have dropped this reading already and begun one of its own.

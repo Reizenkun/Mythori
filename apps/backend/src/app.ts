@@ -2,7 +2,8 @@ import { node } from '@elysiajs/node';
 import { type EventsAccess, eventsRoutes } from '@mythori/data/events/index.ts';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
 import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
-import { modelChoicesRoutes } from '@mythori/data/model-choices/index.ts';
+import { tellReleased } from '@mythori/data/model-calls/index.ts';
+import { type ModelChoicesAccess, modelChoicesRoutes } from '@mythori/data/model-choices/index.ts';
 import {
   type ModelServicesAccess,
   modelServicesRoutes,
@@ -26,6 +27,7 @@ import type { OpenData } from './types/open-data.ts';
 const PREFLIGHT_MAX_AGE_SECONDS = 7200;
 
 type HeaderSet = Record<string, string>;
+type ModelsAccess = ModelServicesAccess & ModelChoicesAccess;
 
 /**
  * The backend's routes behind the guard of the local address and the gate of the data folder,
@@ -36,7 +38,7 @@ export function buildApp(
   backing: AppBacking,
   journal: JournalWrite = writeJournal,
 ): AnyElysia {
-  const access = (): ModelServicesAccess => modelsAccessOf(backing);
+  const access = (): ModelsAccess => modelsAccessOf(backing, journal);
   // The answers to an unexpected error and to a rejected request come before the guard and every
   // route, because a hook covers only the routes added after it. Elysia's own answers send the
   // error's text and the rejected part back.
@@ -79,9 +81,17 @@ function openDataOf(backing: AppBacking): OpenData {
   return database;
 }
 
-function modelsAccessOf(backing: AppBacking): ModelServicesAccess {
-  const { db, account } = openDataOf(backing);
-  return { db, workspaceId: account.workspaceId, masterKey: backing.masterKey };
+function modelsAccessOf(backing: AppBacking, journal: JournalWrite): ModelsAccess {
+  const { db, hub, account } = openDataOf(backing);
+  const onFault = ({ message }: { message: string }): void => {
+    journal(`backend: ${message}\n`);
+  };
+  const holdsLifted: ModelsAccess['holdsLifted'] = (workspaceId, fields) => {
+    for (const field of fields) {
+      void tellReleased({ hub, onFault }, { workspaceId, field });
+    }
+  };
+  return { db, workspaceId: account.workspaceId, masterKey: backing.masterKey, holdsLifted };
 }
 
 function eventsAccessOf(backing: AppBacking): EventsAccess {
