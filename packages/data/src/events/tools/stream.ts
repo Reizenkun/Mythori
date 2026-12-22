@@ -171,8 +171,9 @@ async function* live(
   let sent = replayedId;
   while (!signal.aborted) {
     for (const event of inbox.drain()) {
-      // A stored event that came in during the replay may have been sent by it already. A
-      // fleeting one has no id and is never replayed, so it always goes out.
+      // A stored event that came in during the replay may have been sent by it already. One
+      // without an id, fleeting or one that may be stored, has nothing to compare: it always
+      // goes out.
       const { id } = event;
       if (id !== null && id <= sent) {
         continue;
