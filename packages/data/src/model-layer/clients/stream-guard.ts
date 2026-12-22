@@ -1,25 +1,16 @@
 import {
-  bodyStart,
+  dataLineFinder,
   NO_STREAM_BODY_MAX_BYTES,
   noStreamAnswer,
-  STREAM_START_MAX_BYTES,
 } from '../tools/no-stream-answer.ts';
-import type { BodyStart } from '../types/no-stream-answer.ts';
 
 type Signal = AbortSignal | null | undefined;
 type Reader = ReadableStreamDefaultReader<Uint8Array>;
 
-/** A body as far as the guard read it. */
-interface ReadSoFar {
-  chunks: Uint8Array[];
-  size: number;
-  isEnded: boolean;
-}
-
 /**
- * A fetch whose answer with a good status is a stream of events or a thrown NoStreamAnswerError.
- * An answer with another status comes back as it is. Given no fetch, it takes the global one at
- * the moment of the request.
+ * A fetch whose answer with a good status comes back when it is, or may be, a stream of events,
+ * and is thrown as a NoStreamAnswerError when it is none. An answer with another status comes back
+ * as it is. Given no fetch, it takes the global one at the moment of the request.
  */
 export function streamGuardedFetch(fetchImpl: typeof fetch | undefined): typeof fetch {
   return async (input, init) => {
@@ -31,62 +22,47 @@ export function streamGuardedFetch(fetchImpl: typeof fetch | undefined): typeof 
 }
 
 /**
- * The answer with its whole body, when that starts as a stream of events or its start does not
- * tell. A stop ends a read under way, and is thrown as the signal's reason itself.
+ * The answer with its whole body, once one of its lines is an event's data or it reaches the
+ * bound. A body that ended before either is thrown. A stop ends a read under way, and is thrown as
+ * the signal's reason itself.
  */
 async function streamOf(answer: Response, signal: Signal): Promise<Response> {
-  if (answer.body === null) throw noStreamOf(answer, new Uint8Array());
+  if (answer.body === null) {
+    signal?.throwIfAborted();
+    throw noStreamOf(answer, new Uint8Array());
+  }
   const reader: Reader = answer.body.getReader();
   const cancel = () => cancelUnawaited(reader, signal?.reason);
   signal?.addEventListener('abort', cancel);
   try {
-    // A signal stopped before now tells its listeners nothing more.
+    // A signal stopped before now tells its listeners nothing more. The first read ends at once.
     if (signal?.aborted) cancel();
-    signal?.throwIfAborted();
-    const read: ReadSoFar = { chunks: [], size: 0, isEnded: false };
-    if (await startsAsStream(reader, signal, read)) return handedOn(answer, reader, read.chunks);
-    while (!read.isEnded && read.size < NO_STREAM_BODY_MAX_BYTES) {
-      await readMore(reader, signal, read);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const hasDataLine = dataLineFinder();
+    while (true) {
+      // A stop is thrown whatever the read gave or threw.
+      const { done, value } = await reader.read().finally(() => signal?.throwIfAborted());
+      if (done) throw noStreamOf(answer, Buffer.concat(chunks));
+      chunks.push(value);
+      size += value.length;
+      // The size comes first: whatever the size of a chunk, no more than 65,535 bytes are scanned.
+      const isStream = size >= NO_STREAM_BODY_MAX_BYTES || hasDataLine(value);
+      if (isStream) return handedOn(answer, reader, chunks);
     }
-    if (!read.isEnded) cancelUnawaited(reader);
-    throw noStreamOf(answer, firstBytes(read, NO_STREAM_BODY_MAX_BYTES));
   } finally {
     signal?.removeEventListener('abort', cancel);
   }
 }
 
-/** Reads until the start is told, the body ends or the start's bound is reached; one not told by its bound is taken for a stream. */
-async function startsAsStream(reader: Reader, signal: Signal, read: ReadSoFar): Promise<boolean> {
-  let start: BodyStart = 'blank';
-  while (start === 'blank' || start === 'partial') {
-    if (read.isEnded) return false;
-    if (read.size >= STREAM_START_MAX_BYTES) return true;
-    await readMore(reader, signal, read);
-    start = bodyStart(firstBytes(read, STREAM_START_MAX_BYTES));
-  }
-  return start === 'stream';
-}
-
-/** One read of the body. Throws the reason of a stop, whatever the read gave or threw. */
-async function readMore(reader: Reader, signal: Signal, read: ReadSoFar): Promise<void> {
-  const { done, value } = await reader.read().finally(() => signal?.throwIfAborted());
-  read.isEnded = done;
-  if (value === undefined) return;
-  read.chunks.push(value);
-  read.size += value.length;
-}
-
-function firstBytes({ chunks, size }: ReadSoFar, most: number): Uint8Array {
-  return Buffer.concat(chunks, Math.min(size, most));
-}
-
 /** The answer with what was read of its body put back, and the rest read only as it is asked for. */
-function handedOn(answer: Response, reader: Reader, read: Uint8Array[]): Response {
-  const chunks = [...read];
+function handedOn(answer: Response, reader: Reader, chunks: readonly Uint8Array[]): Response {
+  // An index, not `shift()`: that took 4 seconds over 65,536 chunks of one byte.
+  let given = 0;
   const body = new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        const chunk = chunks.shift() ?? (await reader.read()).value;
+        const chunk = chunks[given++] ?? (await reader.read()).value;
         if (chunk === undefined) controller.close();
         else controller.enqueue(chunk);
       },

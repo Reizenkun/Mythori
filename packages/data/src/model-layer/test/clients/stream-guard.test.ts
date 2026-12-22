@@ -9,7 +9,7 @@ const ADDRESS = 'https://service.example/v1/chat/completions';
 const NO_STREAM = 'HTTP 200 with a body that is no event stream';
 const EMPTY = 'HTTP 200 with an empty body';
 
-// The most of a body that is no stream that is read.
+// The size at which a body with no line of an event goes on.
 const BODY_BOUND = 65_536;
 
 const TEST_TIMEOUT_MS = 30_000;
@@ -18,11 +18,22 @@ const PULL_LIMIT_MS = 20_000;
 // What a stop may take from its moment to the guard's rejection. The guard has no limit of its own.
 const STOP_LIMIT_MS = 5_000;
 
+const MARK = '\ufeff';
+// The mark's three bytes read as three characters: written again they are six other bytes.
+const TWICE_DECODED_MARK = '\u00ef\u00bb\u00bf';
+
+const ONE_EVENT = 'data: {"a":1}\n\n';
+const STREAM = `${ONE_EVENT}data: [DONE]\n\n`;
+
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
+function inChunks(bytes: Uint8Array, size: number): Uint8Array[] {
+  const count = Math.ceil(bytes.length / size);
+  return Array.from({ length: count }, (_, at) => bytes.slice(at * size, (at + 1) * size));
+}
+
 /** Each byte as a chunk of its own. */
-const byteByByte = (bytes: Uint8Array): Uint8Array[] =>
-  Array.from(bytes, (byte) => Uint8Array.of(byte));
+const byteByByte = (bytes: Uint8Array): Uint8Array[] => inChunks(bytes, 1);
 
 /** A body that gives the chunks, one at a pull, and ends. */
 function bodyOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
@@ -108,7 +119,7 @@ async function withinStopLimit<T>(promise: Promise<T>): Promise<T> {
 const isReading = (seen: { isWaiting: boolean }): Promise<void> =>
   vi.waitFor(() => expect(seen.isWaiting).toBe(true), { timeout: PULL_LIMIT_MS });
 
-describe('a body that starts as a stream of events', { timeout: TEST_TIMEOUT_MS }, () => {
+describe('a body that goes on', { timeout: TEST_TIMEOUT_MS }, () => {
   test.each(['text/event-stream', 'application/json'])(
     'named %s: goes on whole, with the answer as it was, asked for as the caller asked',
     async (type) => {
@@ -134,10 +145,65 @@ describe('a body that starts as a stream of events', { timeout: TEST_TIMEOUT_MS 
     expect(await bytesOf(answer)).toEqual(bytes);
   });
 
-  test('not told by 4,096 line breaks: goes on with every byte', async () => {
-    const bytes = utf8(`${'\n'.repeat(4_096)}<html>`);
-    const answer = await guarded(bodyOf([bytes]));
-    expect(await bytesOf(answer)).toEqual(bytes);
+  test.each([
+    ['a line of one space', ' \n'],
+    ['4,096 spaces and a line break', `${' '.repeat(4_096)}\n`],
+    ['two spaces and a blank line', '  \n\n'],
+    ['a field of another case', 'Event: message\n'],
+    ['a field of another name', 'status: 200\n'],
+    ['a word and a blank line', 'ok\n\n'],
+    ['a comment', ': ping\n\n'],
+    ['a line of JSON', '{"error":"x"}\n'],
+    ['a byte order mark', MARK],
+    ['a mark decoded twice', TWICE_DECODED_MARK],
+    ['both marks', `${MARK}${TWICE_DECODED_MARK}`],
+    ['5,000 line breaks', '\n'.repeat(5_000)],
+  ])('a stream behind %s: goes on with every byte', async (_, before) => {
+    // Of one event too: a second one would be found where the first is missed.
+    for (const bytes of [STREAM, ONE_EVENT].map((stream) => utf8(before + stream))) {
+      for (const chunks of [[bytes], byteByByte(bytes)]) {
+        const answer = await guarded(bodyOf(chunks));
+        expect(await bytesOf(answer)).toEqual(bytes);
+      }
+    }
+  });
+
+  test.each<[string, Uint8Array[]]>([
+    ['by its padding', inChunks(utf8(`${' '.repeat(70_000)}\n${STREAM}`), 1_024)],
+    ['in one chunk', [utf8('x'.repeat(100 * 1_024))]],
+    ['by one byte in a chunk of its own', [utf8('x'.repeat(BODY_BOUND - 1)), utf8('y')]],
+  ])(
+    'a body that reaches the bound with no line of an event, %s: goes on with every byte',
+    async (_, chunks) => {
+      const answer = await guarded(bodyOf(chunks));
+      expect(await bytesOf(answer)).toEqual(new Uint8Array(Buffer.concat(chunks)));
+    },
+  );
+
+  test('reaches the bound: goes on at that chunk, and the rest is left to its reader', async () => {
+    const chunkOf = (index: number) => new Uint8Array(1_024).fill(index % 251);
+    const reason = new Error('no more is wanted');
+    const cancelled = vi.fn();
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (pulls === 1_024) return controller.close();
+          controller.enqueue(chunkOf(pulls));
+          pulls++;
+        },
+        cancel: cancelled,
+      },
+      { highWaterMark: 0 },
+    );
+    const reader = (await guarded(body)).body?.getReader();
+    expect(pulls).toBe(64);
+    expect(cancelled).not.toHaveBeenCalled();
+    for (let index = 0; index < 64; index++) {
+      expect((await reader?.read())?.value).toEqual(chunkOf(index));
+    }
+    await reader?.cancel(reason);
+    expect(cancelled).toHaveBeenCalledExactlyOnceWith(reason);
   });
 
   test("fails later: the reader gets the body's own error", async () => {
@@ -186,11 +252,21 @@ describe('a body that is no stream of events', { timeout: TEST_TIMEOUT_MS }, () 
     ["a field's name cut short", byteByByte(utf8('da')), NO_STREAM, 'da'],
     ['the first byte of a byte order mark', [Uint8Array.of(0xef)], NO_STREAM, '\ufffd'],
     [
-      '4,095 line breaks and a page',
-      [utf8(`${'\n'.repeat(4_095)}<html>`)],
+      '5,000 line breaks and a page',
+      [utf8(`${'\n'.repeat(5_000)}<html>`)],
       NO_STREAM,
-      `${'\n'.repeat(4_095)}<html>`,
+      `${'\n'.repeat(5_000)}<html>`,
     ],
+    ['comments alone', [utf8(': ping\n\n: ping\n\n')], NO_STREAM, ': ping\n\n: ping\n\n'],
+    ['an event with no data', [utf8('event: error\n\n')], NO_STREAM, 'event: error\n\n'],
+    ["a field's name alone", [utf8('data')], NO_STREAM, 'data'],
+    [
+      'a word joined to a field',
+      [utf8('Ошибкаdata: unavailable')],
+      NO_STREAM,
+      'Ошибкаdata: unavailable',
+    ],
+    ['three spaces', [utf8('   ')], EMPTY, undefined],
   ])('%s: thrown with its text', async (_, chunks, message, text) => {
     const error = await noStreamOf(guarded(chunks && bodyOf(chunks)));
     expect(error.message).toBe(message);
@@ -207,26 +283,9 @@ describe('a body that is no stream of events', { timeout: TEST_TIMEOUT_MS }, () 
     expect(error.responseHeaders).toEqual(headers);
   });
 
-  test('endless: read to the bound and cancelled', async () => {
-    let pulls = 0;
-    const cancelled = vi.fn();
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        pulls++;
-        controller.enqueue(utf8('x'.repeat(1_024)));
-      },
-      cancel: cancelled,
-    });
-    const error = await noStreamOf(guarded(body));
-    expect(error.text).toBe('x'.repeat(BODY_BOUND));
-    // 64 make the bound; a body may be asked for a chunk or two ahead of its reader.
-    expect(pulls).toBeLessThanOrEqual(66);
-    expect(cancelled).toHaveBeenCalledOnce();
-  });
-
-  test('longer than the bound in one chunk: cut at the bound', async () => {
-    const error = await noStreamOf(guarded(bodyOf([utf8('x'.repeat(100 * 1_024))])));
-    expect(error.text).toBe('x'.repeat(BODY_BOUND));
+  test('one byte under the bound: thrown whole', async () => {
+    const text = 'x'.repeat(BODY_BOUND - 1);
+    expect((await noStreamOf(guarded(bodyOf([utf8(text)])))).text).toBe(text);
   });
 
   test("fails at its first read: the body's own error", async () => {
@@ -290,6 +349,11 @@ describe('a stop', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(await withinStopLimit(rejection)).toBe(REASON);
     expect(seen.cancelled).toHaveBeenCalledExactlyOnceWith(REASON);
     expect(seen.isWaiting).toBe(false);
+  });
+
+  test('before an answer with no body: its own reason', async () => {
+    const stopped = guarded(null, { signal: AbortSignal.abort(REASON) });
+    expect(await rejectionOf(stopped)).toBe(REASON);
   });
 
   test.each<[string, (body: ReadableStreamDefaultController<Uint8Array>) => void]>([

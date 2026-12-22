@@ -1,39 +1,76 @@
 // Tells a stream of events from any other body a service sends in its place, and makes of such a
 // body an error the classifier reads: an error as JSON, a page, a text, a whole answer, nothing.
+// Two such bodies are not told and go to the SDK, which drops them: one that holds a line that
+// begins with `data:`, and one that reaches the bound.
 
-import type { BodyStart, NoStreamAnswer } from '../types/no-stream-answer.ts';
+import type { NoStreamAnswer } from '../types/no-stream-answer.ts';
 
-/** How far the start of a body is read to tell a stream of events from anything else. */
-export const STREAM_START_MAX_BYTES = 4_096;
-/** The most of a body that is no stream that is read; the rest is cancelled. */
+/**
+ * The size a body that is no stream of events stays under. One that reaches it with no line of
+ * an event's data goes on to the SDK as it came, as before there was a guard.
+ */
 export const NO_STREAM_BODY_MAX_BYTES = 65_536;
 
 const MESSAGE_MAX_CHARACTERS = 300;
 
-const BYTE_ORDER_MARK: readonly number[] = [0xef, 0xbb, 0xbf];
 const LINE_FEED = 0x0a;
 const CARRIAGE_RETURN = 0x0d;
+const COLON = 0x3a;
+/** The name `data`. */
+const DATA_NAME: readonly number[] = [0x64, 0x61, 0x74, 0x61];
+/** Stands for how much of the name a line holds, when the line is another. */
+const OTHER_LINE = -1;
 
-/** The fields of a stream of events, and what may follow a name: its value, or the end of the line. */
-const FIELD_NAMES: readonly string[] = ['data', 'event', 'id', 'retry'];
-const NAME_ENDS: readonly string[] = [':', '\r', '\n'];
-const LONGEST_NAME = Math.max(...FIELD_NAMES.map((name) => name.length));
+/**
+ * What may stand before the first line: the byte order mark, which the SDK's decoder drops, then
+ * the same mark decoded once too often and written again, which its parser drops.
+ */
+const START_MARKS: readonly number[] = [0xef, 0xbb, 0xbf, 0xc3, 0xaf, 0xc2, 0xbb, 0xc2, 0xbf];
+const SECOND_MARK_AT = 3;
+/** How much of the marks may be read when a line begins: none, the first or both. The second may stand alone. */
+const WHOLE_MARKS: readonly number[] = [0, SECOND_MARK_AT, START_MARKS.length];
 
-/** What the body's first STREAM_START_MAX_BYTES bytes are. One pass over the bytes, no pattern. */
-export function bodyStart(bytes: Uint8Array): BodyStart {
-  const start = bytes.subarray(0, STREAM_START_MAX_BYTES);
-  const beginsAsMark = start.length > 0 && BYTE_ORDER_MARK.every((b, i) => (start[i] ?? b) === b);
-  if (beginsAsMark && start.length < BYTE_ORDER_MARK.length) return 'partial';
-  let at = beginsAsMark ? BYTE_ORDER_MARK.length : 0;
-  while (start[at] === LINE_FEED || start[at] === CARRIAGE_RETURN) at += 1;
-  if (at === start.length) return 'blank';
-  // One character a byte: a name is told by its bytes, whatever the bytes after it are.
-  const first = String.fromCharCode(...start.subarray(at, at + LONGEST_NAME + 1));
-  if (first.startsWith(':')) return 'stream';
-  // Only a body that ends here is no longer than a name.
-  if (FIELD_NAMES.some((name) => name.startsWith(first))) return 'partial';
-  const name = FIELD_NAMES.find((field) => first.startsWith(field));
-  return name !== undefined && NAME_ENDS.includes(first.charAt(name.length)) ? 'stream' : 'other';
+/**
+ * Reads a body's bytes as they come, and says from which chunk on one of its lines is the `data`
+ * field of an event: it begins with `data:`, or is `data` alone. The SDK's parser reads an event
+ * from such a line only, so a body that ended with none is no stream of events. A body that is
+ * none and holds such a line all the same is taken for one. One pass over the bytes, no pattern.
+ */
+export function dataLineFinder(): (chunk: Uint8Array) => boolean {
+  let isFound = false;
+  let isAtStart = true;
+  let marksRead = 0;
+  // How many bytes of the name the line holds, when it holds nothing else.
+  let nameRead = 0;
+
+  const isOfMarks = (byte: number): boolean => {
+    const isSecondAlone = marksRead === 0 && byte === START_MARKS[SECOND_MARK_AT];
+    if (isSecondAlone) marksRead = SECOND_MARK_AT;
+    if (byte === START_MARKS[marksRead]) {
+      marksRead += 1;
+      return true;
+    }
+    // A mark cut short is no mark: its bytes are the line's.
+    if (!WHOLE_MARKS.includes(marksRead)) nameRead = OTHER_LINE;
+    isAtStart = false;
+    return false;
+  };
+
+  const endsName = (byte: number): boolean => {
+    const isWhole = nameRead === DATA_NAME.length;
+    if (byte === LINE_FEED || byte === CARRIAGE_RETURN) {
+      nameRead = 0;
+      return isWhole;
+    }
+    if (isWhole && byte === COLON) return true;
+    nameRead = byte === DATA_NAME[nameRead] ? nameRead + 1 : OTHER_LINE;
+    return false;
+  };
+
+  return (chunk) => {
+    isFound ||= chunk.some((byte) => !(isAtStart && isOfMarks(byte)) && endsName(byte));
+    return isFound;
+  };
 }
 
 /**
@@ -44,7 +81,7 @@ export function bodyStart(bytes: Uint8Array): BodyStart {
  * with a number at its `code` as the status.
  */
 export class NoStreamAnswerError extends Error {
-  /** The body as text, as far as it was read, with the service's key as it came. Absent for an empty body. */
+  /** The whole body as text, with the service's key as it came. Absent for an empty body. */
   readonly text?: string;
   /** The body's `error`, when the body is JSON that tells one. */
   readonly value?: { error: unknown };
@@ -65,9 +102,9 @@ export class NoStreamAnswerError extends Error {
 
 export function noStreamAnswer(answer: NoStreamAnswer): NoStreamAnswerError {
   const { status, headers, bytes } = answer;
-  if (bodyStart(bytes) === 'blank')
-    return new NoStreamAnswerError(`HTTP ${status} with an empty body`, headers);
   const text = new TextDecoder().decode(bytes);
+  if (text.trim() === '')
+    return new NoStreamAnswerError(`HTTP ${status} with an empty body`, headers);
   const told = toldError(text);
   if (told === undefined) {
     const message = `HTTP ${status} with a body that is no event stream`;

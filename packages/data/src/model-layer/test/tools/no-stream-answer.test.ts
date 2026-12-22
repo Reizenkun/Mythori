@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { answerOf, classifyThrown } from '../../tools/classify-error.ts';
 import {
-  bodyStart,
+  dataLineFinder,
   NO_STREAM_BODY_MAX_BYTES,
   type NoStreamAnswerError,
   noStreamAnswer,
 } from '../../tools/no-stream-answer.ts';
-import type { BodyStart } from '../../types/no-stream-answer.ts';
 import { elapsedMs } from '../elapsed.ts';
 
 type Row = [name: string, bytes: Uint8Array];
@@ -16,55 +15,108 @@ const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 /** A row named by its text. */
 const row = (text: string): Row => [JSON.stringify(text), utf8(text)];
 
+/** The bytes given as numbers, then the text. */
+const bytesThen = (bytes: number[], text: string): Uint8Array =>
+  Uint8Array.of(...bytes, ...utf8(text));
+
 const MARK = '\ufeff';
-const FIELD_NAMES = ['data', 'event', 'id', 'retry'];
-const PROPER_STARTS = FIELD_NAMES.flatMap((name) =>
-  Array.from({ length: name.length - 1 }, (_, index) => name.slice(0, index + 1)),
-);
+// The mark's three bytes read as three characters: written again they are six other bytes.
+const TWICE_DECODED_MARK = '\u00ef\u00bb\u00bf';
 
-describe('bodyStart', () => {
-  const STREAMS: Row[] = [
-    ...['data: {}', 'data:{}', 'data\n', 'data\r', 'event: x', 'id: 1', 'retry: 3000'].map(row),
-    ...[': ping', ':', '\n\ndata: x', '\r\n\r\r\ndata: x'].map(row),
-    ['the byte order mark, then a field', utf8(`${MARK}data: x`)],
-    ['the byte order mark, a line break, a comment', utf8(`${MARK}\n: c`)],
+describe('dataLineFinder', () => {
+  const FOUND: Row[] = [
+    ...['data: {}', 'data:{}', 'data:', 'data\n', 'data\r'].map(row),
+    ...['\n\ndata: x', '\r\n\r\r\ndata: x', '\rdata:x'].map(row),
+    ['a byte order mark, then a field', utf8(`${MARK}data: x`)],
+    ['a mark decoded twice, then a field', utf8(`${TWICE_DECODED_MARK}data: x`)],
+    ['both marks, then a field', utf8(`${MARK}${TWICE_DECODED_MARK}data: x`)],
+    ['a byte order mark, a line break, a field', utf8(`${MARK}\ndata: x`)],
+    ...[' \n', '  \n\n', 'Event: message\n', 'status: 200\n', 'ok\n\n', ': ping\n\n'].map(
+      (before) => row(`${before}data: x`),
+    ),
+    ...[
+      'event: a\n',
+      'id: 1\nretry: 5\n',
+      '{"error":"x"}\n',
+      '<html>\n',
+      'data x\n',
+      'Ошибка\n',
+    ].map((before) => row(`${before}data: x`)),
+    ['4,096 spaces and a line break, then a field', utf8(`${' '.repeat(4_096)}\ndata: x`)],
+    ['a line that begins with the byte EF, then a field', bytesThen([0xef], 'x\ndata: x')],
+    ['70,000 line breaks, then a field', utf8(`${'\n'.repeat(70_000)}data: x`)],
   ];
-  const OTHERS: Row[] = [
-    ...['{"error":', '[', '<html>', '<!DOCTYPE', 'Service unavailable', '7', '-'].map(row),
-    ...['dataset: x', 'datum', 'data x', 'ids: 1', 'Event: x', 'DATA: x'].map(row),
-    ...['event stream', 'retrying', '"data: x"'].map(row),
-    ...[' data: x', '\tdata:x', '\n  data: x'].map(row),
-    ['the bytes FF FE', Uint8Array.of(0xff, 0xfe)],
-    ['the bytes EF 41', Uint8Array.of(0xef, 0x41)],
-    ['the bytes EF BB 41', Uint8Array.of(0xef, 0xbb, 0x41)],
-    ['the byte order mark twice, then a field', utf8(`${MARK}${MARK}data: x`)],
-    ['a line break, the byte order mark, a field', utf8(`\n${MARK}data: x`)],
-    ['4,095 line breaks, then <', utf8(`${'\n'.repeat(4_095)}<`)],
+  const NOT_YET_WHOLE: Row[] = [
+    ...['', 'data', 'd', 'da', 'dat', '\n', '\n\n\r\n'].map(row),
+    ['a byte order mark', utf8(MARK)],
+    ['a byte order mark and a line break', utf8(`${MARK}\n`)],
+    ['a byte order mark and a name', utf8(`${MARK}data`)],
+    ['a mark decoded twice', utf8(TWICE_DECODED_MARK)],
+    ['both marks', utf8(`${MARK}${TWICE_DECODED_MARK}`)],
   ];
-  const BLANKS: Row[] = [
-    ...['', '\n\n\n', '\r\n'].map(row),
-    ['the byte order mark', utf8(MARK)],
-    ['the byte order mark and a line break', utf8(`${MARK}\n`)],
-    ['4,096 line breaks, then a field', utf8(`${'\n'.repeat(4_096)}data: x`)],
+  const HIGH_BYTES: Row[] = [
+    ['the byte order mark twice', utf8(`${MARK}${MARK}data: x`)],
+    ['the two marks the other way round', utf8(`${TWICE_DECODED_MARK}${MARK}data: x`)],
+    ['the mark decoded twice, twice', utf8(`${TWICE_DECODED_MARK}${TWICE_DECODED_MARK}data: x`)],
+    ['the byte EF', bytesThen([0xef], 'data: x')],
+    ['the bytes EF BB', bytesThen([0xef, 0xbb], 'data: x')],
+    ['the bytes FF FE', bytesThen([0xff, 0xfe], 'data: x')],
+    [
+      'a byte order mark and two bytes of the other',
+      bytesThen([0xef, 0xbb, 0xbf, 0xc3, 0xaf], 'data: x'),
+    ],
+    [
+      'the mark decoded twice without its last byte',
+      bytesThen([0xc3, 0xaf, 0xc2, 0xbb, 0xc2], 'data: x'),
+    ],
+    ['a word', utf8('Ошибкаdata: unavailable')],
+    ['a letter', utf8('édata: x')],
+    ['a line break and a byte order mark', utf8(`\n${MARK}data: x`)],
+    ['a letter and a byte order mark', utf8(`x${MARK}data: x`)],
+    ['a line break and a mark decoded twice', utf8(`\n${TWICE_DECODED_MARK}data: x`)],
   ];
-  const PARTIALS: Row[] = [
-    ...[...PROPER_STARTS, ...FIELD_NAMES].map(row),
-    ...PROPER_STARTS.map((start) => row(`\n${start}`)),
-    ['the byte EF', Uint8Array.of(0xef)],
-    ['the bytes EF BB', Uint8Array.of(0xef, 0xbb)],
-    ['the byte order mark, then d', utf8(`${MARK}d`)],
-    ['4,094 line breaks, then da', utf8(`${'\n'.repeat(4_094)}da`)],
+  const NO_EVENT: Row[] = [
+    ...[': ping', ':', 'event: x', 'id: 1', 'retry: 3000'].map(row),
+    row('event: x\n\nid: 1\n\n: c\n\n'),
   ];
+  const OTHER_NAMES: Row[] = [
+    ...['{"error":', '[', '<html>', 'Service unavailable', 'dataset: x', 'datum'].map(row),
+    ...['data x', 'data :x', 'data\t: x', 'Data: x', 'DATA: x'].map(row),
+  ];
+  const INSIDE_A_LINE: Row[] = [
+    ...['"data: x"', ' data: x', '\tdata:x', '\n  data: x', 'x data: x', 'metadata: x'].map(row),
+    ...['{"error":{"message":"bad\\ndata: x"}}', '{\n  "data": null\n}'].map(row),
+    row('src="data:image/png;base64,AAAA"'),
+  ];
+  // What other formats end a line with, a null character among them.
+  const NO_LINE_ENDS: Row[] = ['\u2028', '\u0085', '\u000b', '\u000c', '\u0000'].map((character) =>
+    row(`a${character}data: x`),
+  );
+  const BROKEN_NAMES: Row[] = ['d\nata: x', 'da\rta: x'].map(row);
 
-  describe.each<[BodyStart, Row[]]>([
-    ['stream', STREAMS],
-    ['other', OTHERS],
-    ['blank', BLANKS],
-    ['partial', PARTIALS],
-  ])('%s', (expected, rows) => {
-    test.each(rows)('%s', (_, bytes) => {
-      expect(bodyStart(bytes)).toBe(expected);
+  describe.each<[string, boolean, Row[]]>([
+    ['finds a line of data', true, FOUND],
+    ['waits for a name or a mark not yet whole', false, NOT_YET_WHOLE],
+    ['passes over no other byte before a name', false, HIGH_BYTES],
+    ['finds none in a line that gives no event', false, NO_EVENT],
+    ['finds none in a line of another name', false, OTHER_NAMES],
+    ['finds none inside a line', false, INSIDE_A_LINE],
+    ['ends no line at another character', false, NO_LINE_ENDS],
+    ['carries no name over the end of a line', false, BROKEN_NAMES],
+  ])('%s', (_, expected, rows) => {
+    test.each(rows)('%s', (_name, bytes) => {
+      expect(dataLineFinder()(bytes)).toBe(expected);
+      const find = dataLineFinder();
+      let isFound = false;
+      for (const byte of bytes) isFound = find(Uint8Array.of(byte));
+      expect(isFound).toBe(expected);
     });
+  });
+
+  test('once found, a later chunk changes nothing', () => {
+    const find = dataLineFinder();
+    expect(find(utf8('data: x\n'))).toBe(true);
+    expect(find(utf8('<html>'))).toBe(true);
   });
 });
 
@@ -178,7 +230,7 @@ describe('noStreamAnswer: a body that tells an error', () => {
 });
 
 describe('noStreamAnswer: a body that tells no error', () => {
-  test.each(['null', '""', '"   "', 'false', '0', '[]', '{}'])(
+  test.each(['null', '""', '"   "', 'false', '0', '[]', '["quota is over"]', '{}'])(
     'an error that says nothing: %s',
     (told) => {
       const body = `{"error":${told}}`;
@@ -244,6 +296,8 @@ describe('noStreamAnswer: a body that tells no error', () => {
     ['no bytes', utf8('')],
     ['two line breaks', utf8('\n\n')],
     ['the byte order mark', utf8(MARK)],
+    ['spaces and a tab', utf8(' \t ')],
+    ['the byte order mark and two spaces', utf8(`${MARK}  `)],
   ])('%s: an empty body', (_, bytes) => {
     const error = errorOf(bytes);
     expect(error.text).toBeUndefined();

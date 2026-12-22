@@ -8,6 +8,7 @@ import { STOPPED_DETAIL, structuredCall } from '../../../clients/structured-call
 import { KEY_MARK } from '../../../tools/key-free.ts';
 import { resetGates } from '../../../tools/service-gate.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
+import { chatAnswer, claudeAnswer, geminiAnswer, responsesAnswer } from './chat-answer.ts';
 
 // What a failed call keeps of an answer that began with status 200, through the real SDK, for each
 // kind of service: the SDK reads each kind's stream in a way of its own, and drops some of it.
@@ -444,6 +445,46 @@ describe('a call cut short, its answer asked through a tool', { timeout: TEST_TI
     expect(result.kind).toBe('failed');
     expectTextKept(result, cut);
   });
+});
+
+describe('a stream behind what the format passes over', { timeout: TEST_TIMEOUT_MS }, () => {
+  const chat = (content: string) => chatAnswer({ stream: true }, content);
+  const GOOD_ANSWERS: Record<ServiceKind, (content: string) => Response> = {
+    'openai-compatible': chat,
+    openrouter: chat,
+    openai: responsesAnswer,
+    anthropic: claudeAnswer,
+    google: geminiAnswer,
+  };
+  const everyKind = kinds.flatMap((kind) => [
+    { kind, name: 'nothing', before: '' },
+    { kind, name: 'a line of one space', before: ' \n' },
+  ]);
+  const TWICE_DECODED_MARK = '\u00ef\u00bb\u00bf';
+  const oneKind = [
+    { name: '70,000 bytes of lines', before: 'pad\n'.repeat(17_500) },
+    { name: '4,096 spaces and a line break', before: `${' '.repeat(4_096)}\n` },
+    { name: 'a word and a blank line', before: 'ok\n\n' },
+    { name: 'a field of another case', before: 'Event: message\n' },
+    { name: 'a byte order mark decoded twice', before: TWICE_DECODED_MARK },
+  ].map((row) => ({ kind: 'openai-compatible' as const, ...row }));
+
+  // Its answer is one event: with that one missed, the guard would find no other.
+  const oneEvent = {
+    kind: 'google' as const,
+    name: 'a byte order mark decoded twice',
+    before: TWICE_DECODED_MARK,
+  };
+
+  test.each([...everyKind, ...oneKind, oneEvent])(
+    'of $kind, behind $name: is read',
+    async ({ kind, before }) => {
+      const good = await GOOD_ANSWERS[kind]('{"items":[]}').text();
+      const { call, seen } = serviceOf(kind, () => new Response(before + good, EVENT_STREAM));
+      expect(await call()).toMatchObject({ kind: 'ok', data: { items: [] } });
+      expect(seen.asked).toBe(1);
+    },
+  );
 });
 
 describe('an answer with status 200 and no text', { timeout: TEST_TIMEOUT_MS }, () => {
