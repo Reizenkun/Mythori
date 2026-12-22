@@ -2,7 +2,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { JobFilter, Queue } from '../../types/queue.ts';
 import type { QueueDatabase } from '../../types/queue-database.ts';
@@ -225,6 +229,7 @@ describe('anyClaimable', () => {
 
   test.each(['update', 'key share'] as const)(
     'does not see a queued job whose row another transaction holds for %s, as the claim takes none',
+    { timeout: HELD_TEST_TIMEOUT_MS },
     async (strength) => {
       const id = await queue.enqueue(database.job('translate', 'a'));
       const held = heldRow(db, id, { strength });
@@ -240,7 +245,9 @@ describe('anyClaimable', () => {
     },
   );
 
-  test('sees another queued job past one whose row is held', async () => {
+  test('sees another queued job past one whose row is held', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
     const older = await queue.enqueue(database.job('translate', 'a'));
     const newer = await queue.enqueue(database.job('translate', 'b'));
     const held = heldRow(db, older);

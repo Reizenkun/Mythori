@@ -152,6 +152,12 @@ describe('heldLock', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
     }
   });
 
+  test('a taking that fails is told by done alone, when nobody reads the lock', async () => {
+    const failure = new Error('the taking failed on purpose');
+    const held = heldLock(db, () => Promise.reject(failure));
+    await expect(held.done).rejects.toBe(failure);
+  });
+
   test('writes in the holder’s transaction before the commit', async () => {
     const held = heldWorkspace(secondId, {
       beforeCommit: async (transaction) => {

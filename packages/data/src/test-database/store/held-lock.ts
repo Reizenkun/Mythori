@@ -10,8 +10,9 @@ const LOCK_TAKEN_LIMIT_MS = 20_000;
 // loaded machine they take seconds.
 const WAITER_LIMIT_MS = 20_000;
 const WAITER_POLL_MS = 10;
-// Past the 5 s the parts allow a wait for a lock, so that their limit ends the wait first, and
-// short enough that a limit set longer by mistake gets the lock and fails the test.
+// Past the 5 s the parts allow a wait for a lock, so that their limit ends the wait first. A limit
+// set by mistake to more than this hold gets the lock and fails the test; one between the 5 s and
+// this hold still ends the wait, and passes.
 const HELD_AFTER_WAIT_MS = 10_000;
 const TEST_MARGIN_MS = 20_000;
 /** The timeout of a test that holds a lock: past every wait of the holder, one after another. */
@@ -87,7 +88,8 @@ export function heldLock<T>(
     }
     await beforeCommit?.(transaction);
   });
-  // A test that never reads it leaves no unhandled rejection.
+  // A test that never reads one of them leaves no unhandled rejection.
+  locked.promise.catch(() => {});
   waitedFor.promise.catch(() => {});
   // A failed lock ends the waits on it with its own error, not with the test's timeout.
   done.catch((error: unknown) => {
