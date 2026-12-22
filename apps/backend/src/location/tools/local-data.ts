@@ -59,6 +59,7 @@ export async function startLocalData(setup: LocalDataSetup): Promise<LocalData> 
     location: () => holder.answer,
     database: () => holder.database,
     choose: (folder) => choose(holder, folder),
+    stopLoop: () => holder.database?.stopLoop() ?? Promise.resolve(),
     close: () => close(holder),
   };
 }
@@ -324,10 +325,10 @@ function close(holder: Holder): Promise<void> {
 // No limit of its own. It first waits for a choice in flight to return: the choice sees the close
 // at its next look and takes nothing more, and its own limits bound it, the check's and the
 // write's together (25 s). A call that choice gave up on is not waited for. Then it ends when the
-// opening and the database's close end, by the limits of the database's own code. Giving up
-// earlier would leave its server running. Two waits of the opening have no limit there, the
-// cluster's creation and the wait for the migrations' lock: while one of them hangs, so does
-// close().
+// opening ends and the open data closes: the queue's loop, waited for by a limit of its own, and
+// the database, by the limits of the database's own code. Giving up earlier would leave its server
+// running. Two waits of the opening have no limit there, the cluster's creation and the wait for
+// the migrations' lock: while one of them hangs, so does close().
 async function closeOnce(holder: Holder): Promise<void> {
   holder.database = null;
   const { answer } = holder;

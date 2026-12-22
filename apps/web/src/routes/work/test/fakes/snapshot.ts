@@ -33,7 +33,12 @@ export function snapshotOf(
     endedAt: state === 'ended' ? STARTED_AT + 2_000 : null,
     report: { ...NO_JOBS, ...counts },
   };
-  return runSnapshot.parse({ lastEventId, run: state === null ? null : run, jobsAtWork: [] });
+  return runSnapshot.parse({
+    lastEventId,
+    run: state === null ? null : run,
+    jobsAtWork: [],
+    holds: [],
+  });
 }
 
 /** The run of such a snapshot. */

@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openLocalDatabase, SERVER_PATIENCE_MS } from '@mythori/data/database/index.ts';
+import { removeOldEvents } from '@mythori/data/events/index.ts';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
+import { startLoop } from '@mythori/data/queue/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import {
   checkDataFolder,
@@ -24,7 +26,7 @@ import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { startLocalData } from '../../src/location/tools/local-data.ts';
 import type { LocalData } from '../../src/location/types/location.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
-import { dataOpener } from '../../src/tools/open-data.ts';
+import { dataOpener } from '../../src/tools/open-data/open-data.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
 
 const TOKEN = 'f'.repeat(64);
@@ -102,7 +104,14 @@ async function startBacked(places: Places): Promise<Backed> {
   const data = await startLocalData({
     ...places,
     journal: write,
-    open: dataOpener({ open: openLocalDatabase }),
+    open: dataOpener({
+      open: openLocalDatabase,
+      removeOldEvents,
+      startLoop,
+      kinds: [],
+      limits: async () => ({}),
+      journal: write,
+    }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   holders.push(data);

@@ -15,10 +15,14 @@ async function answerList(access: ModelChoicesAccess) {
 }
 
 async function answerSet(access: ModelChoicesAccess, field: ModelField, input: ModelChoiceInput) {
-  const outcome = await setChoice(access.db, access.workspaceId, field, input);
+  const { db, workspaceId, holdsLifted } = access;
+  const outcome = await setChoice(db, workspaceId, field, input);
   if (outcome.kind === 'service_not_found') {
     const issue = { path: 'serviceId', message: SERVICE_NOT_FOUND_MESSAGE };
     return status(422, invalidRequestBody('body', [issue]));
+  }
+  if (outcome.isHoldLifted) {
+    holdsLifted(workspaceId, [field]);
   }
   return choiceOf(outcome.choice);
 }

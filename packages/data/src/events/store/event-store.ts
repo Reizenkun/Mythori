@@ -2,6 +2,7 @@ import type { PoolClient, QueryResultRow } from 'pg';
 import type { Database } from '../../database/index.ts';
 import { ownConnection } from '../../database/index.ts';
 import { reasonOf } from '../../errors/index.ts';
+import { EventNotStoredError } from '../tools/not-stored.ts';
 import { EventOutcomeUnknownError } from '../tools/outcome-unknown.ts';
 import type { EventBounds, EventScope, EventStore, HubEvent, NewEvent } from '../types/events.ts';
 
@@ -162,7 +163,7 @@ function isCanceled(error: unknown): boolean {
 }
 
 function notStored(error: unknown): Error {
-  return new Error(`the event was not stored: ${reasonOf(error)}`, { cause: error });
+  return new EventNotStoredError(reasonOf(error), error);
 }
 
 async function pageOf(

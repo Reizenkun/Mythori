@@ -2,22 +2,22 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import type { Database } from '../../../../database/index.ts';
-import { jobs } from '../../../../database/index.ts';
-import { UNREADABLE_REASON } from '../../../../errors/index.ts';
-import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
-import { createQueue } from '../../../store/queue.ts';
+import type { Database } from '../../../../../database/index.ts';
+import { jobs } from '../../../../../database/index.ts';
+import { UNREADABLE_REASON } from '../../../../../errors/index.ts';
+import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import { createQueue } from '../../../../store/queue.ts';
 import {
   ABORT_LIMIT_MS,
   MAX_ATTEMPTS,
   runJob,
   SPLIT_FAILED,
-} from '../../../tools/dispatcher/run-job.ts';
-import type { Fault, FaultSink, JobRunEnd, JobRunner } from '../../../types/dispatcher.ts';
-import type { JobKind } from '../../../types/kinds.ts';
-import type { AttemptUsage, Claimed, Job, JobWrite, Queue } from '../../../types/queue.ts';
-import type { QueueDatabase } from '../../../types/queue-database.ts';
+} from '../../../../tools/dispatcher/run-job.ts';
+import type { Fault, FaultSink, JobRunEnd, JobRunner } from '../../../../types/dispatcher.ts';
+import type { JobKind } from '../../../../types/kinds.ts';
+import type { AttemptUsage, Claimed, Job, JobWrite, Queue } from '../../../../types/queue.ts';
+import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import {
   attemptOf,
   claimOne,
@@ -28,7 +28,7 @@ import {
   LEASE_MS,
   LOCK_NOT_AVAILABLE,
   openQueueDatabase,
-} from '../../queue-database.ts';
+} from '../../../queue-database.ts';
 import {
   faultList,
   gate,
@@ -37,7 +37,7 @@ import {
   runOf,
   until,
   withoutSilence,
-} from './work-bench.ts';
+} from '../work-bench.ts';
 
 const KIND = 'check';
 const SCOPE = 'scene-1';
@@ -553,9 +553,8 @@ test('a publish that rejects is a fault, and the job stands as recorded', async 
     attempts: 1,
     errorClass: 'model_error',
   });
-  expect(faults).toEqual([
-    { where: 'event', message: expect.any(String), cause: refusal, jobId: claimed.job.id },
-  ]);
+  const message = expect.stringContaining(`job.failed was not published: ${refusal.message}`);
+  expect(faults).toEqual([{ where: 'event', message, cause: refusal, jobId: claimed.job.id }]);
   expect(heardTypes()).toEqual(['job.started', 'job.ended']);
 });
 

@@ -28,6 +28,7 @@ import {
   runRow,
   standInQueue,
   until,
+  waitOf,
 } from '../work-bench.ts';
 
 const KIND = 'check';
@@ -63,13 +64,17 @@ function benchOf(kinds: readonly JobKind[]): ReturnType<typeof passBench> {
   return bench;
 }
 
-async function enqueue(scope: string, workspaceId = database.workspaceId): Promise<number> {
-  return await queue.enqueue({ ...database.job(KIND, scope), workspaceId });
+async function enqueue(
+  scope: string,
+  workspaceId = database.workspaceId,
+  kind = KIND,
+): Promise<number> {
+  return await queue.enqueue({ ...database.job(kind, scope), workspaceId });
 }
 
-/** A queued job of the scope whose worker died the times given in a row. */
-async function enqueueAfter(scope: string, workerDeaths: number): Promise<number> {
-  const id = await enqueue(scope);
+/** A queued job of the scope, of KIND unless another is given, whose worker died so many times. */
+async function enqueueAfter(scope: string, workerDeaths: number, kind = KIND): Promise<number> {
+  const id = await enqueue(scope, database.workspaceId, kind);
   await db.update(jobs).set({ workerDeaths }).where(eq(jobs.id, id));
   return id;
 }
@@ -77,6 +82,27 @@ async function enqueueAfter(scope: string, workerDeaths: number): Promise<number
 /** The ids the claims gave, in order, without the claims that found none. */
 function taken(claims: readonly (number | null)[]): number[] {
   return claims.filter((id) => id !== null);
+}
+
+/** The kinds each look and each claim of the bench's queue names from now on, in order. */
+function kindsAsked({ setup }: ReturnType<typeof passBench>): {
+  looks: JobFilter['kinds'][];
+  claims: JobFilter['kinds'][];
+} {
+  const asked: ReturnType<typeof kindsAsked> = { looks: [], claims: [] };
+  const { anyClaimable, claim } = setup.queue;
+  setup.queue = {
+    ...setup.queue,
+    anyClaimable: (filter) => {
+      asked.looks.push(filter.kinds);
+      return anyClaimable(filter);
+    },
+    claim: (worker, filter, leaseMs, runId) => {
+      asked.claims.push(filter.kinds);
+      return claim(worker, filter, leaseMs, runId);
+    },
+  };
+  return asked;
 }
 
 /** The ends of the jobs in hand now: read before a gate opens, so that none is missed. */
@@ -435,5 +461,72 @@ describe('the turn of a job that must run alone, with a stand-in queue', {
     } finally {
       looked.open();
     }
+  });
+});
+
+describe('a job that must run alone while a model role waits', {
+  timeout: PASS_TEST_TIMEOUT_MS,
+}, () => {
+  // A kind of the role that waits, and one of a role that does not.
+  const waits = countingKind('waits', undefined, { role: 'junior' }).kind;
+  const free = countingKind('free', undefined, { role: 'middle' }).kind;
+
+  test("of two such jobs the look and the claim name only the free role's kinds, and its job is claimed", async () => {
+    const made = benchOf([waits, free]);
+    const { setup, term, claims, faults, startRun } = made;
+    setup.waiting = async () => [waitOf('junior')];
+    const asked = kindsAsked(made);
+    const waiting = await enqueueAfter('alone', 2, 'waits');
+    const alone = await enqueueAfter('alone', 2, 'free');
+    await startRun(database.workspaceId);
+
+    await pass(setup, term);
+
+    expect(asked).toEqual({ looks: [['free']], claims: [['free']] });
+    expect(claims).toEqual([alone]);
+    expect(await jobRow(db, waiting)).toMatchObject({ status: 'queued', attempts: 0 });
+    expect(faults).toEqual([]);
+  });
+
+  test('one whose role waits is not looked for, and the ordinary claims may follow', async () => {
+    const made = benchOf([waits, free]);
+    const { setup, term, claims, faults, startRun } = made;
+    setup.waiting = async () => [waitOf('junior')];
+    const asked = kindsAsked(made);
+    const waiting = await enqueueAfter('alone', 2, 'waits');
+    const run = await startRun(database.workspaceId);
+    const failures: unknown[] = [];
+
+    const answer = await aloneTurn(setup, term, [run], {
+      goesOn: () => true,
+      onFailed: (...told) => failures.push(told),
+    });
+
+    expect(answer).toBe(true);
+    expect(asked).toEqual({ looks: [['free']], claims: [] });
+    expect(claims).toEqual([]);
+    expect(await jobRow(db, waiting)).toMatchObject({ status: 'queued', attempts: 0 });
+    expect(failures).toEqual([]);
+    expect(faults).toEqual([]);
+  });
+
+  test("with every kind's role waiting the run is not looked at, and the look of the next run is made", async () => {
+    const { setup, term, startRun } = benchOf([waits, free]);
+    const { queue: standIn, calls } = standInQueue();
+    setup.queue = standIn;
+    const first = await startRun(database.workspaceId);
+    const second = await startRun(database.otherWorkspaceId);
+    setup.waiting = async (workspaceId) =>
+      workspaceId === first.workspaceId ? [waitOf('junior'), waitOf('middle')] : [];
+    const on = { goesOn: () => true, onFailed: () => {} };
+
+    expect(await aloneTurn(setup, term, [first], on)).toBe(true);
+    expect(calls).toEqual([]);
+
+    expect(await aloneTurn(setup, term, [first, second], on)).toBe(true);
+    const looksAt = callsOf(calls, 'anyClaimable').map((call) => call.args[0]);
+    expect(looksAt).toEqual([
+      expect.objectContaining({ workspaceId: second.workspaceId, kinds: ['waits', 'free'] }),
+    ]);
   });
 });

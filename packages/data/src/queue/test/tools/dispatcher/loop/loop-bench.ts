@@ -36,9 +36,9 @@ const ROUND_TRIPS = 3;
 
 type Gate = ReturnType<typeof gate>;
 
-/** How many fleeting events of the type were heard. */
-function countOf(heard: readonly HubEvent[], type: 'job.started' | 'job.ended'): number {
-  return heard.filter((event) => event.type === type).length;
+/** How many times a job was told to have left work. */
+function endedCount(heard: readonly HubEvent[]): number {
+  return heard.filter((event) => event.type === 'job.ended').length;
 }
 
 /** The lead the test takes for itself on the queue; throws when it is not free. */
@@ -85,14 +85,14 @@ export const BROKEN_LEAD = 'the test broke the lock of the lead';
 
 /**
  * The lock, but its isHeld() throws BROKEN_LEAD once the test has broken it; its return waits at
- * the gate the test holds it at, if any, before it calls the lock's, and is counted once the lock
- * answers it; its release waits at the gate the test holds it at, if any, before the lock's.
+ * the gate the test holds it at, if any, before it calls the lock's, and is counted, with the jobs
+ * it gave, once the lock answers it; its release waits at the gate the test holds it at, if any, before the lock's.
  */
 function breakable(
   lock: LeadLock,
   given: { isBroken: boolean },
   holds: { returning?: Gate; release?: Gate },
-  counted: { returns: number },
+  counted: { returns: number; jobsReturned: number },
 ): LeadLock {
   return {
     isHeld: () => {
@@ -107,6 +107,7 @@ function breakable(
       await holds.returning?.pass();
       const returned = await lock.returnAbandoned(leftOut);
       counted.returns += 1;
+      counted.jobsReturned += returned.length;
       return returned;
     },
     release: async () => {
@@ -129,7 +130,11 @@ function breakable(
 export function loopBench(
   database: QueueDatabase,
   kinds: readonly JobKind[],
-  more: { timing?: Partial<DispatcherTiming>; limits?: LoopSetup['limits'] } = {},
+  more: {
+    timing?: Partial<DispatcherTiming>;
+    limits?: LoopSetup['limits'];
+    waiting?: LoopSetup['waiting'];
+  } = {},
 ) {
   const { db } = database;
   const queue = createQueue(db);
@@ -137,7 +142,7 @@ export function loopBench(
   const { faults, onFault } = faultList();
   const control = createRunControl({ db, hub });
   const registry = createRegistry(kinds);
-  const counted = { passes: 0, reads: 0, nones: 0, takes: 0, returns: 0 };
+  const counted = { passes: 0, reads: 0, nones: 0, takes: 0, returns: 0, jobsReturned: 0 };
   const claims: number[] = [];
   const handBacks: number[] = [];
   const holds: { live?: Gate; handBack?: Gate; returning?: Gate; release?: Gate } = {};
@@ -204,6 +209,7 @@ export function loopBench(
     /** The queue with no wrapper: what the test adds or takes through it is not counted. */
     queue,
     control,
+    hub,
     heard,
     faults,
     claims,
@@ -284,6 +290,7 @@ export function loopBench(
         registry,
         hub,
         limits: more.limits ?? (async () => ({})),
+        waiting: more.waiting ?? (async () => []),
         worker: `loop-${loops.length + 1}`,
         onFault,
         timing: { ...BENCH_TIMING, ...more.timing },
@@ -309,14 +316,17 @@ export function loopBench(
       );
       return seen;
     },
-    /** For afterEach: opens every gate, stops every loop, and waits for every job begun to end. */
+    /**
+     * For afterEach: opens every gate, stops every loop, and waits for every job begun to end: each
+     * job claimed and each job a return gave back is told once to have left work.
+     */
     stopAll: async (): Promise<void> => {
       for (const each of gates) {
         each.open();
       }
       await Promise.all(loops.map((loop) => loop.stop()));
       await until(
-        () => countOf(heard, 'job.ended') === countOf(heard, 'job.started'),
+        () => endedCount(heard) === claims.length + counted.jobsReturned,
         'every job begun to end',
         PASS_WAIT_MS,
       );
