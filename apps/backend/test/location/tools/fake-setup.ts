@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { LocalDatabase } from '@mythori/data/database/index.ts';
+import { EventHub } from '@mythori/data/events/index.ts';
 import type { RecordRead } from '@mythori/machine/src/data-folder/index.ts';
 import type { EarlierChoice, LocationAnswer } from '@mythori/shared/types/location.ts';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
@@ -39,11 +40,17 @@ interface Held<T> {
   answer: PromiseWithResolvers<T>;
 }
 
+// The holder hands the hub on and never works with it.
+function untouched(): never {
+  throw new Error('the holder of the local data touches no event');
+}
+
 function fakeDatabase() {
   return {
     db: {} as LocalDatabase['db'],
     account: { userId: 'user', workspaceId: 'workspace' },
     close: vi.fn<() => Promise<void>>(async () => undefined),
+    hub: new EventHub({ insert: untouched, page: untouched, bounds: untouched }),
   };
 }
 

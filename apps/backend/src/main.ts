@@ -10,6 +10,7 @@ import { startLocalData } from './location/tools/local-data.ts';
 import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
+import { dataOpener } from './tools/open-data.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
 import type { LocalAddress } from './types/launch.ts';
@@ -36,7 +37,7 @@ async function start(): Promise<void> {
     serviceFolder: launch.serviceFolder,
     programFolder: launch.programFolder,
     journal: writeJournal,
-    open: openLocalDatabase,
+    open: dataOpener({ open: openLocalDatabase }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   const backing = { data, masterKey: launch.masterKey };
