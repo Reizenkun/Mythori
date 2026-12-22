@@ -7,6 +7,7 @@ import {
   optionRefused,
   parseStructured,
 } from '../tools/classify-error.ts';
+import { withoutKeyOf } from '../tools/key-free.ts';
 import { shapeInstruction } from '../tools/schema-text.ts';
 import { gateOf, rateHeaders } from '../tools/service-gate.ts';
 import type { ProviderOptions } from '../types/provider-factory.ts';
@@ -106,8 +107,26 @@ function turnDown(model: unknown, option: RequestOption) {
  * at the gate of its service and model (service-gate.ts), and one the service
  * refuses as too many waits there and goes again: being too fast is not the
  * job's fault, and every job on that model of the service slows down together.
+ * A failed call's `detail` leaves without the key of the model's service, which
+ * a service may repeat in its answer. The model's own text, `data` and `raw`,
+ * leaves as the service sent it.
  */
 export async function structuredCall<S extends z.ZodType>(
+  opts: StructuredCallOptions<S>,
+): Promise<StructuredCallResult<z.infer<S>>> {
+  // The caller may put another model into its options while the call waits: the model asked is
+  // the one whose key is taken out.
+  const call = { ...opts };
+  return keyFree(call.model, await gatedCall(call));
+}
+
+function keyFree<T>(model: unknown, result: StructuredCallResult<T>): StructuredCallResult<T> {
+  if (result.kind === 'ok') return result;
+  const detail = withoutKeyOf(model, result.classified.detail);
+  return { ...result, classified: { ...result.classified, detail } };
+}
+
+async function gatedCall<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
 ): Promise<StructuredCallResult<z.infer<S>>> {
   const gate = gateOf(opts.model);
