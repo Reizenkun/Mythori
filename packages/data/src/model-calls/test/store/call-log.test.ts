@@ -26,11 +26,19 @@ const ROW_HOLD_LIMIT_MS = 30_000;
 // its own reason.
 const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
 
-/** How long a second holder waits for the first. */
-const LATE_LOCK_MS = 8_000;
-// Counted from the hold's start it is past the log's five seconds; counted from the call that
-// started the holder, four seconds of it would be left.
-const SHORT_HOLD_MS = 12_000;
+// How long a second holder waits for the first, from the moment its wait is seen. Its own 20 s for
+// the row count from the statement that waits, so 14 s and what the release takes fit in them; the
+// first holder is released after at most 10 s of the look and these 14 s, within its 30 s.
+const LATE_LOCK_MS = 14_000;
+// Counted from the hold's start it is past the log's five seconds by eleven, and within those
+// eleven the write has to start its wait; counted from the start of its wait for the row, two
+// seconds of it would be left.
+const SHORT_HOLD_MS = 16_000;
+
+/** How often the late-lock test looks for the second holder's wait. */
+const LOCK_POLL_MS = 50;
+// Under a full run a new connection and the holder's two statements take seconds.
+const LOCK_WAITER_LIMIT_MS = 10_000;
 
 let db: Database;
 let claimNew: () => Promise<Claimed>;
@@ -109,6 +117,27 @@ function heldAttempt(holdLimitMs = ROW_HOLD_LIMIT_MS): {
   return { locked: locked.promise, release: () => released.resolve(), done };
 }
 
+/**
+ * Waits until a request of this database waits on a lock. Each look is a query of its own outside
+ * any transaction: inside one, PostgreSQL shows the same picture of its sessions again.
+ */
+async function waitForLockWaiter(): Promise<void> {
+  const deadline = Date.now() + LOCK_WAITER_LIMIT_MS;
+  while (Date.now() < deadline) {
+    const result = await db.execute(
+      sql`select count(*) as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+            and backend_type = 'client backend'`,
+    );
+    const waiting = Number(result.rows[0]?.waiting ?? 0);
+    if (waiting > 0) {
+      return;
+    }
+    await delay(LOCK_POLL_MS);
+  }
+  throw new Error(`no request waited on a lock within ${LOCK_WAITER_LIMIT_MS} ms`);
+}
+
 test('the row read back is the record', async () => {
   const record = aRecord();
   await insertCall(db, record);
@@ -173,6 +202,7 @@ test('a lock that comes late is still held for its whole limit', {
     await first.locked;
     const second = heldAttempt(SHORT_HOLD_MS);
     try {
+      await waitForLockWaiter();
       await delay(LATE_LOCK_MS);
       first.release();
       await first.done;
@@ -180,6 +210,9 @@ test('a lock that comes late is still held for its whole limit', {
       const written = insertCall(db, aRecord());
       await expect(written).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
     } finally {
+      // The first one too: a second holder left waiting behind it would end by its own lock error,
+      // which would stand in place of the reason the test failed for.
+      first.release();
       second.release();
       await second.done;
     }

@@ -2,7 +2,7 @@ import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
-import { jobAttempts, jobs } from '../../../database/index.ts';
+import { jobAttempts } from '../../../database/index.ts';
 import type { Claimed, Queue } from '../../../queue/index.ts';
 import { createQueue } from '../../../queue/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
@@ -18,6 +18,7 @@ const PRICED = {
   pricing: { input: 3, output: 15, cacheRead: 0.5 },
 };
 const UNPRICED = { ...PRICED, pricing: null };
+const FREE = { ...PRICED, pricing: { input: 0, output: 0, cacheRead: 0 } };
 
 let db: Database;
 let claimNew: () => Promise<Claimed>;
@@ -32,8 +33,6 @@ beforeAll(async () => {
 afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
-  // A job handed back waits in the queue, where the next claim would take it before a new one.
-  await db.delete(jobs);
   claimed = await claimNew();
 });
 
@@ -81,6 +80,18 @@ test('counts and a cost no call gave are recorded as unknown', async () => {
     cachedInputTokens: null,
     outputTokens: null,
     costUsd: null,
+    calls: 1,
+  });
+});
+
+test('a cost of 0 is recorded beside counts that are unknown', async () => {
+  const call = aCall({ model: FREE, usage: { ms: 1 } });
+  expect(await recordOf([call])).toMatchObject({
+    status: 'ok',
+    inputTokens: null,
+    cachedInputTokens: null,
+    outputTokens: null,
+    costUsd: 0,
     calls: 1,
   });
 });
