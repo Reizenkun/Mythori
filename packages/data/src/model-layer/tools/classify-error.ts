@@ -130,6 +130,10 @@ function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
   return undefined;
 }
 
+function holdsAnswer(link: ApiErrorLike): boolean {
+  return link.value !== undefined || link.text !== undefined;
+}
+
 /**
  * The service's words: the body of an error answer and each error's message.
  * An error that could not read an answer holds it (`value`, `text`) and
@@ -142,8 +146,7 @@ function serviceWords(chain: ErrorChain): string {
   const outer = chain[0];
   const words = [outer.statusCode === 200 ? '' : (outer.responseBody ?? '')];
   for (const e of chain) {
-    const holdsAnswer = e.value !== undefined || e.text !== undefined;
-    if (!holdsAnswer) words.push(e.message ?? '');
+    if (!holdsAnswer(e)) words.push(e.message ?? '');
     const embedded = (e.value as { error?: unknown } | null | undefined)?.error;
     if (embedded !== undefined) words.push(writtenJson(embedded));
   }
@@ -181,6 +184,40 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   const parts = said.includes(own) ? [said] : [said, own];
   const detail = parts.filter((part) => part !== '').join(': ');
   return (detail || 'the connection timed out').slice(0, 300);
+}
+
+const SAID_MAX_CHARACTERS = 300;
+
+function ownWords(link: ApiErrorLike): string {
+  for (const field of ['message', 'code'] as const) {
+    const said: unknown = link[field];
+    const words = typeof said === 'string' ? said.trim() : '';
+    if (words !== '') return words;
+  }
+  return '';
+}
+
+/**
+ * The outer error's words, then each cause's own that is not said yet. The SDK says that an answer
+ * failed, and only the runtime's errors under it say what became of the connection. The causes end
+ * at the first error that holds the service's answer: a parse that failed, and what caused it,
+ * quote that answer. A cause that names an address is left out: an address may carry a token. It
+ * is looked for in the whole text, since what stands before it would hide the next cause.
+ */
+function saidWithCauses(chain: ErrorChain): string {
+  const answerAt = chain.findIndex(holdsAnswer);
+  const causes = answerAt === -1 ? chain.slice(1) : chain.slice(1, answerAt);
+  let said = ownWords(chain[0]).slice(0, SAID_MAX_CHARACTERS);
+  for (const cause of causes) {
+    const whole = ownWords(cause);
+    const words = whole.slice(0, SAID_MAX_CHARACTERS);
+    const isLeftOut = words === '' || whole.includes('://') || said.includes(words);
+    if (isLeftOut) continue;
+    if (said === '') said = words;
+    else if (said.endsWith(':')) said += ` ${words}`;
+    else said += `: ${words}`;
+  }
+  return said.slice(0, SAID_MAX_CHARACTERS);
 }
 
 const REDIRECT_STATUSES: readonly number[] = [301, 302, 303, 307, 308];
@@ -254,7 +291,7 @@ export function classifyThrown(error: unknown): Classified {
       `${outer.name} ${outer.code} ${body}`,
     )
   ) {
-    return { errorClass: 'transient', detail: (outer.message ?? 'network error').slice(0, 300) };
+    return { errorClass: 'transient', detail: saidWithCauses(chain) || 'network error' };
   }
   if (status === 400) return { errorClass: 'fatal_config', detail: body.slice(0, 300) };
   if (status === 413)
@@ -264,7 +301,7 @@ export function classifyThrown(error: unknown): Classified {
     status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409;
   if (isRequestRefused)
     return { errorClass: 'fatal_config', detail: `HTTP ${status}: ${body.slice(0, 280)}` };
-  return { errorClass: 'transient', detail: (outer.message ?? String(error)).slice(0, 300) };
+  return { errorClass: 'transient', detail: saidWithCauses(chain) || String(error).slice(0, 300) };
 }
 
 /**
