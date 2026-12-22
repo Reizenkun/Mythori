@@ -2,6 +2,7 @@ import { reasonOf } from '../../../../errors/index.ts';
 import type { Run } from '../../../../runs/index.ts';
 import type { PassSetup, RoleLimits, Term } from '../../../types/dispatcher.ts';
 import type { Claimed, JobFilter } from '../../../types/queue.ts';
+import { announceLeft } from '../job-left.ts';
 import { ALONE_FROM_WORKER_DEATHS, runJob } from '../run-job.ts';
 import { toldOf } from './call-limit.ts';
 import { typeWord } from './type-word.ts';
@@ -94,10 +95,12 @@ function start(setup: PassSetup, term: Term, claimed: Claimed, runId: number): v
  * job is then failed to be tried again, whatever its attempts and with its count of worker deaths
  * kept, as a run's hand-back falls back; a failure that fails too is a second fault, and the job
  * stays running until its lease runs out. Either call, when it is late, is told and waited for.
- * Never throws.
+ * Whatever they did, it is announced last that the job left work: a reader may have seen it running
+ * since its claim. Never throws.
  */
 async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<void> {
-  const { id } = claimed.job;
+  // Copied before the first wait: the queue is given the claimed job itself.
+  const { id, workspaceId, kind, scope } = claimed.job;
   try {
     await toldOf(setup, {
       what: `the hand-back of job ${id}, claimed and not started`,
@@ -126,6 +129,7 @@ async function handBackUnstarted(setup: PassSetup, claimed: Claimed): Promise<vo
       });
     }
   }
+  announceLeft(setup.runner, { id, workspaceId, kind, scope });
 }
 
 /**

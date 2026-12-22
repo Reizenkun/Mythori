@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Run } from '../../../../../../runs/index.ts';
 import { STOP_MARGIN_MS } from '../../../../../tools/dispatcher/timing.ts';
 import type { Fault } from '../../../../../types/dispatcher.ts';
-import type { LeadLock } from '../../../../../types/lead.ts';
+import type { LeadLock, ReturnedJob } from '../../../../../types/lead.ts';
 import type { Queue } from '../../../../../types/queue.ts';
 import {
   advance,
@@ -12,7 +12,14 @@ import {
   LIMIT_MS,
   standInClaimed,
 } from '../../work-bench.ts';
-import { leading, STAND_IN_TIMING, standInLock, standInLoop, stopOf } from './loop-stand-ins.ts';
+import {
+  leading,
+  RUN,
+  STAND_IN_TIMING,
+  standInLock,
+  standInLoop,
+  stopOf,
+} from './loop-stand-ins.ts';
 
 const { drainLimitMs } = STAND_IN_TIMING;
 
@@ -27,19 +34,6 @@ const CUT: Fault = {
   where: 'lead',
   message: `the jobs left running could not be returned to the queue: ${GIVEN_UP}`,
   cause: new Error(GIVEN_UP),
-};
-
-/** A running run of the stand-in job's workspace. */
-const RUN: Run = {
-  id: 7,
-  workspaceId: standInClaimed().job.workspaceId,
-  projectId: null,
-  state: 'running',
-  scope: null,
-  startedBy: '00000000-0000-4000-8000-000000000003',
-  startedAt: new Date(0),
-  endedAt: null,
-  report: null,
 };
 
 beforeEach(() => {
@@ -63,7 +57,7 @@ function notEnded(doing: string): Fault {
  * the release given, settled once the return was called; that lock and the answer.
  */
 async function returning(release: () => Promise<void>) {
-  const answer = Promise.withResolvers<number>();
+  const answer = Promise.withResolvers<ReturnedJob[]>();
   const held = standInLock({ returnAbandoned: () => answer.promise, release });
   const made = standInLoop({ tries: [held] });
   await advance(0);
@@ -149,7 +143,7 @@ test("a stop past its limit during the return gives the lead up itself: the retu
   ]);
   expect(isStopped()).toBe(true);
 
-  made.answer.resolve(0);
+  made.answer.resolve([]);
   await advance(0);
   expect(made.lives()).toBe(0);
   expect(made.held.releases()).toBe(1);

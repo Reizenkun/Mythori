@@ -24,12 +24,12 @@ const CLOSE_FAILURE = 'close-failure-2b7d';
 const UNKNOWN_LINE = 'backend: a line on standard input that is not the stop line was ignored\n';
 const INPUT_ENDED = 'backend: standard input ended; a stop can no longer be asked\n';
 const STOP_ASKED = 'backend: stop asked\n';
-const BOTH_CLOSED =
-  'backend: stop: the listener is closed\n' + 'backend: stop: the database is closed\n';
-const STOPPED_IN_ORDER = `${BOTH_CLOSED}backend: stopped in order\n`;
+const LOOP_AND_DATABASE_CLOSED =
+  "backend: stop: the queue's loop is closed\n" + 'backend: stop: the database is closed\n';
+const ALL_CLOSED = `backend: stop: the listener is closed\n${LOOP_AND_DATABASE_CLOSED}`;
+const STOPPED_IN_ORDER = `${ALL_CLOSED}backend: stopped in order\n`;
 const STOPPED_NOT_IN_ORDER =
-  `backend: stop: the listener failed: ${CLOSE_FAILURE}\n` +
-  'backend: stop: the database is closed\n' +
+  `backend: stop: the listener failed: ${CLOSE_FAILURE}\n${LOOP_AND_DATABASE_CLOSED}` +
   'backend: stopped, not in order\n';
 
 // Node starting the entry from its sources, as long as in the test of the data folder's routes:
@@ -145,6 +145,6 @@ describe('a stop asked on standard input of the backend entry', { timeout: TEST_
   test("exits with 74 when the journal fails at the stop's last line", async () => {
     const { run } = await startEntry(LAST_LINE_PRELOAD);
     run.child.stdin.write('stop\n');
-    await expectStopped(run, 74, BOTH_CLOSED);
+    await expectStopped(run, 74, ALL_CLOSED);
   });
 });

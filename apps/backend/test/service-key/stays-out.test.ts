@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SERVER_PATIENCE_MS } from '@mythori/data/database/index.ts';
 import { locationAnswer } from '@mythori/shared/contract/location.ts';
 import { MACHINE_CONTRACT, MACHINE_PING_EVENT } from '@mythori/shared/contract/machine-link.ts';
-import { runAction, runSnapshot } from '@mythori/shared/contract/run-api.ts';
+import { runSnapshot } from '@mythori/shared/contract/run-api.ts';
 import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type {
@@ -32,15 +32,16 @@ import type { FilesRead, RowsRead } from './types/scans.ts';
 // that writes every key back. The tests after it look for a piece of a key in everything the
 // journey left: the answers, the journal, the output, the rows and the files of the database.
 // A part the entry starts that has no route is in this journey only when its author starts it in
-// real-program.ts. The journey does not exercise the cleaning of a failure's words: no route makes
-// a model call, and a check of a service keeps a word only; that cleaning has its tests in the
-// data package.
-// The run of this journey has no jobs: its report gives no reasons, its snapshot lists no job at
-// work, and the only events are `run.state`. The change that starts the queue's loop in the entry
-// must bring a job here that fails through the echo service. Nothing turns red without it: the
-// routes of the run and of the events already count as asked.
+// real-program.ts; the queue's loop is started there, with no kind of job, as the entry has none.
+// The journey does not exercise the cleaning of a failure's words: no route makes a model call,
+// and a check of a service keeps a word only; that cleaning has its tests in the data package.
+// The run of this journey has no jobs, and the loop ends it: its report gives no reasons and its
+// snapshot lists no job at work and no role that waits. Not covered until a job fails here through
+// the echo service: the rows of its calls, its role's hold, its reason in the report, the loop's
+// line about it in the journal. Nothing turns red without that job.
 
-// A request on the loopback address; a check of a service has a limit of 20 s of its own.
+// A request on the loopback address; a check of a service has a limit of 20 s of its own. The read
+// of the events waits for the loop to end the run; the loop rests 2 s between two looks.
 const REQUEST_LIMIT_MS = 30_000;
 const REQUESTS_AND_SEARCH_MS = 180_000;
 const MARGIN_MS = 60_000;
@@ -347,16 +348,16 @@ async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
   await askJson(200, 'PATCH', SERVICE, { params: { id: ids.openai }, json: { name: 'renamed' } });
   const refused = { apiKey: KEYS.patchRefused };
   await askJson(422, 'PATCH', SERVICE, { params: { id: ids.google }, json: refused });
-  // The snapshot is read after the control calls, so that it holds a run.
-  for (const action of runAction.options) {
-    await ask(200, 'POST', '/api/run/:action', { params: { action } });
-  }
-  const run = await ask(200, 'GET', '/api/run');
-  expect(runSnapshot.parse(JSON.parse(run.body)).run).not.toBeNull();
-  // Its first frame is a ping that holds only the time: it is read on to an event the control
-  // calls stored.
-  const replay = { stream: true, until: 'event: run.state', lastEventId: '0' };
+  // The loop ends a run with no jobs at one of its next looks: only the start is sure to find it
+  // live.
+  await ask(200, 'POST', '/api/run/:action', { params: { action: 'start' } });
+  // Its first frame is a ping that holds only the time: it is read on to the report, which the loop
+  // publishes once the run's end is written.
+  const replay = { stream: true, until: 'event: run.report', lastEventId: '0' };
   await ask(200, 'GET', '/api/events', replay);
+  // Read after the report, so that it holds the run as the loop ended it.
+  const run = await ask(200, 'GET', '/api/run');
+  expect(runSnapshot.parse(JSON.parse(run.body)).run?.state).toBe('ended');
 }
 
 async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {

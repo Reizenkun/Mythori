@@ -1,12 +1,19 @@
 import { expect } from 'vitest';
+import type { HubEvent } from '../../../../../../events/index.ts';
 import type { Run, RunControl } from '../../../../../../runs/index.ts';
 import { startLoop } from '../../../../../tools/dispatcher/loop.ts';
 import { createRegistry } from '../../../../../tools/registry.ts';
 import type { DispatcherTiming, Fault, FaultSink, Loop } from '../../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../../types/kinds.ts';
-import type { LeadLock } from '../../../../../types/lead.ts';
+import type { LeadLock, ReturnedJob } from '../../../../../types/lead.ts';
 import type { Queue } from '../../../../../types/queue.ts';
-import { advance, faultList, recordingHub, standInQueue } from '../../work-bench.ts';
+import {
+  advance,
+  faultList,
+  recordingHub,
+  standInClaimed,
+  standInQueue,
+} from '../../work-bench.ts';
 
 /** The timings of a stand-in loop where the row gives none. */
 export const STAND_IN_TIMING = {
@@ -16,17 +23,30 @@ export const STAND_IN_TIMING = {
   abortLimitMs: 100,
 } satisfies Partial<DispatcherTiming>;
 
+/** A running run of the stand-in job's workspace. */
+export const RUN: Run = {
+  id: 7,
+  workspaceId: standInClaimed().job.workspaceId,
+  projectId: null,
+  state: 'running',
+  scope: null,
+  startedBy: '00000000-0000-4000-8000-000000000003',
+  startedAt: new Date(0),
+  endedAt: null,
+  report: null,
+};
+
 // Why a return under way fails when the lead's release cuts it: the real lock's text.
 const GIVEN_UP = 'the lead was given up before the jobs left running were returned';
 
 /**
- * What a stand-in lock does in place of the defaults: a return that answers 0, a release that
+ * What a stand-in lock does in place of the defaults: a return that gives no job, a release that
  * answers, held until lost or released. A release, scripted or not, first ends a return under way
  * as the real lock's release does, with "the lead was given up before the jobs left running were
  * returned".
  */
 interface LockScript {
-  returnAbandoned?: () => Promise<number>;
+  returnAbandoned?: () => Promise<ReturnedJob[]>;
   release?: () => Promise<void>;
   isHeld?: () => boolean;
 }
@@ -62,10 +82,10 @@ const STAND_INS = new WeakMap<LeadLock, StandInLock>();
  * handled and dropped.
  */
 function cuttable(
-  answer: Promise<number>,
+  answer: Promise<ReturnedJob[]>,
   onSettled: () => void,
-): { done: Promise<number>; cut: (error: Error) => void } {
-  const ended = Promise.withResolvers<number>();
+): { done: Promise<ReturnedJob[]>; cut: (error: Error) => void } {
+  const ended = Promise.withResolvers<ReturnedJob[]>();
   let isSettled = false;
   const settle = (how: () => void): void => {
     if (isSettled) {
@@ -76,7 +96,7 @@ function cuttable(
     how();
   };
   void answer.then(
-    (count) => settle(() => ended.resolve(count)),
+    (returned) => settle(() => ended.resolve(returned)),
     (error: unknown) => settle(() => ended.reject(error)),
   );
   return { done: ended.promise, cut: (error) => settle(() => ended.reject(error)) };
@@ -95,7 +115,7 @@ export function standInLock(script: LockScript = {}): StandInLock {
     returnAbandoned: (exceptIds = []) => {
       // Copied at the call: a caller that changes its list later does not change what was given.
       returns.push([...exceptIds]);
-      const inFlight = cuttable(script.returnAbandoned?.() ?? Promise.resolve(0), () => {
+      const inFlight = cuttable(script.returnAbandoned?.() ?? Promise.resolve([]), () => {
         if (cutInFlight === inFlight.cut) {
           cutInFlight = null;
         }
@@ -158,6 +178,8 @@ export function standInLoop(more: {
 }): {
   loop: Loop;
   faults: Fault[];
+  /** Every event the loop's hub sent. */
+  heard: HubEvent[];
   /** How many tries at the lead were made. */
   takes(): number;
   /** How many passes began: calls of control.live. */
@@ -172,6 +194,7 @@ export function standInLoop(more: {
   const tries = [...more.tries];
   const live = more.live ?? (async () => []);
   const { faults, onFault } = faultList();
+  const { hub, heard } = recordingHub();
   let taken = 0;
   let lived = 0;
   // The lock the last try that gave one gave, and what that try was given to hear its loss with.
@@ -192,7 +215,7 @@ export function standInLoop(more: {
       return live();
     }),
     registry: createRegistry(more.kinds ?? []),
-    hub: recordingHub().hub,
+    hub,
     limits: async () => ({}),
     waiting: async () => [],
     worker: 'loop',
@@ -211,7 +234,7 @@ export function standInLoop(more: {
     standIn.end(reason);
     last.onLost(reason);
   };
-  return { loop, faults, takes: () => taken, lives: () => lived, loseLead };
+  return { loop, faults, heard, takes: () => taken, lives: () => lived, loseLead };
 }
 
 /** A loop that leads on a stand-in lock of the script, settled after its start, and that lock. */
