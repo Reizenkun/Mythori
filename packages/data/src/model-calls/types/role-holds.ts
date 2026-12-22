@@ -41,7 +41,7 @@ export interface NewHold extends Role {
   reason: HoldReason;
   /** The failure's detail as it came: the store cleans it and cuts it. */
   detail: string | null;
-  /** When the call learned what it writes. */
+  /** The time of the write, read when its turn among the role's changes has come. */
   now: Date;
   /** The shortest wait, in whole milliseconds. */
   leastPauseMs: number;

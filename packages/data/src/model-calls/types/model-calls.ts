@@ -122,7 +122,11 @@ export type RoleCallResult<T> =
   | { kind: 'failed'; classified: Classified }
   /** The caller stopped it. */
   | { kind: 'aborted' }
-  /** The role waits: its hold stands, or this call wrote it. No attempt is paid for it. */
+  /**
+   * The role waits: its hold stands, or this call wrote it. No attempt is paid for it. After a
+   * hold that could not be written, which `onFault` is told, there may be none: the next call of
+   * the role is then made with no pause.
+   */
   | { kind: 'waits'; reason: string };
 
 export interface AttemptCalls {

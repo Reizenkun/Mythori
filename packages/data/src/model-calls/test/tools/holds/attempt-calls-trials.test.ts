@@ -18,6 +18,7 @@ import { CUT_MARK } from '../../../tools/logged-text.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
+import { HELD_TEST_TIMEOUT_MS, heldChoices, waitsOnLock } from '../../calls-database.ts';
 
 // Which call tries a waiting role, and what becomes of its trial. A stand-in answers in place of
 // the call, so no request leaves, and a test decides when each call ends.
@@ -30,6 +31,8 @@ const ADDRESS = 'http://127.0.0.1:9/v1';
 const SECOND_MS = 1_000;
 /** How long the calls under way may take to reach the stand-in. */
 const STAND_IN_CALLED_LIMIT_MS = 20_000;
+/** How long a call may take to come to the reading of its field's model. */
+const READING_BEGUN_LIMIT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
 /** The limit of the hook that clears the holds and the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
@@ -294,14 +297,8 @@ describe('a trial', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(await bench.rowsOf(claimed.attemptId)).toEqual([]);
   });
 
-  test.each([
-    { name: 'its model', isChosen: true },
-    { name: 'that it has no model', isChosen: false },
-  ])('of a call stopped while it reads $name is given back', async ({ isChosen }) => {
+  test('of a call stopped while it reads the hold is given back', async () => {
     await dueHold();
-    if (!isChosen) {
-      await bench.clearChoices();
-    }
     bench.clock.now = T + SECOND_MS;
     const { asked, point } = standIn();
     const stop = new AbortController();
@@ -309,12 +306,46 @@ describe('a trial', { timeout: TEST_TIMEOUT_MS }, () => {
     stop.abort();
     expect(await pending).toEqual({ kind: 'aborted' });
     expect(asked).toEqual([]);
-    expect(await bench.holdOfField('strong')).toMatchObject({
-      reason: 'transient',
-      retryAt: at(SECOND_MS),
-    });
+    expect(await bench.holdOfField('strong')).toMatchObject({ retryAt: at(SECOND_MS) });
     expect(bench.events).toEqual([]);
   });
+
+  test.each([
+    { name: 'its model', isChosen: true },
+    { name: 'that it has no model', isChosen: false },
+  ])(
+    'of a call stopped while it reads $name is given back',
+    {
+      timeout: HELD_TEST_TIMEOUT_MS,
+    },
+    async ({ isChosen }) => {
+      await dueHold();
+      if (!isChosen) {
+        await bench.clearChoices();
+      }
+      bench.clock.now = T + SECOND_MS;
+      const { asked, point } = standIn();
+      const stop = new AbortController();
+      const reading = heldChoices(bench.db);
+      let pending: ReturnType<typeof point.call> | undefined;
+      try {
+        await reading.locked;
+        pending = point.call(aRequest({ signal: stop.signal }));
+        await waitsOnLock(bench.db, 'select ', READING_BEGUN_LIMIT_MS);
+        stop.abort();
+      } finally {
+        reading.release();
+        await reading.done;
+      }
+      expect(await pending).toEqual({ kind: 'aborted' });
+      expect(asked).toEqual([]);
+      expect(await bench.holdOfField('strong')).toMatchObject({
+        reason: 'transient',
+        retryAt: at(SECOND_MS),
+      });
+      expect(bench.events).toEqual([]);
+    },
+  );
 
   test('whose answer cannot be used releases the hold, though its caller stopped', async () => {
     await dueHold();

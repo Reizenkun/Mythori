@@ -94,8 +94,9 @@ interface End<T> {
  * and the call's result stands. An attempt has one point: a second one would number its calls
  * from 1 again, and the log would refuse its rows.
  *
- * A role whose service fails waits: its hold is written, and until the hold's time no call of the
- * role is made. Then one call tries it, and an answer releases the hold.
+ * A role whose service fails waits: its hold is written, and a call that reads it before its time
+ * has come is not made. A call that had read the role before the hold was written goes out all the
+ * same. Once the time has come, one call tries the role, and an answer releases the hold.
  */
 export function createModelCalls(setup: ModelCallsSetup): ModelCalls {
   // One for all the attempts: the changes of a role keep their order whichever attempt asks them.
@@ -207,8 +208,8 @@ async function modelFound(attempt: Attempt, field: ModelField): Promise<ModelFou
 }
 
 /**
- * Writes the hold of a role with no model to call. One that could not be written is thrown:
- * nothing else would show why the role's work stands.
+ * Writes the hold of a role with no model to call. One that could not be written is thrown, the
+ * call's trial given back: nothing else would show why the role's work stands.
  */
 async function waitWithoutModel(
   wait: RoleWaitSetup,
@@ -217,6 +218,11 @@ async function waitWithoutModel(
 ): Promise<RoleCallResult<never>> {
   const end = await writeHold(wait, called, cause);
   if (end.kind === 'not_written') {
+    if (called.trial !== null) {
+      // Such a write may have reached the database all the same. The return names the trial's
+      // time, so it leaves a new hold as it is.
+      await giveBack(wait, called.role, called.trial);
+    }
     throw end.error;
   }
   return { kind: 'waits', reason: cause.reason };
@@ -240,7 +246,8 @@ async function resultByHold<T>(
   const classified = result.kind === 'failed' ? result.classified : null;
   const reason = classified === null ? null : holdReasonOf(classified.errorClass);
   if (classified === null || reason === null) {
-    tellNotWritten(wait, await releaseByTrial(wait, called));
+    const end = await releaseByTrial(wait, called);
+    tellNotWritten(wait, `the release of the hold of ${called.role.field}`, end);
     return result;
   }
   const words = detailWithWords(classified.detail, facts.errorBody);
@@ -251,7 +258,8 @@ async function resultByHold<T>(
     detail: keyFree(model, cut),
     leastPauseMs: leastPauseMs(classified),
   };
-  tellNotWritten(wait, await writeHold(wait, called, cause));
+  const end = await writeHold(wait, called, cause);
+  tellNotWritten(wait, `the hold of ${called.role.field}`, end);
   return { kind: 'waits', reason };
 }
 
@@ -278,10 +286,10 @@ async function giveTrialBack(wait: RoleWaitSetup, called: CalledRole): Promise<v
   await giveBack(wait, called.role, called.trial);
 }
 
-function tellNotWritten(wait: RoleWaitSetup, end: ChangeEnd): void {
+function tellNotWritten(wait: RoleWaitSetup, what: string, end: ChangeEnd): void {
   if (end.kind === 'not_written') {
     wait.onFault({
-      message: `a model role's hold could not be written: ${reasonOf(end.error)}`,
+      message: `${what} could not be written: ${reasonOf(end.error)}`,
       cause: end.error,
     });
   }
