@@ -4,7 +4,7 @@ import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
-import { structuredCall } from '../../../clients/structured-call.ts';
+import { STOPPED_DETAIL, structuredCall } from '../../../clients/structured-call.ts';
 import { KEY_MARK } from '../../../tools/key-free.ts';
 import { resetGates } from '../../../tools/service-gate.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
@@ -268,15 +268,11 @@ describe('a stream that fails after some text', { timeout: TEST_TIMEOUT_MS }, ()
   );
 
   test.each(kinds)('of %s: with a stop before the answer began, nothing is kept', async (kind) => {
-    const stop = new AbortController();
-    // As fetch does with a request stopped before its headers came.
-    const { call } = serviceOf(kind, (signal) => {
-      stop.abort(STOP_REASON);
-      throw signal?.reason;
-    });
-    const result = await call(stop.signal);
-    expect(result.kind).toBe('failed');
+    const { call, seen } = serviceOf(kind, () => new Response(textFrames(kind), EVENT_STREAM));
+    const result = await call(AbortSignal.abort(STOP_REASON));
+    expect(result).toMatchObject({ kind: 'failed', classified: { detail: STOPPED_DETAIL } });
     expectNothingKept(result);
+    expect(seen.asked).toBe(0);
   });
 });
 
@@ -300,6 +296,10 @@ describe('a call cut short after some text', { timeout: TEST_TIMEOUT_MS }, () =>
   test.each(kinds)('of %s: by its caller, the text is kept', async (kind) => {
     const cut = { hasEvent: false, end: stoppedByCaller };
     const result = await callCutShort(kind, cut);
+    expect(result.kind === 'failed' && result.classified).toEqual({
+      errorClass: 'transient',
+      detail: STOPPED_DETAIL,
+    });
     expectTextKept(result, cut);
     expect(result).not.toHaveProperty('errorBody');
   });
@@ -326,6 +326,8 @@ describe('a call cut short after some text', { timeout: TEST_TIMEOUT_MS }, () =>
   test.each(kinds)('of %s: by its caller after an error event, both are kept', async (kind) => {
     const cut = { hasEvent: true, end: stoppedByCaller };
     const result = await callCutShort(kind, cut);
+    // The class cannot tell the two apart: most kinds' own failure here is a passing one too.
+    expect(result.kind === 'failed' && result.classified.detail).not.toBe(STOPPED_DETAIL);
     expectTextKept(result, cut);
     expectServiceWords(result);
     expect(result).not.toMatchObject({ errorBody: expect.stringContaining('not the service') });

@@ -51,6 +51,9 @@ export type StructuredCallResult<T> =
    * A caller that stores or shows the text takes the key out itself, with `withoutKeyOf` and the
    * model it called.
    *
+   * A call its caller stopped fails as `transient` with the detail `STOPPED_DETAIL`, whatever the
+   * stop's reason holds; the caller tells a stop by its own signal.
+   *
    * `errorBody`: what the service told of a failure: the body of an error answer, or the first
    * error event of the stream as the SDK read it, written anew as JSON; at most
    * `ERROR_BODY_MAX_CHARACTERS`. It can come beside `raw`, when the failure came after some text.
