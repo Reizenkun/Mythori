@@ -58,7 +58,7 @@ export async function giveBack(setup: RoleWaitSetup, role: Role, trial: HeldTria
   });
   if (end.kind === 'not_written') {
     setup.onFault({
-      message: `a model role's trial could not be given back: ${reasonOf(end.error)}`,
+      message: `the trial of ${role.field} could not be given back: ${reasonOf(end.error)}`,
       cause: end.error,
     });
   }

@@ -1,7 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import type { Database } from '../../database/index.ts';
-import { roleHolds, workspaces } from '../../database/index.ts';
+import { expect, vi } from 'vitest';
+import type { Database, Transaction } from '../../database/index.ts';
+import { modelChoices, roleHolds, workspaces } from '../../database/index.ts';
 import type { Claimed } from '../../queue/index.ts';
 import { createQueue } from '../../queue/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
@@ -11,11 +12,11 @@ import type { Role, RoleHold } from '../types/role-holds.ts';
 /** A lease no test outlives. */
 const LEASE_MS = 60_000;
 
-/** The longest heldHold waits for the lock of its row: the database ends the wait. */
+/** The longest a held lock's transaction waits for it: the database ends the wait. */
 const LOCK_TAKEN_LIMIT_MS = 20_000;
-/** The longest a held row stays held: a write's own limit on its wait for it ends well before. */
+/** The longest a lock stays held: a write's own limit on its wait for it ends well before. */
 const ROW_HOLD_LIMIT_MS = 30_000;
-/** The timeout of a test that uses heldHold: past both, so that each ends with its own reason. */
+/** The timeout of a test that uses one held lock: past both, so that each ends with its own reason. */
 export const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
 
 let opened: TestDatabase | undefined;
@@ -68,25 +69,57 @@ export async function allHolds(db: Database): Promise<RoleHold[]> {
     .orderBy(asc(roleHolds.workspaceId), asc(roleHolds.field));
 }
 
-/**
- * The role's hold locked for update by a transaction of another connection, until released and
- * for ROW_HOLD_LIMIT_MS at most, counted from the lock: on a loaded machine the taking of it can
- * last seconds, which are not to shorten the hold. `locked` rejects with the lock's own error.
- * Release it in a finally.
- */
-export function heldHold(
-  db: Database,
-  { workspaceId, field }: Role,
-): { locked: Promise<void>; release: () => void; done: Promise<void> } {
-  const locked = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
-  const done = db.transaction(async (transaction) => {
-    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
+/** A lock another connection's transaction keeps until released. Release it in a finally. */
+interface HeldLock {
+  /** Rejects with the lock's own error. */
+  locked: Promise<void>;
+  release: () => void;
+  done: Promise<void>;
+}
+
+/** The role's hold locked for update: a write of it waits. */
+export function heldHold(db: Database, { workspaceId, field }: Role): HeldLock {
+  return heldLock(db, async (transaction) => {
     await transaction
       .select({ field: roleHolds.field })
       .from(roleHolds)
       .where(and(eq(roleHolds.workspaceId, workspaceId), eq(roleHolds.field, field)))
       .for('update');
+  });
+}
+
+/** The choices of every field locked, reading included: the reading of a field's model waits. */
+export function heldChoices(db: Database): HeldLock {
+  return heldLock(db, async (transaction) => {
+    await transaction.execute(sql`lock table ${modelChoices} in access exclusive mode`);
+  });
+}
+
+/** Waits until a statement of this database that begins so waits on a lock, for limitMs at most. */
+export async function waitsOnLock(db: Database, begins: string, limitMs: number): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      const waiting = await db.execute(
+        sql`select pid from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'
+              and starts_with(query, ${begins})`,
+      );
+      expect(waiting.rows).toHaveLength(1);
+    },
+    { timeout: limitMs },
+  );
+}
+
+/**
+ * The lock kept for ROW_HOLD_LIMIT_MS at most, counted from the lock: on a loaded machine the
+ * taking of it can last seconds, which are not to shorten the hold.
+ */
+function heldLock(db: Database, take: (transaction: Transaction) => Promise<void>): HeldLock {
+  const locked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const done = db.transaction(async (transaction) => {
+    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
+    await take(transaction);
     const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
     try {
       locked.resolve();

@@ -8,10 +8,10 @@ import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { placeHold } from '../../../store/role-holds.ts';
 import { TRIAL_MS } from '../../../tools/hold-rule.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
-import type { CallFault, RoleCall } from '../../../types/model-calls.ts';
+import type { AttemptCalls, CallFault, RoleCall } from '../../../types/model-calls.ts';
 import type { Role } from '../../../types/role-holds.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
-import { HELD_TEST_TIMEOUT_MS, heldHold } from '../../calls-database.ts';
+import { HELD_TEST_TIMEOUT_MS, heldChoices, heldHold, waitsOnLock } from '../../calls-database.ts';
 
 // What a call does when its role's hold cannot be written, or the event of it cannot be stored.
 // A stand-in answers in place of the call, so no request leaves.
@@ -25,8 +25,9 @@ const ADDRESS = 'http://127.0.0.1:9/v1';
 const LOCK_NOT_AVAILABLE = '55P03';
 /** PostgreSQL's code for a row that names a row that is not there. */
 const FOREIGN_KEY_VIOLATION = '23503';
-const NOT_WRITTEN = "a model role's hold could not be written: ";
-const NOT_GIVEN_BACK = "a model role's trial could not be given back: ";
+const NOT_HELD = 'the hold of strong could not be written: ';
+const NOT_RELEASED = 'the release of the hold of strong could not be written: ';
+const NOT_GIVEN_BACK = 'the trial of strong could not be given back: ';
 
 const SECOND_MS = 1_000;
 /** How long a call under way may take to reach the stand-in, or its row and its hold the database. */
@@ -95,6 +96,26 @@ async function dueHold(): Promise<void> {
   expect(await placeHold(bench.db, { ...role, ...why, now })).not.toBeNull();
 }
 
+/**
+ * Makes the point's call and locks the role's row after the call has taken its trial and before
+ * it writes its hold. `ended` is how the call ends.
+ */
+async function rowHeldAfterTrial(point: AttemptCalls) {
+  const reading = heldChoices(bench.db);
+  try {
+    await reading.locked;
+    const ended = Promise.allSettled([point.call(REQUEST)]);
+    // The model is read once the trial is taken.
+    await waitsOnLock(bench.db, 'select ', STEP_SEEN.timeout);
+    const held = heldHold(bench.db, role);
+    await held.locked;
+    return { held, ended };
+  } finally {
+    reading.release();
+    await reading.done;
+  }
+}
+
 describe('an event of a hold the store refuses', { timeout: TEST_TIMEOUT_MS }, () => {
   test.each([
     { event: 'role.hold', isDue: false, answer: FAILED, result: TRANSIENT, isHeld: true },
@@ -123,8 +144,8 @@ describe('an event of a hold the store refuses', { timeout: TEST_TIMEOUT_MS }, (
 
 describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
   test.each([
-    { name: 'failed', answer: FAILED, isStopped: false, result: TRANSIENT, words: NOT_WRITTEN },
-    { name: 'was answered', answer: READ, isStopped: false, result: OK, words: NOT_WRITTEN },
+    { name: 'failed', answer: FAILED, isStopped: false, result: TRANSIENT, words: NOT_HELD },
+    { name: 'was answered', answer: READ, isStopped: false, result: OK, words: NOT_RELEASED },
     {
       name: 'its caller stopped',
       answer: FAILED,
@@ -173,6 +194,36 @@ describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT
       held.release();
       await held.done;
     }
+  });
+
+  test('ends a call that found no model, whose trial is given back', {
+    // Two locks are held, one after the other.
+    timeout: 2 * HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    await dueHold();
+    await bench.clearChoices();
+    const call = standIn(() => READ);
+    const point = bench.calls(call).ofAttempt(claimed);
+    const { held, ended } = await rowHeldAfterTrial(point);
+    try {
+      bench.clock.now = T + SECOND_MS;
+      // The hold's write has given up once the trial's return waits for the same row.
+      const isReturning = waitsOnLock(bench.db, 'update "role_holds"', STEP_SEEN.timeout);
+      await Promise.race([ended, isReturning]);
+    } finally {
+      held.release();
+      await held.done;
+    }
+    const [end] = await ended;
+    expect(end).toHaveProperty('reason.cause.code', LOCK_NOT_AVAILABLE);
+    expect(await bench.holdOfField('strong')).toMatchObject({
+      reason: 'transient',
+      retryAt: new Date(T + SECOND_MS),
+    });
+    expect(bench.events).toEqual([]);
+    await bench.choose('strong', await bench.aServiceAt(ADDRESS, KEY), 'model-a');
+    expect(await point.call(REQUEST)).toMatchObject(OK);
+    expect(call).toHaveBeenCalledOnce();
   });
 });
 
