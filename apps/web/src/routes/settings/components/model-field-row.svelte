@@ -31,7 +31,13 @@
   }
 </script>
 
-<div data-probe="model-field" data-value={choice.field} data-focus-to="{uid}-open {uid}-name">
+<!-- While the change is open the focus of a control that leaves it stays inside it: the button of
+  the row would close the change at the next press. -->
+<div
+  data-probe="model-field"
+  data-value={choice.field}
+  data-focus-to="{uid}-change {uid}-open {uid}-name"
+>
   <h3 id="{uid}-name" tabindex="-1">{fieldName(choice.field)}</h3>
   {#if choice.modelId === null}
     <p>{t('Not chosen')}</p>
@@ -75,6 +81,8 @@
     {/if}
   </div>
   {#if isOpen}
-    <ModelPicker {choices} services={services ?? []} />
+    <fieldset id="{uid}-change" tabindex="-1" aria-labelledby="{uid}-name">
+      <ModelPicker {choices} services={services ?? []} />
+    </fieldset>
   {/if}
 </div>
