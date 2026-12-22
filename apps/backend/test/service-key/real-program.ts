@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { format } from 'node:util';
 import { openLocalDatabase } from '@mythori/data/database/index.ts';
+import { removeOldEvents } from '@mythori/data/events/index.ts';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
 import { startLoop } from '@mythori/data/queue/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
@@ -102,10 +103,10 @@ export async function startRealProgram(traces: Traces): Promise<RealProgram> {
     journal: write,
     open: dataOpener({
       open: openLocalDatabase,
+      removeOldEvents,
       startLoop,
       kinds: [],
       limits: async () => ({}),
-      waiting: async () => [],
       journal: write,
     }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
