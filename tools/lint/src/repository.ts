@@ -18,6 +18,7 @@ const INSTALLED_PACKAGES = 'node_modules';
 // Tool output, by its exact place. A part or a page of the same name lies elsewhere and is walked.
 const GENERATED_FOLDERS = [
   'apps/web/.svelte-kit',
+  'apps/web/.yapyak',
   'apps/web/build',
   'apps/shell/target',
   'apps/shell/gen',

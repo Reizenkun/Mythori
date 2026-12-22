@@ -66,6 +66,8 @@ interface ApiErrorLike {
   value?: unknown;
   /** What a failed parse looked at. */
   text?: unknown;
+  /** What the SDK read of an error answer, or of an error event inside a stream. */
+  data?: unknown;
 }
 
 type ErrorChain = [ApiErrorLike, ...ApiErrorLike[]];
@@ -79,6 +81,46 @@ function chainOf(error: unknown): ErrorChain {
   return outer === undefined ? [{}] : [outer, ...causes];
 }
 
+/** The most characters of a service's failure a result keeps. */
+export const ERROR_BODY_MAX_CHARACTERS = 20_000;
+
+/**
+ * Where an error of the SDK holds what the service sent, the first that holds something read: the
+ * body of an error answer, the text of an event that is no JSON, and an error event as the SDK read
+ * it, with the shape its provider knows and with another.
+ */
+const ANSWER_FIELDS = ['responseBody', 'text', 'data', 'value'] as const;
+
+/** What the service sent with a thrown failure, at most ERROR_BODY_MAX_CHARACTERS. Never throws. */
+export function answerOf(error: unknown): string | undefined {
+  try {
+    for (const link of chainOf(error)) {
+      for (const field of ANSWER_FIELDS) {
+        const text = heldText(link, field);
+        if (text !== undefined) return text.slice(0, ERROR_BODY_MAX_CHARACTERS);
+      }
+    }
+  } catch {
+    // A cause that cannot be read: nothing is known of what came.
+  }
+  return undefined;
+}
+
+/** The text a field of an error holds, a read event as its JSON; undefined when it holds none or cannot be read. */
+function heldText(link: ApiErrorLike, field: (typeof ANSWER_FIELDS)[number]): string | undefined {
+  try {
+    const held: unknown = link[field];
+    if (typeof held === 'string') return held === '' ? undefined : held;
+    const isEvent =
+      (field === 'data' || field === 'value') && typeof held === 'object' && held !== null;
+    // An object may tell JSON to write nothing of it (`toJSON`).
+    const json: string | undefined = isEvent ? JSON.stringify(held) : undefined;
+    return json === '{}' || json === '[]' ? undefined : json;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The status inside a response that came with HTTP 200 and an `error` in place of the answer, as gateways pass on a provider's failure. */
 function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
   for (const e of chain) {
@@ -86,6 +128,10 @@ function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
     if (typeof code === 'number') return code;
   }
   return undefined;
+}
+
+function holdsAnswer(link: ApiErrorLike): boolean {
+  return link.value !== undefined || link.text !== undefined;
 }
 
 /**
@@ -100,12 +146,20 @@ function serviceWords(chain: ErrorChain): string {
   const outer = chain[0];
   const words = [outer.statusCode === 200 ? '' : (outer.responseBody ?? '')];
   for (const e of chain) {
-    const holdsAnswer = e.value !== undefined || e.text !== undefined;
-    if (!holdsAnswer) words.push(e.message ?? '');
+    if (!holdsAnswer(e)) words.push(e.message ?? '');
     const embedded = (e.value as { error?: unknown } | null | undefined)?.error;
-    if (embedded !== undefined) words.push(JSON.stringify(embedded));
+    if (embedded !== undefined) words.push(writtenJson(embedded));
   }
   return words.join(' ');
+}
+
+/** The value as JSON; empty when JSON cannot write it: nested too deep, a cycle, a BigInt. */
+function writtenJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -130,6 +184,40 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   const parts = said.includes(own) ? [said] : [said, own];
   const detail = parts.filter((part) => part !== '').join(': ');
   return (detail || 'the connection timed out').slice(0, 300);
+}
+
+const SAID_MAX_CHARACTERS = 300;
+
+function ownWords(link: ApiErrorLike): string {
+  for (const field of ['message', 'code'] as const) {
+    const said: unknown = link[field];
+    const words = typeof said === 'string' ? said.trim() : '';
+    if (words !== '') return words;
+  }
+  return '';
+}
+
+/**
+ * The outer error's words, then each cause's own that is not said yet. The SDK says that an answer
+ * failed, and only the runtime's errors under it say what became of the connection. The causes end
+ * at the first error that holds the service's answer: a parse that failed, and what caused it,
+ * quote that answer. A cause that names an address is left out: an address may carry a token. It
+ * is looked for in the whole text, since what stands before it would hide the next cause.
+ */
+function saidWithCauses(chain: ErrorChain): string {
+  const answerAt = chain.findIndex(holdsAnswer);
+  const causes = answerAt === -1 ? chain.slice(1) : chain.slice(1, answerAt);
+  let said = ownWords(chain[0]).slice(0, SAID_MAX_CHARACTERS);
+  for (const cause of causes) {
+    const whole = ownWords(cause);
+    const words = whole.slice(0, SAID_MAX_CHARACTERS);
+    const isLeftOut = words === '' || whole.includes('://') || said.includes(words);
+    if (isLeftOut) continue;
+    if (said === '') said = words;
+    else if (said.endsWith(':')) said += ` ${words}`;
+    else said += `: ${words}`;
+  }
+  return said.slice(0, SAID_MAX_CHARACTERS);
 }
 
 const REDIRECT_STATUSES: readonly number[] = [301, 302, 303, 307, 308];
@@ -203,7 +291,7 @@ export function classifyThrown(error: unknown): Classified {
       `${outer.name} ${outer.code} ${body}`,
     )
   ) {
-    return { errorClass: 'transient', detail: (outer.message ?? 'network error').slice(0, 300) };
+    return { errorClass: 'transient', detail: saidWithCauses(chain) || 'network error' };
   }
   if (status === 400) return { errorClass: 'fatal_config', detail: body.slice(0, 300) };
   if (status === 413)
@@ -213,7 +301,7 @@ export function classifyThrown(error: unknown): Classified {
     status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409;
   if (isRequestRefused)
     return { errorClass: 'fatal_config', detail: `HTTP ${status}: ${body.slice(0, 280)}` };
-  return { errorClass: 'transient', detail: (outer.message ?? String(error)).slice(0, 300) };
+  return { errorClass: 'transient', detail: saidWithCauses(chain) || String(error).slice(0, 300) };
 }
 
 /**
