@@ -837,7 +837,21 @@ Function un.onInit
     !insertmacro MULTIUSER_UNINIT
   !endif
 
+  ; mythori: begin
+  ; The line below asks the user for a language when none is stored, and a silent install stores
+  ; none. It is left out of the uninstaller, which asks nothing: it takes the stored language, and
+  ; without one keeps the language of the user's Windows, which NSIS has set by now.
+  ReadRegStr $R0 "${MUI_LANGDLL_REGISTRY_ROOT}" "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}"
+  ${If} $R0 != ""
+    StrCpy $LANGUAGE $R0
+  ${EndIf}
+  !if 0
+  ; mythori: end
   !insertmacro MUI_UNGETLANGUAGE
+  ; mythori: begin
+  ; Here ends what the block above leaves out.
+  !endif
+  ; mythori: end
 
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}

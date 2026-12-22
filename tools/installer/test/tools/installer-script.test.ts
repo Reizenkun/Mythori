@@ -86,18 +86,26 @@ const BLOCKS = [...LINES.keys()]
     length: LINES.slice(begin).findIndex((line) => line.trim() === BLOCK_END) + 1,
   }));
 
-/** Our four blocks, each as its lines: the texts, the passive start, the box, the opening. */
-type OwnBlocks = [strings: string[], passive: string[], box: string[], open: string[]];
+/**
+ * Our six blocks, each as its lines: the texts, the passive start, the box, the opening, and in the
+ * uninstaller the stored language and the end of what is left out.
+ */
+type OwnBlocks = [
+  strings: string[],
+  passive: string[],
+  box: string[],
+  open: string[],
+  stored: string[],
+  leftOutEnd: string[],
+];
 
 /** The script with our blocks, each given as its lines, put in place of the ones it has. */
 function withBlocks(change: (...blocks: OwnBlocks) => OwnBlocks): string[] {
-  const [strings, passive, box, open] = BLOCKS.map(({ begin, length }) =>
-    LINES.slice(begin, begin + length),
-  );
-  if (!strings || !passive || !box || !open || BLOCKS.length !== 4) {
-    throw new Error('the filled template does not hold four blocks');
+  if (BLOCKS.length !== 6) {
+    throw new Error('the filled template does not hold six blocks');
   }
-  const changed = change(strings, passive, box, open);
+  const blocks = BLOCKS.map(({ begin, length }) => LINES.slice(begin, begin + length));
+  const changed = change(...(blocks as OwnBlocks));
   // From the last to the first, so that the places of those before it stay.
   return BLOCKS.reduceRight(
     (lines, { begin, length }, index) => lines.toSpliced(begin, length, ...(changed[index] ?? [])),
@@ -231,43 +239,71 @@ test.each<[string, string, string]>([
   expect(whatIsFound(after(NODE_LINE, line))).toEqual([what]);
 });
 
+// Where a block stands in the script is not compared by this check: the template's test holds each
+// block's place.
 test.each<[string, string[]]>([
-  [
-    'the passive one left out',
-    withBlocks((strings, _passive, box, open) => [strings, [], box, open]),
-  ],
+  ['the passive one left out', withBlocks((strings, _passive, ...rest) => [strings, [], ...rest])],
   [
     'a line changed',
-    withBlocks((strings, passive, box, open) => [
+    withBlocks((strings, passive, ...rest) => [
       strings,
       passive.map((line) => line.replace('PassiveMode 1', 'PassiveMode 0')),
-      box,
-      open,
+      ...rest,
     ]),
   ],
   [
     'one twice',
-    withBlocks((strings, passive, box, open) => [strings, [...passive, ...passive], box, open]),
+    withBlocks((strings, passive, ...rest) => [strings, [...passive, ...passive], ...rest]),
   ],
-  ['in another order', withBlocks((strings, passive, box, open) => [strings, open, box, passive])],
-  ['the box left out', withBlocks((strings, passive, _box, open) => [strings, passive, [], open])],
+  [
+    'in another order',
+    withBlocks((strings, passive, box, open, ...rest) => [strings, open, box, passive, ...rest]),
+  ],
+  [
+    'the box left out',
+    withBlocks((strings, passive, _box, ...rest) => [strings, passive, [], ...rest]),
+  ],
   [
     'the box without the end of the setup',
-    withBlocks((strings, passive, box, open) => [
+    withBlocks((strings, passive, box, ...rest) => [
       strings,
       passive,
       box.filter((line) => line.trim() !== 'Abort'),
-      open,
+      ...rest,
     ]),
   ],
-  ['the texts left out', withBlocks((_strings, passive, box, open) => [[], passive, box, open])],
+  ['the texts left out', withBlocks((_strings, ...rest) => [[], ...rest])],
   [
     'a word of the texts changed',
-    withBlocks((strings, passive, box, open) => [
+    withBlocks((strings, ...rest) => [
       strings.map((line) => line.replace('Mythori', 'It')),
+      ...rest,
+    ]),
+  ],
+  [
+    'the stored language left out',
+    withBlocks((strings, passive, box, open, _stored, end) => [
+      strings,
       passive,
       box,
       open,
+      [],
+      end,
+    ]),
+  ],
+  [
+    'the last one left out',
+    withBlocks((strings, passive, box, open, stored) => [strings, passive, box, open, stored, []]),
+  ],
+  [
+    'the question no longer left out',
+    withBlocks((strings, passive, box, open, stored, end) => [
+      strings,
+      passive,
+      box,
+      open,
+      stored.map((line) => line.replace('!if 0', '!if 1')),
+      end,
     ]),
   ],
 ])('our blocks are to stand as in the template: %s', (_name, lines) => {
@@ -286,7 +322,6 @@ test.each<[string, string[]]>([
   ['as the bundler writes them', LANGUAGES],
   ['indented, with a carriage return', LANGUAGES.map((line) => `  ${line}\r`)],
   ['beside one more in a comment', [...LANGUAGES, '; !insertmacro MUI_LANGUAGE "Japanese"']],
-  ['beside another macro', [...LANGUAGES, '!insertmacro MUI_LANGUAGEEX "Japanese"']],
 ])('the four languages of the setup are clean: %s', (_name, lines) => {
   expect(check(withLanguages(...lines))).toEqual([]);
 });
@@ -308,6 +343,13 @@ test.each<[string, string[]]>([
   ['a fifth after two blanks', [...LANGUAGES, '!insertmacro  MUI_LANGUAGE "Japanese"']],
 ])('the languages of the setup are the four, English first: %s', (_name, lines) => {
   expect(whatIsFound(withLanguages(...lines))).toEqual(['languages']);
+});
+
+test('a language added by another macro is not seen by this check', () => {
+  // Such a line can come from the template, which its hash holds, or from a language file named as
+  // one of the bundler's own, which no check reads.
+  const lines = [...LANGUAGES, '!insertmacro MUI_LANGUAGEEX "Japanese"'];
+  expect(check(withLanguages(...lines))).toEqual([]);
 });
 
 test('the finding on the languages names the lines it found', () => {

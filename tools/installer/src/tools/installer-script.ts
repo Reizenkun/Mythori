@@ -3,7 +3,11 @@ import type { Finding, ScriptEvidence } from '../types/installer.ts';
 import type { StageReport } from '../types/stage.ts';
 import { blocksOf } from './template.ts';
 
-/** The languages the setup has, as NSIS names them. The first stands in for a language it lacks. */
+/**
+ * The languages the setup has, as NSIS names them. A Windows in another language gets the one of
+ * the same primary language when there is one (Traditional Chinese gets Simplified), and the
+ * first of these otherwise.
+ */
 export const SETUP_LANGUAGES = ['English', 'Russian', 'SimpChinese', 'Korean'] as const;
 /** The language files the setup has, as the bundler names them. */
 const LANGUAGE_FILES = SETUP_LANGUAGES.map((name) => `${name}.nsh`);
@@ -180,8 +184,8 @@ function isLanguageLine({ word, text }: ScriptLine): boolean {
   return macro.replaceAll(QUOTES, '').toLowerCase() === LANGUAGE_MACRO;
 }
 
-// makensis only warns when a language is missing or added: a missing one gives its text to
-// English, and an added one gets an empty box.
+// makensis only warns when a language is missing or added. The text of a missing one replaces the
+// text of the language named before it, and an added one gets an empty box.
 function languageFindings(lines: readonly ScriptLine[]): Finding[] {
   const found = lines.filter(isLanguageLine);
   const names = found.map(({ text }) => LANGUAGE_LINE.exec(text)?.[1]);
@@ -359,7 +363,10 @@ function stageFindings(
  * our blocks as the template holds them, its sections, every staged file installed once, inside
  * the install section, from the stage's own folder to its place below the program's folder, and
  * removed again inside the uninstall section; the program the build made; one user; no older
- * version over a newer one; the setup's languages, English first, and no question about them.
+ * version over a newer one; the setup's languages, English first, and a setup that does not ask
+ * for one. That the uninstaller does not ask either is the work of two of our blocks, which leave
+ * the bundler's question out of it. They are held here like the others: no line read here says so
+ * by itself.
  *
  * It reads lines, not NSIS. Not seen: an instruction after a label or written in quotes, a branch
  * never taken, what a macro, a plugin or a script of the bundler's own does, and an instruction
