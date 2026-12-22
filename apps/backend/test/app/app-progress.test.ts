@@ -34,6 +34,10 @@ const SUGGESTED = resolve('program', 'data');
 const NEEDED: LocationAnswer = { state: 'needed', suggested: SUGGESTED, earlier: null };
 const OPENING: LocationAnswer = { state: 'opening', folder: resolve('chosen') };
 
+// How long the end of a client's read may take to reach the hub: the socket's close and the
+// server's abort of the request, all in this process. Under the stream's next ping, 15 s after its
+// first, which would end a stream that is deaf to its request's end too.
+const CANCEL_SEEN_WAIT_MS = 10_000;
 const POLL_MS = 10;
 const DATA_LINE = 'data: ';
 const PING_FRAME = /^event: ping\ndata: \d+$/;
@@ -58,14 +62,24 @@ async function within<T>(promise: Promise<T>, what: string): Promise<T> {
 }
 
 /** Resolves once the backend's hub has this many listeners; throws when it does not in time. */
-async function untilListeners(backend: LiveBackend, count: number): Promise<void> {
-  const deadline = performance.now() + FRAME_WAIT_MS;
+async function untilListeners(
+  backend: LiveBackend,
+  count: number,
+  limitMs = FRAME_WAIT_MS,
+): Promise<void> {
+  const deadline = performance.now() + limitMs;
   while (backend.listeners() !== count) {
     if (performance.now() >= deadline) {
-      throw new Error(`${backend.listeners()} listeners, not ${count}, after ${FRAME_WAIT_MS} ms`);
+      throw new Error(`${backend.listeners()} listeners, not ${count}, after ${limitMs} ms`);
     }
     await delay(POLL_MS);
   }
+}
+
+/** The app wrote nothing to its journal; empties it, so that one failure stays one test's. */
+function expectQuietJournal(backend: LiveBackend): void {
+  const told = backend.journal.splice(0);
+  expect(told).toEqual([]);
 }
 
 interface Asked {
@@ -221,6 +235,7 @@ describe('the event stream over a socket', { timeout: SOCKET_TEST_TIMEOUT_MS }, 
   afterEach(async () => {
     leave.abort();
     await untilListeners(backend, 0);
+    expectQuietJournal(backend);
   }, SOCKET_TEST_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -299,7 +314,7 @@ describe('the event stream over a socket', { timeout: SOCKET_TEST_TIMEOUT_MS }, 
     const reader = await readerPastPing(await askStream(backend));
     expect(backend.listeners()).toBe(before + 1);
     await within(reader.cancel(), 'the end of the cancel');
-    await untilListeners(backend, before);
+    await untilListeners(backend, before, CANCEL_SEEN_WAIT_MS);
   });
 });
 
@@ -321,5 +336,6 @@ describe('the close of the listener', { timeout: SOCKET_TEST_TIMEOUT_MS }, () =>
     await within(backend.close(), 'the end of the close');
     await within(ended, "the end of the client's read");
     await untilListeners(backend, 0);
+    expectQuietJournal(backend);
   });
 });

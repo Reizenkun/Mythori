@@ -3,25 +3,38 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';
+import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { events, ownConnection, takenConnections, workspaces } from '../../../database/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { createEventStore, EVENT_INSERT_LIMIT_MS } from '../../store/event-store.ts';
+import {
+  createEventStore,
+  EVENT_INSERT_LIMIT_MS,
+  EVENT_READ_LIMIT_MS,
+} from '../../store/event-store.ts';
+import { EventHub } from '../../tools/hub.ts';
+import { EventOutcomeUnknownError } from '../../tools/outcome-unknown.ts';
+import { streamEvents } from '../../tools/stream.ts';
 import type { EventStore, NewEvent } from '../../types/events.ts';
+import { countListeners } from '../listener-count.ts';
 
-// How long a test waits for the server's sessions to come to a state, and for an insert to be
-// refused. Each is over in seconds on a quiet machine; the server's own limit is 4 s of it.
+// How long a test waits for the server's sessions to come to a state, and for what it asked of
+// the store to settle. Each is over in seconds on a quiet machine; the server's own limit is 4 s
+// of it.
 const SESSION_WAIT_LIMIT_MS = 30_000;
-const REFUSAL_LIMIT_MS = 30_000;
+const SETTLE_LIMIT_MS = 30_000;
 const SESSION_POLL_MS = 20;
 // Longer than the waits of one test together, so that a wait that ran out says what it waited for.
 const STORE_TEST_TIMEOUT_MS = 120_000;
 
 const LIMIT_PASSED = `the event's insert did not answer within ${EVENT_INSERT_LIMIT_MS} ms`;
+const READ_LIMIT_PASSED = `the events' read did not answer within ${EVENT_READ_LIMIT_MS} ms`;
 /** The SQLSTATE of a row that names a row that is not there. */
 const FOREIGN_KEY_VIOLATION = '23503';
+/** The SQLSTATE of a text that is no value of its column's type. */
+const INVALID_TEXT = '22P02';
 /** The SQLSTATE of a statement the server ended by the limit set for it. */
 const QUERY_CANCELED = '57014';
 
@@ -45,23 +58,28 @@ function jobFailed(event: Partial<NewEvent> = {}): NewEvent {
   return { workspaceId, channel: WORK_CHANNEL, type: 'job.failed', payload, ...event };
 }
 
-/** The error the promise rejects with; throws when it is taken, or not settled in time. */
-async function refusalOf(promise: Promise<unknown>): Promise<Error> {
+/** What the promise gives; throws when it does not settle in time. */
+async function within<T>(promise: Promise<T>, what: string): Promise<T> {
   const late = Promise.withResolvers<never>();
   const timer = realSetTimeout(() => {
-    late.reject(new Error(`the insert was not refused within ${REFUSAL_LIMIT_MS} ms`));
-  }, REFUSAL_LIMIT_MS);
-  const refused = promise.then(
-    () => {
-      throw new Error('the insert was not refused');
-    },
-    (error: unknown) => error as Error,
-  );
+    late.reject(new Error(`${what} did not come within ${SETTLE_LIMIT_MS} ms`));
+  }, SETTLE_LIMIT_MS);
   try {
-    return await Promise.race([refused, late.promise]);
+    return await Promise.race([promise, late.promise]);
   } finally {
     realClearTimeout(timer);
   }
+}
+
+/** The error the promise rejects with; throws when it is taken, or not settled in time. */
+async function refusalOf(promise: Promise<unknown>): Promise<Error> {
+  const refused = promise.then(
+    () => {
+      throw new Error('the call was not refused');
+    },
+    (error: unknown) => error as Error,
+  );
+  return within(refused, 'the refusal');
 }
 
 /** Every session of the database but the watcher's own that meets the condition, counted. */
@@ -92,6 +110,17 @@ async function untilSessions(watcher: PoolClient, condition: string, count: numb
   );
 }
 
+/**
+ * Leaves this many connections open in the pool: on a loaded machine the opening of one can take
+ * longer than the limit of a read that already has its own.
+ */
+async function openConnections(count: number): Promise<void> {
+  const opened = await Promise.all(Array.from({ length: count }, () => ownConnection(db)));
+  for (const client of opened) {
+    client.release();
+  }
+}
+
 /** Runs the work while a connection of its own holds the whole table of events locked. */
 async function withEventsLocked(work: (holder: PoolClient) => Promise<void>): Promise<void> {
   const holder = await ownConnection(db);
@@ -102,6 +131,17 @@ async function withEventsLocked(work: (holder: PoolClient) => Promise<void>): Pr
     await holder.query('rollback');
     holder.release();
   }
+}
+
+/** Lets the test answer each commit, given the call that sends it; every other query passes. */
+function answerCommits(answer: (send: () => Promise<unknown>) => Promise<unknown>): void {
+  const query: (...given: never[]) => unknown = pg.Client.prototype.query;
+  function answered(this: pg.Client, ...given: never[]): unknown {
+    const send = (): unknown => Reflect.apply(query, this, given);
+    const isCommit = Object.is(given[0], 'commit');
+    return isCommit ? answer(send as () => Promise<unknown>) : send();
+  }
+  vi.spyOn(pg.Client.prototype, 'query').mockImplementation(answered as never);
 }
 
 beforeAll(async () => {
@@ -229,6 +269,124 @@ describe('the limit of an insert', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
   });
 });
 
+describe('an insert whose commit was not answered', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
+  test('a commit that fails leaves the outcome unknown, with its reason, and ends its session', async () => {
+    const broken = new Error('Connection terminated unexpectedly');
+    answerCommits(() => Promise.reject(broken));
+    const taken = takenConnections(db);
+    const refusal = await refusalOf(store.insert(jobFailed()));
+    expect(refusal).toBeInstanceOf(EventOutcomeUnknownError);
+    expect(refusal.message).toBe(
+      'the event may be stored or not: its commit failed: Connection terminated unexpectedly',
+    );
+    expect(refusal.cause).toBe(broken);
+    expect(takenConnections(db)).toBe(taken);
+
+    const watcher = await ownConnection(db);
+    try {
+      await untilSessions(watcher, IS_AT_WORK, 0);
+    } finally {
+      watcher.release();
+    }
+  });
+
+  test('a commit whose answer does not come within the limit leaves the outcome unknown, though the row is stored', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const committed = Promise.withResolvers<void>();
+    answerCommits(async (send) => {
+      await send();
+      committed.resolve();
+      return new Promise(() => undefined);
+    });
+    const taken = takenConnections(db);
+    const refused = refusalOf(store.insert(jobFailed()));
+    // The refusal's own limit ends a wait for a commit that never came.
+    await Promise.race([committed.promise, refused]);
+    vi.advanceTimersByTime(EVENT_INSERT_LIMIT_MS);
+    const refusal = await refused;
+    expect(refusal).toBeInstanceOf(EventOutcomeUnknownError);
+    expect(refusal.message).toBe(
+      `the event may be stored or not: its commit did not answer within ${EVENT_INSERT_LIMIT_MS} ms`,
+    );
+    expect(refusal.cause).toBeUndefined();
+    expect(takenConnections(db)).toBe(taken);
+
+    vi.restoreAllMocks();
+    const page = await store.page({ workspaceId, channels: null }, 0, PAGE_LIMIT);
+    expect(page).toMatchObject([jobFailed()]);
+  });
+});
+
+describe('the limit of a read', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
+  test("the server's own limit ends a page the program's clock does not", async () => {
+    await withEventsLocked(async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const taken = takenConnections(db);
+      const page = store.page({ workspaceId, channels: null }, 0, PAGE_LIMIT);
+      const refusal = await refusalOf(page);
+      expect(refusal.message).toBe(READ_LIMIT_PASSED);
+      expect(refusal.cause).toMatchObject({ code: QUERY_CANCELED });
+      expect(takenConnections(db)).toBe(taken);
+    });
+  });
+
+  test('bounds that wait past it are given up: no connection is left taken, and the server ends their session while the lock still stands', async () => {
+    await withEventsLocked(async (holder) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const taken = takenConnections(db);
+      const refused = refusalOf(store.bounds());
+      await untilSessions(holder, WAITS_FOR_LOCK, 1);
+      vi.advanceTimersByTime(EVENT_READ_LIMIT_MS);
+      const refusal = await refused;
+      expect(refusal.message).toBe(READ_LIMIT_PASSED);
+      expect(refusal.cause).toBeUndefined();
+      expect(takenConnections(db)).toBe(taken);
+      await untilSessions(holder, IS_AT_WORK, 0);
+    });
+  });
+
+  test('streams whose clients left while their first read waits end within it and leave no listener, connection or session', async () => {
+    const clients = [new AbortController(), new AbortController(), new AbortController()];
+    // One more for the lock's holder.
+    await openConnections(clients.length + 1);
+    await withEventsLocked(async (holder) => {
+      const hub = new EventHub(store);
+      const listeners = countListeners(hub);
+      const taken = takenConnections(db);
+      const firstFrames = clients.map(({ signal }) => {
+        const scope = { workspaceId, channels: null };
+        return streamEvents(hub, { scope, lastEventId: null, signal }).next();
+      });
+      const settled = Promise.allSettled(firstFrames);
+      await untilSessions(holder, WAITS_FOR_LOCK, clients.length);
+      expect(listeners()).toBe(clients.length);
+      for (const client of clients) {
+        client.abort();
+      }
+      await within(settled, 'the end of the streams');
+      expect(listeners()).toBe(0);
+      expect(takenConnections(db)).toBe(taken);
+      await untilSessions(holder, IS_AT_WORK, 0);
+    });
+  });
+
+  test("a read the database refuses rejects with the database's reason, and its connection goes back to no one inside the failed transaction", async () => {
+    const taken = takenConnections(db);
+    const page = store.page({ workspaceId: 'no-uuid', channels: null }, 0, PAGE_LIMIT);
+    const refusal = await refusalOf(page);
+    expect(refusal.message).toMatch(/^the events could not be read: .*uuid/);
+    expect(refusal.cause).toMatchObject({ code: INVALID_TEXT });
+    expect(takenConnections(db)).toBe(taken);
+
+    const watcher = await ownConnection(db);
+    try {
+      await untilSessions(watcher, IS_IN_TRANSACTION, 0);
+    } finally {
+      watcher.release();
+    }
+  });
+});
+
 describe('bounds', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
   test('null on an empty table, then the least and the greatest id of every workspace', async () => {
     expect(await store.bounds()).toBeNull();
@@ -280,10 +438,10 @@ describe('page', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
     expect(page.map((event) => event.id)).toEqual(ids);
   });
 
-  test('an empty list of channels gives nothing and asks the database nothing', async () => {
-    const select = vi.spyOn(db, 'select');
-    expect(await store.page({ workspaceId, channels: [] }, 0, PAGE_LIMIT)).toEqual([]);
-    expect(select).not.toHaveBeenCalled();
+  test('an empty list of channels gives nothing and takes no connection', async () => {
+    // A database with no pool behind it: asked for a connection, it throws.
+    const unconnected = createEventStore({} as Database);
+    expect(await unconnected.page({ workspaceId, channels: [] }, 0, PAGE_LIMIT)).toEqual([]);
   });
 
   test('reads the scope as it was at the call, though the caller changes it meanwhile', async () => {
