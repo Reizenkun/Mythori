@@ -74,7 +74,8 @@
     "Key": "密钥",
     "Kind of service": "服务类型",
     "Name": "名称",
-    "New service": "新服务"
+    "New service": "新服务",
+    "The service was added": "服务已添加"
   },
   "src/routes/settings/components/service-list.svelte": {
     "Loading the list again": "正在重新加载列表",
@@ -96,7 +97,6 @@
     "Not checked yet": "尚未检查",
     "Other service": "其他服务",
     "Something typed here cannot be saved": "输入的内容中有无法保存的项",
-    "The answer did not come. Look at the list of services": "没有收到响应，请查看服务列表",
     "The check gave no result. Check again": "检查没有得到结果，请再检查一次",
     "The saved key cannot be read": "无法读取已保存的密钥",
     "The service account has run out of funds": "服务账户余额不足",
@@ -108,6 +108,7 @@
     "The service did not send its list of models": "服务没有返回模型列表",
     "The service does not answer": "服务没有响应",
     "The service does not answer at this address": "服务在此地址没有响应",
+    "The service may have been added. See the list": "服务可能已添加，请查看列表",
     "The service was not added": "服务未添加",
     "The service works": "服务可用"
   },

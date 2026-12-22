@@ -77,6 +77,28 @@ function isListInDoubt(trouble: Trouble): boolean {
   return trouble.status === 'failed' || isNotFound(trouble) || isChanged(trouble);
 }
 
+// Whether the request may have reached the backend, so that the service may have been added.
+function isAddInDoubt(trouble: Trouble): boolean {
+  if (trouble.status === 'refused') {
+    return false;
+  }
+  const { failure } = trouble;
+  switch (failure.kind) {
+    case 'no_backend':
+      return false;
+    // A path or a body that cannot be sent ends the call before anything is asked.
+    case 'invalid_call':
+      return failure.part === 'answer';
+    case 'unreachable':
+    case 'timeout':
+    case 'aborted':
+    case 'unreadable':
+      return true;
+    default:
+      return failure satisfies never;
+  }
+}
+
 class ServicesState implements Services {
   list = $state.raw<ListState>({ step: 'loading' });
   busy = $state.raw<Readonly<Record<string, CardAction>>>({});
@@ -125,11 +147,18 @@ class ServicesState implements Services {
     }
     this.isAdding = true;
     const answer = await this.#doors.add(reading.draft);
+    if (answer.status === 'ok') {
+      this.#takeAdded(answer.value);
+      return { kind: 'added' };
+    }
+    const isInDoubt = isAddInDoubt(answer);
+    if (isInDoubt) {
+      await this.#readAgain();
+    }
     if (!this.#isStopped) {
       this.isAdding = false;
-      this.#takeAdded(answer);
     }
-    return answer.status === 'ok' ? { kind: 'added' } : { kind: 'trouble', trouble: answer };
+    return { kind: 'trouble', trouble: answer, isInDoubt };
   }
 
   async check(id: string): Promise<void> {
@@ -191,14 +220,14 @@ class ServicesState implements Services {
     }
   }
 
-  // What an add starts is not waited for: the form is told of its end at once.
-  #takeAdded(answer: ApiAnswer<ServiceCard>): void {
-    if (answer.status === 'ok') {
-      this.#putCard(answer.value);
-      void this.check(answer.value.id);
-    } else if (answer.status === 'failed') {
-      void this.#readAgain();
+  // The check of the new card is not waited for: the card tells of it.
+  #takeAdded(card: ServiceCard): void {
+    if (this.#isStopped) {
+      return;
     }
+    this.#putCard(card);
+    this.isAdding = false;
+    void this.check(card.id);
   }
 
   // A card that a reading took off the list meanwhile does not come back.

@@ -74,7 +74,8 @@
     "Key": "키",
     "Kind of service": "서비스 종류",
     "Name": "이름",
-    "New service": "새 서비스"
+    "New service": "새 서비스",
+    "The service was added": "서비스가 추가되었습니다"
   },
   "src/routes/settings/components/service-list.svelte": {
     "Loading the list again": "목록을 다시 불러오는 중입니다",
@@ -96,7 +97,6 @@
     "Not checked yet": "아직 점검하지 않았습니다",
     "Other service": "기타 서비스",
     "Something typed here cannot be saved": "입력한 내용 중 저장할 수 없는 것이 있습니다",
-    "The answer did not come. Look at the list of services": "응답이 오지 않았습니다. 서비스 목록을 살펴보세요",
     "The check gave no result. Check again": "점검 결과를 받지 못했습니다. 다시 점검하세요",
     "The saved key cannot be read": "저장된 키를 읽을 수 없습니다",
     "The service account has run out of funds": "서비스 계정의 잔액이 부족합니다",
@@ -108,6 +108,7 @@
     "The service did not send its list of models": "서비스가 모델 목록을 보내지 않았습니다",
     "The service does not answer": "서비스가 응답하지 않습니다",
     "The service does not answer at this address": "이 주소에서 서비스가 응답하지 않습니다",
+    "The service may have been added. See the list": "서비스가 추가되었을 수 있습니다. 목록을 확인하세요",
     "The service was not added": "서비스가 추가되지 않았습니다",
     "The service works": "서비스가 작동합니다"
   },

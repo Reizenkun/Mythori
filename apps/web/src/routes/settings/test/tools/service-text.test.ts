@@ -68,9 +68,6 @@ const FAULTS: { fault: DraftFault; text: string }[] = [
   { fault: 'other', text: 'Something typed here cannot be saved' },
 ];
 
-const ADD_REFUSED = refused(422, 'request.invalid');
-const TIMEOUT = failed({ kind: 'timeout' });
-
 const REFUSED: CardNote = {
   kind: 'trouble',
   action: 'check',
@@ -79,7 +76,7 @@ const REFUSED: CardNote = {
 const NO_RESULT: CardNote = {
   kind: 'trouble',
   action: 'check',
-  trouble: TIMEOUT,
+  trouble: failed({ kind: 'timeout' }),
 };
 
 function statusTexts(): string[] {
@@ -177,20 +174,16 @@ describe('faultText', () => {
 
 describe('addTitle', () => {
   test.each([
-    { name: 'a refusal', trouble: ADD_REFUSED, text: 'The service was not added' },
-    {
-      name: 'no answer',
-      trouble: TIMEOUT,
-      text: 'The answer did not come. Look at the list of services',
-    },
-  ])('$name', ({ trouble, text }) => {
-    expect(addTitle(trouble)).toBe(text);
+    { isInDoubt: false, text: 'The service was not added' },
+    { isInDoubt: true, text: 'The service may have been added. See the list' },
+  ])('in doubt: $isInDoubt', ({ isInDoubt, text }) => {
+    expect(addTitle(isInDoubt)).toBe(text);
   });
 
   test.each(TRANSLATED)('in %s the two titles differ and are of its script', (language) => {
     setLocale(language);
 
-    const titles = [addTitle(ADD_REFUSED), addTitle(TIMEOUT)];
+    const titles = [addTitle(false), addTitle(true)];
 
     expect(new Set(titles).size).toBe(2);
     for (const title of titles) {

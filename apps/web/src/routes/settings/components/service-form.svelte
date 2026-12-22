@@ -1,6 +1,6 @@
 <script lang="ts">
   import { needsAddress, serviceKind } from '@mythori/shared/schemas/model-services.ts';
-  import { isPlainHttpOutside } from '@mythori/shared/tools/service-address.ts';
+  import { isPlainHttpOutside, isServiceAddress } from '@mythori/shared/tools/service-address.ts';
   import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
@@ -19,10 +19,13 @@
 
   const hasAddress = $derived(needsAddress(kind));
   const faults = $derived(outcome?.kind === 'invalid' ? outcome.faults : []);
-  const trouble = $derived(outcome?.kind === 'trouble' ? outcome.trouble : null);
+  const failedAdd = $derived(outcome?.kind === 'trouble' ? outcome : null);
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (services.isAdding) {
+      return;
+    }
     outcome = null;
     outcome = await services.add({ kind, name, address, key });
     if (outcome.kind === 'added') {
@@ -36,6 +39,11 @@
   function chooseKind(event: Event & { currentTarget: HTMLSelectElement }): void {
     kind = serviceKind.parse(event.currentTarget.value);
     key = '';
+    // The faults were read for the kind chosen before, and the words of a good add are over. What
+    // went wrong with an add stays true.
+    if (outcome?.kind !== 'trouble') {
+      outcome = null;
+    }
   }
 </script>
 
@@ -66,7 +74,7 @@
       <input type="text" bind:value={address} readonly={services.isAdding}>
     </label>
     {@render faultLine('address')}
-    {#if isPlainHttpOutside(address)}
+    {#if isServiceAddress(address) && isPlainHttpOutside(address)}
       <p>{unprotectedText()}</p>
     {/if}
   {/if}
@@ -87,15 +95,20 @@
   <div role="status">
     {#if services.isAdding}
       <p>{t('Adding the service')}</p>
+    {:else if outcome?.kind === 'added'}
+      <p>{t('The service was added')}</p>
     {/if}
   </div>
-  {#if trouble !== null}
+  {#if failedAdd !== null}
     <div role="alert" data-probe="add-trouble">
-      <p>{addTitle(trouble)}</p>
-      <p>{troubleText(trouble)}</p>
-      <TechnicalDetails detail={troubleDetail(trouble)} isEnglish={true} />
+      <p>{addTitle(failedAdd.isInDoubt)}</p>
+      <p>{troubleText(failedAdd.trouble)}</p>
+      <TechnicalDetails detail={troubleDetail(failedAdd.trouble)} isEnglish={true} />
     </div>
   {/if}
   {@render faultLine('other')}
-  <button type="submit" disabled={services.isAdding}>{t('Add and check')}</button>
+  <!-- Not disabled while it works: a disabled button loses the keyboard's focus. -->
+  <button type="submit" aria-disabled={services.isAdding ? 'true' : undefined}>
+    {t('Add and check')}
+  </button>
 </form>

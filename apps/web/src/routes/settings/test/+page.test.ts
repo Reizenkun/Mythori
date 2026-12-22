@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { stubFetch } from '../../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
+import { ANSWER_DEADLINE_MS } from '../../../lib/tools/api/request.ts';
 import Page from '../+page.svelte';
 import { probe, settle, wordsOf } from './fakes/on-screen.ts';
 import { backendService } from './fakes/service-cards.ts';
+import { pressAdd, typeInto } from './fakes/service-form.ts';
 
 let mounted: Record<string, unknown> | null = null;
 
@@ -36,6 +38,7 @@ beforeEach(() => {
 afterEach(async () => {
   await takeAway();
   removeFakeShell();
+  vi.useRealTimers();
   document.body.replaceChildren();
 });
 
@@ -103,6 +106,38 @@ test('a page taken away during a check asks nothing more', async () => {
   await settle();
 
   expect(calls).toHaveLength(2);
+});
+
+test('a lost add and the lost list after it are told each in its own place', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let isAddSent = false;
+  stubFetch(({ method }) => {
+    if (method === 'POST') {
+      isAddSent = true;
+      throw new TypeError('fetch failed');
+    }
+    return isAddSent ? new Promise(() => {}) : Response.json([backendService()]);
+  });
+  show();
+  await settle();
+  typeInto('Name', 'Added');
+  typeInto('Key', 'a-key');
+
+  pressAdd();
+  await settle();
+  await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+  await settle();
+
+  const linesOf = (name: string) =>
+    [...document.querySelectorAll(`[data-probe=${name}] > p`)].map(wordsOf);
+  expect(linesOf('add-trouble')).toEqual([
+    'The service may have been added. See the list',
+    'No connection to the data service',
+  ]);
+  expect(linesOf('services-stale')).toEqual([
+    'The list may be out of date',
+    'The data service did not answer in 30 seconds',
+  ]);
 });
 
 test.each(['ru', 'zh-Hans', 'ko'] as const)('in %s the headings are of its script', (language) => {

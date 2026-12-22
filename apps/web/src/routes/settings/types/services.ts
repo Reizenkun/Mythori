@@ -57,7 +57,8 @@ export type AddOutcome =
   | { kind: 'added' }
   /** Nothing was sent. */
   | { kind: 'invalid'; faults: DraftFault[] }
-  | { kind: 'trouble'; trouble: Trouble }
+  /** In doubt: the request may have reached the backend, so the service may have been added. */
+  | { kind: 'trouble'; trouble: Trouble; isInDoubt: boolean }
   /** Nothing was sent: the list is not ready, another add is out, or the page is stopped. */
   | { kind: 'busy' };
 
@@ -76,7 +77,7 @@ export interface Services {
   readonly busy: Readonly<Record<string, CardAction>>;
   /** By the service's id. */
   readonly notes: Readonly<Record<string, CardNote>>;
-  /** A new service is sent, and its answer is not here yet. */
+  /** A new service is sent, and it is not known yet how that ended. */
   readonly isAdding: boolean;
   /** The names of the services the page acted on and found no longer there. */
   readonly gone: readonly string[];
@@ -86,7 +87,10 @@ export interface Services {
   readonly isReading: boolean;
   /** Reads the list, or reads it again after a failure. */
   load(): Promise<void>;
-  /** Sends a new service. A service that was added is checked at once, on its own card. */
+  /**
+   * Sends a new service. A service that was added is checked at once, on its own card. An add in
+   * doubt ends when the list was read again, well or not.
+   */
   add(text: DraftText): Promise<AddOutcome>;
   check(id: string): Promise<void>;
   /** Reads the ready list again behind what is shown; resolves when that has ended, well or not. */

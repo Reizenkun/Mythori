@@ -75,6 +75,17 @@ function watchConsole(): string[] {
   return said;
 }
 
+const STORAGES = [localStorage, sessionStorage];
+const MARKER = ['marker', 'left by the test'] as const;
+
+// What the storage holds, each entry under its name.
+function entriesOf(storage: Storage): (readonly [string, string | null])[] {
+  return Array.from({ length: storage.length }, (_, index) => {
+    const name = storage.key(index) ?? '';
+    return [name, storage.getItem(name)] as const;
+  });
+}
+
 async function sendKey(): Promise<void> {
   await settle();
   typeInto('Name', 'Added');
@@ -107,6 +118,9 @@ afterEach(async () => {
   removeFakeShell();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  for (const storage of STORAGES) {
+    storage.clear();
+  }
   document.body.replaceChildren();
 });
 
@@ -125,12 +139,15 @@ test('the watch hears every way to speak to the console', () => {
 });
 
 describe.each([
-  { name: 'a good add', reply: added, left: '', trouble: false },
-  { name: 'a refused add', reply: refused, left: KEY, trouble: true },
-  { name: 'an add without an answer', reply: noAnswer, left: KEY, trouble: true },
-  { name: 'a refusal that repeats the key', reply: refusedWithTheKey, left: KEY, trouble: true },
-])('$name', ({ reply, left, trouble }) => {
+  { name: 'a good add', reply: added, left: '', told: 'The service was added' },
+  { name: 'a refused add', reply: refused, left: KEY, told: '' },
+  { name: 'an add without an answer', reply: noAnswer, left: KEY, told: '' },
+  { name: 'a refusal that repeats the key', reply: refusedWithTheKey, left: KEY, told: '' },
+])('$name', ({ reply, left, told }) => {
   test('the key is in its own field and in one request alone', async () => {
+    for (const storage of STORAGES) {
+      storage.setItem(...MARKER);
+    }
     const said = watchConsole();
     const calls = backendWith(reply);
     mounted = mount(Page, { target: document.body });
@@ -140,8 +157,8 @@ describe.each([
     await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
     await settle();
 
-    expect(formStatus()).toBe('');
-    expect(probe('add-trouble') !== null).toBe(trouble);
+    expect(formStatus()).toBe(told);
+    expect(probe('add-trouble') === null).toBe(told !== '');
     expectNoKeyShown();
     expect(field('Key').value).toBe(left);
     const holding = calls.filter(({ body }) => body?.includes(KEY));
@@ -151,6 +168,10 @@ describe.each([
       expect([...headers].flat().join('\n')).not.toContain(KEY);
     }
     expect(said.filter((part) => part.includes(KEY))).toEqual([]);
+    for (const entries of STORAGES.map(entriesOf)) {
+      expect(entries).toContainEqual(MARKER);
+      expect(entries.flat().join('\n')).not.toContain(KEY);
+    }
   });
 });
 

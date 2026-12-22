@@ -1,6 +1,5 @@
 import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { t } from 'yapyak';
-import type { Trouble } from '../../../lib/types/trouble.ts';
 import type { CardAction, CardNote, DraftFault, ServiceCard } from '../types/services.ts';
 
 /** The name of a kind of service: a product's own name is the same in every language. */
@@ -105,11 +104,10 @@ export function faultText(fault: DraftFault): string {
 }
 
 /** The first line of an add that did not end well; the trouble has its reason beside it. */
-export function addTitle(trouble: Trouble): string {
-  // Without an answer the service may have been saved all the same.
-  return trouble.status === 'refused'
-    ? t('The service was not added')
-    : t('The answer did not come. Look at the list of services');
+export function addTitle(isInDoubt: boolean): string {
+  return isInDoubt
+    ? t('The service may have been added. See the list')
+    : t('The service was not added');
 }
 
 /** The warning of an address outside this machine that is asked without encryption. */

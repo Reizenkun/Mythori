@@ -74,7 +74,8 @@
     "Key": "Ключ",
     "Kind of service": "Вид сервиса",
     "Name": "Название",
-    "New service": "Новый сервис"
+    "New service": "Новый сервис",
+    "The service was added": "Сервис добавлен"
   },
   "src/routes/settings/components/service-list.svelte": {
     "Loading the list again": "Загружаем список заново",
@@ -96,7 +97,6 @@
     "Not checked yet": "Ещё не проверен",
     "Other service": "Другой сервис",
     "Something typed here cannot be saved": "Что-то из введённого нельзя сохранить",
-    "The answer did not come. Look at the list of services": "Ответ не пришёл. Посмотрите список сервисов",
     "The check gave no result. Check again": "Проверка не дала результата. Проверьте ещё раз",
     "The saved key cannot be read": "Сохранённый ключ не читается",
     "The service account has run out of funds": "На счёте сервиса закончились средства",
@@ -108,6 +108,7 @@
     "The service did not send its list of models": "Сервис не прислал список моделей",
     "The service does not answer": "Сервис не отвечает",
     "The service does not answer at this address": "Сервис не отвечает по этому адресу",
+    "The service may have been added. See the list": "Возможно, сервис добавлен. Посмотрите список",
     "The service was not added": "Сервис не добавлен",
     "The service works": "Сервис работает"
   },

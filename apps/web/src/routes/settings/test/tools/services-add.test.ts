@@ -4,8 +4,10 @@ import type { DraftText } from '../../types/services.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
 import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
+import { watched } from '../fakes/watched.ts';
 
 const TIMEOUT = failed({ kind: 'timeout' });
+const UNREACHABLE = failed({ kind: 'unreachable' });
 const REFUSED = refused(422, 'request.invalid');
 
 const FIRST = card({ id: FIRST_ID, name: 'First' });
@@ -130,13 +132,21 @@ describe('nothing is sent', () => {
 });
 
 describe('an add that did not end well', () => {
-  test('a refusal changes nothing and starts nothing', async () => {
+  test.each([
+    { name: 'a refusal', answer: REFUSED },
+    {
+      name: 'no backend',
+      answer: failed({ kind: 'no_backend', failure: { code: 'stopped', detail: '' } }),
+    },
+    { name: 'a path that is none', answer: failed({ kind: 'invalid_call', part: 'path' }) },
+    { name: 'a body that is none', answer: failed({ kind: 'invalid_call', part: 'body' }) },
+  ])('$name: the service was not added, and nothing is asked', async ({ answer }) => {
     const { adds, checks, lists, services } = await ready();
 
     const adding = services.add(typed());
-    await adds.give(0, REFUSED);
+    await adds.give(0, answer);
 
-    expect(await adding).toEqual({ kind: 'trouble', trouble: REFUSED });
+    expect(await adding).toEqual({ kind: 'trouble', trouble: answer, isInDoubt: false });
     expect(services.isAdding).toBe(false);
     expect(services.list).toEqual({ step: 'ready', services: [FIRST] });
     expect(services.notes).toEqual({});
@@ -144,28 +154,65 @@ describe('an add that did not end well', () => {
     expect(lists.count).toBe(1);
   });
 
-  test('no answer is told at once, and the list read again holds the service once', async () => {
+  test.each([
+    { name: 'a timeout', answer: TIMEOUT },
+    { name: 'a broken connection', answer: UNREACHABLE },
+    { name: 'a request that was stopped', answer: failed({ kind: 'aborted' }) },
+    {
+      name: 'an answer that cannot be read',
+      answer: failed({ kind: 'unreadable', httpStatus: 200 }),
+    },
+    {
+      name: 'an answer its schema breaks on',
+      answer: failed({ kind: 'invalid_call', part: 'answer' }),
+    },
+  ])('$name: the service may have been added', async ({ answer }) => {
     const { adds, checks, lists, services } = await ready();
 
     const adding = services.add(typed());
-    await adds.give(0, TIMEOUT);
+    await adds.give(0, answer);
+    await lists.give(1, ok([FIRST]));
 
-    expect(await adding).toEqual({ kind: 'trouble', trouble: TIMEOUT });
-    expect(services.isAdding).toBe(false);
-    expect(lists.count).toBe(2);
-    await lists.give(1, ok([FIRST, ADDED]));
-    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED] });
+    expect(await adding).toEqual({ kind: 'trouble', trouble: answer, isInDoubt: true });
     expect(checks.count).toBe(0);
     expect(lists.count).toBe(2);
+  });
+
+  test('in doubt ends only when the list was read again', async () => {
+    const { adds, lists, services } = await ready();
+
+    const adding = services.add(typed());
+    const seen = watched(adding);
+    await adds.give(0, UNREACHABLE);
+    expect(seen.isSettled).toBe(false);
+    expect(services.isAdding).toBe(true);
+    await lists.give(1, ok([FIRST, ADDED]));
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: UNREACHABLE, isInDoubt: true });
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED] });
+    expect(services.stale).toBeNull();
+    expect(services.isAdding).toBe(false);
+  });
+
+  test('in doubt keeps its own trouble when the list cannot be read either', async () => {
+    const { adds, lists, services } = await ready();
+
+    const adding = services.add(typed());
+    await adds.give(0, UNREACHABLE);
+    await lists.give(1, TIMEOUT);
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: UNREACHABLE, isInDoubt: true });
+    expect(services.stale).toEqual(TIMEOUT);
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST] });
+    expect(services.isAdding).toBe(false);
   });
 });
 
 describe('an add beside a list that is read again', () => {
-  // The services with a check of the first one that got no answer: its reading is out.
+  // The services while the list is read again: the reading is the list door's second call.
   async function reading() {
     const all = await ready();
-    all.services.check(FIRST_ID);
-    await all.checks.give(0, TIMEOUT);
+    all.services.reread();
     expect(all.lists.count).toBe(2);
     return all;
   }
@@ -195,14 +242,39 @@ describe('an add beside a list that is read again', () => {
     expect(services.list).toEqual({ step: 'ready', services: [ADDED_WORKS, FIRST] });
     expect(lists.count).toBe(2);
   });
+
+  test('an add in doubt waits for a list that was asked for after it', async () => {
+    const { adds, lists, services } = await reading();
+    const adding = services.add(typed());
+    const seen = watched(adding);
+    await adds.give(0, TIMEOUT);
+
+    await lists.give(1, ok([FIRST]));
+    expect(seen.isSettled).toBe(false);
+    expect(services.isAdding).toBe(true);
+    expect(lists.count).toBe(3);
+    await lists.give(2, ok([FIRST, ADDED]));
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: TIMEOUT, isInDoubt: true });
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST, ADDED] });
+    expect(services.isAdding).toBe(false);
+  });
 });
 
-describe('stop() while an add is out', () => {
+describe('stop()', () => {
   test.each([
     { name: 'a saved service', answer: ok(ADDED), outcome: { kind: 'added' } },
-    { name: 'a refusal', answer: REFUSED, outcome: { kind: 'trouble', trouble: REFUSED } },
-    { name: 'no answer', answer: TIMEOUT, outcome: { kind: 'trouble', trouble: TIMEOUT } },
-  ])('$name after it changes nothing and starts nothing', async ({ answer, outcome }) => {
+    {
+      name: 'a refusal',
+      answer: REFUSED,
+      outcome: { kind: 'trouble', trouble: REFUSED, isInDoubt: false },
+    },
+    {
+      name: 'no answer',
+      answer: TIMEOUT,
+      outcome: { kind: 'trouble', trouble: TIMEOUT, isInDoubt: true },
+    },
+  ])('before the answer: $name changes and starts nothing', async ({ answer, outcome }) => {
     const { adds, checks, lists, services } = await ready();
     const adding = services.add(typed());
 
@@ -215,5 +287,24 @@ describe('stop() while an add is out', () => {
     expect(services.busy).toEqual({});
     expect(checks.count).toBe(0);
     expect(lists.count).toBe(1);
+  });
+
+  test.each([
+    { name: 'a list', late: ok([FIRST, ADDED]) },
+    { name: 'a failure', late: UNREACHABLE },
+  ])('while the list is read after a lost add: $name changes nothing', async ({ late }) => {
+    const { adds, lists, services } = await ready();
+    const adding = services.add(typed());
+    await adds.give(0, TIMEOUT);
+    expect(lists.count).toBe(2);
+
+    services.stop();
+    expect(await adding).toEqual({ kind: 'trouble', trouble: TIMEOUT, isInDoubt: true });
+    await lists.give(1, late);
+
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST] });
+    expect(services.stale).toBeNull();
+    expect(services.isAdding).toBe(true);
+    expect(lists.count).toBe(2);
   });
 });

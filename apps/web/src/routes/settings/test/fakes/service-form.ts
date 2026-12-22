@@ -58,6 +58,15 @@ export function chooseKind(kind: ServiceKind): void {
   flushSync();
 }
 
+/**
+ * Has the form sent as Enter in one of its inputs does: the test's page gives the key no such
+ * power of its own.
+ */
+export function pressEnter(): void {
+  found(document.querySelector('form'), 'form').requestSubmit();
+  flushSync();
+}
+
 export function pressAdd(): void {
   addButton().click();
   flushSync();
