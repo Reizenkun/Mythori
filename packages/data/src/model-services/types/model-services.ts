@@ -16,6 +16,11 @@ export interface ModelServicesAccess {
   db: Database;
   workspaceId: string;
   masterKey: MasterKey;
+  /**
+   * Told the fields whose holds a save removed, after its commit. Returns at once and never throws:
+   * the save's answer does not wait for the event.
+   */
+  holdsLifted: (workspaceId: string, fields: readonly ModelField[]) => void;
 }
 
 /** A service to add; its key already encrypted. */
@@ -40,7 +45,8 @@ export interface ServiceChange {
  * that holds a key, with no key in the same change, so nothing was written.
  */
 export type ChangeOutcome =
-  | { kind: 'changed'; service: ServiceRow }
+  /** `lifted`: the fields whose holds the change removed, by field. */
+  | { kind: 'changed'; service: ServiceRow; lifted: ModelField[] }
   | { kind: 'not_found' }
   | { kind: 'key_needed' };
 

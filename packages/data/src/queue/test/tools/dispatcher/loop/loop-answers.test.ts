@@ -85,7 +85,13 @@ const masterKey = randomMasterKey();
 // The routes of the model services on the bench's own database object: the route and the loop
 // share one pool. The access is read at each request, after beforeAll.
 const app = new Elysia().use(
-  modelServicesRoutes(() => ({ db: database.db, workspaceId: database.workspaceId, masterKey })),
+  modelServicesRoutes(() => ({
+    db: database.db,
+    workspaceId: database.workspaceId,
+    masterKey,
+    // The list saves nothing, so no hold is lifted.
+    holdsLifted: () => undefined,
+  })),
 );
 
 beforeAll(async () => {

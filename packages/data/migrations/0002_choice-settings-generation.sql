@@ -1,0 +1,1 @@
+ALTER TABLE "model_choices" ADD COLUMN "generation" integer DEFAULT 0 NOT NULL;

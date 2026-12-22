@@ -54,6 +54,16 @@ export function createHoldChanges(setup: HoldChangesSetup): HoldChanges {
   return { change, open: () => tails.size };
 }
 
+/**
+ * Tells `role.released` of a role whose hold a save of its settings removed. It is told beside
+ * the role's line of changes: against a call's event of the same role the order is not kept, and
+ * a client reads the snapshot again. Waits HOLD_EVENT_WAIT_MS at most; an event not stored is a
+ * fault. Never rejects.
+ */
+export function tellReleased(setup: HoldChangesSetup, role: Role): Promise<void> {
+  return tellEvent(setup, role, { type: 'role.released' });
+}
+
 /** The change itself. What the write threw goes to the caller, who tells it: no fault here. */
 async function run(
   setup: HoldChangesSetup,

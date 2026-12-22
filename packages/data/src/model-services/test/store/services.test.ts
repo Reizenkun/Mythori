@@ -1,11 +1,13 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database } from '../../../database/index.ts';
+import type { Database, Transaction } from '../../../database/index.ts';
 import {
   modelChoices,
   modelServiceModels,
   modelServices,
+  roleHolds,
   workspaces,
 } from '../../../database/index.ts';
 import type { EncryptedServiceKey } from '../../../keys/index.ts';
@@ -17,8 +19,9 @@ import {
   findService,
   listServices,
   removeService,
+  SERVICE_LOCK_WAIT_LIMIT_MS,
 } from '../../store/services.ts';
-import type { NewService, ServiceRow } from '../../types/model-services.ts';
+import type { NewService, ServiceChange, ServiceRow } from '../../types/model-services.ts';
 
 // The character of a UUID's text that names its version.
 const UUID_VERSION_INDEX = 14;
@@ -27,6 +30,18 @@ const SECOND_KEY: EncryptedServiceKey = { cipher: 'v1:second-cipher', hint: 'con
 // How often the lock row looks for the change waiting on the locked row, and for how long.
 const LOCK_POLL_MS = 10;
 const LOCK_WAITER_LIMIT_MS = 5000;
+/** PostgreSQL's code for a lock that could not be had within the time allowed. */
+const LOCK_NOT_AVAILABLE = '55P03';
+// The longest a held row's transaction waits for its own locks: the database ends the wait.
+const LOCK_TAKEN_LIMIT_MS = 20_000;
+// The longest a held row stays held, counted from its lock: past a change's limit on its wait and
+// what the change does before it comes to the row, so that the limit ends the wait first.
+const ROW_HOLD_LIMIT_MS = SERVICE_LOCK_WAIT_LIMIT_MS + 25_000;
+// Past both, so that each ends with its own reason instead of the test's timeout, and no row stays
+// held from the tests after it.
+const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
+const HOUR_MS = 3_600_000;
+const NEW_ADDRESS = 'https://models.example/v1';
 
 let database: TestDatabase | undefined;
 let db: Database;
@@ -67,6 +82,79 @@ async function insertModels(serviceId: string, modelIds: string[]): Promise<void
   await db.insert(modelServiceModels).values(rows);
 }
 
+/**
+ * Two fields that chose the service, one that chose another and one that was cleared, each with a
+ * hold; and a hold of the other workspace. The two are written against the order of their names.
+ */
+async function heldFields(serviceId: string): Promise<void> {
+  const other = await addService(db, workspaceId, aService('other'));
+  const choices = [
+    { workspaceId, field: 'strong', serviceId, modelId: 'model-a' },
+    { workspaceId, field: 'junior', serviceId, modelId: 'model-b' },
+    { workspaceId, field: 'middle', serviceId: other.id, modelId: 'model-a' },
+    { workspaceId, field: 'uncensored', serviceId: null, modelId: null },
+  ] as const;
+  await db.insert(modelChoices).values(choices.map((choice) => ({ ...choice, generation: 3 })));
+  const retryAt = new Date(Date.now() + HOUR_MS);
+  const holds = [...choices, { workspaceId: otherWorkspaceId, field: 'junior' as const }];
+  await db.insert(roleHolds).values(
+    holds.map((hold) => ({
+      workspaceId: hold.workspaceId,
+      field: hold.field,
+      reason: 'transient',
+      retryAt,
+    })),
+  );
+}
+
+/** How often each field of the workspace was saved. */
+async function counts(): Promise<Record<string, number>> {
+  const rows = await db
+    .select()
+    .from(modelChoices)
+    .where(eq(modelChoices.workspaceId, workspaceId));
+  return Object.fromEntries(rows.map((row) => [row.field, row.generation]));
+}
+
+/** The fields of the workspace that have a hold, by field. */
+async function heldNow(ofWorkspace: string = workspaceId): Promise<ModelField[]> {
+  const rows = await db
+    .select()
+    .from(roleHolds)
+    .where(eq(roleHolds.workspaceId, ofWorkspace))
+    .orderBy(asc(roleHolds.field));
+  return rows.map((row) => row.field);
+}
+
+/**
+ * A transaction of another connection that runs `hold` and stays open until released, or for
+ * ROW_HOLD_LIMIT_MS at most, counted from the end of `hold`: on a loaded machine the connection
+ * and the taking of the lock can last seconds, which are not to shorten the time the row is held.
+ * `locked` rejects when the transaction fails. Release it in a finally.
+ */
+function holder(hold: (transaction: Transaction) => Promise<unknown>): {
+  locked: Promise<void>;
+  release: () => void;
+  done: Promise<void>;
+} {
+  const locked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const done = db.transaction(async (transaction) => {
+    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
+    await hold(transaction);
+    const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
+    try {
+      locked.resolve();
+      await released.promise;
+    } finally {
+      clearTimeout(holdLimit);
+    }
+  });
+  // A failed hold ends the wait for it with its own error, not with the test's timeout.
+  done.catch((error: unknown) => locked.reject(error));
+  return { locked: locked.promise, release: () => released.resolve(), done };
+}
+
 /** Waits until a request of this database waits on a lock: the change behind a locked row. */
 async function waitForLockWaiter(): Promise<void> {
   const deadline = Date.now() + LOCK_WAITER_LIMIT_MS;
@@ -97,6 +185,7 @@ afterAll(async () => {
 }, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
+  await db.delete(roleHolds);
   await db.delete(modelChoices);
   await db.delete(modelServices);
 });
@@ -154,18 +243,18 @@ describe('listServices', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
 });
 
 describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
-  const NEW_ADDRESS = 'https://models.example/v1';
-
   test('a rename keeps the status and the key', async () => {
     const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
     const outcome = await changeService(db, workspaceId, checked.id, { name: 'renamed' });
-    expect(outcome).toEqual({ kind: 'changed', service: { ...checked, name: 'renamed' } });
+    const service = { ...checked, name: 'renamed' };
+    expect(outcome).toEqual({ kind: 'changed', service, lifted: [] });
   });
 
   test('a new structured mode keeps the status', async () => {
     const checked = await failedCheck(await addService(db, workspaceId, aService('first')));
     const outcome = await changeService(db, workspaceId, checked.id, { structuredMode: 'prompt' });
-    expect(outcome).toEqual({ kind: 'changed', service: { ...checked, structuredMode: 'prompt' } });
+    const service = { ...checked, structuredMode: 'prompt' };
+    expect(outcome).toEqual({ kind: 'changed', service, lifted: [] });
   });
 
   test('a new address with a key makes the service unchecked', async () => {
@@ -181,7 +270,7 @@ describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
       statusDetail: null,
       checkedAt: null,
     };
-    expect(outcome).toEqual({ kind: 'changed', service });
+    expect(outcome).toEqual({ kind: 'changed', service, lifted: [] });
   });
 
   test('a new key makes the service unchecked, and keeps its address', async () => {
@@ -195,7 +284,7 @@ describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
       statusDetail: null,
       checkedAt: null,
     };
-    expect(outcome).toEqual({ kind: 'changed', service });
+    expect(outcome).toEqual({ kind: 'changed', service, lifted: [] });
   });
 
   test('a key set to null clears the cipher and the hint, and the status', async () => {
@@ -209,7 +298,7 @@ describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
       statusDetail: null,
       checkedAt: null,
     };
-    expect(outcome).toEqual({ kind: 'changed', service });
+    expect(outcome).toEqual({ kind: 'changed', service, lifted: [] });
   });
 
   // A stored key goes only to the address it was given for.
@@ -257,10 +346,13 @@ describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
         isChangeSettled = true;
       },
     );
-    await waitForLockWaiter();
-    expect(isChangeSettled).toBe(false);
-    release.resolve();
-    await keySetter;
+    try {
+      await waitForLockWaiter();
+      expect(isChangeSettled).toBe(false);
+    } finally {
+      release.resolve();
+      await keySetter;
+    }
     expect(await change).toEqual({ kind: 'key_needed' });
     const row = await findService(db, workspaceId, keyless.id);
     expect(row).toMatchObject({ baseUrl: keyless.baseUrl, keyCipher: FIRST_KEY.cipher });
@@ -273,6 +365,85 @@ describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect(await changeService(db, workspaceId, randomUUIDv7(), change)).toEqual(notFound);
     expect(await changeService(db, otherWorkspaceId, added.id, change)).toEqual(notFound);
     expect(await findService(db, workspaceId, added.id)).toEqual(added);
+  });
+});
+
+describe('what a change does to the fields that chose the service', () => {
+  const UNTOUCHED = { junior: 3, middle: 3, strong: 3, uncensored: 3 };
+  const COUNTED = { ...UNTOUCHED, junior: 4, strong: 4 };
+
+  test.each<[string, EncryptedServiceKey | null, ServiceChange]>([
+    ['a new address', null, { baseUrl: NEW_ADDRESS }],
+    ['a new key', null, { key: FIRST_KEY }],
+    ['a key taken away', FIRST_KEY, { key: null }],
+    ['another answer mode', null, { structuredMode: 'prompt' }],
+  ])(
+    '%s alone counts as a save of each, and removes their holds',
+    {
+      timeout: TEST_DATABASE_TIMEOUT_MS,
+    },
+    async (_, key, change) => {
+      const service = await addService(db, workspaceId, { ...aService('first'), key });
+      await heldFields(service.id);
+      const outcome = await changeService(db, workspaceId, service.id, change);
+      expect(outcome).toMatchObject({ kind: 'changed', lifted: ['junior', 'strong'] });
+      expect(await counts()).toEqual(COUNTED);
+      expect(await heldNow()).toEqual(['middle', 'uncensored']);
+      expect(await heldNow(otherWorkspaceId)).toEqual(['junior']);
+    },
+  );
+
+  test('a new name alone counts as no save, and removes no hold', {
+    timeout: TEST_DATABASE_TIMEOUT_MS,
+  }, async () => {
+    const service = await addService(db, workspaceId, { ...aService('first'), key: null });
+    await heldFields(service.id);
+    const outcome = await changeService(db, workspaceId, service.id, { name: 'renamed' });
+    expect(outcome).toMatchObject({ kind: 'changed', service: { name: 'renamed' }, lifted: [] });
+    expect(await counts()).toEqual(UNTOUCHED);
+    expect(await heldNow()).toEqual(['junior', 'middle', 'strong', 'uncensored']);
+  });
+
+  test('a change its caller edits meanwhile is written, and lifts, as it was given', {
+    timeout: TEST_DATABASE_TIMEOUT_MS,
+  }, async () => {
+    const service = await addService(db, workspaceId, { ...aService('first'), key: null });
+    await heldFields(service.id);
+    const change: ServiceChange = { key: { ...FIRST_KEY } };
+    const changing = changeService(db, workspaceId, service.id, change);
+    Object.assign(change.key ?? {}, SECOND_KEY);
+    delete change.key;
+    expect(await changing).toMatchObject({
+      kind: 'changed',
+      service: { keyCipher: FIRST_KEY.cipher, keyHint: FIRST_KEY.hint },
+      lifted: ['junior', 'strong'],
+    });
+  });
+
+  test('a change that cannot remove a hold gives up after its limit, and writes nothing', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const service = await addService(db, workspaceId, { ...aService('first'), key: null });
+    await heldFields(service.id);
+    const held = holder((transaction) =>
+      transaction
+        .select({ field: roleHolds.field })
+        .from(roleHolds)
+        .where(and(eq(roleHolds.workspaceId, workspaceId), eq(roleHolds.field, 'strong')))
+        .for('update'),
+    );
+    try {
+      await held.locked;
+      await expect(
+        changeService(db, workspaceId, service.id, { baseUrl: NEW_ADDRESS }),
+      ).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+    } finally {
+      held.release();
+      await held.done;
+    }
+    expect(await findService(db, workspaceId, service.id)).toEqual(service);
+    expect(await counts()).toEqual(UNTOUCHED);
+    expect(await heldNow()).toEqual(['junior', 'middle', 'strong', 'uncensored']);
   });
 });
 

@@ -128,7 +128,8 @@ function at(ms: number): Date {
 async function dueHold(): Promise<void> {
   const role = { workspaceId: bench.workspaceId, field: 'strong' } as const;
   const why = { reason: 'transient', detail: DETAIL, leastPauseMs: 10 * SECOND_MS } as const;
-  const placed = await placeHold(bench.db, { ...role, ...why, now: at(-10 * SECOND_MS) });
+  const now = at(-10 * SECOND_MS);
+  const placed = await placeHold(bench.db, { ...role, ...why, now, generation: 0 });
   expect(placed?.retryAt).toEqual(at(0));
 }
 

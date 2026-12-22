@@ -6,6 +6,7 @@ import {
   createHoldChanges,
   HOLD_EVENT_WAIT_MS,
   HOLD_TURN_WAIT_MS,
+  tellReleased,
 } from '../../../tools/hold-changes.ts';
 import type { ChangeEnd, HoldEvent, Role } from '../../../types/role-holds.ts';
 
@@ -329,6 +330,59 @@ describe('an event that is not published', () => {
     } finally {
       process.off('unhandledRejection', onRejection);
     }
+  });
+});
+
+describe('a hold removed by a save', () => {
+  test('is told once to the work channel, with its field', async () => {
+    const store = new KeepingStore();
+    const onFault = vi.fn();
+    await tellReleased({ hub: new EventHub(store), onFault }, ROLE);
+    expect(store.stored).toEqual([RELEASED_ROW]);
+    expect(onFault).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('whose event is refused: one fault, and nothing is left unheard', async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+    try {
+      const error = new Error('refused');
+      const faults: { message: string; cause: unknown }[] = [];
+      const onFault = (fault: { message: string; cause: unknown }): void => {
+        faults.push(fault);
+      };
+      // A plain function: a mock follows the promise it gives, and its rejection would be heard.
+      const publish = async (): Promise<never> => {
+        throw error;
+      };
+      await tellReleased({ hub: { publish }, onFault }, ROLE);
+      const message = 'the event role.released of middle was not stored: refused';
+      expect(faults).toStrictEqual([{ message, cause: error }]);
+      await turn();
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  test('whose event is never answered: one fault at the limit, and the telling ends', async () => {
+    const onFault = vi.fn();
+    const publish = (): Promise<never> => new Promise(() => {});
+    let isEnded = false;
+    const telling = tellReleased({ hub: { publish }, onFault }, ROLE).then(() => {
+      isEnded = true;
+    });
+    await advance(HOLD_EVENT_WAIT_MS - 1);
+    expect(onFault).not.toHaveBeenCalled();
+    expect(isEnded).toBe(false);
+    await advance(1);
+    expect(onFault).toHaveBeenCalledOnce();
+    expect(isEnded).toBe(true);
+    await telling;
   });
 });
 
