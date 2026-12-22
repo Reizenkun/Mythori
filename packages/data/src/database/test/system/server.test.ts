@@ -3,7 +3,7 @@ import { appendFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isProcessAlive, killTree } from '@mythori/system/processes/index.ts';
+import { isProcessAlive, killTree, reasonText } from '@mythori/system/processes/index.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createCluster } from '../../system/cluster.ts';
 import { databasePlaces } from '../../system/data-folder.ts';
@@ -30,18 +30,26 @@ import {
  */
 type PostmasterReadPause = (text: string) => Promise<string | undefined>;
 
-const postmasterRead = vi.hoisted(() => ({ pause: null as PostmasterReadPause | null }));
+const postmasterRead = vi.hoisted(() => ({
+  pause: null as PostmasterReadPause | null,
+  // Awaited before a lock file is read; its rejection is the read's.
+  hold: null as (() => Promise<unknown>) | null,
+}));
 
-// Lets a test act between the moment the lock file is read and the moment the tool sees it.
+// Lets a test hold a read of the lock file back, and act between the moment the file is read and
+// the moment the tool sees it.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
   const readFile = actual.readFile as (...args: unknown[]) => Promise<string | Buffer>;
   return {
     ...actual,
     readFile: async (...args: unknown[]): Promise<string | Buffer> => {
+      const isPostmasterFile = String(args[0]).endsWith('postmaster.pid');
+      if (isPostmasterFile) {
+        await postmasterRead.hold?.();
+      }
       const content = await readFile(...args);
       const pause = postmasterRead.pause;
-      const isPostmasterFile = String(args[0]).endsWith('postmaster.pid');
       if (pause === null || !isPostmasterFile) {
         return content;
       }
@@ -146,6 +154,7 @@ beforeAll(async () => {
 afterEach(async () => {
   // A test stopped by its own limit has not reached its finally.
   pgCtl.isNeverEnding = false;
+  postmasterRead.hold = null;
   for (const server of startedServers) {
     if (server.isRunning()) {
       await stopServer(programs, server);
@@ -421,49 +430,132 @@ async function standbyClusterFolder(): Promise<string> {
   return places.clusterFolder;
 }
 
-async function startWithShortSilence(folder: string): Promise<RunningServer> {
-  const onLog = (): void => {};
-  return startServerOnFreePort({
-    programs,
-    clusterFolder: folder,
-    onLog,
-    startSilenceMs: STANDBY_SILENCE_MS,
-  });
+// How long a test waits for PostgreSQL's own start before it lets the tool's reads go on.
+const OWN_START_LIMIT_MS = 60_000;
+
+/**
+ * A start as a test follows it. The tool looks for silence only after a read of the lock file has
+ * returned, so its reads wait until the server's own start is over: on a busy machine that start
+ * alone is silent for longer than the short limit.
+ */
+interface OwnStart {
+  /** A start begins: the first, or the next after a port that could not be bound. */
+  begin(): void;
+  onLog(text: string): void;
+  /** Resolves with the read's number within this start, from 1, once the start's own part is over. */
+  over(): Promise<number>;
+  /** How many reads of the lock file the last start made. */
+  reads(): number;
+  /** Why a wait was given up, or null. */
+  failure(): string | null;
+  /** Lets every held read go and ends the limit's timer. */
+  end(): void;
+}
+
+/** The server's own start is over when it has printed the line, or that it cannot bind its port. */
+function ownStartUntil(line: string): OwnStart {
+  let isOver = Promise.withResolvers<void>();
+  let timer: NodeJS.Timeout | undefined;
+  let output = '';
+  let reads = 0;
+  let failure: string | null = null;
+  const end = (): void => {
+    clearTimeout(timer);
+    isOver.resolve();
+  };
+  return {
+    begin: () => {
+      end();
+      isOver = Promise.withResolvers<void>();
+      output = '';
+      reads = 0;
+      timer = setTimeout(() => {
+        failure = `the server had not printed "${line}" ${OWN_START_LIMIT_MS} ms after its start began`;
+        isOver.resolve();
+      }, OWN_START_LIMIT_MS);
+    },
+    onLog: (text) => {
+      output += text;
+      if (output.includes(line) || output.includes(BIND_FAILURE)) {
+        end();
+      }
+    },
+    over: () => {
+      reads += 1;
+      const read = reads;
+      return isOver.promise.then(() => read);
+    },
+    reads: () => reads,
+    failure: () => failure,
+    end,
+  };
+}
+
+async function startWithShortSilence(folder: string, ownStart: OwnStart): Promise<RunningServer> {
+  const choosePort = (): Promise<number> => {
+    ownStart.begin();
+    return findFreePort();
+  };
+  return startServerOnFreePort(
+    { programs, clusterFolder: folder, onLog: ownStart.onLog, startSilenceMs: STANDBY_SILENCE_MS },
+    choosePort,
+  );
+}
+
+/**
+ * Waits for the start to settle, then takes the hold and the pause away. Throws when the hold ran
+ * out, with how the start ended.
+ */
+async function settledUnderHold(startup: Promise<RunningServer>, ownStart: OwnStart) {
+  try {
+    const ending = await startup.then(() => 'a server that is ready', reasonText);
+    if (ownStart.failure() !== null) {
+      throw new Error(`${ownStart.failure()}; the start ended with: ${ending}`);
+    }
+  } finally {
+    postmasterRead.hold = null;
+    postmasterRead.pause = null;
+    ownStart.end();
+  }
 }
 
 describe('a start that stays silent', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test('a server that is never ready and prints nothing is stopped, and the start says why', async () => {
     const folder = await standbyClusterFolder();
+    const ownStart = ownStartUntil('entering standby mode');
+    postmasterRead.hold = ownStart.over;
     const startedAt = performance.now();
-    const startup = startWithShortSilence(folder);
+    const startup = startWithShortSilence(folder, ownStart);
+    await settledUnderHold(startup, ownStart);
     await expect(startup).rejects.toThrow(/^postgres was not ready and printed nothing for 2 s/);
     expect(performance.now() - startedAt).toBeGreaterThanOrEqual(STANDBY_SILENCE_MS);
     await expect(startup).rejects.toThrow('entering standby mode');
+    expect(ownStart.reads()).toBeGreaterThan(0);
     expect(await readPostmasterFile(folder)).toBeNull();
   });
 
   test('a read error of the lock file that a later read put right is not named', async () => {
     const folder = await standbyClusterFolder();
-    postmasterRead.pause = failingReads((read) => read === 1);
-    let startup: Promise<RunningServer>;
-    try {
-      startup = startWithShortSilence(folder);
-      await expect(startup).rejects.toThrow('printed nothing for 2 s');
-    } finally {
-      postmasterRead.pause = null;
-    }
+    const ownStart = ownStartUntil('entering standby mode');
+    postmasterRead.hold = async () => {
+      if ((await ownStart.over()) === 1) {
+        throw busyError();
+      }
+    };
+    const startup = startWithShortSilence(folder, ownStart);
+    await settledUnderHold(startup, ownStart);
+    await expect(startup).rejects.toThrow('printed nothing for 2 s');
     await expect(startup).rejects.not.toThrow('the last read of its lock file failed');
+    expect(ownStart.reads()).toBeGreaterThanOrEqual(2);
   });
 
   test('a lock file that no read gets through is named, and the server is killed', async () => {
+    const ownStart = ownStartUntil('database system is ready to accept connections');
+    postmasterRead.hold = ownStart.over;
     postmasterRead.pause = failingReads(() => true);
-    let startup: Promise<RunningServer>;
-    try {
-      startup = startWithShortSilence(clusterFolder);
-      await expect(startup).rejects.toThrow('the last read of its lock file failed: EBUSY');
-    } finally {
-      postmasterRead.pause = null;
-    }
+    const startup = startWithShortSilence(clusterFolder, ownStart);
+    await settledUnderHold(startup, ownStart);
+    await expect(startup).rejects.toThrow('the last read of its lock file failed: EBUSY');
     await expect(startup).rejects.toThrow('could not be read: EBUSY');
     await expect(startup).rejects.toThrow('was killed');
   });
