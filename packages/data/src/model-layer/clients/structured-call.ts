@@ -1,4 +1,4 @@
-import type { LanguageModel } from 'ai';
+import type { LanguageModel, StreamTextTransform, TextStreamPart, ToolSet } from 'ai';
 import { Output, streamText } from 'ai';
 import type { z } from 'zod';
 import {
@@ -201,6 +201,25 @@ function withoutStrictSchema(options: ProviderOptions | undefined): ProviderOpti
 }
 
 /**
+ * Gathers the answer's text from the SDK's stream before the SDK reads it as an object. Asked for
+ * an object, the SDK hands text on to `onChunk` only when its partial reading of the JSON changes,
+ * and the rest at the text's end: of prose, of an answer in a code fence and of JSON past its
+ * first fault, a call cut short would keep nothing or only the start. The model's reasoning is
+ * another kind of part and is not gathered. The option's name is experimental in the SDK's
+ * version in use; the rows of a call cut short whose shape is asked natively fail when it stops
+ * working.
+ */
+function textGatherer(heard: Heard): StreamTextTransform<ToolSet> {
+  return () =>
+    new TransformStream<TextStreamPart<ToolSet>, TextStreamPart<ToolSet>>({
+      transform(part, controller) {
+        if (part.type === 'text-delta') heard.text += part.text;
+        controller.enqueue(part);
+      },
+    });
+}
+
+/**
  * Asks the model once and reads its whole answer from the stream. The SDK
  * does not reject with the service's error: a request that failed rejects
  * with a NoOutputGeneratedError, and an error inside the stream ends it with
@@ -229,10 +248,7 @@ async function wholeAnswer<S extends z.ZodType>(
     maxRetries: 0,
     ...(providerOptions ? { providerOptions } : {}),
     abortSignal: request.abortSignal,
-    // The model's reasoning comes here too, and is not its answer.
-    onChunk: ({ chunk }) => {
-      if (chunk.type === 'text-delta') request.heard.text += chunk.text;
-    },
+    experimental_transform: textGatherer(request.heard),
     onError: ({ error }) => {
       request.heard.failure ??= { error };
     },
