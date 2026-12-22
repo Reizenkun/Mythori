@@ -192,7 +192,6 @@ export function standInQueue(answers: Partial<Queue> = {}): {
     counts: operation('counts'),
     anyActive: operation('anyActive'),
     takeLead: operation('takeLead'),
-    returnAbandoned: operation('returnAbandoned'),
   };
   return { queue, calls };
 }

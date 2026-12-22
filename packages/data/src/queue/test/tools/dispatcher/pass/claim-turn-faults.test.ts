@@ -13,6 +13,7 @@ import {
   closeQueueDatabase,
   jobRow,
   openQueueDatabase,
+  returnedByLead,
 } from '../../../queue-database.ts';
 import {
   callsOf,
@@ -335,7 +336,7 @@ describe('a claim that answers when its pass is over', { timeout: PASS_TEST_TIME
       const earlierPass = pass(setup, earlier);
       await until(() => answered.isEntered(), 'the first claim to be answered', PASS_WAIT_MS);
       earlier.abort.abort(new Error('the lead was lost'));
-      expect(await queue.returnAbandoned()).toBe(1);
+      expect(await returnedByLead(queue)).toBe(1);
       await pass(setup, later);
       await until(() => working.isEntered(), "the later term's work to begin", PASS_WAIT_MS);
       answered.open();

@@ -125,7 +125,8 @@ describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     await untilEnded(run);
 
     expect(made.claims).toEqual([id]);
-    expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 2 });
+    // The return gave back the dead worker's attempt: the loop's claim is the first counted.
+    expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 1 });
     const attempts = await attemptRows(db);
     expect(attempts.map((attempt) => [attempt.worker, attempt.status])).toEqual([
       ['dead', 'discarded'],

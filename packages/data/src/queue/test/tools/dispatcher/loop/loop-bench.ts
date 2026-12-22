@@ -84,13 +84,15 @@ export function gatedKind(
 export const BROKEN_LEAD = 'the test broke the lock of the lead';
 
 /**
- * The lock, but its isHeld() throws BROKEN_LEAD once the test has broken it, and its release waits
- * for the hold given first.
+ * The lock, but its isHeld() throws BROKEN_LEAD once the test has broken it; its return waits at
+ * the gate the test holds it at, if any, before it calls the lock's, and is counted once the lock
+ * answers it; its release waits at the gate the test holds it at, if any, before the lock's.
  */
 function breakable(
   lock: LeadLock,
   given: { isBroken: boolean },
-  hold: () => Promise<void>,
+  holds: { returning?: Gate; release?: Gate },
+  counted: { returns: number },
 ): LeadLock {
   return {
     isHeld: () => {
@@ -99,8 +101,16 @@ function breakable(
       }
       return lock.isHeld();
     },
+    returnAbandoned: async (exceptIds) => {
+      // Copied before the gate: a caller that changes its list meanwhile does not change it.
+      const leftOut = [...(exceptIds ?? [])];
+      await holds.returning?.pass();
+      const returned = await lock.returnAbandoned(leftOut);
+      counted.returns += 1;
+      return returned;
+    },
     release: async () => {
-      await hold();
+      await holds.release?.pass();
       await lock.release();
     },
   };
@@ -112,7 +122,7 @@ function breakable(
  * passes whose read of the live runs was answered, the claims that found no job, the tries at the
  * lead and the returns of the jobs left running that were answered; they keep the ids of the jobs
  * claimed and handed back, in order, and the last try's onLost, and can hold control.live,
- * queue.handBack, queue.returnAbandoned and the release of the lead at a gate, which stopAll opens.
+ * queue.handBack, the lock's return and the release of the lead at a gate, which stopAll opens.
  * The locks of the lead they give can be broken. Each loop started is a worker of its own, loop-1
  * the first. Call stopAll in afterEach.
  */
@@ -152,9 +162,7 @@ export function loopBench(
       const given = { isBroken: isNextBroken };
       isNextBroken = false;
       locks.push(given);
-      return breakable(lock, given, async () => {
-        await holds.release?.pass();
-      });
+      return breakable(lock, given, holds, counted);
     },
     claim: async (...args) => {
       const claimed = await queue.claim(...args);
@@ -169,12 +177,6 @@ export function loopBench(
       handBacks.push(claimed.job.id);
       await holds.handBack?.pass();
       return await queue.handBack(claimed, usage);
-    },
-    returnAbandoned: async () => {
-      await holds.returning?.pass();
-      const returned = await queue.returnAbandoned();
-      counted.returns += 1;
-      return returned;
     },
   };
   const benchControl: RunControl = {
@@ -250,7 +252,10 @@ export function loopBench(
       holds.handBack = held();
       return holds.handBack;
     },
-    /** Holds every call of queue.returnAbandoned at a gate from now on, until it is opened. */
+    /**
+     * Holds every return of the jobs left running at a gate from now on, until it is opened: before
+     * the lock's own returnAbandoned is called.
+     */
     holdReturn: (): Gate => {
       holds.returning = held();
       return holds.returning;

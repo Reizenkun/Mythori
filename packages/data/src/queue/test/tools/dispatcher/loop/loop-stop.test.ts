@@ -7,7 +7,13 @@ import { STOP_MARGIN_MS } from '../../../../tools/dispatcher/timing.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
 import type { LeadLock } from '../../../../types/lead.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
-import { closeQueueDatabase, jobRow, openQueueDatabase } from '../../../queue-database.ts';
+import {
+  attemptRows,
+  claimOne,
+  closeQueueDatabase,
+  jobRow,
+  openQueueDatabase,
+} from '../../../queue-database.ts';
 import { countingKind, emptyWork, gate, PASS_WAIT_MS, runRow, until } from '../work-bench.ts';
 import { gatedKind, LOOP_TEST_TIMEOUT_MS, loopBench, takenLead } from './loop-bench.ts';
 
@@ -159,6 +165,48 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     }
   });
 
+  test('a stop past its limit while the return waits gives the lead up, and that return then returns nothing', async () => {
+    // The short drain limit keeps the stop's own limit, the drain limit and its margin, short.
+    const made = benchOf([countingKind(KIND).kind], {
+      timing: { drainLimitMs: SHORT_DRAIN_MS, abortLimitMs: 50, lookAgainMs: ENDLESS_REST_MS },
+    });
+    const id = await enqueue(made, 'scope-1');
+    await claimOne(made.queue, 'dead');
+    const returning = made.holdReturn();
+    const loop = made.start();
+    const taken: LeadLock[] = [];
+    try {
+      await until(() => returning.isEntered(), 'the return to come to its gate', PASS_WAIT_MS);
+
+      await loop.stop();
+
+      const limitMs = SHORT_DRAIN_MS + STOP_MARGIN_MS;
+      const stopped = `the loop had not ended ${limitMs} ms after its stop: it was returning the jobs left running`;
+      expect(made.faults).toEqual([{ where: 'stop', message: stopped }]);
+      taken.push(await takenLead(made.queue));
+
+      returning.open();
+      await until(() => made.faults.length === 2, 'the return to fail', PASS_WAIT_MS);
+
+      expect(made.faults).toEqual([
+        { where: 'stop', message: stopped },
+        {
+          where: 'lead',
+          message: 'the jobs left running could not be returned to the queue: the lead is not held',
+          cause: expect.any(Error),
+        },
+      ]);
+      expect(await jobRow(db, id)).toMatchObject({ status: 'running', attempts: 1 });
+      const attempts = await attemptRows(db);
+      expect(attempts.map((attempt) => [attempt.worker, attempt.status])).toEqual([
+        ['dead', 'running'],
+      ]);
+    } finally {
+      returning.open();
+      await Promise.all(taken.map((lead) => lead.release()));
+    }
+  });
+
   test('a stop while a lost lead drains leaves the fault of the drain to the lost lead', async () => {
     const held = gate();
     const { kind, entered } = gatedKind(KIND, held);
@@ -276,9 +324,6 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
       expect(made.faults).toEqual(faults);
 
       release.open();
-      returning.open();
-      // Once its return is answered the loop asks the database nothing more, and ends.
-      await until(() => made.returns() >= 1, 'the return to be answered', PASS_WAIT_MS);
       await until(
         async () => {
           const lead = await made.queue.takeLead(() => {});
@@ -290,8 +335,20 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
         'the lead to be free',
         PASS_WAIT_MS,
       );
+      // The return runs in the lead's session: once the lead is given up it returns nothing, and
+      // the loop, its return failed, asks the database nothing more and ends.
+      returning.open();
+      await until(() => made.faults.length > faults.length, 'the return to fail', PASS_WAIT_MS);
 
-      expect(made.faults).toEqual(faults);
+      expect(made.faults).toEqual([
+        ...faults,
+        {
+          where: 'lead',
+          message: 'the jobs left running could not be returned to the queue: the lead is not held',
+          cause: expect.any(Error),
+        },
+      ]);
+      expect(made.returns()).toBe(0);
     } finally {
       await Promise.all(taken.map((lead) => lead.release()));
     }

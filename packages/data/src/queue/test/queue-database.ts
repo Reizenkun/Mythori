@@ -120,6 +120,28 @@ export async function claimOne(queue: Queue, worker = 'w'): Promise<Claimed> {
   return claimed;
 }
 
+/**
+ * Returns the jobs left running as the next leader does: takes the lead, returns every running job
+ * but those left out, and gives the lead up, also when the return failed. Throws when the lead is
+ * not free.
+ */
+export async function returnedByLead(
+  queue: Queue,
+  exceptIds: readonly number[] = [],
+): Promise<number> {
+  // Copied at the call: the lead is taken before the return reads the list.
+  const leftOut = [...exceptIds];
+  const lead = await queue.takeLead(() => {});
+  if (lead === null) {
+    throw new Error('the lead was not free');
+  }
+  try {
+    return await lead.returnAbandoned(leftOut);
+  } finally {
+    await lead.release();
+  }
+}
+
 function nodesOf(explained: ExplainedNode): { node: string; index: string | null }[] {
   const nodes = [{ node: explained['Node Type'], index: explained['Index Name'] ?? null }];
   for (const child of explained.Plans ?? []) {

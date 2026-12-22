@@ -107,8 +107,9 @@ async function seek(state: LoopState, term: Term): Promise<Held | null> {
 }
 
 /**
- * Returns the jobs left running: 'lead' when the term may lead after it, 'drain' when it may not,
- * and 'released' when the return failed and the lead was given up.
+ * Returns the jobs left running, in the lead's own session, but those this process still has a
+ * work for. 'lead' when the term may lead after it, 'drain' when it may not, and 'released' when
+ * the return failed and the lead was given up.
  */
 async function returnLeft(
   state: LoopState,
@@ -117,7 +118,8 @@ async function returnLeft(
 ): Promise<'lead' | 'drain' | 'released'> {
   state.phase = 'returning';
   try {
-    await state.queue.returnAbandoned();
+    // Read at the call: no pass runs during a return, so no job joins busy meanwhile.
+    await held.lock.returnAbandoned([...state.passBase.busy]);
   } catch (error) {
     const message = `the jobs left running could not be returned to the queue: ${reasonOf(error)}`;
     state.onFault({ where: 'lead', message, cause: error });

@@ -295,10 +295,13 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
 
       expect(made.claims).toEqual([id, id]);
       expect(written.get(id)).toBe(1);
-      // The next term's return took the job its own earlier term still had in hand: the attempt
-      // of that term stays counted, beside the one that did the job.
+      // Left out of the next term's return: its own hand-back lands when the gate opens, and the
+      // next claim is its first.
       await untilDone(id, 'the job to be done');
-      expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 2 });
+      expect(await jobRow(db, id)).toMatchObject({ status: 'done', attempts: 1 });
+      // The return did not end the first attempt as discarded: its hand-back ended it.
+      const attempts = (await attemptRows(db)).filter((attempt) => attempt.jobId === id);
+      expect(attempts.map((attempt) => attempt.status)).toEqual(['ok', 'ok']);
     } finally {
       handBack.open();
       held.open();
