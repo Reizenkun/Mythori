@@ -1,13 +1,19 @@
 // @vitest-environment happy-dom
+import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { getLocale, setLocale } from 'yapyak';
+import { stubFetch } from '../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../lib/test/languages/is-in-script.ts';
 import type { BackendPhase, BackendState, ShellFailure } from '../../lib/types/shell.ts';
 import Layout from '../+layout.svelte';
 
 const ENDED: ShellFailure = { code: 'ended', detail: 'exit code 1' };
+const ADDRESS = { port: 4100, token: '0123456789abcdef'.repeat(4) };
+
+const READY: LocationAnswer = { state: 'ready', folder: 'C:\\data' };
+const NEEDED: LocationAnswer = { state: 'needed', suggested: 'C:\\data', earlier: null };
 
 let mounted: Record<string, unknown> | null = null;
 let pageMounts = 0;
@@ -38,10 +44,15 @@ async function settle(): Promise<void> {
   flushSync();
 }
 
-// A shell that holds each ask for the backend's state until the test gives the next one.
-function shellWithStates() {
+// A shell that holds each ask for the backend's state until the test gives the next one. Its
+// backend always gives the same answer about the data folder.
+function shellWithStates(location: LocationAnswer = READY) {
   const asks: PromiseWithResolvers<BackendState>[] = [];
+  stubFetch(() => new Response(JSON.stringify(location)));
   fakeShell((command) => {
+    if (command === 'backend_address') {
+      return ADDRESS;
+    }
     if (command !== 'backend_state') {
       throw new Error(`the layout called ${command}`);
     }
@@ -58,6 +69,10 @@ function shellWithStates() {
     await settle();
   };
   return { asks, give };
+}
+
+function hasFolderField(): boolean {
+  return document.querySelector('[data-probe=setup-folder]') !== null;
 }
 
 function shownPhase(): string | null {
@@ -164,5 +179,28 @@ describe('the backend under the page', () => {
     await give('stopped', 2, ENDED);
 
     expect(asks).toHaveLength(2);
+  });
+});
+
+describe('the data folder before the page', () => {
+  test('a folder that is needed is asked for, and the page is not shown', async () => {
+    const { give } = shellWithStates(NEEDED);
+    show();
+
+    await give('running', 1);
+
+    expect(hasFolderField()).toBe(true);
+    expect(document.querySelector('main')).toBeNull();
+    expect(pageMounts).toBe(0);
+  });
+
+  test('a folder that is open shows the page', async () => {
+    const { give } = shellWithStates(READY);
+    show();
+
+    await give('running', 1);
+
+    expect(hasFolderField()).toBe(false);
+    expect(document.querySelector('main')?.textContent).toBe('the page');
   });
 });
