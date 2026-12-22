@@ -229,12 +229,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
     expect(row).toEqual({ ...given, serviceId: null, modelId: null, params: {}, generation: 0 });
   });
 
-  test('role_holds', async () => {
-    const [row] = await insertHold({ field: 'strong' }).returning();
-    const given = { workspaceId: place.workspaceId, field: 'strong', reason: 'reason' };
-    const unset = { detail: null, retryAt: null, failedJobIds: [] };
-    expect(row).toEqual({ ...given, ...unset, since: expect.any(Date) });
-  });
+  // The row of role_holds is in migrations.test.ts: this file has no room for it.
 
   test('runs', async () => {
     const [row] = await insertRun().returning();
