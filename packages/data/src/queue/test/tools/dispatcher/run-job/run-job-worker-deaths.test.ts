@@ -31,6 +31,12 @@ import {
 
 const WORKER_DIED = 'worker_died';
 
+// Each test on the database makes a job, lets its worker die up to five times through a claim and
+// the lead's return, and reads the rows: dozens of calls to the database, one after another. One
+// ran past 5 s on a busy machine. Each call ends by itself with an error, so a slow run ends late,
+// never with other rows.
+const ON_DATABASE_TIMEOUT_MS = 240_000;
+
 let database: QueueDatabase;
 let db: Database;
 let hub: EventHub;
@@ -212,7 +218,7 @@ test('a job at the limit stopped before it began, whose hand-back throws at its 
   expect(faults).toEqual([{ where: 'job', message, cause: handBackError, jobId: claimed.job.id }]);
 });
 
-describe('on the database', () => {
+describe('on the database', { timeout: ON_DATABASE_TIMEOUT_MS }, () => {
   let queue: Queue;
 
   beforeEach(async () => {
