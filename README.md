@@ -63,7 +63,7 @@ The repository holds npm workspaces and the shell's Rust crate:
 | `apps/web` | the interface |
 | `apps/shell` | the desktop shell, a Rust crate |
 | `tools/lint` | the project's own lint rules |
-| `tools/installer` | code that puts the program's files together for the installer; nothing uses it yet |
+| `tools/installer` | the build of the setup file: it puts the program's files together, has Tauri's bundler make the setup file and reads back what was built (`npm run build:installer`) |
 
 A package is named `@mythori/<folder>`, for example `@mythori/data`.
 

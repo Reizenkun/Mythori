@@ -17,7 +17,7 @@ const BACKEND_TOP_MESSAGE =
 const LINT_TOP_MESSAGE =
   'tools/lint/src holds at its top only folders and repository.ts: any other file goes into a folder named after its role.';
 const INSTALLER_TOP_MESSAGE =
-  'tools/installer/src holds at its top only folders: any other file goes into a folder named after its role.';
+  'tools/installer/src holds at its top only folders and build.ts: any other file goes into a folder named after its role.';
 const SHELL_TOP_MESSAGE =
   'apps/shell/src holds at its top only folders and main.rs, lib.rs: any other file goes into a folder named after its role.';
 const SHARED_TOP_MESSAGE =
@@ -130,6 +130,7 @@ const PASSES = [
   'apps/backend/src/tools/main.ts',
   'apps/backend/test/start-entry.ts',
   'tools/lint/src/repository.ts',
+  'tools/installer/src/build.ts',
   'tools/installer/src/system/x.ts',
   'apps/shell/src/lib.rs',
   'apps/shell/src/system/mod.rs',

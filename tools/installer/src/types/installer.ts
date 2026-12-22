@@ -1,4 +1,4 @@
-import type { StageReport } from './stage.ts';
+import type { StageReport, TreeEntry } from './stage.ts';
 
 /** A fault that a check of the setup file found. */
 export interface Finding {
@@ -21,4 +21,31 @@ export interface ScriptEvidence {
   stageFolder: string;
   /** The program the build made, which the setup installs as the program itself. */
   programFile: string;
+}
+
+/** What a finished build left to read. */
+export interface BuildEvidence {
+  script: ScriptEvidence;
+  /** The setup file's bytes. */
+  setupFile: Uint8Array;
+  /** The bytes of the program the build made. */
+  program: Uint8Array;
+  /** The stage's listing before the bundler ran and after it. */
+  stageBefore: readonly TreeEntry[];
+  stageAfter: readonly TreeEntry[];
+  /** %LOCALAPPDATA%\tauri before and after; null for no such folder. */
+  profileBefore: readonly TreeEntry[] | null;
+  profileAfter: readonly TreeEntry[] | null;
+  /** What lies below the folder of the build's own tools; null for no such folder. */
+  localTools: readonly TreeEntry[] | null;
+}
+
+/** What a finished build of the setup file made, and what its checks found. */
+export interface InstallerReport {
+  /** The setup file, a full path. */
+  installer: string;
+  bytes: number;
+  stageBytes: number;
+  stageFiles: number;
+  findings: Finding[];
 }

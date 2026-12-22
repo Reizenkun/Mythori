@@ -311,10 +311,15 @@ function stageFindings(
  * removed again inside the uninstall section; the program the build made; one user.
  *
  * It reads lines, not NSIS. Not seen: an instruction after a label or written in quotes, a branch
- * never taken, and what a macro, a plugin or a script of the bundler's own does. Such a line can
- * come from the template outside our blocks, which checkTemplate holds by its hash, or from our
- * blocks, which it holds by theirs. A script the settings name, such as a hook, is an included
- * line here and is refused.
+ * never taken, an instruction that removes or copies files or asks for rights (`RMDir`, a `Delete`
+ * of another form, `CopyFiles`, `RequestExecutionLevel`), a value changed by `!searchreplace`, and
+ * what a macro, a plugin or a script of the bundler's own does. Such a line can come from the
+ * template outside our blocks, which checkTemplate holds by its hash, or from our blocks, which it
+ * holds by theirs; the bundler's own scripts and plugins are those of the template's release,
+ * which the build checks before it builds. A script the settings name, such as a hook or a
+ * language file of another name, is an included line here and is refused. One is not: a language
+ * file of the settings named like the bundler's own, `English.nsh`, takes its place in the
+ * script's folder and is included by the same line.
  */
 export function checkInstallerScript(evidence: ScriptEvidence): Finding[] {
   const { scriptText, scriptFolder, templateText, stage, stageFolder, programFile } = evidence;

@@ -11,6 +11,7 @@
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces",
     "lint": "biome check --error-on-warnings",
+    "build:installer": "node tools/installer/src/build.ts",
     "check:linux": "git archive --format=tar HEAD | wsl.exe -d Ubuntu-24.04 -- bash scripts/check-linux.sh",
     "dev:window": "node scripts/dev-window.mjs"
   },
