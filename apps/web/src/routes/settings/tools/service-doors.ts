@@ -10,5 +10,12 @@ export function windowServiceDoors(): ServiceDoors {
       request({ method: 'POST', path: SERVICES_PATH, body: draft, answer: serviceCard }),
     check: (id) =>
       request({ method: 'POST', path: `${SERVICES_PATH}/${id}/check`, answer: serviceCard }),
+    replaceKey: (id, update) =>
+      request({
+        method: 'PATCH',
+        path: `${SERVICES_PATH}/${id}`,
+        body: update,
+        answer: serviceCard,
+      }),
   };
 }

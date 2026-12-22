@@ -22,7 +22,7 @@ export interface ServiceCard {
 }
 
 /** What the page is doing with a service. */
-export type CardAction = 'check';
+export type CardAction = 'check' | 'key';
 
 /** How the last action on a service ended, when it did not end well. */
 export type CardNote =
@@ -52,6 +52,24 @@ export type DraftReading =
   | { kind: 'ready'; draft: ModelServiceInput }
   | { kind: 'faulty'; faults: DraftFault[] };
 
+/** A new key with the address it is for: the backend takes the two together only. */
+export interface KeyUpdate {
+  apiKey: string;
+  baseUrl: string | null;
+}
+
+/** What is wrong with a new key, or, for `other`, with what is sent beside it. */
+export type KeyFault = 'key_missing' | 'key_form' | 'other';
+
+/** A new key as the backend takes it, or what keeps it from being sent. */
+export type KeyReading = { kind: 'ready'; update: KeyUpdate } | { kind: 'faulty'; fault: KeyFault };
+
+/**
+ * How a replacement of a key ended. After a fault, and when busy, nothing was sent; after a failure
+ * the card's note says why, or the service is among the gone.
+ */
+export type KeyOutcome = 'saved' | KeyFault | 'failed' | 'busy';
+
 /** How an add ended. */
 export type AddOutcome =
   | { kind: 'added' }
@@ -69,6 +87,8 @@ export interface ServiceDoors {
   add(draft: ModelServiceInput): Promise<ApiAnswer<ServiceCard>>;
   /** Has the backend ask the service, and gives the service with what was found. */
   check(id: string): Promise<ApiAnswer<ServiceCard>>;
+  /** Saves a new key, and gives the service as saved: not checked yet. */
+  replaceKey(id: string, update: KeyUpdate): Promise<ApiAnswer<ServiceCard>>;
 }
 
 export interface Services {
@@ -93,6 +113,11 @@ export interface Services {
    */
   add(text: DraftText): Promise<AddOutcome>;
   check(id: string): Promise<void>;
+  /**
+   * Saves a new key of the service. A service whose key was saved is checked at once, on its own
+   * card. A replacement without an answer ends when the list was read again, well or not.
+   */
+  replaceKey(id: string, key: string): Promise<KeyOutcome>;
   /** Reads the ready list again behind what is shown; resolves when that has ended, well or not. */
   reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */

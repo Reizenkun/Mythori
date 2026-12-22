@@ -70,6 +70,7 @@ function still(
     load: async () => {},
     add: async () => ({ kind: 'busy' }),
     check: async () => {},
+    replaceKey: async () => 'busy',
     reread: async () => {},
     stop: () => {},
   };

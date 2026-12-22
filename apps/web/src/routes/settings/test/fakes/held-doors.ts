@@ -1,6 +1,6 @@
 import type { ModelServiceInput } from '@mythori/shared/types/model-services.ts';
 import type { ApiAnswer } from '../../../../lib/types/api.ts';
-import type { ServiceCard, ServiceDoors } from '../../types/services.ts';
+import type { KeyUpdate, ServiceCard, ServiceDoors } from '../../types/services.ts';
 import { settle } from './on-screen.ts';
 
 /** The calls of one door: each waits until the test gives its answer, in any order. */
@@ -32,8 +32,10 @@ export function heldDoors() {
   const lists = heldCalls<ServiceCard[]>();
   const adds = heldCalls<ServiceCard>();
   const checks = heldCalls<ServiceCard>();
+  const keys = heldCalls<ServiceCard>();
   const drafts: ModelServiceInput[] = [];
   const checkedIds: string[] = [];
+  const sentKeys: { id: string; update: KeyUpdate }[] = [];
   const doors: ServiceDoors = {
     list: lists.ask,
     add: (draft) => {
@@ -44,6 +46,10 @@ export function heldDoors() {
       checkedIds.push(id);
       return checks.ask();
     },
+    replaceKey: (id, update) => {
+      sentKeys.push({ id, update });
+      return keys.ask();
+    },
   };
-  return { doors, lists, adds, drafts, checks, checkedIds };
+  return { doors, lists, adds, drafts, checks, checkedIds, keys, sentKeys };
 }

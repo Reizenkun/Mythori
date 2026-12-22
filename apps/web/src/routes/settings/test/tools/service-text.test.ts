@@ -155,6 +155,32 @@ describe('a check', () => {
   });
 });
 
+describe('a new key', () => {
+  const notes: CardNote[] = [
+    { kind: 'trouble', action: 'key', trouble: refused(422, 'request.invalid') },
+    { kind: 'trouble', action: 'key', trouble: failed({ kind: 'timeout' }) },
+  ];
+
+  test('is told while it is saved, and by an end that is not good', () => {
+    expect(busyText('key')).toBe('Saving the key');
+    expect(notes.map(noteTitle)).toEqual([
+      'The key was not saved',
+      'The key may not be saved. Save it again',
+    ]);
+  });
+
+  test.each(TRANSLATED)('in %s its three texts differ and are of its script', (language) => {
+    setLocale(language);
+
+    const texts = [busyText('key'), ...notes.map(noteTitle)];
+
+    expect(new Set(texts).size).toBe(3);
+    for (const text of texts) {
+      expect(isInScript(language, text)).toBe(true);
+    }
+  });
+});
+
 describe('faultText', () => {
   test.each(FAULTS)('$fault', ({ fault, text }) => {
     expect(faultText(fault)).toBe(text);

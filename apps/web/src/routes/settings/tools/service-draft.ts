@@ -1,5 +1,16 @@
-import { needsAddress, serviceInput } from '@mythori/shared/schemas/model-services.ts';
-import type { DraftFault, DraftReading, DraftText } from '../types/services.ts';
+import {
+  needsAddress,
+  serviceInput,
+  serviceUpdate,
+} from '@mythori/shared/schemas/model-services.ts';
+import type {
+  DraftFault,
+  DraftReading,
+  DraftText,
+  KeyFault,
+  KeyReading,
+  ServiceCard,
+} from '../types/services.ts';
 
 // The order the form shows its fields in, so that the first fault told is the first one met.
 const FAULTS_IN_ORDER: readonly DraftFault[] = [
@@ -56,4 +67,29 @@ export function readDraft(text: DraftText): DraftReading {
     return { kind: 'faulty', faults: withKeyMissing(faults) };
   }
   return read.success ? { kind: 'ready', draft: read.data } : { kind: 'faulty', faults };
+}
+
+function keyFaultOf(issues: readonly { path: readonly PropertyKey[] }[]): KeyFault {
+  return issues.some((issue) => issue.path[0] === 'apiKey') ? 'key_form' : 'other';
+}
+
+/**
+ * Reads what was typed as a new key of the service: what to send, or what is wrong with it. The
+ * stored address goes along, since the backend takes a key only with the address it is for.
+ */
+export function readKey(service: ServiceCard, key: string): KeyReading {
+  if (key.trim() === '') {
+    return { kind: 'faulty', fault: 'key_missing' };
+  }
+  const read = serviceUpdate.safeParse({ apiKey: key, baseUrl: service.baseUrl });
+  if (!read.success) {
+    return { kind: 'faulty', fault: keyFaultOf(read.error.issues) };
+  }
+  const { apiKey, baseUrl } = read.data;
+  // An update may leave out both, by the schema's types: without one of them there is no new key
+  // to send.
+  if (typeof apiKey !== 'string' || baseUrl === undefined) {
+    return { kind: 'faulty', fault: 'other' };
+  }
+  return { kind: 'ready', update: { apiKey, baseUrl } };
 }

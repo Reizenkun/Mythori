@@ -85,3 +85,24 @@ test('check() posts to the service without a body, with the launch token', async
   expect(calls[0]?.headers.has('content-type')).toBe(false);
   expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
 });
+
+test.each(['https://models.example/v1', null])(
+  'replaceKey() sends the key and the address %s to the backend alone, with the launch token',
+  async (baseUrl) => {
+    const kind = baseUrl === null ? 'anthropic' : 'openai-compatible';
+    const calls = stubFetch(() => Response.json(backendService({ kind, baseUrl })));
+
+    const answer = await windowServiceDoors().replaceKey(FIRST_ID, { apiKey: 'a-key', baseUrl });
+
+    expect(answer).toEqual({ status: 'ok', value: card({ kind, baseUrl }) });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      url: `${LIST_URL}/${FIRST_ID}`,
+      method: 'PATCH',
+      redirect: 'error',
+    });
+    expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
+    expect(calls[0]?.headers.get('content-type')).toBe('application/json');
+    expect(JSON.parse(calls[0]?.body ?? '')).toStrictEqual({ apiKey: 'a-key', baseUrl });
+  },
+);

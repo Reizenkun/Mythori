@@ -69,6 +69,11 @@
     "Mythori settings": "Настройки Mythori",
     "Settings": "Настройки"
   },
+  "src/routes/settings/components/key-form.svelte": {
+    "Cancel": "Отменить",
+    "New key": "Новый ключ",
+    "Save and check": "Сохранить и проверить"
+  },
   "src/routes/settings/components/model-field-row.svelte": {
     "Change": "Изменить",
     "Choose a model": "Выбрать модель",
@@ -106,9 +111,11 @@
     "Try again": "Повторить"
   },
   "src/routes/settings/components/service-card.svelte": {
+    "Add key": "Добавить ключ",
     "Check": "Проверить",
     "Key saved": "Ключ сохранён",
-    "No key": "Ключа нет"
+    "No key": "Ключа нет",
+    "Replace key": "Заменить ключ"
   },
   "src/routes/settings/components/service-form.svelte": {
     "Add and check": "Добавить и проверить",
@@ -139,8 +146,11 @@
     "Enter the key": "Введите ключ",
     "Not checked yet": "Ещё не проверен",
     "Other service": "Другой сервис",
+    "Saving the key": "Сохраняем ключ",
     "Something typed here cannot be saved": "Что-то из введённого нельзя сохранить",
     "The check gave no result. Check again": "Проверка не дала результата. Проверьте ещё раз",
+    "The key may not be saved. Save it again": "Возможно, ключ не сохранён. Сохраните ещё раз",
+    "The key was not saved": "Ключ не сохранён",
     "The saved key cannot be read": "Сохранённый ключ не читается",
     "The service account has run out of funds": "На счёте сервиса закончились средства",
     "The service asks for a key": "Сервис требует ключ",

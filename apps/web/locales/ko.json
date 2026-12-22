@@ -69,6 +69,11 @@
     "Mythori settings": "Mythori 설정",
     "Settings": "설정"
   },
+  "src/routes/settings/components/key-form.svelte": {
+    "Cancel": "취소",
+    "New key": "새 키",
+    "Save and check": "저장하고 점검"
+  },
   "src/routes/settings/components/model-field-row.svelte": {
     "Change": "변경",
     "Choose a model": "모델 선택",
@@ -106,9 +111,11 @@
     "Try again": "다시 시도"
   },
   "src/routes/settings/components/service-card.svelte": {
+    "Add key": "키 추가",
     "Check": "점검",
     "Key saved": "키가 저장되었습니다",
-    "No key": "키가 없습니다"
+    "No key": "키가 없습니다",
+    "Replace key": "키 교체"
   },
   "src/routes/settings/components/service-form.svelte": {
     "Add and check": "추가하고 점검",
@@ -139,8 +146,11 @@
     "Enter the key": "키를 입력하세요",
     "Not checked yet": "아직 점검하지 않았습니다",
     "Other service": "기타 서비스",
+    "Saving the key": "키를 저장하는 중입니다",
     "Something typed here cannot be saved": "입력한 내용 중 저장할 수 없는 것이 있습니다",
     "The check gave no result. Check again": "점검 결과를 받지 못했습니다. 다시 점검하세요",
+    "The key may not be saved. Save it again": "키가 저장되지 않았을 수 있습니다. 다시 저장하세요",
+    "The key was not saved": "키가 저장되지 않았습니다",
     "The saved key cannot be read": "저장된 키를 읽을 수 없습니다",
     "The service account has run out of funds": "서비스 계정의 잔액이 부족합니다",
     "The service asks for a key": "서비스에 키가 필요합니다",

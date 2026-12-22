@@ -1,9 +1,14 @@
-import { serviceInput } from '@mythori/shared/schemas/model-services.ts';
-import type { ModelServiceInput, ServiceKind } from '@mythori/shared/types/model-services.ts';
+import { serviceInput, serviceUpdate } from '@mythori/shared/schemas/model-services.ts';
+import type {
+  ModelServiceInput,
+  ModelServiceUpdate,
+  ServiceKind,
+} from '@mythori/shared/types/model-services.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import { faultsOf, readDraft } from '../../tools/service-draft.ts';
+import { faultsOf, readDraft, readKey } from '../../tools/service-draft.ts';
 import type { DraftText } from '../../types/services.ts';
+import { card } from '../fakes/service-cards.ts';
 
 const ADDRESS = 'https://models.example/v1';
 const NAMED_KINDS: ServiceKind[] = ['anthropic', 'openai', 'google', 'openrouter'];
@@ -12,14 +17,25 @@ function typed(changes: Partial<DraftText> = {}): DraftText {
   return { kind: 'anthropic', name: 'Main service', address: '', key: 'a-key', ...changes };
 }
 
-// Has the shared schema refuse whatever it is given, for the parts at these paths.
-function refuseAt(...paths: PropertyKey[][]): void {
-  const refusing = z.custom<ModelServiceInput>().superRefine((_, context) => {
+// A schema that refuses whatever it is given, for the parts at these paths.
+function refusing<T>(paths: PropertyKey[][]) {
+  return z.custom<T>().superRefine((_, context) => {
     for (const path of paths) {
       context.addIssue({ code: 'custom', path, message: 'refused' });
     }
   });
-  vi.spyOn(serviceInput, 'safeParse').mockImplementation((value) => refusing.safeParse(value));
+}
+
+// Has the shared schema of a new service refuse, for the parts at these paths.
+function refuseAt(...paths: PropertyKey[][]): void {
+  const schema = refusing<ModelServiceInput>(paths);
+  vi.spyOn(serviceInput, 'safeParse').mockImplementation((value) => schema.safeParse(value));
+}
+
+// Has the shared schema of a changed service refuse, for the parts at these paths.
+function refuseUpdateAt(...paths: PropertyKey[][]): void {
+  const schema = refusing<ModelServiceUpdate>(paths);
+  vi.spyOn(serviceUpdate, 'safeParse').mockImplementation((value) => schema.safeParse(value));
 }
 
 afterEach(() => {
@@ -120,5 +136,52 @@ describe('faultsOf', () => {
 
   test('no issue is no fault', () => {
     expect(faultsOf([])).toEqual([]);
+  });
+});
+
+describe('readKey', () => {
+  test.each([ADDRESS, null])('a key goes with the stored address: %s', (baseUrl) => {
+    expect(readKey(card({ baseUrl }), 'a-key')).toStrictEqual({
+      kind: 'ready',
+      update: { apiKey: 'a-key', baseUrl },
+    });
+  });
+
+  test('what is sent is what the schema gives: a key without the blanks around it', () => {
+    expect(readKey(card(), '  a-key \t')).toEqual({
+      kind: 'ready',
+      update: { apiKey: 'a-key', baseUrl: null },
+    });
+  });
+
+  test.each(['', '   ', '\t\n'])('a blank key "%s" is a missing one', (key) => {
+    expect(readKey(card(), key)).toEqual({ kind: 'faulty', fault: 'key_missing' });
+  });
+
+  test('a stored address that the schema refuses is no fault of the key', () => {
+    const service = card({ kind: 'openai-compatible', baseUrl: 'ftp://old.example' });
+
+    expect(readKey(service, 'a-key')).toEqual({ kind: 'faulty', fault: 'other' });
+  });
+
+  test.each([
+    { paths: [['apiKey']], fault: 'key_form' },
+    { paths: [['baseUrl'], ['apiKey']], fault: 'key_form' },
+    { paths: [['baseUrl']], fault: 'other' },
+    { paths: [['name']], fault: 'other' },
+    { paths: [[]], fault: 'other' },
+  ])('issues of the schema at $paths are the fault $fault', ({ paths, fault }) => {
+    refuseUpdateAt(...paths);
+
+    expect(readKey(card(), 'a-key')).toEqual({ kind: 'faulty', fault });
+  });
+
+  test.each([
+    { lacks: 'the key', data: { baseUrl: null } },
+    { lacks: 'the address', data: { apiKey: 'a-key' } },
+  ])('a schema that drops $lacks leaves nothing to send', ({ data }) => {
+    vi.spyOn(serviceUpdate, 'safeParse').mockReturnValue({ success: true, data });
+
+    expect(readKey(card(), 'a-key')).toEqual({ kind: 'faulty', fault: 'other' });
   });
 });

@@ -64,6 +64,8 @@ export function busyText(action: CardAction): string {
   switch (action) {
     case 'check':
       return t('Checking the service');
+    case 'key':
+      return t('Saving the key');
     default:
       return action satisfies never;
   }
@@ -80,6 +82,11 @@ export function noteTitle(note: CardNote): string {
       return note.trouble.status === 'failed'
         ? t('The check gave no result. Check again')
         : t('The service could not be checked');
+    case 'key':
+      // Without an answer nobody knows whether the key was saved. A second save does no harm.
+      return note.trouble.status === 'failed'
+        ? t('The key may not be saved. Save it again')
+        : t('The key was not saved');
     default:
       return note.action satisfies never;
   }

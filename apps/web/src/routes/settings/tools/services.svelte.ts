@@ -6,13 +6,14 @@ import type {
   CardAction,
   CardNote,
   DraftText,
+  KeyOutcome,
   ListState,
   ServiceCard,
   ServiceDoors,
   Services,
 } from '../types/services.ts';
 import { createQuietReading } from './quiet-reading.ts';
-import { readDraft } from './service-draft.ts';
+import { readDraft, readKey } from './service-draft.ts';
 
 const NOT_FOUND = 404;
 const CONFLICT = 409;
@@ -176,15 +177,46 @@ class ServicesState implements Services {
       return;
     }
     if (isNotFound(answer)) {
-      this.list = withoutCard(this.list, id);
-      // By the name it had at the press: a reading may have taken the card off meanwhile.
-      this.gone = [...this.gone, started.name];
+      this.#takeOff(id, started.name);
     } else {
       this.notes = { ...this.notes, [id]: noteAfterCheck(answer) };
     }
     if (isListInDoubt(answer)) {
       await this.#readAgain();
     }
+  }
+
+  async replaceKey(id: string, key: string): Promise<KeyOutcome> {
+    const card = cardOf(this.list, id);
+    if (card === null) {
+      return 'busy';
+    }
+    const reading = readKey(card, key);
+    if (reading.kind === 'faulty') {
+      return reading.fault;
+    }
+    if (this.#begin(id, 'key') === null) {
+      return 'busy';
+    }
+    const answer = await this.#doors.replaceKey(id, reading.update);
+    if (answer.status === 'ok') {
+      this.#takeNewKey(id, answer.value);
+      return 'saved';
+    }
+    if (this.#isStopped) {
+      return 'failed';
+    }
+    this.#end(id, 'key');
+    const isGone = isNotFound(answer);
+    if (isGone) {
+      this.#takeOff(id, card.name);
+    } else {
+      this.notes = { ...this.notes, [id]: { kind: 'trouble', action: 'key', trouble: answer } };
+    }
+    if (isGone || answer.status === 'failed') {
+      await this.#readAgain();
+    }
+    return 'failed';
   }
 
   async reread(): Promise<void> {
@@ -228,6 +260,22 @@ class ServicesState implements Services {
     this.#putCard(card);
     this.isAdding = false;
     void this.check(card.id);
+  }
+
+  // The check of the new key is not waited for: the card tells of it.
+  #takeNewKey(id: string, card: ServiceCard): void {
+    if (this.#isStopped) {
+      return;
+    }
+    this.#end(id, 'key');
+    this.#takeCard(card);
+    void this.check(id);
+  }
+
+  // By the name the card had at the press: a reading may have taken it off meanwhile.
+  #takeOff(id: string, name: string): void {
+    this.list = withoutCard(this.list, id);
+    this.gone = [...this.gone, name];
   }
 
   // A card that a reading took off the list meanwhile does not come back.
