@@ -6,9 +6,9 @@ import { snapshotOf } from './store/snapshot.ts';
 import type { Run, RunsAccess } from './types/runs.ts';
 
 async function answerSnapshot({ db, hub, workspaceId }: RunsAccess): Promise<RunSnapshot> {
-  // Read before the run: a run's change is committed before its event is published, so the
-  // snapshot holds what any event up to this id tells of the run, also one that commits late and
-  // is not sent again.
+  // Read before the snapshot: a change of a run, and of a model role's hold, is committed before
+  // its event is published, so the snapshot holds what any event up to this id tells of either,
+  // also one that commits late and is not sent again.
   const bounds = await hub.store.bounds();
   const snapshot = await snapshotOf(db, workspaceId);
   return { lastEventId: bounds?.newest ?? 0, ...snapshot };

@@ -1,10 +1,11 @@
-import { RUN_NONE, RUN_PATH } from '@mythori/shared/contract/run-api.ts';
+import { RUN_NONE, RUN_PATH, runSnapshot } from '@mythori/shared/contract/run-api.ts';
+import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import type { RunAction, RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
 import { asc, eq, sql } from 'drizzle-orm';
 import { type AnyElysia, Elysia } from 'elysia';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../database/index.ts';
-import { events, runs } from '../../database/index.ts';
+import { events, roleHolds, runs } from '../../database/index.ts';
 import type { EventStore } from '../../events/index.ts';
 import { createEventStore, EventHub } from '../../events/index.ts';
 import { invalidRequestAnswer } from '../../invalid-request/index.ts';
@@ -161,13 +162,28 @@ describe('POST /api/run/:action', { timeout: ROUTE_TEST_TIMEOUT_MS }, () => {
 
 describe('GET /api/run', { timeout: ROUTE_TEST_TIMEOUT_MS }, () => {
   test('answers a workspace that never had a run', async () => {
-    expect(await snapshot()).toEqual({ lastEventId: 0, run: null, jobsAtWork: [] });
+    expect(await snapshot()).toEqual({ lastEventId: 0, run: null, jobsAtWork: [], holds: [] });
   });
 
   test('answers the run with the id of the newest event', async () => {
     await post('start');
     await post('pause');
     expect(await snapshot()).toMatchObject({ lastEventId: 2, run: { id: 1, state: 'paused' } });
+  });
+
+  test('answers the waiting roles with the id of the event that told of one', async () => {
+    const { workspaceId } = database;
+    const hold = { field: 'junior', reason: 'transient' } as const;
+    await db.insert(roleHolds).values({ workspaceId, ...hold });
+    await access.hub.publish({
+      workspaceId,
+      channel: WORK_CHANNEL,
+      type: 'role.hold',
+      payload: hold,
+    });
+    const answer = await snapshot();
+    expect(answer).toMatchObject({ lastEventId: 1, holds: [hold] });
+    expect(runSnapshot.parse(answer)).toEqual(answer);
   });
 
   test('names no event newer than its reading of the run', async () => {

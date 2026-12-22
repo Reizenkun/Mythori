@@ -226,7 +226,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
   test('model_choices', async () => {
     const [row] = await insertChoice({ field: 'strong' }).returning();
     const given = { workspaceId: place.workspaceId, field: 'strong' };
-    expect(row).toEqual({ ...given, serviceId: null, modelId: null, params: {} });
+    expect(row).toEqual({ ...given, serviceId: null, modelId: null, params: {}, generation: 0 });
   });
 
   test('role_holds', async () => {

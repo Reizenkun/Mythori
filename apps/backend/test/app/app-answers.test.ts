@@ -270,7 +270,7 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
     // keeps six to nine passes both. How many asks of the window's later half met all ten would
     // show such a loop, and is printed, not judged: on a slow machine right code gives none either,
     // from about the claim time at which the most at once falls under ten, or a little before it:
-    // nobody has measured which. With each claim 120 ms slower 4 asks met all ten.
+    // nobody has measured which. With each claim 120 ms slower 2 asks of 125 met all ten.
     const middle = ((windowStart ?? Number.NaN) + (windowEnd ?? Number.NaN)) / 2;
     const atWorkLater = measured.filter((each) => each.due >= middle).map((each) => each.value);
     console.log(summary('answers over HTTP while the jobs ran', measured, runHistogram));

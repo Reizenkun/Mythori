@@ -15,6 +15,7 @@ import {
   EVENT_READ_LIMIT_MS,
 } from '../../store/event-store.ts';
 import { EventHub } from '../../tools/hub.ts';
+import { EventNotStoredError } from '../../tools/not-stored.ts';
 import { EventOutcomeUnknownError } from '../../tools/outcome-unknown.ts';
 import { streamEvents } from '../../tools/stream.ts';
 import type { EventStore, NewEvent } from '../../types/events.ts';
@@ -220,6 +221,7 @@ describe('insert', { timeout: STORE_TEST_TIMEOUT_MS }, () => {
   test("an event the database refuses rejects with the database's reason, and its connection goes back to no one inside the failed transaction", async () => {
     const taken = takenConnections(db);
     const refusal = await refusalOf(store.insert(jobFailed({ workspaceId: randomUUIDv7() })));
+    expect(refusal).toBeInstanceOf(EventNotStoredError);
     expect(refusal.message).toMatch(/^the event was not stored: .*foreign key/);
     expect(refusal.cause).toMatchObject({ code: FOREIGN_KEY_VIOLATION });
     expect(takenConnections(db)).toBe(taken);

@@ -1,4 +1,5 @@
 import type { EventHub, EventListener } from '@mythori/data/events/index.ts';
+import { removeOldEvents } from '@mythori/data/events/index.ts';
 import type { JobKind, Loop, LoopSetup } from '@mythori/data/queue/index.ts';
 import { startLoop } from '@mythori/data/queue/index.ts';
 import type { TestDatabase } from '@mythori/data/test-database/index.ts';
@@ -78,13 +79,13 @@ export async function liveBackend(
   let loop: Loop | undefined;
   const open = dataOpener({
     open: async () => opened,
+    removeOldEvents,
     startLoop: (setup) => {
       loop = startLoop(setup);
       return loop;
     },
     kinds,
     limits,
-    waiting: async () => [],
     journal: write,
   });
   const data = await open({ dataFolder, onLog: () => undefined });
