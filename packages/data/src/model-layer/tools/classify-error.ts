@@ -132,6 +132,25 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   return (detail || 'the connection timed out').slice(0, 300);
 }
 
+const REDIRECT_STATUSES: readonly number[] = [301, 302, 303, 307, 308];
+
+/** An answer that fetch follows to another address, unless told not to; 300 and 304 it gives back as they are. */
+export function isRedirectStatus(status: number): boolean {
+  return REDIRECT_STATUSES.includes(status);
+}
+
+/**
+ * A redirect comes back when it was not followed: the request carried a key (key-guard.ts), or
+ * the answer named no address to go to. It is told by its status before any words of its page,
+ * as the check of a service tells it. Asked again, it would come back again.
+ */
+function notFollowed(status: number): Classified {
+  return {
+    errorClass: 'fatal_config',
+    detail: `HTTP ${status}: the service answered with a redirect, which was not followed`,
+  };
+}
+
 /** Classifies a thrown error (HTTP failures, network problems). */
 export function classifyThrown(error: unknown): Classified {
   const chain = chainOf(error);
@@ -139,6 +158,7 @@ export function classifyThrown(error: unknown): Classified {
   // A failure that came with HTTP 200 has its status inside, if any: 200 itself says nothing.
   const status = embeddedStatus(chain) ?? (outer.statusCode === 200 ? undefined : outer.statusCode);
   const body = serviceWords(chain);
+  if (status !== undefined && isRedirectStatus(status)) return notFollowed(status);
   const isRefusalStatus = !status || status === 400 || status === 403 || status === 451;
   if (isPolicyText(body) && isRefusalStatus)
     return { errorClass: 'refusal', detail: body.slice(0, 300) };
