@@ -27,7 +27,7 @@ export interface RunTraces {
   /** The body of the events' answer, from the first stored event to the run's report. */
   events: string;
   /** Every call of the log, in the order the calls were written. */
-  calls: { outcome: string; errorDetail: string | null }[];
+  calls: { outcome: string; errorDetail: string | null; response: string | null }[];
   jobRow: { status: string; errorClass: string | null; closedReason: string | null };
 }
 
@@ -37,14 +37,19 @@ interface Said {
   hasMark: boolean;
 }
 
-/** The traces as counts, class words, booleans and names of keys: a difference prints no key. */
+/**
+ * The traces as counts, booleans, names of keys and texts with no piece of a key: a difference
+ * prints no key.
+ */
 export interface JobFacts {
-  troubles: number;
+  /** The job's troubles, as they were told. */
+  troubles: string[];
   /** The role's hold in the snapshot read while the job was at work. */
   hold: (Said & { reason: string }) | null;
   isAtWork: boolean;
   holdRowWasRead: boolean;
-  calls: (Said & { outcome: string })[];
+  /** Each call's row: the failure's detail, and the body the service answered with. */
+  calls: { outcome: string; errorDetail: Said; response: Said }[];
   job: Said & { status: string; errorClass: string | null };
   report: {
     failed: number;

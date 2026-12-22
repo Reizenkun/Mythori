@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encryptServiceKey, masterKeyFromText } from '@mythori/data/keys/index.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { CIPHER_FORM, jsonOf, keysIn, nameOfKey, piecesOfKey, searchFiles } from './scans.ts';
+import {
+  CIPHER_FORM,
+  jsonOf,
+  keysIn,
+  nameOfKey,
+  piecesOfKey,
+  searchFiles,
+  shown,
+} from './scans.ts';
 
 const MASTER_KEY = masterKeyFromText('6'.repeat(64));
 
@@ -56,6 +64,22 @@ describe('nameOfKey', () => {
     { name: 'null', value: null, found: 'none' },
   ])('$name: $found', ({ value, found }) => {
     expect(nameOfKey(value, TWO_KEYS)).toBe(found);
+  });
+});
+
+describe('shown', () => {
+  const { first, second } = TWO_KEYS;
+  const held = 'a text that holds a piece of a key:';
+  test.each([
+    { name: 'a text with no key', text: 'bad_response', given: 'bad_response' },
+    { name: 'less than a piece', text: first.slice(0, 7), given: first.slice(0, 7) },
+    { name: 'null', text: null, given: null },
+    { name: 'a piece of a key', text: `x ${first.slice(3, 11)}`, given: `${held} first` },
+    { name: 'a key as JSON writes it', text: JSON.stringify(second), given: `${held} second` },
+    { name: 'a key in an address', text: encodeURIComponent(second), given: `${held} second` },
+    { name: 'two keys', text: `${second} ${first}`, given: `${held} first, second` },
+  ])('gives $name as $given', ({ text, given }) => {
+    expect(shown(text, TWO_KEYS)).toBe(given);
   });
 });
 

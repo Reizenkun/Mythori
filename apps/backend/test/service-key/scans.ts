@@ -52,6 +52,18 @@ export function nameOfKey(value: string | null, keys: Readonly<Record<string, st
 }
 
 /**
+ * A text of the program as a compared value or a message gives it: itself when no piece of a key is
+ * in it, else that it holds one, and whose. A difference of two values prints both.
+ */
+export function shown<T extends string | null>(
+  text: T,
+  keys: Readonly<Record<string, string>>,
+): T | string {
+  const found = text === null ? [] : keysIn(text, keys);
+  return found.length === 0 ? text : `a text that holds a piece of a key: ${found.join(', ')}`;
+}
+
+/**
  * The text read as JSON. One that is none is told by its length: the error of JSON itself quotes
  * the text, which may hold a key.
  */

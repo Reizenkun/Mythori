@@ -9,7 +9,7 @@ import { asc, eq } from 'drizzle-orm';
 import { JOB_FIELD, UNANSWERED_WORDS } from './calling-job.ts';
 import { REFUSED } from './echo-service.ts';
 import { openDataOf } from './real-program.ts';
-import { jsonOf, nameOfKey, readEveryRow } from './scans.ts';
+import { jsonOf, nameOfKey, readEveryRow, shown } from './scans.ts';
 import type { EchoService } from './types/echo-service.ts';
 import type { RealProgram } from './types/real-program.ts';
 import type { Ask } from './types/requests.ts';
@@ -53,7 +53,11 @@ export async function workJob(parts: Parts): Promise<RunTraces> {
   const ended = await snapshotOf(ask);
   const { db } = openDataOf(program);
   const calls = await db
-    .select({ outcome: modelCalls.outcome, errorDetail: modelCalls.errorDetail })
+    .select({
+      outcome: modelCalls.outcome,
+      errorDetail: modelCalls.errorDetail,
+      response: modelCalls.response,
+    })
     .from(modelCalls)
     .orderBy(asc(modelCalls.id));
   const [jobRow] = await db
@@ -98,7 +102,10 @@ async function snapshotOf(ask: Ask): Promise<RunSnapshot> {
   return runSnapshot.parse(jsonOf(body, route));
 }
 
-/** The traces and what the program and the service saw, as facts that print no key. */
+/**
+ * The traces and what the program and the service saw, as facts that print no key: every text of
+ * the program among them is given through shown().
+ */
 export function factsOf(
   traces: RunTraces,
   seen: {
@@ -109,31 +116,39 @@ export function factsOf(
   },
 ): JobFacts {
   const { atHold, rowsAtHold, jobRow } = traces;
+  const { keys } = seen;
   const hold = atHold.holds.find(({ field }) => field === JOB_FIELD);
   const holdRows = rowsAtHold.tables.find(({ name }) => name === 'public.role_holds')?.rows ?? 0;
   const thrown = seen.journal.filter((text) => text.includes('its work threw'));
   const chat = seen.echo.requests.filter(({ path }) => path.endsWith('/chat/completions'));
   return {
-    troubles: seen.job.troubles.length,
-    hold: hold === undefined ? null : { reason: hold.reason, ...said(hold.detail, REFUSED) },
+    troubles: seen.job.troubles.map((message) => shown(message, keys)),
+    hold:
+      hold === undefined
+        ? null
+        : { reason: shown(hold.reason, keys), ...said(hold.detail, REFUSED) },
     isAtWork: atHold.jobsAtWork.some((job) => isDeepStrictEqual(job, traces.job)),
     holdRowWasRead: holdRows > 0,
-    calls: traces.calls.map(({ outcome, errorDetail }, index) => ({
-      outcome,
-      ...said(errorDetail, index === 0 ? REFUSED : UNANSWERED_WORDS),
-    })),
+    calls: traces.calls.map(({ outcome, errorDetail, response }, index) => {
+      const words = index === 0 ? REFUSED : UNANSWERED_WORDS;
+      return {
+        outcome: shown(outcome, keys),
+        errorDetail: said(errorDetail, words),
+        response: said(response, words),
+      };
+    }),
     job: {
-      status: jobRow.status,
-      errorClass: jobRow.errorClass,
+      status: shown(jobRow.status, keys),
+      errorClass: shown(jobRow.errorClass, keys),
       ...said(jobRow.closedReason, UNANSWERED_WORDS),
     },
-    ...runFacts(traces),
-    ...eventFacts(traces),
+    ...runFacts(traces, keys),
+    ...eventFacts(traces, keys),
     thrownLines: thrown.map((text) => said(text, UNANSWERED_WORDS)),
     chat: chat.map(({ header, wasEchoed, key }) => ({
       header,
       wasEchoed,
-      key: nameOfKey(key, seen.keys),
+      key: nameOfKey(key, keys),
     })),
   };
 }
@@ -142,13 +157,16 @@ function said(text: string | null, words: string): { hasWords: boolean; hasMark:
   return { hasWords: text?.includes(words) === true, hasMark: text?.includes(KEY_MARK) === true };
 }
 
-function runFacts({ runId, ended: { run } }: RunTraces): Pick<JobFacts, 'report' | 'ended'> {
+function runFacts(
+  { runId, ended: { run } }: RunTraces,
+  keys: Readonly<Record<string, string>>,
+): Pick<JobFacts, 'report' | 'ended'> {
   if (run === null) {
     return { report: null, ended: null };
   }
   const reasons = run.report.reasons.map(({ of, errorClass, count, reason }) => ({
     of,
-    errorClass,
+    errorClass: shown(errorClass, keys),
     count,
     ...said(reason, UNANSWERED_WORDS),
   }));
@@ -158,19 +176,21 @@ function runFacts({ runId, ended: { run } }: RunTraces): Pick<JobFacts, 'report'
   };
 }
 
-function eventFacts({
-  runId,
-  job,
-  ended,
-  events,
-}: RunTraces): Pick<JobFacts, 'holdEvent' | 'failures' | 'reportEvent'> {
+function eventFacts(
+  { runId, job, ended, events }: RunTraces,
+  keys: Readonly<Record<string, string>>,
+): Pick<JobFacts, 'holdEvent' | 'failures' | 'reportEvent'> {
   const frames = framesOf(events);
   const [hold] = payloadsOf(frames, 'role.hold');
   const [report] = payloadsOf(frames, 'run.report');
   const failures = payloadsOf(frames, 'job.failed').filter(({ payload }) => payload.id === job.id);
   return {
     holdEvent: hold === undefined ? null : { field: hold.payload.field, hasId: hold.hasId },
-    failures: failures.map(({ payload: { code, isFinal }, hasId }) => ({ code, isFinal, hasId })),
+    failures: failures.map(({ payload: { code, isFinal }, hasId }) => ({
+      code: shown(code, keys),
+      isFinal,
+      hasId,
+    })),
     reportEvent:
       report === undefined
         ? null
@@ -207,18 +227,19 @@ function payloadsOf<T extends EventType>(
 }
 
 const SAID = { hasWords: true, hasMark: true };
+const KEPT = { errorDetail: SAID, response: SAID };
 
 /** What the job's run leaves when nothing goes beside the plan. */
 export const EXPECTED_FACTS: JobFacts = {
-  troubles: 0,
+  troubles: [],
   hold: { reason: 'fatal_config', ...SAID },
   isAtWork: true,
   holdRowWasRead: true,
   calls: [
-    { outcome: 'fatal_config', ...SAID },
-    { outcome: 'refusal', ...SAID },
-    { outcome: 'refusal', ...SAID },
-    { outcome: 'refusal', ...SAID },
+    { outcome: 'fatal_config', ...KEPT },
+    { outcome: 'refusal', ...KEPT },
+    { outcome: 'refusal', ...KEPT },
+    { outcome: 'refusal', ...KEPT },
   ],
   job: { status: 'failed', errorClass: 'refusal', ...SAID },
   report: { failed: 1, reasons: [{ of: 'failed', errorClass: 'refusal', count: 1, ...SAID }] },

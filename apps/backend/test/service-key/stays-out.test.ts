@@ -39,6 +39,7 @@ import {
   piecesOfKey,
   readEveryRow,
   searchFiles,
+  shown,
 } from './scans.ts';
 import type { EchoMode, EchoService } from './types/echo-service.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
@@ -72,8 +73,8 @@ const POLL_MS = 100;
 
 // Made up, never real ones. No two share 8 characters, so a piece tells whose key it is. No piece
 // is all hexadecimal digits, so a row's random id cannot repeat one, and none holds the fence of
-// the folder's name. A failure's message gives a key's name from here, never a piece of a key and
-// never a body, which may hold one.
+// the folder's name. A failure gives a key's name from here, never a piece of a key and never a
+// body, which may hold one: a text of the program is compared and told only through shown().
 const KEYS = {
   plain: 'sk-plain-Hq7Zt2Wm9Xv4Kp6Lr8Nj',
   // Holds characters that JSON or an address writes otherwise.
@@ -125,7 +126,8 @@ const UNASKED_ROUTE_MESSAGE =
 interface Checked {
   kind: ServiceKind;
   mode: EchoMode;
-  word: ServiceCheckFailure | null;
+  /** The word the service's card gives, as shown() lets it out. */
+  word: string | null;
 }
 
 const traces = createTraces();
@@ -218,8 +220,8 @@ async function eventsUntil(answer: Response, wanted: string): Promise<string> {
     }
   } catch (error) {
     const what = wanted === '' ? 'its first event' : `an event with "${wanted}"`;
-    const names = [...text.matchAll(/^event: (.*)$/gm)].map(([, name]) => name).join(', ');
-    const came = `it sent ${text.length} characters, with the events: ${names}`;
+    const names = [...text.matchAll(/^event: (.*)$/gm)].map(([, name = '']) => shown(name, KEYS));
+    const came = `it sent ${text.length} characters, with the events: ${names.join(', ')}`;
     throw new Error(`${what} did not come: ${String(error)}; ${came}`, { cause: error });
   }
   await reader?.cancel();
@@ -334,7 +336,7 @@ async function failChecks(ids: Record<ServiceKind, string>): Promise<void> {
     for (const { mode } of checkRows()) {
       echo.mode = mode;
       const card = cardOf(await ask(200, 'POST', CHECK, { params: { id: ids[kind] } }));
-      checked.push({ kind, mode, word: card.statusDetail });
+      checked.push({ kind, mode, word: shown(card.statusDetail, KEYS) });
     }
   }
 }
@@ -355,7 +357,8 @@ async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
 async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {
   echo.mode = { kind: 'models' };
   const params = { id: ids['openai-compatible'] };
-  expect(cardOf(await ask(200, 'POST', CHECK, { params })).status).toBe('ok');
+  const { status } = cardOf(await ask(200, 'POST', CHECK, { params }));
+  expect(shown(status, KEYS)).toBe('ok');
 }
 
 /** A request without a key follows the redirect: the other service would have got a followed key. */
@@ -542,7 +545,11 @@ test('no row of the database holds a key', () => {
 
 test('no byte the program stored holds a key', () => {
   const leaks = files.hits.filter(({ needle }) => needle !== storedCipher);
-  expect(leaks.map(({ file, needle }) => ({ file, key: nameOfKey(needle, KEYS) }))).toEqual([]);
+  // One entry for a file and a key: a whole key is found as each of its pieces.
+  const told = leaks.map(
+    ({ file, needle }) => `${nameOfKey(needle, KEYS)} in ${shown(file, KEYS)}`,
+  );
+  expect([...new Set(told)]).toEqual([]);
   // The stored key's own text is found, so the search does read the database's files.
   expect(files.hits.length).toBeGreaterThan(0);
   expect(files.files).toBeGreaterThan(0);
@@ -562,6 +569,6 @@ test('the keys travelled and the service wrote them back', () => {
 test('no key reached the other service', () => {
   expect(other.requests.length).toBe(1);
   const [landed] = other.requests;
-  expect(landed?.path).toBe(`/v1${LANDING_PATH}`);
+  expect(shown(landed?.path ?? null, KEYS)).toBe(`/v1${LANDING_PATH}`);
   expect(landed?.header).toBe(null);
 });
