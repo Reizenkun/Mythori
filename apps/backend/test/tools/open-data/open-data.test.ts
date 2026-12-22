@@ -71,7 +71,6 @@ function benchOf(given: Partial<OpenDataParts> = {}) {
     startLoop,
     kinds: [],
     limits: async () => ({}),
-    waiting: async () => [],
     journal,
     ...given,
   };
@@ -144,7 +143,7 @@ describe('the opener', () => {
   test('starts the loop on the queue, the kinds, the limits and the waiting roles, with the hub and the control it gives', async () => {
     const kinds = [kindNamed('check'), kindNamed('scene')];
     const bench = benchOf({ kinds });
-    const { limits, waiting } = bench.parts;
+    const { limits } = bench.parts;
     const data = await dataOpener(bench.parts)(SETUP);
     expect(bench.startLoop).toHaveBeenCalledTimes(1);
     const setup = bench.loopSetup();
@@ -155,7 +154,7 @@ describe('the opener', () => {
     expect(setup.registry.names()).toEqual(['check', 'scene']);
     expect(setup.registry.kind('scene')).toBe(kinds[1]);
     expect(setup.limits).toBe(limits);
-    expect(setup.waiting).toBe(waiting);
+    expect(setup.waiting).toEqual(expect.any(Function));
     expect(setup.hub).toBe(data.hub);
     expect(setup.control).toBe(data.control);
   });
@@ -170,7 +169,7 @@ describe('the opener', () => {
     const opened = Promise.withResolvers<LocalDatabase>();
     const kinds = [kindNamed('check')];
     const bench = benchOf({ kinds, open: () => opened.promise });
-    const { limits, waiting } = bench.parts;
+    const { limits } = bench.parts;
     const opening = dataOpener(bench.parts)(SETUP);
     kinds.push(kindNamed('scene'));
     const other = benchOf();
@@ -182,7 +181,6 @@ describe('the opener', () => {
     const setup = bench.loopSetup();
     expect(setup.registry.names()).toEqual(['check']);
     expect(setup.limits).toBe(limits);
-    expect(setup.waiting).toBe(waiting);
     setup.onFault(LEAD_LOST);
     expect(other.happened).toEqual([]);
     expect(bench.happened).toEqual([LEAD_LOST_LINE]);

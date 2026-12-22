@@ -26,7 +26,6 @@ export interface OpenDataParts {
   /** The kinds of job the loop works. */
   kinds: readonly JobKind[];
   limits: LoopSetup['limits'];
-  waiting: LoopSetup['waiting'];
   /** Takes the loop's faults, and what went wrong as the loop and the database were closed. */
   journal: JournalWrite;
 }

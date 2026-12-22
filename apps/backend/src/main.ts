@@ -67,8 +67,6 @@ async function start(): Promise<StartedBackend> {
       kinds: [],
       // Nobody sets a role's own number of calls at once yet: each role has the loop's default.
       limits: async () => ({}),
-      // Nobody tells yet which roles wait for their model: the loop is told that none does.
-      waiting: async () => [],
       journal: writeJournal,
     }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
