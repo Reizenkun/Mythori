@@ -1,6 +1,7 @@
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { z } from 'zod';
 import { reasonOf } from '../../errors/index.ts';
+import { KeyUnreadableError } from '../../keys/index.ts';
 import type { ResolvedModel } from '../../model-choices/index.ts';
 import { resolveModel } from '../../model-choices/index.ts';
 import type { ErrorClass, StructuredCallResult } from '../../model-layer/index.ts';
@@ -18,7 +19,19 @@ import type {
   RoleCall,
   RoleCallResult,
 } from '../types/model-calls.ts';
-import { callRow, OUTCOME_ABORTED, OUTCOME_OK } from './call-row.ts';
+import type { ChangeEnd, Role } from '../types/role-holds.ts';
+import type { HeldTrial, HoldCause, RoleWaitSetup } from '../types/role-wait.ts';
+import {
+  callRow,
+  DETAIL_MAX_CHARACTERS,
+  detailWithWords,
+  OUTCOME_ABORTED,
+  OUTCOME_OK,
+} from './call-row.ts';
+import { createHoldChanges } from './hold-changes.ts';
+import { FIRST_PAUSE_MS, holdReasonOf, leastPauseMs } from './hold-rule.ts';
+import { loggedText } from './logged-text.ts';
+import { enter, giveBack, hold, release } from './role-wait.ts';
 import { createUsageSum, UNREADABLE_OUTCOMES } from './usage-sum.ts';
 
 /** The classes of a failure in which the service answered. The others are the service's own failure. */
@@ -33,6 +46,7 @@ const ANSWER_CLASSES: readonly ErrorClass[] = [
 /** What the calls of one attempt share. */
 interface Attempt {
   setup: ModelCallsSetup;
+  wait: RoleWaitSetup;
   attemptId: string;
   workspaceId: string;
   /** The number of the attempt's last row, 0 before the first. */
@@ -41,6 +55,18 @@ interface Attempt {
   /** The model of each field the attempt has called, or the reading of it under way. */
   models: Map<ModelField, Promise<ResolvedModel | null>>;
 }
+
+/** The role of one call, and what the call has of its hold. */
+interface CalledRole {
+  role: Role;
+  /** The trial the call took; null when the role had no hold. */
+  trial: HeldTrial | null;
+  /** Whether the call's last write of the hold has been asked: then no trial is left to give back. */
+  isLastWriteAsked: boolean;
+}
+
+/** The field's model, or why its role has none to call. */
+type ModelFound = { kind: 'model'; resolved: ResolvedModel } | { kind: 'none'; cause: HoldCause };
 
 type FailedResult = Extract<StructuredCallResult<unknown>, { kind: 'failed' }>;
 
@@ -67,14 +93,25 @@ interface End<T> {
  * the log, with what it spent and how it ended; a row the database refused is told to the sink,
  * and the call's result stands. An attempt has one point: a second one would number its calls
  * from 1 again, and the log would refuse its rows.
+ *
+ * A role whose service fails waits: its hold is written, and until the hold's time no call of the
+ * role is made. Then one call tries it, and an answer releases the hold.
  */
 export function createModelCalls(setup: ModelCallsSetup): ModelCalls {
-  return { ofAttempt: (claimed) => callsOf(setup, claimed) };
+  // One for all the attempts: the changes of a role keep their order whichever attempt asks them.
+  const wait: RoleWaitSetup = {
+    db: setup.db,
+    changes: createHoldChanges({ hub: setup.hub, onFault: setup.onFault }),
+    clock: setup.now ?? Date.now,
+    onFault: (fault) => tell(setup.onFault, fault),
+  };
+  return { ofAttempt: (claimed) => callsOf(setup, wait, claimed) };
 }
 
-function callsOf(setup: ModelCallsSetup, claimed: Claimed): AttemptCalls {
+function callsOf(setup: ModelCallsSetup, wait: RoleWaitSetup, claimed: Claimed): AttemptCalls {
   const attempt: Attempt = {
     setup,
+    wait,
     attemptId: claimed.attemptId,
     workspaceId: claimed.job.workspaceId,
     lastSeq: 0,
@@ -95,13 +132,37 @@ async function loggedCall<S extends z.ZodType>(
   if (isStopped(request.signal)) {
     return { kind: 'aborted' };
   }
-  const resolved = await modelOf(attempt, request.field);
-  if (resolved === null) {
-    return { kind: 'unset' };
+  const role: Role = { workspaceId: attempt.workspaceId, field: request.field };
+  const entry = await enter(attempt.wait, role);
+  if (entry.kind === 'waits') {
+    return entry;
   }
+  const called: CalledRole = { role, trial: entry.trial, isLastWriteAsked: false };
+  // Nothing waits between the trial and this guard: a trial nobody ends keeps the role waiting
+  // until its time is over, with no call trying it.
+  try {
+    return await callOfRole(attempt, request, called);
+  } catch (error) {
+    await giveTrialBack(attempt.wait, called);
+    throw error;
+  }
+}
+
+async function callOfRole<S extends z.ZodType>(
+  attempt: Attempt,
+  request: RoleCall<S>,
+  called: CalledRole,
+): Promise<RoleCallResult<z.infer<S>>> {
+  const found = await modelFound(attempt, request.field);
+  // Before the hold of a role with no model too: a call its caller stopped writes none.
   if (isStopped(request.signal)) {
+    await giveTrialBack(attempt.wait, called);
     return { kind: 'aborted' };
   }
+  if (found.kind === 'none') {
+    return await waitWithoutModel(attempt.wait, called, found.cause);
+  }
+  const { resolved } = found;
   const result = await callOf(attempt, request, resolved);
   const end = endOf(request, result);
   // Nothing waits between the number and the row made with it: calls that end at once would
@@ -118,10 +179,110 @@ async function loggedCall<S extends z.ZodType>(
   const record = callRow(facts);
   attempt.sum.add(facts);
   await store(attempt.setup, resolved.model, record);
+  const callerResult = await resultByHold(attempt.wait, called, resolved.model, end);
   if (end.thrown !== undefined) {
     throw end.thrown.error;
   }
-  return end.result;
+  return callerResult;
+}
+
+/** Any refusal of the reading but an unreadable key is thrown on. */
+async function modelFound(attempt: Attempt, field: ModelField): Promise<ModelFound> {
+  try {
+    const resolved = await modelOf(attempt, field);
+    if (resolved !== null) {
+      return { kind: 'model', resolved };
+    }
+    const cause: HoldCause = { reason: 'no_model', detail: null, leastPauseMs: FIRST_PAUSE_MS };
+    return { kind: 'none', cause };
+  } catch (error) {
+    if (!(error instanceof KeyUnreadableError)) {
+      throw error;
+    }
+    const why = { detail: error.reason, leastPauseMs: FIRST_PAUSE_MS };
+    return { kind: 'none', cause: { reason: 'key_unreadable', ...why } };
+  }
+}
+
+/**
+ * Writes the hold of a role with no model to call. One that could not be written is thrown:
+ * nothing else would show why the role's work stands.
+ */
+async function waitWithoutModel(
+  wait: RoleWaitSetup,
+  called: CalledRole,
+  cause: HoldCause,
+): Promise<RoleCallResult<never>> {
+  const end = await writeHold(wait, called, cause);
+  if (end.kind === 'not_written') {
+    throw end.error;
+  }
+  return { kind: 'waits', reason: cause.reason };
+}
+
+/**
+ * The hold's step of a call that was made, by how it ended: a stop gives the trial back, a failure
+ * of the service writes the hold, an answer releases it. Gives the caller's result, which stands
+ * when the step could not be written: the call was paid.
+ */
+async function resultByHold<T>(
+  wait: RoleWaitSetup,
+  called: CalledRole,
+  model: unknown,
+  { facts, result }: End<T>,
+): Promise<RoleCallResult<T>> {
+  if (result.kind === 'aborted') {
+    await giveTrialBack(wait, called);
+    return result;
+  }
+  const classified = result.kind === 'failed' ? result.classified : null;
+  const reason = classified === null ? null : holdReasonOf(classified.errorClass);
+  if (classified === null || reason === null) {
+    tellNotWritten(wait, await releaseByTrial(wait, called));
+    return result;
+  }
+  const words = detailWithWords(classified.detail, facts.errorBody);
+  // Cut first and cleaned after: the cut bounds the time of the cleaning.
+  const cut = words === undefined ? null : loggedText(words, DETAIL_MAX_CHARACTERS);
+  const cause = {
+    reason,
+    detail: keyFree(model, cut),
+    leastPauseMs: leastPauseMs(classified),
+  };
+  tellNotWritten(wait, await writeHold(wait, called, cause));
+  return { kind: 'waits', reason };
+}
+
+function writeHold(wait: RoleWaitSetup, called: CalledRole, cause: HoldCause): Promise<ChangeEnd> {
+  called.isLastWriteAsked = true;
+  return hold(wait, called.role, called.trial, cause);
+}
+
+/** A call that took no trial releases nothing: a hold that stands now is another call's. */
+async function releaseByTrial(wait: RoleWaitSetup, called: CalledRole): Promise<ChangeEnd> {
+  if (called.trial === null) {
+    return { kind: 'done' };
+  }
+  called.isLastWriteAsked = true;
+  return await release(wait, called.role, called.trial);
+}
+
+/** Lets the next call try the role at once, when this one took the trial and has not ended it. */
+async function giveTrialBack(wait: RoleWaitSetup, called: CalledRole): Promise<void> {
+  if (called.trial === null || called.isLastWriteAsked) {
+    return;
+  }
+  called.isLastWriteAsked = true;
+  await giveBack(wait, called.role, called.trial);
+}
+
+function tellNotWritten(wait: RoleWaitSetup, end: ChangeEnd): void {
+  if (end.kind === 'not_written') {
+    wait.onFault({
+      message: `a model role's hold could not be written: ${reasonOf(end.error)}`,
+      cause: end.error,
+    });
+  }
 }
 
 function isStopped(signal: AbortSignal | undefined): boolean {

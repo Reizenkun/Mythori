@@ -4,7 +4,7 @@ import type { ModelChoiceParams } from '@mythori/shared/types/model-choices.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { modelServices } from '../../../database/index.ts';
-import { encryptServiceKey, KeyUnreadableError, randomMasterKey } from '../../../keys/index.ts';
+import { encryptServiceKey, randomMasterKey } from '../../../keys/index.ts';
 import { resolveModel } from '../../../model-choices/index.ts';
 import type {
   CallUsage,
@@ -14,9 +14,10 @@ import type {
 } from '../../../model-layer/index.ts';
 import type { Claimed } from '../../../queue/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { FIRST_PAUSE_MS } from '../../tools/hold-rule.ts';
 import type { CallsBench } from '../../types/calls-bench.ts';
 import type { RoleCall } from '../../types/model-calls.ts';
-import { closeCallsBench, openCallsBench } from '../calls-bench.ts';
+import { CLOCK_START_MS, closeCallsBench, openCallsBench } from '../calls-bench.ts';
 
 // The order of a call: what is read before it, what it is asked with, and what becomes of its
 // result. A stand-in answers in place of the call, so no request leaves.
@@ -28,7 +29,7 @@ const ADDRESS = 'http://127.0.0.1:9/v1';
 /** How long the calls under way may take to reach the stand-in. */
 const STAND_IN_CALLED_LIMIT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the choices in the database. */
+/** The limit of the hook that clears the holds and the choices in the database. */
 const CLEARING_LIMIT_MS = 30_000;
 
 const DATA = { items: [{ n: 1, text: 'first' }] };
@@ -50,6 +51,9 @@ beforeAll(async () => {
 afterAll(closeCallsBench, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
+  bench.clock.now = CLOCK_START_MS;
+  bench.events.splice(0);
+  await bench.clearHolds();
   await bench.clearChoices();
   claimed = await bench.claimNew();
 }, CLEARING_LIMIT_MS);
@@ -112,6 +116,8 @@ describe('before the call', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(await point.call(aRequest({ signal }))).toEqual({ kind: 'aborted' });
     expect(asked).toEqual([]);
     expect(await bench.rowsOf(claimed.attemptId)).toEqual([]);
+    // The field has no model: a reading of it would have written a hold.
+    expect(await bench.holdOfField('strong')).toBeNull();
   });
 
   test('a request stopped while its model is read makes no call', async () => {
@@ -131,13 +137,16 @@ describe('before the call', { timeout: TEST_TIMEOUT_MS }, () => {
   test('a field with no model is asked again once it has one', async () => {
     const { asked, call } = standIn();
     const point = bench.calls(call).ofAttempt(claimed);
-    expect(await point.call(aRequest())).toEqual({ kind: 'unset' });
+    expect(await point.call(aRequest())).toEqual({ kind: 'waits', reason: 'no_model' });
     expect(asked).toEqual([]);
     expect(await bench.rowsOf(claimed.attemptId)).toEqual([]);
+    expect(await bench.holdOfField('strong')).toMatchObject({ reason: 'no_model' });
     await chosen('strong', 'model-a');
+    bench.clock.now += FIRST_PAUSE_MS;
     expect(await point.call(aRequest())).toMatchObject({ kind: 'ok' });
     expect(asked).toHaveLength(1);
     expect(await bench.rowsOf(claimed.attemptId)).toMatchObject([{ seq: 1 }]);
+    expect(await bench.holdOfField('strong')).toBeNull();
   });
 
   test('two calls at once share the model and take a number each', async () => {
@@ -174,12 +183,12 @@ describe('before the call', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(await bench.rowsOf(next.attemptId)).toMatchObject([{ modelId: 'model-b' }]);
   });
 
-  test('a key that cannot be read is thrown on, and read again by the next call', async () => {
+  test('a key that cannot be read makes its role wait, and is read again by the next call', async () => {
     const serviceId = await bench.aServiceAt(ADDRESS, KEY, randomMasterKey());
     await bench.choose('strong', serviceId, 'model-a');
     const { asked, call } = standIn();
     const point = bench.calls(call).ofAttempt(claimed);
-    await expect(point.call(aRequest())).rejects.toBeInstanceOf(KeyUnreadableError);
+    expect(await point.call(aRequest())).toEqual({ kind: 'waits', reason: 'key_unreadable' });
     expect(asked).toEqual([]);
     expect(await bench.rowsOf(claimed.attemptId)).toEqual([]);
     const { cipher } = encryptServiceKey(bench.masterKey, KEY);
@@ -187,6 +196,7 @@ describe('before the call', { timeout: TEST_TIMEOUT_MS }, () => {
       .update(modelServices)
       .set({ keyCipher: cipher })
       .where(eq(modelServices.id, serviceId));
+    bench.clock.now += FIRST_PAUSE_MS;
     expect(await point.call(aRequest())).toMatchObject({ kind: 'ok' });
     expect(asked).toHaveLength(1);
   });
@@ -283,30 +293,32 @@ describe('a failure once the caller has stopped', { timeout: TEST_TIMEOUT_MS }, 
     expect(rows).toMatchObject([{ outcome: 'aborted', response: null, errorDetail: null }]);
   });
 
-  test.each<{ name: string; errorClass: ErrorClass; errorBody?: string; isStopped: boolean }>([
-    {
-      name: 'words of the service',
-      errorClass: 'transient',
-      errorBody: ERROR_BODY,
-      isStopped: true,
-    },
-    { name: 'a refusal', errorClass: 'refusal', isStopped: true },
-    { name: 'an answer cut by its length', errorClass: 'truncated', isStopped: true },
-    { name: 'an answer that is not JSON', errorClass: 'invalid_json', isStopped: true },
-    { name: 'an answer of another shape', errorClass: 'schema_violation', isStopped: true },
-    { name: 'an answer with wrong values', errorClass: 'validation', isStopped: true },
-    { name: 'a failure with no stop', errorClass: 'transient', isStopped: false },
-  ])('$name stays a failure: $errorClass', async ({ errorClass, errorBody, isStopped }) => {
-    const { result, rows } = await endedBy(failed(errorClass, { errorBody }), isStopped);
+  test.each<{ name: string; errorClass: ErrorClass }>([
+    { name: 'a refusal', errorClass: 'refusal' },
+    { name: 'an answer cut by its length', errorClass: 'truncated' },
+    { name: 'an answer that is not JSON', errorClass: 'invalid_json' },
+    { name: 'an answer of another shape', errorClass: 'schema_violation' },
+    { name: 'an answer with wrong values', errorClass: 'validation' },
+  ])('$name stays a failure: $errorClass', async ({ errorClass }) => {
+    const { result, rows } = await endedBy(failed(errorClass), true);
     expect(result).toEqual({ kind: 'failed', classified: { errorClass, detail: DETAIL } });
+    expect(rows).toMatchObject([{ outcome: errorClass, response: null, errorDetail: DETAIL }]);
+  });
+
+  test.each<{ name: string; errorBody?: string; isStopped: boolean }>([
+    { name: 'words of the service', errorBody: ERROR_BODY, isStopped: true },
+    { name: 'a failure with no stop', isStopped: false },
+  ])('$name: the role waits, and the row says transient', async ({ errorBody, isStopped }) => {
+    const { result, rows } = await endedBy(failed('transient', { errorBody }), isStopped);
+    expect(result).toEqual({ kind: 'waits', reason: 'transient' });
     const response = errorBody ?? null;
-    expect(rows).toMatchObject([{ outcome: errorClass, response, errorDetail: DETAIL }]);
+    expect(rows).toMatchObject([{ outcome: 'transient', response, errorDetail: DETAIL }]);
   });
 });
 
 describe('the reading of lines', { timeout: TEST_TIMEOUT_MS }, () => {
   /** What the reader of lines was given by a call that ended so; it reads nothing. */
-  async function textsReadOf(answer: CallResult): Promise<string[]> {
+  async function textsReadOf(answer: CallResult, kind = 'failed'): Promise<string[]> {
     await chosen('strong', 'model-a');
     const texts: string[] = [];
     const readLines = (raw: string) => {
@@ -315,7 +327,7 @@ describe('the reading of lines', { timeout: TEST_TIMEOUT_MS }, () => {
     };
     const { call } = standIn(() => answer);
     const point = bench.calls(call).ofAttempt(claimed);
-    expect(await point.call(aRequest({ readLines }))).toMatchObject({ kind: 'failed' });
+    expect(await point.call(aRequest({ readLines }))).toMatchObject({ kind });
     return texts;
   }
 
@@ -326,10 +338,15 @@ describe('the reading of lines', { timeout: TEST_TIMEOUT_MS }, () => {
     },
   );
 
-  test.each(['refusal', 'truncated', 'validation', 'transient'] as const)(
-    'is not asked for the text of a call that failed as %s',
-    async (errorClass) => {
-      expect(await textsReadOf(failed(errorClass, { raw: RAW }))).toEqual([]);
+  test.each([
+    { errorClass: 'refusal', kind: 'failed' },
+    { errorClass: 'truncated', kind: 'failed' },
+    { errorClass: 'validation', kind: 'failed' },
+    { errorClass: 'transient', kind: 'waits' },
+  ] as const)(
+    'is not asked for the text of a call that failed as $errorClass',
+    async ({ errorClass, kind }) => {
+      expect(await textsReadOf(failed(errorClass, { raw: RAW }), kind)).toEqual([]);
     },
   );
 
