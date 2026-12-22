@@ -17,24 +17,26 @@ export const runStateAnswer = eventKinds['run.state'].payload;
 /** The most jobs at work a snapshot lists. */
 export const JOBS_AT_WORK_LIMIT = 100;
 
-/** A model role that waits for its service, as the snapshot lists it. */
+/** A model role that waits because of its service or its own setup, as the snapshot lists it. */
 export const roleHoldView = z.object({
   field: modelField,
   /** Why it waits, in a word of the program. Open: a new reason needs no new contract. */
   reason: z.string(),
   /**
-   * The words of the service or of the failure, as the hold's writer stored them: cut, and
-   * without the key of the role's service. Null when there are none.
+   * The words of the service or of the failure, as they are stored: that they hold no key is the
+   * duty of the code that writes the hold. Null when there are none.
    */
   detail: z.string().nullable(),
   /**
-   * Since when it waits, in ms, like `retryAt`. A hold nobody tried for longer than the longest
-   * pause counts from its next trial.
+   * Since when it waits for this reason, in ms, like `retryAt`. It starts again when the reason
+   * changes, and at the role's next call once the hold has been due for longer than the longest
+   * pause.
    */
   since: z.number(),
   /**
-   * When the role may be tried again: the end of its pause, or the latest end of a trial under
-   * way, moved on while its call lives. Null or past: the role's next call tries it.
+   * When the role may be tried again. A time ahead is the end of its pause, or the latest end of a
+   * trial whose call is under way, died with the program or ended with its release not written: the
+   * snapshot does not tell which. Null or past: the role's next call tries it.
    */
   retryAt: z.number().nullable(),
 });
