@@ -48,7 +48,7 @@ type FailedResult = Extract<StructuredCallResult<unknown>, { kind: 'failed' }>;
 type Reading<T> = { kind: 'none' } | { kind: 'read'; data: T } | { kind: 'thrown'; error: unknown };
 
 /** The facts of a row that say how its call ended. */
-type EndFacts = Pick<CallFacts, 'raw' | 'detail'> &
+type EndFacts = Pick<CallFacts, 'raw' | 'errorBody' | 'detail'> &
   (
     | { outcome: typeof OUTCOME_OK; isRepaired: boolean }
     | { outcome: Exclude<CallOutcome, typeof OUTCOME_OK> }
@@ -193,9 +193,9 @@ function endOf<S extends z.ZodType>(
       result: { kind: 'ok', data: reading.data, isRepaired: true },
     };
   }
-  const { classified } = result;
+  const { classified, raw, errorBody } = result;
   return {
-    facts: { outcome, detail: classified.detail, raw: result.raw ?? result.errorBody },
+    facts: { outcome, detail: classified.detail, raw, errorBody },
     result: { kind: 'failed', classified },
     ...(reading.kind === 'thrown' && { thrown: { error: reading.error } }),
   };

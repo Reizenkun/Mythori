@@ -12,7 +12,7 @@ import { KEY_MARK } from '../../../model-layer/index.ts';
 import type { Claimed } from '../../../queue/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
-import { RESPONSE_MAX_CHARACTERS } from '../../tools/call-row.ts';
+import { DETAIL_MAX_CHARACTERS, RESPONSE_MAX_CHARACTERS } from '../../tools/call-row.ts';
 import { CUT_MARK } from '../../tools/logged-text.ts';
 import type { CallsBench } from '../../types/calls-bench.ts';
 import type { CallFault, RoleCall } from '../../types/model-calls.ts';
@@ -41,6 +41,7 @@ const KEY_HEAD_CHARACTERS = 12;
 
 const RAW = 'No JSON here, only words.';
 const ERROR_BODY = '{"error":{"message":"The workers are resting."}}';
+const DETAIL = 'why it failed';
 const REQUEST: RoleCall<typeof translationChunkOutput> = {
   field: 'strong',
   system: 'Translate each line.',
@@ -80,7 +81,7 @@ function failed(
   errorClass: ErrorClass,
   texts: { raw?: string; errorBody?: string; detail?: string } = {},
 ): StructuredCallResult<unknown> {
-  const { detail = 'why it failed', ...answered } = texts;
+  const { detail = DETAIL, ...answered } = texts;
   return { kind: 'failed', classified: { errorClass, detail }, usage: { ms: 1 }, ...answered };
 }
 
@@ -102,18 +103,20 @@ const answeringWithoutJob = answering(async () => {
 describe('the texts of a row', { timeout: TEST_TIMEOUT_MS }, () => {
   test.each([
     {
-      name: "the model's text before the service's body",
+      name: "the model's text, and the service's words after the detail",
       texts: { raw: RAW, errorBody: ERROR_BODY },
       response: RAW,
+      errorDetail: `${DETAIL}\n${ERROR_BODY}`,
     },
     {
       name: "the service's body where there is no text",
       texts: { errorBody: ERROR_BODY },
       response: ERROR_BODY,
+      errorDetail: DETAIL,
     },
-    { name: 'nothing where nothing came', texts: {}, response: null },
-  ])('$name', async ({ texts, response }) => {
-    expect(await rowOf(failed('transient', texts))).toMatchObject({ response });
+    { name: 'nothing where nothing came', texts: {}, response: null, errorDetail: DETAIL },
+  ])('$name', async ({ texts, response, errorDetail }) => {
+    expect(await rowOf(failed('transient', texts))).toMatchObject({ response, errorDetail });
   });
 
   test("neither the text nor the detail holds the service's key", async () => {
@@ -126,6 +129,13 @@ describe('the texts of a row', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(holdsPieceOf(row, KEY)).toBe(false);
   });
 
+  test("the service's words after some text are stored without the service's key", async () => {
+    const texts = { raw: RAW, errorBody: `body: ${KEY}`, detail: 'detail' };
+    const row = await rowOf(failed('transient', texts));
+    expect(row).toMatchObject({ response: RAW, errorDetail: `detail\nbody: ${KEY_MARK}` });
+    expect(holdsPieceOf(row, KEY)).toBe(false);
+  });
+
   test('a long text cut inside the key is stored without the piece before the cut', async () => {
     const cutAt = RESPONSE_MAX_CHARACTERS - CUT_MARK.length;
     const raw = `${'a'.repeat(cutAt - KEY_HEAD_CHARACTERS)}${KEY}${'a'.repeat(100)}`;
@@ -134,6 +144,16 @@ describe('the texts of a row', { timeout: TEST_TIMEOUT_MS }, () => {
     // Only the end is compared: a failure would print the whole text.
     expect(response.slice(-KEY_MARK.length - CUT_MARK.length)).toBe(`${KEY_MARK}${CUT_MARK}`);
     expect(response.length).toBeLessThanOrEqual(RESPONSE_MAX_CHARACTERS);
+    expect(holdsPieceOf(row, KEY)).toBe(false);
+  });
+
+  test("the service's words cut inside the key are stored without the piece before the cut", async () => {
+    const cutAt = DETAIL_MAX_CHARACTERS - CUT_MARK.length;
+    // The detail and its line break stand before the service's words in the text that is cut.
+    const padding = 'a'.repeat(cutAt - KEY_HEAD_CHARACTERS - `${DETAIL}\n`.length);
+    const errorBody = `${padding}${KEY}${'a'.repeat(100)}`;
+    const row = await rowOf(failed('transient', { raw: RAW, errorBody }));
+    expect(row?.errorDetail).toBe(`${DETAIL}\n${padding}${KEY_MARK}${CUT_MARK}`);
     expect(holdsPieceOf(row, KEY)).toBe(false);
   });
 
