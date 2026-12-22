@@ -151,6 +151,14 @@ describe('the opener', () => {
     expect(setup.control).toBe(data.control);
   });
 
+  test('gives the loop a drain limit inside its own stop limit, with room for the release of the lead', async () => {
+    const bench = benchOf();
+    await dataOpener(bench.parts)(SETUP);
+    expect(bench.loopSetup().timing).toEqual({ drainLimitMs: 15_000 });
+    // The release of the lead after the drain takes 5 s at most.
+    expect(LOOP_STOP_LIMIT_MS - 15_000).toBeGreaterThanOrEqual(5_000);
+  });
+
   test('reads its parts once: what changes in them while the database opens reaches no loop', async () => {
     const opened = Promise.withResolvers<LocalDatabase>();
     const kinds = [kindNamed('check')];
