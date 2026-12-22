@@ -6,8 +6,8 @@
 
   let { watch }: { watch: BackendWatch | null } = $props();
 
-  // The watch of the press that is not yet answered. Raw: a plain $state would wrap the object, and
-  // no comparison with the watch would hold.
+  // The watch the button was pressed on, until a refusal answers the press or the watch changes.
+  // Raw: a plain $state would wrap the object, and no comparison with the watch would hold.
   let pressedOn = $state.raw<BackendWatch | null>(null);
   // The refusal of the last press. Computed from the watch only to fall back to null at each new
   // one: a refusal answers the state the user pressed the button in, and an answer that comes after
@@ -29,12 +29,17 @@
   });
 
   async function start(): Promise<void> {
+    // The same value that marks the button as busy.
+    if (pressedOn === watch) {
+      return;
+    }
     const pressed = watch;
     pressedOn = pressed;
     refusal = null;
     const answer = await startBackend();
-    // A later press on a newer watch waits for its own answer.
-    if (pressedOn === pressed) {
+    // A later press on a newer watch waits for its own answer. A start the shell took stays
+    // pressed until the watch changes: a second press would send the command again.
+    if (answer.status !== 'done' && pressedOn === pressed) {
       pressedOn = null;
     }
     if (answer.status === 'failed' && watch === pressed) {
@@ -65,7 +70,13 @@
     {/if}
   </div>
   {#if shown.phase === 'stopped'}
-    <button type="button" data-probe="start-backend" disabled={pressedOn === watch} onclick={start}>
+    <!-- Not disabled while the start is asked for: a disabled button loses the keyboard's focus. -->
+    <button
+      type="button"
+      data-probe="start-backend"
+      aria-disabled={pressedOn === watch ? 'true' : undefined}
+      onclick={start}
+    >
       {t('Start again')}
     </button>
   {/if}

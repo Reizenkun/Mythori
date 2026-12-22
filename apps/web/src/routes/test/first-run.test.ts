@@ -5,6 +5,7 @@ import { setLocale } from 'yapyak';
 import { stubFetch } from '../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../lib/test/languages/is-in-script.ts';
+import { PAGE_HEAD } from '../../lib/tools/focus/index.ts';
 import FirstRun from '../components/first-run.svelte';
 import { OPENING_LIMIT_MS, OPENING_STEP_MS } from '../tools/setup.svelte.ts';
 
@@ -16,12 +17,19 @@ const TOO_LONG = { error: { code: 'location.too_long', limit: 180 } };
 const NOT_WRITABLE = { error: { code: 'location.not_writable', cause: 'EPERM' } };
 const NOT_ASKED = { error: { code: 'location.not_asked' } };
 
+// The page that comes after the screen, with a heading that can take the focus.
+const PAGE_WITH_HEADING = `<main><h1 id="${PAGE_HEAD}" tabindex="-1">the page</h1></main>`;
+
+// What a button says of itself. A busy one is not disabled: that would lose the keyboard's focus.
+const BUSY = { disabled: false, ariaDisabled: 'true' };
+const NOT_BUSY = { disabled: false, ariaDisabled: null };
+
 type Reply = () => Response | Promise<Response>;
 
 let mounted: Record<string, unknown> | null = null;
 
-function show(): void {
-  const children = createRawSnippet(() => ({ render: () => '<main>the page</main>' }));
+function show(page = '<main>the page</main>'): void {
+  const children = createRawSnippet(() => ({ render: () => page }));
   mounted = mount(FirstRun, { target: document.body, props: { children } });
   flushSync();
 }
@@ -47,6 +55,17 @@ function noReply(): Promise<Response> {
 
 function noConnection(): Promise<Response> {
   return Promise.reject(new TypeError('fetch failed'));
+}
+
+// A reply that is held until the test gives it.
+function heldReply() {
+  const held = Promise.withResolvers<Response>();
+  return {
+    reply: () => held.promise,
+    give: (reply: Reply): void => {
+      held.resolve(reply());
+    },
+  };
 }
 
 // The desktop program with a backend that gives these replies one by one, the last one again and
@@ -118,6 +137,32 @@ async function press(): Promise<void> {
   await settle();
 }
 
+function buttonState() {
+  const { disabled } = button();
+  return { disabled, ariaDisabled: button().getAttribute('aria-disabled') };
+}
+
+// The only heading: the screen's own, or the one of the page that came after it.
+function heading(): HTMLElement {
+  const [found, ...others] = document.querySelectorAll('h1');
+  if (found === undefined || others.length > 0) {
+    throw new Error('not one heading on the page');
+  }
+  return found;
+}
+
+// What has the keyboard's focus, null when nothing has it.
+function focused(): Element | null {
+  return document.activeElement === document.body ? null : document.activeElement;
+}
+
+function expectFocusOnHeading(words: string): void {
+  expect(heading().textContent).toBe(words);
+  // A window focuses a heading only with this; happy-dom focuses any element.
+  expect(heading().getAttribute('tabindex')).toBe('-1');
+  expect(focused()).toBe(heading());
+}
+
 beforeEach(() => {
   setLocale('en');
 });
@@ -173,10 +218,10 @@ describe('in the desktop program', () => {
       { method: 'GET', body: null },
       { method: 'POST', body: '{"folder":"D:\\\\mine"}' },
     ]);
-    // Not disabled: a field that becomes disabled loses the keyboard's focus.
+    // Not disabled: a field or a pressed button that becomes disabled loses the keyboard's focus.
     expect(field().readOnly).toBe(true);
     expect(field().disabled).toBe(false);
-    expect(button().disabled).toBe(true);
+    expect(buttonState()).toEqual(BUSY);
     expect(text('setup-status')).toBe('Checking this folder');
   });
 
@@ -234,12 +279,14 @@ describe('in the desktop program', () => {
     expect(calls.at(-1)).toMatchObject({ method: 'POST', body: '{"folder":"D:\\\\mine"}' });
   });
 
-  test('a refused folder stays in the field, under a note with the limit', async () => {
+  test('a refused folder stays in the field, under a note with the limit, and the button keeps the focus', async () => {
     inProgram(json(200, NEEDED), json(422, TOO_LONG));
     show();
     await settle();
 
     type('D:\\a very long path');
+    const pressed = button();
+    pressed.focus();
     await press();
 
     expect(probe('setup-note')?.getAttribute('role')).toBe('alert');
@@ -247,7 +294,8 @@ describe('in the desktop program', () => {
     expect(probe('setup-detail')).toBeNull();
     expect(field().value).toBe('D:\\a very long path');
     expect(field().disabled).toBe(false);
-    expect(button().disabled).toBe(false);
+    expect(focused()).toBe(pressed);
+    expect(buttonState()).toEqual(NOT_BUSY);
   });
 
   test('without a folder in the field the button does not work', async () => {
@@ -347,7 +395,7 @@ describe('while the folder opens', () => {
     expect(calls).toHaveLength(2);
   });
 
-  test('an opening past the limit is called slow, and a press asks again', async () => {
+  test('an opening past the limit is called slow, and a press asks again, with the focus on the heading', async () => {
     vi.useFakeTimers();
     const calls = inProgram(json(200, OPENING));
     show();
@@ -358,10 +406,148 @@ describe('while the folder opens', () => {
     expect(text('setup-path')).toBe(SUGGESTED);
     const askedAtLimit = calls.length;
 
+    button().focus();
     button().click();
     await vi.advanceTimersByTimeAsync(0);
 
     expect(calls).toHaveLength(askedAtLimit + 1);
     expect(shownStep()).toBe('opening');
+    expectFocusOnHeading('Data folder');
+  });
+});
+
+describe('the keyboard focus', () => {
+  test('the heading names the screen on every step and can take the focus', async () => {
+    inProgram(json(200, NEEDED));
+    show(PAGE_WITH_HEADING);
+    expect(shownStep()).toBe('loading');
+    const atFirst = heading();
+    expect(atFirst.textContent).toBe('Data folder');
+    expect(atFirst.getAttribute('tabindex')).toBe('-1');
+    expect(focused()).toBeNull();
+
+    await settle();
+
+    expect(shownStep()).toBe('asking');
+    expect(heading()).toBe(atFirst);
+    expect(atFirst.textContent).toBe('Data folder');
+    expect(focused()).toBeNull();
+  });
+
+  test('a pressed "Use this folder" keeps the focus while the folder is checked, the heading takes it when the form leaves, and the page\'s heading when the screen leaves', async () => {
+    vi.useFakeTimers();
+    const choice = heldReply();
+    const calls = inProgram(json(200, NEEDED), choice.reply, json(200, OPENING), json(200, READY));
+    show(PAGE_WITH_HEADING);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const pressed = button();
+    pressed.focus();
+    pressed.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(focused()).toBe(pressed);
+    expect(buttonState()).toEqual(BUSY);
+
+    pressed.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+    expect(focused()).toBe(pressed);
+
+    choice.give(json(200, OPENING));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shownStep()).toBe('opening');
+    expectFocusOnHeading('Data folder');
+
+    await vi.advanceTimersByTimeAsync(OPENING_STEP_MS);
+    expectFocusOnHeading('Data folder');
+    await vi.advanceTimersByTimeAsync(OPENING_STEP_MS);
+    expect(probe('setup')).toBeNull();
+    expectFocusOnHeading('the page');
+  });
+
+  test("the field's focus goes to the heading when the form leaves", async () => {
+    vi.useFakeTimers();
+    inProgram(json(200, NEEDED), json(200, OPENING));
+    show(PAGE_WITH_HEADING);
+    await vi.advanceTimersByTimeAsync(0);
+
+    field().focus();
+    const submitted = new Event('submit', { bubbles: true, cancelable: true });
+    document.querySelector('form')?.dispatchEvent(submitted);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(shownStep()).toBe('opening');
+    expectFocusOnHeading('Data folder');
+  });
+
+  test("a choice that was not taken while the folder is open already: the page's heading", async () => {
+    inProgram(json(200, NEEDED), json(409, NOT_ASKED), json(200, READY));
+    show(PAGE_WITH_HEADING);
+    await settle();
+
+    button().focus();
+    await press();
+    await settle();
+
+    expect(probe('setup')).toBeNull();
+    expectFocusOnHeading('the page');
+  });
+
+  test('a page that has no such heading: the focus is on nothing', async () => {
+    // The page the window opens at is such a page today: the focus is lost there.
+    inProgram(json(200, NEEDED), json(409, NOT_ASKED), json(200, READY));
+    show();
+    await settle();
+
+    button().focus();
+    await press();
+    await settle();
+
+    expect(hasPage()).toBe(true);
+    expect(focused()).toBeNull();
+  });
+
+  test('"Try again" hands its focus to the heading', async () => {
+    const read = heldReply();
+    inProgram(noConnection, read.reply);
+    show(PAGE_WITH_HEADING);
+    await settle();
+    expect(shownStep()).toBe('stuck');
+
+    button().focus();
+    await press();
+    expect(shownStep()).toBe('loading');
+    expectFocusOnHeading('Data folder');
+
+    read.give(json(200, READY));
+    await settle();
+    expectFocusOnHeading('the page');
+  });
+
+  test('a press made with the focus on nothing leaves it on nothing', async () => {
+    vi.useFakeTimers();
+    inProgram(json(200, NEEDED), json(200, OPENING), json(200, READY));
+    show(PAGE_WITH_HEADING);
+    await vi.advanceTimersByTimeAsync(0);
+
+    button().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shownStep()).toBe('opening');
+    expect(focused()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(OPENING_STEP_MS);
+    expect(heading().textContent).toBe('the page');
+    expect(focused()).toBeNull();
+  });
+
+  test('a folder open from the start: nothing takes the focus', async () => {
+    inProgram(json(200, READY));
+    show(PAGE_WITH_HEADING);
+    expect(focused()).toBeNull();
+
+    await settle();
+
+    expect(heading().textContent).toBe('the page');
+    expect(focused()).toBeNull();
   });
 });

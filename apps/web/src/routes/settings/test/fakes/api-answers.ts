@@ -5,8 +5,12 @@ export function ok<T>(value: T): ApiAnswer<T> {
   return { status: 'ok', value };
 }
 
-export function refused(httpStatus: number, code: string): Trouble {
-  return { status: 'refused', refusal: { httpStatus, code, details: {} } };
+export function refused(
+  httpStatus: number,
+  code: string,
+  details: Record<string, unknown> = {},
+): Trouble {
+  return { status: 'refused', refusal: { httpStatus, code, details } };
 }
 
 export function failed(failure: ApiFailure): Trouble {
