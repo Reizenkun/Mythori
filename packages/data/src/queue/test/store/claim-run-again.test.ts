@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { Claimed, JobFilter, JobWrite, Queue } from '../../types/queue.ts';
 import type { QueueDatabase } from '../../types/queue-database.ts';
@@ -39,7 +39,7 @@ beforeEach(async () => {
   await emptyQueue(db);
   clock = START_MS;
   queue = createQueue(db, () => clock);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 const noWrite: JobWrite = async () => {};
 

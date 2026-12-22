@@ -3,7 +3,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { JobFilter, Queue } from '../../types/queue.ts';
@@ -36,7 +40,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   await emptyQueue(db);
   queue = createQueue(db, () => NOW_MS);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 test('cancels a queued job, and no claim takes it', async () => {
   const id = await queue.enqueue(database.job('translate', 's'));

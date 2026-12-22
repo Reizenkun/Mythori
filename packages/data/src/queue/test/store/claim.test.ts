@@ -11,6 +11,7 @@ import { jobAttempts, jobs, runs, workspaces } from '../../../database/index.ts'
 import {
   HELD_TEST_TIMEOUT_MS,
   TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
   untilWaiting,
 } from '../../../test-database/index.ts';
 import { claim, nextJob } from '../../store/claim.ts';
@@ -63,7 +64,7 @@ beforeEach(async () => {
   await emptyQueue(db);
   clock = START_MS;
   queue = createQueue(db, () => clock);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** A claim the test counts on: no job taken is an error. */
 async function claimOne(

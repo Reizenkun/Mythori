@@ -9,6 +9,7 @@ import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.t
 import {
   HELD_TEST_TIMEOUT_MS,
   TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
 } from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import {
@@ -77,7 +78,7 @@ beforeEach(async () => {
   queue = createQueue(db);
   ({ hub, stored, heard, refuse } = recordingHub());
   ({ faults, onFault } = faultList());
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 const noWrite: JobWrite = async () => {};
 

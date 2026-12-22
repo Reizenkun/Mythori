@@ -8,6 +8,7 @@ import {
   HELD_TEST_TIMEOUT_MS,
   heldLock,
   TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
   untilWaiting,
 } from '../../../test-database/index.ts';
 import { standingJob } from '../../store/enqueue.ts';
@@ -42,7 +43,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   await emptyQueue(db);
   queue = createQueue(db, () => NOW_MS);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 async function setJob(id: number, status: JobStatus, more: Partial<Job> = {}): Promise<void> {
   await db

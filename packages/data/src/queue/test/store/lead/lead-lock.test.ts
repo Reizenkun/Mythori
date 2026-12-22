@@ -6,7 +6,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import type { Database } from '../../../../database/index.ts';
 import { databaseOn, jobs, ownConnection, takenConnections } from '../../../../database/index.ts';
 import { reasonOf } from '../../../../errors/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../test-database/index.ts';
 import { RETURN_STATEMENT_LIMIT_MS } from '../../../store/lead/abandoned.ts';
 import { leadOn } from '../../../store/lead/lead-lock.ts';
 import { createQueue } from '../../../store/queue.ts';
@@ -220,7 +224,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await emptyQueue(db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(async () => {
   for (const lead of leads.splice(0)) {

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { JobFilter, Queue } from '../../types/queue.ts';
 import type { QueueDatabase } from '../../types/queue-database.ts';
@@ -33,7 +33,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   await emptyQueue(db);
   queue = createQueue(db, () => NOW_MS);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** A queued job of its own scope, with the deaths of its worker in a row given. */
 async function jobAfter(scope: string, workerDeaths: number): Promise<number> {

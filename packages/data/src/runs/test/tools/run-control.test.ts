@@ -7,7 +7,11 @@ import type { Database } from '../../../database/index.ts';
 import { runs } from '../../../database/index.ts';
 import type { EventStore, NewEvent } from '../../../events/index.ts';
 import { EventHub } from '../../../events/index.ts';
-import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { EndNotAnnouncedError } from '../../tools/end-not-announced.ts';
 import { createRunControl } from '../../tools/run-control.ts';
 import type { NewRun, Run, RunControl } from '../../types/runs.ts';
@@ -47,7 +51,7 @@ beforeEach(async () => {
   const recording = recordingHub();
   published = recording.published;
   control = createRunControl({ db, hub: recording.hub, now: () => clock });
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** A run of the test database's own workspace, started by its user. */
 function ownRun(): NewRun {

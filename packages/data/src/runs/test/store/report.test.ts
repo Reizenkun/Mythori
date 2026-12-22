@@ -8,7 +8,11 @@ import { jobs, runs } from '../../../database/index.ts';
 import type { NewEvent } from '../../../events/index.ts';
 import type { Claimed, Queue } from '../../../queue/index.ts';
 import { createQueue, StaleBasisError } from '../../../queue/index.ts';
-import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { createRunControl } from '../../tools/run-control.ts';
 import type { Run, RunControl } from '../../types/runs.ts';
 import type { RunsDatabase } from '../../types/runs-database.ts';
@@ -69,7 +73,7 @@ beforeEach(async () => {
   published = recording.published;
   control = createRunControl({ db, hub: recording.hub, now: () => clock });
   queue = createQueue(db, () => clock);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 function startRun(): Promise<Run> {
   return control.start({ workspaceId: database.workspaceId, startedBy: database.userId });

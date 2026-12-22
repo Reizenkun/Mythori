@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobAttempts, jobs, modelCalls } from '../../../database/index.ts';
 import type { Claimed } from '../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { CALL_LOG_LOCK_WAIT_LIMIT_MS, insertCall } from '../../store/call-log.ts';
 import type { CallRecord } from '../../types/model-calls.ts';
 import { closeCallsDatabase, openCallsDatabase } from '../calls-database.ts';
@@ -58,7 +58,7 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   claimed = await claimNew();
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** A call of the test's attempt with a value of its own in every column. */
 function aRecord(fields: Partial<CallRecord> = {}): CallRecord {

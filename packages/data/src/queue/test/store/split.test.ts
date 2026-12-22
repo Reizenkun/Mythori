@@ -3,7 +3,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs, runs, users } from '../../../database/index.ts';
-import { HELD_TEST_TIMEOUT_MS, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
 import { createQueue } from '../../store/queue.ts';
 import { SPLIT_REASON } from '../../tools/split-reason.ts';
@@ -56,7 +60,7 @@ beforeEach(async () => {
   await emptyQueue(db);
   clock = START_MS;
   queue = createQueue(db, () => clock);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 const noWrite: JobWrite = async () => {};
 
