@@ -2,7 +2,9 @@
 # Runs the typecheck and the tests of the backend packages on Linux, for one commit.
 # `npm run check:linux` pipes `git archive HEAD` into this script inside WSL. Everything
 # the run makes lies in one folder of the home folder; it is removed at the end, and the
-# script proves that nothing else in the home folder changed and no process is left.
+# script proves that no process is left and that nothing else in the home folder changed,
+# except where GitHub Actions runners and installs by bun write at any time: a change there is
+# printed and not counted.
 set -euo pipefail
 
 readonly NODE_VERSION=24.21.0
@@ -561,10 +563,11 @@ in_bun_install() {
 # runners' logs, and keeps the device and inode of each regular file of bun's cache. The second
 # pass does not count a regular file in a package folder of an install by bun that is one of
 # those cached files under another name and has no newer time of writing. That time is what
-# the file says: a write that puts the old time back is not seen. A link made while find walks,
-# after it passed the cached file, leaves the other name counted. The folders are tried before
-# the logs because most records lie in them, and the locale is set once here: 330,000 records
-# took 24 s the other way and 12 s this way.
+# the file says: a write that puts the old time back is not seen. A change of such a file's
+# rights or owner touches the record alone, as a link does, so it is not counted either. A link
+# made while find walks, after it passed the cached file, leaves the other name counted. For
+# speed the folders are tried before the logs, because most records lie in them, and the locale
+# is set once here.
 sort_changes() {
   local LC_ALL=C
   local line flag type rest id path top_folder install_kind install_root
@@ -638,8 +641,8 @@ prove_home_unchanged() {
       echo 'check-linux: home folder unchanged: yes'
       return 0
     fi
-    echo 'check-linux: home folder unchanged: yes, apart from what GitHub Actions runners and' \
-      'installs by bun wrote, which is not counted'
+    echo 'check-linux: home folder unchanged: yes, apart from the folders of GitHub Actions' \
+      'runners and of installs by bun, which are not counted'
   else
     verdict=1
     echo 'check-linux: home folder unchanged: NO'
@@ -649,7 +652,10 @@ prove_home_unchanged() {
     if [[ $scan_status -ne 0 ]]; then
       echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
     fi
-    print_each 'gone from the home folder' "$gone"
+    # A name that a failed listing did not print is not known to be gone.
+    if [[ $names_status -eq 0 ]]; then
+      print_each 'gone from the home folder' "$gone"
+    fi
     print_paths 'changed in the home folder' "${counted[@]}"
   fi
   print_paths 'not counted, a runner writes its own logs in ~/actions-runner-*/_diag' \

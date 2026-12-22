@@ -43,7 +43,7 @@ trap 'exit 143' TERM
 root=$(mktemp -d -- "$tmp_base/mythori-check-linux-test.XXXXXX")
 
 readonly line_yes='check-linux: home folder unchanged: yes'
-readonly line_apart='check-linux: home folder unchanged: yes, apart from what GitHub Actions runners and installs by bun wrote, which is not counted'
+readonly line_apart='check-linux: home folder unchanged: yes, apart from the folders of GitHub Actions runners and of installs by bun, which are not counted'
 readonly line_no='check-linux: home folder unchanged: NO'
 readonly line_scan_failed='check-linux: the scan of the home folder failed (find exit 1)'
 readonly line_listing_failed='check-linux: could not list the home folder (exit 1)'
@@ -321,6 +321,20 @@ scan_with_failed_listing() {
         return 1
       fi
     done
+  }
+  prove_home_unchanged
+}
+
+# The scan when the same listing fails before it prints a name.
+scan_with_empty_listing() {
+  find() {
+    local argument
+    for argument in "$@"; do
+      if [[ $argument == -maxdepth ]]; then
+        return 1
+      fi
+    done
+    command find "$@"
   }
   prove_home_unchanged
 }
@@ -613,6 +627,10 @@ append_package_file() {
   echo more >> "$case_home/proj/$package_file"
 }
 
+change_package_file_rights() {
+  chmod 600 "$case_home/proj/$package_file"
+}
+
 make_uncached_package() {
   make_install_folders
   mkdir -p "$case_home/proj/$bun_package"
@@ -845,6 +863,10 @@ run_case 'the listing of the names fails after printing them' nothing nothing \
   scan_with_failed_listing
 expect 1 "$line_no" "$line_listing_failed"
 
+run_case 'the listing of the names fails before it prints one' nothing nothing \
+  scan_with_empty_listing
+expect 1 "$line_no" "$line_listing_failed"
+
 run_case "a runner's log written" nothing append_log_one
 expect 0 "$line_apart" "$label_not_counted: $case_home/actions-runner-one/_diag/Runner_1.log"
 
@@ -983,6 +1005,13 @@ run_case "a project's package file written" make_project append_package_file
 expect 1 "$line_no" \
   "$label_changed: $case_home/proj/$package_file" \
   "$label_cache: 1 changed in $case_home/.bun/install/cache"
+
+# The record alone changes, as it does when a link is made, so the scan cannot tell them apart.
+run_case "a project's package file, another name of a cached file, given other rights" \
+  make_project change_package_file_rights
+expect 0 "$line_apart" \
+  "$label_cache: 1 changed in $case_home/.bun/install/cache" \
+  "$label_names: 1 changed in $case_home/proj"
 
 run_case 'two names of a package file that is not in the cache' make_uncached_package \
   change_uncached_package_rights
