@@ -1,0 +1,17 @@
+{
+  "src/lib/components/language-select.svelte": {
+    "Interface language": "界面语言",
+    "The language will not be kept after a restart": "重启后不会保留所选语言"
+  },
+  "src/lib/tools/failure-text/api-failure.ts": {
+    "No connection to the data service": "无法连接到数据服务",
+    "Something went wrong inside the program": "程序内部出现问题",
+    "The data service did not answer in {seconds, plural, one {# second} other {# seconds}}": "数据服务在 {seconds, plural, other {# 秒}}内没有响应",
+    "The data service gave an unreadable answer": "数据服务的响应无法读取",
+    "The program could not start its data service": "程序未能启动数据服务"
+  },
+  "src/lib/tools/failure-text/refusal.ts": {
+    "The data service ran into an error": "数据服务出现错误",
+    "The data service refused the request": "数据服务拒绝了请求"
+  }
+}
