@@ -65,7 +65,10 @@ export interface DispatcherTiming {
   leadRetryMs: number;
   /** Given to every job's run as its abort limit; 0 is allowed. Shorter than the drain limit. */
   abortLimitMs: number;
-  /** How long a pass waits for the limits of one workspace, and for its roles that wait. */
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
   /**
    * How long a call of the pass to the database may take before it is told as a fault; the pass
@@ -114,8 +117,6 @@ export interface Term {
   abort: AbortController;
   /** The state of each live run as the last pass read it: a job of a run not running hands back. */
   runStates: Map<number, Run['state']>;
-  /** The waiting fields each run's workspace had when the pass in course read them, by run id. */
-  waiting: Map<number, ReadonlySet<string>>;
   /** Each run's own abort, made with its first job of the term and aborted when it stops. */
   runAborts: Map<number, AbortController>;
   /** The runs of jobs started in this term that have not resolved yet. */
@@ -131,9 +132,15 @@ export interface PassSetup {
   runner: JobRunner;
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
-  /** The model fields of the workspace that wait: the pass claims no job of a kind of theirs. */
+  /**
+   * The model fields of the workspace that wait now. The pass asks before each look and each claim
+   * that names a kind of a role, and leaves the kinds of those fields out.
+   */
   waiting: WaitingRoles;
-  /** How long a pass waits for the limits of one workspace, and for its roles that wait. */
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
   /** How long a call of the pass may take before it is told as a fault. */
   callLimitMs: number;
@@ -155,7 +162,10 @@ export interface LoopSetup {
   hub: EventHub;
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
-  /** The model fields of the workspace that wait: jobs of their kinds stay queued. */
+  /**
+   * The model fields of the workspace that wait now: the loop asks before each look and each claim,
+   * and claims no job of their kinds on that answer.
+   */
   waiting: WaitingRoles;
   /** The worker the jobs are claimed for: one name for one start of the program. */
   worker: string;

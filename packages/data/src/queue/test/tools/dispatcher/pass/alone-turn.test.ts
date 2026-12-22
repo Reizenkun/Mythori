@@ -490,10 +490,10 @@ describe('a job that must run alone while a model role waits', {
   test('one whose role waits is not looked for, and the ordinary claims may follow', async () => {
     const made = benchOf([waits, free]);
     const { setup, term, claims, faults, startRun } = made;
+    setup.waiting = async () => ['junior'];
     const asked = kindsAsked(made);
     const waiting = await enqueueAfter('alone', 2, 'waits');
     const run = await startRun(database.workspaceId);
-    term.waiting.set(run.id, new Set(['junior']));
     const failures: unknown[] = [];
 
     const answer = await aloneTurn(setup, term, [run], {
@@ -515,7 +515,8 @@ describe('a job that must run alone while a model role waits', {
     setup.queue = standIn;
     const first = await startRun(database.workspaceId);
     const second = await startRun(database.otherWorkspaceId);
-    term.waiting.set(first.id, new Set(['junior', 'middle']));
+    setup.waiting = async (workspaceId) =>
+      workspaceId === first.workspaceId ? ['junior', 'middle'] : [];
     const on = { goesOn: () => true, onFailed: () => {} };
 
     expect(await aloneTurn(setup, term, [first], on)).toBe(true);

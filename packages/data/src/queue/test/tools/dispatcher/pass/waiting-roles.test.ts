@@ -1,9 +1,8 @@
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { describe, expect, test } from 'vitest';
-import type { Run, RunControl } from '../../../../../runs/index.ts';
-import { newTerm } from '../../../../tools/dispatcher/pass/pass.ts';
+import type { RunControl } from '../../../../../runs/index.ts';
 import {
-  readWaiting,
+  openKinds,
   waitingFields,
   withoutWaiting,
 } from '../../../../tools/dispatcher/pass/waiting-roles.ts';
@@ -27,7 +26,6 @@ const WAIT_MS = 50;
 const CALL_LIMIT_MS = 10;
 
 const WORKSPACE = '00000000-0000-4000-8000-00000000000a';
-const OTHER_WORKSPACE = '00000000-0000-4000-8000-00000000000b';
 
 // How every message of a reading begins.
 const ROLES = `the waiting roles of workspace ${WORKSPACE}`;
@@ -40,24 +38,6 @@ const REGISTRY = createRegistry([
   kindOf('second', endless, { role: 'middle' }),
   kindOf('plain', endless),
 ]);
-
-/** A running run of the workspace, as the control reads it. */
-function runningRun(id: number, workspaceId: string): Run {
-  return {
-    id,
-    workspaceId,
-    projectId: null,
-    state: 'running',
-    scope: null,
-    startedBy: '00000000-0000-4000-8000-0000000000ff',
-    startedAt: new Date(0),
-    endedAt: null,
-    report: null,
-  };
-}
-
-const FIRST = runningRun(7, WORKSPACE);
-const SECOND = runningRun(8, OTHER_WORKSPACE);
 
 function unused(): never {
   throw new Error('a reading of the waiting roles makes no such call');
@@ -132,6 +112,10 @@ describe('the waiting fields of a workspace', () => {
   test.each<{ given: string; answer: ModelField[] }>([
     { given: 'an empty list', answer: [] },
     { given: 'one field', answer: ['junior'] },
+    {
+      given: 'the list of all five fields',
+      answer: ['junior', 'middle', 'strong', 'uncensored', 'extraction_agent'],
+    },
   ])('$given is read as it is, of the workspace asked for', async ({ answer }) => {
     const asked: string[] = [];
     const { setup } = setupOf(async (workspaceId) => {
@@ -171,6 +155,24 @@ describe('the waiting fields of a workspace', () => {
     expect(String(thrown)).not.toContain(SENTINEL);
   });
 
+  test.each([
+    { answer: ['Junior'] },
+    { answer: [''] },
+    { answer: ['junior '] },
+    { answer: ['junior', 'reviewer'] },
+    { answer: ['constructor'] },
+    { answer: ['toString'] },
+  ])(
+    'a list of text that names no model field is refused, and the text not shown: $answer',
+    async ({ answer }) => {
+      const { setup } = setupOf(giving(answer));
+
+      const thrown = await thrownBy(setup);
+
+      expect((thrown as Error).message).toBe(`${ROLES} hold text that names no model field`);
+    },
+  );
+
   test.each<{ case: string; ask: (error: Error) => WaitingRoles }>([
     {
       case: 'throws at the call',
@@ -193,6 +195,16 @@ describe('the waiting fields of a workspace', () => {
     setup.limitsWaitMs = 2 * WAIT_MS;
 
     expect(await reading).toStrictEqual(new Error(`${ROLES} did not come within ${WAIT_MS} ms`));
+  });
+
+  test('a reading that does not come fails at its own wait, and the limit of a call tells nothing', async () => {
+    const { setup, faults } = setupOf(() => new Promise(() => {}));
+
+    const thrown = await thrownBy(setup);
+
+    expect((thrown as Error).message).toBe(`${ROLES} did not come within ${WAIT_MS} ms`);
+    // Read after the wait ran out, past the limit of a call.
+    expect(faults).toEqual([]);
   });
 
   test('a provider that rejects after the wait: the late rejection is heard', async () => {
@@ -270,78 +282,64 @@ describe('the kinds without those whose role waits', () => {
   });
 });
 
-describe('the reading of the waiting roles of the running runs', () => {
-  test('each run is read in order: one that fails is told and gets no entry, the next has its own', async () => {
-    const error = new Error('the roles could not be asked');
-    const asked: string[] = [];
-    const { setup, faults } = setupOf(async (workspaceId) => {
-      asked.push(workspaceId);
-      if (workspaceId === WORKSPACE) {
-        throw error;
-      }
-      return ['middle'];
-    });
-    const term = newTerm(REGISTRY);
-    const failures: unknown[][] = [];
+describe('the kinds open to a workspace', () => {
+  const ALL = ['first', 'second', 'plain', 'unregistered'];
 
-    const goesOn = await readWaiting(setup, term, [FIRST, SECOND], {
-      goesOn: () => true,
-      onFailed: (...told) => failures.push(told),
-    });
-
-    expect(goesOn).toBe(true);
-    expect(asked).toEqual([WORKSPACE, OTHER_WORKSPACE]);
-    expect(failures).toEqual([[FIRST, 'the roles that wait could not be read', error]]);
-    expect([...term.waiting]).toEqual([[SECOND.id, new Set(['middle'])]]);
-    expect(faults).toEqual([]);
-  });
-
-  test('a pass that is over after the first reading reads no other run', async () => {
+  test('the registered kinds whose role does not wait, read once for the workspace', async () => {
     const asked: string[] = [];
     const { setup } = setupOf(async (workspaceId) => {
       asked.push(workspaceId);
-      return [];
+      return ['junior'];
     });
 
-    const goesOn = await readWaiting(setup, newTerm(REGISTRY), [FIRST, SECOND], {
-      goesOn: () => false,
-      onFailed: unused,
-    });
-
-    expect(goesOn).toBe(false);
+    expect(await openKinds(setup, WORKSPACE, ALL)).toEqual(['second', 'plain']);
     expect(asked).toEqual([WORKSPACE]);
   });
 
-  test('the runs given at the call are read, though the caller empties its list meanwhile', async () => {
+  test.each<{ what: string; kinds: string[]; open: string[] }>([
+    { what: 'a kind with no role', kinds: ['plain', 'unregistered'], open: ['plain'] },
+    { what: 'an unregistered name alone', kinds: ['unregistered'], open: [] },
+    { what: 'an empty list', kinds: [], open: [] },
+  ])('of $what nothing is read', async ({ kinds, open }) => {
+    let calls = 0;
+    const { setup } = setupOf(() => {
+      calls += 1;
+      throw new Error('the roles could not be asked');
+    });
+
+    expect(await openKinds(setup, WORKSPACE, kinds)).toEqual(open);
+    expect(calls).toBe(0);
+  });
+
+  test('two calls each give the answer of their own reading', async () => {
+    let waits: ModelField[] = ['junior'];
+    const { setup } = setupOf(async () => waits);
+
+    expect(await openKinds(setup, WORKSPACE, ALL)).toEqual(['second', 'plain']);
+    waits = ['middle'];
+    expect(await openKinds(setup, WORKSPACE, ALL)).toEqual(['first', 'plain']);
+  });
+
+  test('a provider that rejects: its error is thrown on', async () => {
+    const error = new Error('the roles could not be asked');
+    const { setup } = setupOf(() => Promise.reject(error));
+
+    await expect(openKinds(setup, WORKSPACE, ALL)).rejects.toBe(error);
+  });
+
+  test('the kinds given at the call are asked about, though the caller empties its list meanwhile', async () => {
     const answered = gate();
     const { setup } = setupOf(async () => {
       await answered.pass();
       return ['junior'];
     });
-    const term = newTerm(REGISTRY);
-    const runs = [FIRST, SECOND];
+    const kinds = [...ALL];
 
-    const reading = readWaiting(setup, term, runs, { goesOn: () => true, onFailed: unused });
+    const opening = openKinds(setup, WORKSPACE, kinds);
     expect(answered.isEntered()).toBe(true);
-    runs.length = 0;
+    kinds.length = 0;
     answered.open();
 
-    expect(await reading).toBe(true);
-    expect([...term.waiting.keys()]).toEqual([FIRST.id, SECOND.id]);
-  });
-
-  test('a reading that does not come fails at its own wait, and the limit of a call tells nothing', async () => {
-    const { setup, faults } = setupOf(() => new Promise(() => {}));
-    const failures: unknown[][] = [];
-
-    await readWaiting(setup, newTerm(REGISTRY), [FIRST], {
-      goesOn: () => true,
-      onFailed: (...told) => failures.push(told),
-    });
-
-    const late = new Error(`${ROLES} did not come within ${WAIT_MS} ms`);
-    expect(failures).toStrictEqual([[FIRST, 'the roles that wait could not be read', late]]);
-    // Read after the wait ran out, past the limit of a call.
-    expect(faults).toEqual([]);
+    expect(await opening).toEqual(['second', 'plain']);
   });
 });
