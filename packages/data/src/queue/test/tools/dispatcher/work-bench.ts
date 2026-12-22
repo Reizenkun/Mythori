@@ -1,4 +1,5 @@
 import { setTimeout as delay, setImmediate as turn } from 'node:timers/promises';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { eq, sql } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
@@ -20,6 +21,7 @@ import type {
   JobRunEnd,
   JobRunner,
   PassSetup,
+  RoleWait,
 } from '../../../types/dispatcher.ts';
 import type { JobKind, JobOutcome } from '../../../types/kinds.ts';
 import type { Claimed, Job, Queue } from '../../../types/queue.ts';
@@ -225,6 +227,11 @@ export function standInClaimed(attempts = 1): Claimed {
     finishedAt: null,
   };
   return { job, attemptId: STAND_IN_ATTEMPT };
+}
+
+/** The role's hold as a provider gives it: the role waits, unless it is on trial with its jobs. */
+export function waitOf(field: ModelField, onTrial?: { failedJobIds: number[] }): RoleWait {
+  return { field, isWaiting: onTrial === undefined, failedJobIds: onTrial?.failedJobIds ?? [] };
 }
 
 /** A run of the claimed job by the kind that is neither stopped nor paused, unless given. */

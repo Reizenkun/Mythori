@@ -9,8 +9,8 @@ import {
   placeHold,
   releaseHold,
   returnTrial,
+  roleWaits,
   takeTrial,
-  waitingRoles,
 } from '../../store/role-holds.ts';
 import { FIRST_PAUSE_MS } from '../../tools/hold-rule.ts';
 import type { Role, RoleHold } from '../../types/role-holds.ts';
@@ -154,7 +154,9 @@ describe('the trial of a hold', () => {
     for (const seconds of [20, 40, 70]) {
       const now = at(seconds * SECOND_MS);
       expect(await takeTrial(db, { ...role, now, forMs: TRIAL_MS })).toBeNull();
-      expect(await waitingRoles(db, role.workspaceId, now)).toEqual([role.field]);
+      expect(await roleWaits(db, role.workspaceId, now)).toMatchObject([
+        { field: role.field, isWaiting: true },
+      ]);
     }
     expect(await releaseHold(db, { ...role, trialAt })).toBe(true);
     expect(await allHolds(db)).toEqual([]);

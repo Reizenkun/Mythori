@@ -1,4 +1,4 @@
-export { waitingRoles } from './store/role-holds.ts';
+export { roleWaits } from './store/role-holds.ts';
 export { createModelCalls } from './tools/attempt-calls.ts';
 export { tellReleased } from './tools/hold-changes.ts';
 export type {

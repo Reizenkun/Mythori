@@ -10,7 +10,7 @@ import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer, StubRequest } from '../../../../test-service/index.ts';
 import { startServiceStub } from '../../../../test-service/index.ts';
-import { placeHold, waitingRoles } from '../../../store/role-holds.ts';
+import { placeHold, roleWaits } from '../../../store/role-holds.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
@@ -112,8 +112,9 @@ function at(ms: number): Date {
   return new Date(T + ms);
 }
 
-function waitingFields(): Promise<ModelField[]> {
-  return waitingRoles(bench.db, bench.workspaceId, new Date(bench.clock.now));
+async function waitingFields(): Promise<ModelField[]> {
+  const waits = await roleWaits(bench.db, bench.workspaceId, new Date(bench.clock.now));
+  return waits.filter((wait) => wait.isWaiting).map((wait) => wait.field);
 }
 
 describe('a role whose service failed', { timeout: TEST_TIMEOUT_MS }, () => {

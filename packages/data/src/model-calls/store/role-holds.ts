@@ -1,10 +1,10 @@
-import type { ModelField } from '@mythori/shared/types/model-choices.ts';
-import { and, asc, eq, gt, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { roleHolds } from '../../database/index.ts';
 import { generationHeld } from '../../model-choices/index.ts';
+import type { RoleWait } from '../../queue/index.ts';
 import { DETAIL_MAX_CHARACTERS } from '../tools/call-row.ts';
-import { LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
+import { isStanding, LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
 import { loggedText } from '../tools/logged-text.ts';
 import type {
   NewHold,
@@ -31,20 +31,25 @@ export async function holdOf(db: Database | Transaction, role: Role): Promise<Ro
   return hold ?? null;
 }
 
-/** The fields of the workspace whose holds stand at that time, by field. */
-export async function waitingRoles(
+/** The holds of the workspace's roles as the queue's loop needs them at that time, by field. */
+export async function roleWaits(
   db: Database | Transaction,
   workspaceId: string,
   now: Date,
-): Promise<ModelField[]> {
-  // The query reads its values when it is sent, after the caller has gone on: the time is copied.
+): Promise<RoleWait[]> {
+  // Read again after the query's wait, when the caller has gone on: the time is copied.
   const at = new Date(now);
+  const { field, retryAt, failedJobIds } = roleHolds;
   const holds = await db
-    .select({ field: roleHolds.field })
+    .select({ field, retryAt, failedJobIds })
     .from(roleHolds)
-    .where(and(eq(roleHolds.workspaceId, workspaceId), gt(roleHolds.retryAt, at)))
-    .orderBy(asc(roleHolds.field));
-  return holds.map((hold) => hold.field);
+    .where(eq(roleHolds.workspaceId, workspaceId))
+    .orderBy(asc(field));
+  return holds.map((hold) => ({
+    field: hold.field,
+    isWaiting: isStanding(hold, at),
+    failedJobIds: hold.failedJobIds,
+  }));
 }
 
 /**

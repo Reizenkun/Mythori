@@ -1,13 +1,14 @@
-import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { describe, expect, test } from 'vitest';
 import type { RunControl } from '../../../../../runs/index.ts';
 import {
+  ASIDE_LIMIT,
   openKinds,
-  waitingFields,
+  openRoles,
+  readWaits,
   withoutWaiting,
 } from '../../../../tools/dispatcher/pass/waiting-roles.ts';
 import { createRegistry } from '../../../../tools/registry.ts';
-import type { PassSetup, WaitingRoles } from '../../../../types/dispatcher.ts';
+import type { PassSetup, RoleWait, WaitingRoles } from '../../../../types/dispatcher.ts';
 import {
   endless,
   faultList,
@@ -17,6 +18,7 @@ import {
   runner,
   standInQueue,
   unhandledDuring,
+  waitOf,
 } from '../work-bench.ts';
 
 // How long a reading waits. It starts at the reading, whose provider answers at once or never.
@@ -76,14 +78,14 @@ function setupOf(waiting: WaitingRoles) {
 
 /** A provider that gives the answer, typed past the compiler. */
 function giving(answer: unknown): WaitingRoles {
-  return async () => answer as readonly ModelField[];
+  return async () => answer as readonly RoleWait[];
 }
 
 /** What the reading of the workspace throws; fails when it answers. */
 async function thrownBy(setup: PassSetup): Promise<unknown> {
-  return await waitingFields(setup, WORKSPACE).then(
-    (fields) => {
-      throw new Error(`the reading answered with ${fields.size} fields`);
+  return await readWaits(setup, WORKSPACE).then(
+    (waits) => {
+      throw new Error(`the reading answered with ${waits.length} holds`);
     },
     (thrown: unknown) => thrown,
   );
@@ -93,28 +95,34 @@ async function thrownBy(setup: PassSetup): Promise<unknown> {
  * A provider's answer that, as a query builder does, begins its work at each call of its then, and
  * counts them in begun. Typed as a promise, as a builder is.
  */
-function lazyAnswer(work: () => Promise<ModelField[]>): {
-  answer: Promise<ModelField[]>;
+function lazyAnswer(work: () => Promise<RoleWait[]>): {
+  answer: Promise<RoleWait[]>;
   begun: () => number;
 } {
   let begun = 0;
   const thenable = {
     // biome-ignore lint/suspicious/noThenProperty: the provider gives a thenable that is no promise
-    then: (onAnswer?: (value: ModelField[]) => unknown, onError?: (reason: unknown) => unknown) => {
+    then: (onAnswer?: (value: RoleWait[]) => unknown, onError?: (reason: unknown) => unknown) => {
       begun += 1;
       return work().then(onAnswer, onError);
     },
   };
-  return { answer: thenable as unknown as Promise<ModelField[]>, begun: () => begun };
+  return { answer: thenable as unknown as Promise<RoleWait[]>, begun: () => begun };
 }
 
-describe('the waiting fields of a workspace', () => {
-  test.each<{ given: string; answer: ModelField[] }>([
+describe('the holds of the roles of a workspace', () => {
+  test.each<{ given: string; answer: RoleWait[] }>([
     { given: 'an empty list', answer: [] },
-    { given: 'one field', answer: ['junior'] },
+    { given: 'one role that waits', answer: [waitOf('junior')] },
     {
-      given: 'the list of all five fields',
-      answer: ['junior', 'middle', 'strong', 'uncensored', 'extraction_agent'],
+      given: 'the list of all five roles, some of them on trial',
+      answer: [
+        waitOf('junior'),
+        waitOf('middle', { failedJobIds: [7, Number.MAX_SAFE_INTEGER] }),
+        waitOf('strong'),
+        waitOf('uncensored', { failedJobIds: [] }),
+        { ...waitOf('extraction_agent'), failedJobIds: [1] },
+      ],
     },
   ])('$given is read as it is, of the workspace asked for', async ({ answer }) => {
     const asked: string[] = [];
@@ -123,7 +131,7 @@ describe('the waiting fields of a workspace', () => {
       return answer;
     });
 
-    expect(await waitingFields(setup, WORKSPACE)).toEqual(new Set(answer));
+    expect(await readWaits(setup, WORKSPACE)).toEqual(answer);
     expect(asked).toEqual([WORKSPACE]);
   });
 
@@ -143,29 +151,56 @@ describe('the waiting fields of a workspace', () => {
   });
 
   test.each<{ given: string; item: unknown; word: string }>([
-    { given: 'an object', item: { field: SENTINEL }, word: 'object' },
+    { given: 'text', item: SENTINEL, word: 'string' },
     { given: 'undefined', item: undefined, word: 'undefined' },
-    { given: 'a number', item: 3, word: 'number' },
+    { given: 'null', item: null, word: 'null' },
+    { given: 'a list', item: [SENTINEL], word: 'an array' },
   ])('a list that holds $given is refused by the type of the item', async ({ item, word }) => {
-    const { setup } = setupOf(giving(['junior', item]));
+    const { setup } = setupOf(giving([waitOf('junior'), item]));
 
     const thrown = await thrownBy(setup);
 
-    expect(thrown).toStrictEqual(new Error(`${ROLES} hold an item that is not text: ${word}`));
+    expect(thrown).toStrictEqual(new Error(`${ROLES} hold an item that is not an object: ${word}`));
+    expect(String(thrown)).not.toContain(SENTINEL);
+  });
+
+  const NO_FIELD = 'a field that is not text';
+  const NO_ANSWER = 'an isWaiting that is not a boolean';
+  const NO_LIST = 'failedJobIds that are not an array';
+  const NO_ID = 'a job id that is not a whole number over 0';
+
+  test.each<{ member: Record<string, unknown>; told: string }>([
+    { member: { field: 3 }, told: `${NO_FIELD}: number` },
+    { member: { field: undefined }, told: `${NO_FIELD}: undefined` },
+    { member: { isWaiting: SENTINEL }, told: `${NO_ANSWER}: string` },
+    { member: { isWaiting: undefined }, told: `${NO_ANSWER}: undefined` },
+    { member: { failedJobIds: undefined }, told: `${NO_LIST}: undefined` },
+    { member: { failedJobIds: { 0: 7 } }, told: `${NO_LIST}: object` },
+    { member: { failedJobIds: [7, 1.5] }, told: `${NO_ID}: number` },
+    { member: { failedJobIds: [0] }, told: `${NO_ID}: number` },
+    { member: { failedJobIds: [2 ** 53] }, told: `${NO_ID}: number` },
+    { member: { failedJobIds: [SENTINEL] }, told: `${NO_ID}: string` },
+    { member: { failedJobIds: ['7'] }, told: `${NO_ID}: string` },
+  ])('a hold with $member is refused by the type of the member', async ({ member, told }) => {
+    const { setup } = setupOf(giving([{ ...waitOf('junior'), ...member }]));
+
+    const thrown = await thrownBy(setup);
+
+    expect(thrown).toStrictEqual(new Error(`${ROLES} hold ${told}`));
     expect(String(thrown)).not.toContain(SENTINEL);
   });
 
   test.each([
-    { answer: ['Junior'] },
-    { answer: [''] },
-    { answer: ['junior '] },
-    { answer: ['junior', 'reviewer'] },
-    { answer: ['constructor'] },
-    { answer: ['toString'] },
+    { fields: ['Junior'] },
+    { fields: [''] },
+    { fields: ['junior '] },
+    { fields: ['junior', 'reviewer'] },
+    { fields: ['constructor'] },
+    { fields: ['toString'] },
   ])(
-    'a list of text that names no model field is refused, and the text not shown: $answer',
-    async ({ answer }) => {
-      const { setup } = setupOf(giving(answer));
+    'holds of a field that names no model field are refused, and the text not shown: $fields',
+    async ({ fields }) => {
+      const { setup } = setupOf(giving(fields.map((field) => ({ ...waitOf('junior'), field }))));
 
       const thrown = await thrownBy(setup);
 
@@ -208,7 +243,7 @@ describe('the waiting fields of a workspace', () => {
   });
 
   test('a provider that rejects after the wait: the late rejection is heard', async () => {
-    const late = Promise.withResolvers<ModelField[]>();
+    const late = Promise.withResolvers<RoleWait[]>();
     const { setup } = setupOf(() => late.promise);
 
     const rejections = await unhandledDuring(async () => {
@@ -220,28 +255,31 @@ describe('the waiting fields of a workspace', () => {
   });
 
   test('a list the provider changes after giving it does not change what was read', async () => {
-    const given: ModelField[] = ['junior'];
+    const failedJobIds = [7];
+    const hold = waitOf('junior', { failedJobIds });
+    const given: RoleWait[] = [hold];
     const { setup } = setupOf(async () => given);
 
-    const fields = await waitingFields(setup, WORKSPACE);
-    given[0] = 'middle';
-    given.push('strong');
+    const waits = await readWaits(setup, WORKSPACE);
+    failedJobIds.push(8);
+    hold.isWaiting = true;
+    given.push(waitOf('strong'));
 
-    expect(fields).toEqual(new Set(['junior']));
+    expect(waits).toEqual([{ field: 'junior', isWaiting: false, failedJobIds: [7] }]);
   });
 
   test('a provider that gives a plain list and no promise, typed past the compiler: read as its answer', async () => {
-    const plain = ['junior'] as unknown as Promise<ModelField[]>;
+    const plain = [waitOf('junior')] as unknown as Promise<RoleWait[]>;
     const { setup } = setupOf(() => plain);
 
-    expect(await waitingFields(setup, WORKSPACE)).toEqual(new Set(['junior']));
+    expect(await readWaits(setup, WORKSPACE)).toEqual([waitOf('junior')]);
   });
 
   test('a thenable that begins its work at each then is begun once, and its answer read', async () => {
-    const lazy = lazyAnswer(async () => ['junior']);
+    const lazy = lazyAnswer(async () => [waitOf('junior')]);
     const { setup } = setupOf(() => lazy.answer);
 
-    expect(await waitingFields(setup, WORKSPACE)).toEqual(new Set(['junior']));
+    expect(await readWaits(setup, WORKSPACE)).toEqual([waitOf('junior')]);
     expect(lazy.begun()).toBe(1);
   });
 
@@ -289,7 +327,7 @@ describe('the kinds open to a workspace', () => {
     const asked: string[] = [];
     const { setup } = setupOf(async (workspaceId) => {
       asked.push(workspaceId);
-      return ['junior'];
+      return [waitOf('junior')];
     });
 
     expect(await openKinds(setup, WORKSPACE, ALL)).toEqual(['second', 'plain']);
@@ -312,11 +350,11 @@ describe('the kinds open to a workspace', () => {
   });
 
   test('two calls each give the answer of their own reading', async () => {
-    let waits: ModelField[] = ['junior'];
+    let waits = [waitOf('junior')];
     const { setup } = setupOf(async () => waits);
 
     expect(await openKinds(setup, WORKSPACE, ALL)).toEqual(['second', 'plain']);
-    waits = ['middle'];
+    waits = [waitOf('middle')];
     expect(await openKinds(setup, WORKSPACE, ALL)).toEqual(['first', 'plain']);
   });
 
@@ -331,7 +369,7 @@ describe('the kinds open to a workspace', () => {
     const answered = gate();
     const { setup } = setupOf(async () => {
       await answered.pass();
-      return ['junior'];
+      return [waitOf('junior')];
     });
     const kinds = [...ALL];
 
@@ -341,5 +379,37 @@ describe('the kinds open to a workspace', () => {
     answered.open();
 
     expect(await opening).toEqual(['second', 'plain']);
+  });
+});
+
+describe('the roles on trial', () => {
+  const ALL = ['first', 'second', 'plain'];
+
+  test('are those whose hold does not wait: their kinds are open, and their jobs listed', async () => {
+    const { setup } = setupOf(async () => [
+      waitOf('junior', { failedJobIds: [9, 7] }),
+      { ...waitOf('middle'), failedJobIds: [8] },
+    ]);
+
+    expect(await openRoles(setup, WORKSPACE, ALL)).toEqual({
+      kinds: ['first', 'plain'],
+      trials: [{ field: 'junior', jobIds: [9, 7] }],
+    });
+  });
+
+  test('list the newest of their jobs, no more than a claim is to leave out', async () => {
+    const failedJobIds = Array.from({ length: ASIDE_LIMIT + 1 }, (_, index) => index + 1);
+    const { setup } = setupOf(async () => [waitOf('junior', { failedJobIds })]);
+
+    const { trials } = await openRoles(setup, WORKSPACE, ALL);
+
+    expect(ASIDE_LIMIT).toBe(1_000);
+    expect(trials).toEqual([{ field: 'junior', jobIds: failedJobIds.slice(1) }]);
+  });
+
+  test('are none of a workspace with no hold', async () => {
+    const { setup } = setupOf(async () => []);
+
+    expect(await openRoles(setup, WORKSPACE, ALL)).toEqual({ kinds: ALL, trials: [] });
   });
 });

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { holdOf, placeHold, waitingRoles } from '../../store/role-holds.ts';
+import { holdOf, placeHold, roleWaits } from '../../store/role-holds.ts';
 import { CUT_MARK } from '../../tools/logged-text.ts';
 import type { NewHold, Role, RoleHold } from '../../types/role-holds.ts';
 import {
@@ -298,15 +298,18 @@ describe('the hold of a role', () => {
   });
 });
 
-describe('the waiting roles', () => {
+describe('the holds of the roles as the loop needs them', () => {
   test.each([
-    { case: 'a millisecond ahead', retryAt: at(1), fields: ['middle'] },
-    { case: 'now', retryAt: T, fields: [] },
-    { case: 'a millisecond ago', retryAt: at(-1), fields: [] },
-    { case: 'not set', retryAt: null, fields: [] },
-  ])('with a time to try again $case: $fields', async ({ retryAt, fields }) => {
-    await db.insert(roleHolds).values({ ...role, ...stored({ retryAt }) });
-    expect(await waitingRoles(db, role.workspaceId, T)).toEqual(fields);
+    { case: 'a millisecond ahead', retryAt: at(1), isWaiting: true },
+    { case: 'now', retryAt: T, isWaiting: false },
+    { case: 'a millisecond ago', retryAt: at(-1), isWaiting: false },
+    { case: 'not set', retryAt: null, isWaiting: false },
+  ])('with a time to try again $case: waiting is $isWaiting', async ({ retryAt, isWaiting }) => {
+    const failedJobIds = [8, 3_000_000_000];
+    await db.insert(roleHolds).values({ ...role, ...stored({ retryAt, failedJobIds }) });
+    expect(await roleWaits(db, role.workspaceId, T)).toEqual([
+      { field: 'middle', isWaiting, failedJobIds },
+    ]);
   });
 
   test('are of the one workspace, by field', async () => {
@@ -316,14 +319,17 @@ describe('the waiting roles', () => {
       { ...stored(), workspaceId: other, field: 'middle' },
       { ...stored(), workspaceId, field: 'junior' },
     ]);
-    expect(await waitingRoles(db, workspaceId, T)).toEqual(['junior', 'strong']);
+    expect(await roleWaits(db, workspaceId, T)).toMatchObject([
+      { field: 'junior' },
+      { field: 'strong' },
+    ]);
   });
 
   test('are read at the time as it was given, though the caller changes it', async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
     const now = at(0);
-    const waiting = waitingRoles(db, role.workspaceId, now);
+    const waiting = roleWaits(db, role.workspaceId, now);
     now.setTime(at(MINUTE_MS).getTime());
-    expect(await waiting).toEqual(['middle']);
+    expect(await waiting).toMatchObject([{ field: 'middle', isWaiting: true }]);
   });
 });

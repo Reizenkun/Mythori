@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { LocalDatabase, LocalDatabaseSetup } from '@mythori/data/database/index.ts';
 import { reasonOf } from '@mythori/data/errors/index.ts';
 import { createEventStore, EventHub } from '@mythori/data/events/index.ts';
-import { waitingRoles } from '@mythori/data/model-calls/index.ts';
+import { roleWaits } from '@mythori/data/model-calls/index.ts';
 import type { Loop, LoopSetup } from '@mythori/data/queue/index.ts';
 import { createQueue, createRegistry } from '@mythori/data/queue/index.ts';
 import { createRunControl } from '@mythori/data/runs/index.ts';
@@ -57,8 +57,7 @@ export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) =>
       const queue = createQueue(db);
       const onFault = faults.sink;
       // The time is read at each call: a role that waits at one claim may be free at the next.
-      const waiting: LoopSetup['waiting'] = (workspaceId) =>
-        waitingRoles(db, workspaceId, new Date());
+      const waiting: LoopSetup['waiting'] = (workspaceId) => roleWaits(db, workspaceId, new Date());
       // No timing is given. The loop's own drain limit is longer than LOOP_STOP_LIMIT_MS, so the loop
       // goes on waiting for its jobs for as long as the backend waits for the loop; the jobs still in
       // hand then are named here. A shorter drain limit would end that wait early, and the loop's
