@@ -31,11 +31,13 @@
   // Takes the focus when the control that had it leaves the page.
   let head = $state<HTMLHeadingElement>();
 
-  // A reading can take a control off the page while it has the focus: the heading takes it then.
-  // Read before the page changes, while that control is still known. A focus that something else
-  // took meanwhile, or that was on nothing before, is left where it is.
+  // A reading, the stream or a command can take a control off the page while it has the focus: the
+  // heading takes it then. Read before the page changes, while that control is still known. A focus
+  // that something else took meanwhile, or that was on nothing before, is left where it is.
   $effect.pre(() => {
     void work.snapshot;
+    void work.stream;
+    void work.note;
     const held = document.activeElement;
     void tick().then(() => {
       if (held?.isConnected === false && document.activeElement === document.body) {
@@ -97,5 +99,5 @@
   {:else if shown.step === 'shown' && shown.stale !== null}
     {@render failedReading('snapshot-stale', t('What is shown may be out of date'), shown.stale)}
   {/if}
-  <RunControls {work} {actions} tohead={() => head?.focus()} />
+  <RunControls {work} {actions} />
 </main>

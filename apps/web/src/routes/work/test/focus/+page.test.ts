@@ -1,0 +1,286 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { setLocale } from 'yapyak';
+import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
+import { FIRST_RETRY_MS } from '../../../../lib/tools/events/follow.ts';
+import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
+import { PING, pausedFrame } from '../fakes/backend.ts';
+import { pass } from '../fakes/clock.ts';
+import { commandButton, commandsShown, probe, words } from '../fakes/on-screen.ts';
+import { snapshotOf } from '../fakes/snapshot.ts';
+import { failing, heading, opened, press, retry, showing, takeAway } from '../fakes/work-page.ts';
+
+function summary(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('summary');
+}
+
+// The page after a first reading that was refused, with the focus on its technical details.
+async function onDetails() {
+  const served = await opened();
+  await served.refuse(0, 'server.unexpected');
+  await pass(REREAD_GAP_MS);
+  summary()?.focus();
+  expect(document.activeElement?.tagName).toBe('SUMMARY');
+  return served;
+}
+
+// The page with a run under way, whose "Pause" was refused: the note has technical details.
+async function overNote() {
+  const served = await showing('running');
+  await press(commandButton('pause'));
+  await served.conflict(0, 'run.busy');
+  await served.good(2, snapshotOf('running'));
+  expect(probe('control-note')).not.toBeNull();
+  return served;
+}
+
+// "Start work" pressed and not answered yet, when an event's reading brings the run it started.
+async function startedByEvent() {
+  const served = await showing(null);
+  await press(commandButton('start'));
+  await served.send(pausedFrame(5));
+  expect(served.readings).toHaveLength(3);
+  await served.good(2, snapshotOf('running'));
+  return served;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  setLocale('en');
+  fakeShell(() => ({ port: 4100, token: '0123456789abcdef'.repeat(4) }));
+});
+
+afterEach(async () => {
+  await takeAway();
+  removeFakeShell();
+  document.body.replaceChildren();
+  vi.useRealTimers();
+});
+
+describe('a control that leaves while it has the focus', () => {
+  test('hands it to the heading: "Try again", not pressed, when an event brings a good reading', async () => {
+    const { readings, good, send } = await failing();
+    retry().focus();
+
+    await send(PING);
+    expect(readings).toHaveLength(2);
+    await good(1, snapshotOf('running'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(heading()?.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('hands it over: "Try again", pressed while the reading of an event is out', async () => {
+    const { readings, good, send } = await failing();
+    await send(PING);
+
+    await press();
+    await good(1, snapshotOf('running'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+    // The press asked nothing: a reading was out.
+    await pass(REREAD_GAP_MS);
+    await pass(60_000);
+    expect(readings).toHaveLength(2);
+  });
+
+  test('hands it over: "Try again", whose own reading failed, when a later one is good', async () => {
+    const { readings, good, fail, send } = await failing();
+    await press();
+    await fail(1);
+    expect(document.activeElement).toBe(retry());
+    await pass(REREAD_GAP_MS);
+
+    await send(PING);
+    expect(readings).toHaveLength(3);
+    await good(2, snapshotOf('paused'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('hands it over: the details of a failure that a good reading takes away', async () => {
+    const { good, send } = await onDetails();
+
+    await send(PING);
+    await good(1, snapshotOf('running'));
+
+    expect(summary()).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('hands it over: the details, when the next failure has none and the button stays', async () => {
+    const { fail, send } = await onDetails();
+    const button = retry();
+
+    await send(PING);
+    await fail(1);
+
+    expect(summary()).toBeNull();
+    expect(retry()).toBe(button);
+    expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('a focus that is not on a control that left', () => {
+  test('put on nothing, stays there when the reading fails and the button stays', async () => {
+    const { fail } = await failing();
+    await press();
+    retry().blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await fail(1);
+
+    expect(probe('snapshot-reread')).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('put on nothing, stays there when a good reading takes the button away', async () => {
+    const { good } = await failing();
+    await press();
+    retry().blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await good(1, snapshotOf('running'));
+
+    expect(probe('snapshot-reread')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('taken by another control at the moment the focused one left, stays there', async () => {
+    const { good, send } = await failing();
+    const other = document.createElement('button');
+    document.body.append(other);
+    const button = retry();
+    button.focus();
+    const left: (string | undefined)[] = [];
+    // Runs after the page took the button away and before the page looks at the focus.
+    const observer = new MutationObserver(() => {
+      if (!button.isConnected && left.length === 0) {
+        left.push(document.activeElement?.tagName);
+        other.focus();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    await send(PING);
+    await good(1, snapshotOf('running'));
+    observer.disconnect();
+
+    expect(left).toEqual(['BODY']);
+    expect(document.activeElement).toBe(other);
+  });
+});
+
+describe('when an event changes the commands', () => {
+  test('the focus of a command that leaves goes to the heading', async () => {
+    const { good, send } = await showing('running');
+    commandButton('pause').focus();
+
+    await send(pausedFrame(5));
+    await good(2, snapshotOf('paused'));
+
+    expect(commandsShown()).toEqual(['Resume', 'Stop']);
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('the focus of a command that stays is left on it', async () => {
+    const { good, send } = await showing('running');
+    const stop = commandButton('stop');
+    stop.focus();
+
+    await send(pausedFrame(5));
+    await good(2, snapshotOf('paused'));
+
+    expect(commandButton('stop')).toBe(stop);
+    expect(document.activeElement).toBe(stop);
+  });
+
+  test('the focus of a link between the pages is left on it', async () => {
+    const { good, send } = await showing('running');
+    const link = document.querySelector<HTMLElement>('nav a');
+    link?.focus();
+    expect(document.activeElement?.tagName).toBe('A');
+
+    await send(pausedFrame(5));
+    await good(2, snapshotOf('paused'));
+
+    expect(commandsShown()).toEqual(['Resume', 'Stop']);
+    expect(document.activeElement).toBe(link);
+  });
+});
+
+describe('when the stream is live again', () => {
+  test('the focus of the details of its break goes to the heading', async () => {
+    const { streams, send } = await showing('running');
+    streams[0]?.body.end();
+    await pass(0);
+    summary()?.focus();
+    expect(document.activeElement?.tagName).toBe('SUMMARY');
+
+    await pass(FIRST_RETRY_MS);
+    await send(PING);
+
+    expect(summary()).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('when a command is out', () => {
+  test('and an event brings its state first, the heading takes the focus at that moment', async () => {
+    const { readings, good, done } = await startedByEvent();
+    expect(commandsShown()).toEqual(['Pause', 'Stop']);
+    expect(commandButton('pause').getAttribute('aria-disabled')).toBe('true');
+    expect(commandButton('stop').getAttribute('aria-disabled')).toBe('true');
+    expect(words(probe('work-status'))).toBe('Sending the command');
+    expect(document.activeElement).toBe(heading());
+
+    await done(0, { runId: 1, state: 'running' });
+    await pass(REREAD_GAP_MS);
+    expect(readings).toHaveLength(4);
+    await good(3, snapshotOf('running'));
+
+    expect(words(probe('work-status'))).toBe('Work is running');
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('its answer leaves the focus where the user put it meanwhile', async () => {
+    const { good, done } = await startedByEvent();
+    const stop = commandButton('stop');
+    stop.focus();
+
+    await done(0, { runId: 1, state: 'running' });
+    await pass(REREAD_GAP_MS);
+    await good(3, snapshotOf('running'));
+
+    expect(words(probe('work-status'))).toBe('Work is running');
+    expect(document.activeElement).toBe(stop);
+  });
+});
+
+describe('when the next command takes the note of the last one away', () => {
+  test('the focus of its details goes to the heading', async () => {
+    await overNote();
+    summary()?.focus();
+    expect(document.activeElement?.tagName).toBe('SUMMARY');
+
+    // A press that does not take the focus, as an assistive program can make one.
+    commandButton('stop').click();
+    await pass(0);
+
+    expect(probe('control-note')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('the focus of the pressed command stays on it', async () => {
+    await overNote();
+    const stop = commandButton('stop');
+
+    await press(stop);
+
+    expect(probe('control-note')).toBeNull();
+    expect(document.activeElement).toBe(stop);
+  });
+});

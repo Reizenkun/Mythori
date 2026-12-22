@@ -31,7 +31,7 @@ const REFUSED: Trouble = {
 
 let mounted: Record<string, unknown> | null = null;
 
-function show(props: { work: Work; actions: RunAction[]; tohead: () => void }): void {
+function show(props: { work: Work; actions: RunAction[] }): void {
   mounted = mount(RunControls, { target: document.body, props });
   flushSync();
 }
@@ -57,7 +57,7 @@ function showStill(actions: RunAction[], note: ControlNote | null): void {
     reread: async () => {},
     stop: () => {},
   };
-  show({ work, actions, tohead: () => {} });
+  show({ work, actions });
 }
 
 // The buttons of a running run over stand-in doors, the pause pressed. The page works out the
@@ -68,19 +68,17 @@ async function pausePressed() {
   work.start();
   await held.give(0, { status: 'ok', value: snapshotOf('running') });
   await pass(REREAD_GAP_MS);
-  const tohead = vi.fn();
   show({
     work,
     get actions() {
       const shown = work.snapshot;
       return shown.step === 'shown' ? controlsOf(shown.snapshot.run?.state ?? null) : [];
     },
-    tohead,
   });
   commandButton('pause').focus();
   commandButton('pause').click();
   await pass(0);
-  return { ...held, tohead };
+  return held;
 }
 
 beforeEach(() => {
@@ -157,19 +155,8 @@ describe('the note', () => {
 });
 
 describe('the focus', () => {
-  test('is sent to the heading once when the pressed button is gone', async () => {
-    const { answer, give, tohead } = await pausePressed();
-
-    await answer(0, { status: 'ok', value: { runId: 1, state: 'paused' } });
-    expect(tohead).not.toHaveBeenCalled();
-    await give(1, { status: 'ok', value: snapshotOf('paused') });
-
-    expect(commandsShown()).toEqual(['Resume', 'Stop']);
-    expect(tohead).toHaveBeenCalledTimes(1);
-  });
-
   test('is left on the pressed button when it stays', async () => {
-    const { answer, give, tohead } = await pausePressed();
+    const { answer, give } = await pausePressed();
     const pause = commandButton('pause');
 
     await answer(0, REFUSED);
@@ -177,6 +164,5 @@ describe('the focus', () => {
 
     expect(commandButton('pause')).toBe(pause);
     expect(document.activeElement).toBe(pause);
-    expect(tohead).not.toHaveBeenCalled();
   });
 });

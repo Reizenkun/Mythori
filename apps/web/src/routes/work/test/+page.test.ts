@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import type { RunState } from '@mythori/shared/types/runs.ts';
-import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../lib/test/fakes/fake-shell.ts';
@@ -8,78 +7,11 @@ import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
 import { ANSWER_DEADLINE_MS } from '../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../lib/tools/events/index.ts';
-import Page from '../+page.svelte';
-import { backend, PING, pausedFrame } from './fakes/backend.ts';
+import { PING, pausedFrame } from './fakes/backend.ts';
 import { pass } from './fakes/clock.ts';
 import { alertLines, commandButton, commandsShown, probe, words } from './fakes/on-screen.ts';
 import { snapshotOf } from './fakes/snapshot.ts';
-
-let mounted: Record<string, unknown> | null = null;
-
-function show(): void {
-  mounted = mount(Page, { target: document.body });
-  flushSync();
-}
-
-async function takeAway(): Promise<void> {
-  if (mounted !== null) {
-    const page = mounted;
-    mounted = null;
-    await unmount(page);
-  }
-}
-
-// The page with its first reading out and the stream's connection made, with no frame yet.
-async function opened() {
-  const served = backend();
-  show();
-  await pass(0);
-  expect(served.readings).toHaveLength(1);
-  expect(served.streams).toHaveLength(1);
-  return served;
-}
-
-// The page on a live stream, with nothing out: readings 0 and 1, of the start and of the
-// connection, are answered, and the gap after them has passed.
-async function showing(state: RunState | null) {
-  const served = await opened();
-  await served.good(0, snapshotOf(state));
-  await pass(REREAD_GAP_MS);
-  await served.send(PING);
-  await served.good(1, snapshotOf(state));
-  await pass(REREAD_GAP_MS);
-  expect(served.readings).toHaveLength(2);
-  return served;
-}
-
-// The page after a first reading that did not come, and after the gap; the stream is silent.
-async function failing() {
-  const served = await opened();
-  await served.fail(0);
-  await pass(REREAD_GAP_MS);
-  expect(served.readings).toHaveLength(1);
-  return served;
-}
-
-// "Try again", which must be on the page.
-function retry(): HTMLButtonElement {
-  const button = document.querySelector<HTMLButtonElement>('button[data-probe=snapshot-reread]');
-  if (button === null) {
-    throw new Error('"Try again" is not on the page.');
-  }
-  return button;
-}
-
-function heading(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('h1');
-}
-
-// Puts the focus on a button and presses it, as a click or a key does.
-async function press(button = retry()): Promise<void> {
-  button.focus();
-  button.click();
-  await pass(0);
-}
+import { failing, heading, opened, press, retry, showing, takeAway } from './fakes/work-page.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();

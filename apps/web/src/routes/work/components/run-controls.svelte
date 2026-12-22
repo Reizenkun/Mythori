@@ -1,15 +1,11 @@
 <script lang="ts">
   import type { RunAction } from '@mythori/shared/types/runs.ts';
-  import { tick } from 'svelte';
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../../lib/tools/failure-text/index.ts';
-  import { isFocusLost } from '../tools/focus.ts';
   import type { Work } from '../types/work.ts';
 
-  // tohead: puts the focus on the page's heading, when the button that had it is gone.
-  let { work, actions, tohead }: { work: Work; actions: RunAction[]; tohead: () => void } =
-    $props();
+  let { work, actions }: { work: Work; actions: RunAction[] } = $props();
 
   function actionText(action: RunAction): string {
     switch (action) {
@@ -26,14 +22,9 @@
     }
   }
 
-  async function send(action: RunAction): Promise<void> {
-    if (work.sending !== null) {
-      return;
-    }
-    await work.act(action);
-    await tick();
-    if (isFocusLost()) {
-      tohead();
+  function send(action: RunAction): void {
+    if (work.sending === null) {
+      void work.act(action);
     }
   }
 </script>
