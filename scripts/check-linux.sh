@@ -2,7 +2,7 @@
 # Runs the typecheck and the tests of the backend packages on Linux, for one commit.
 # `npm run check:linux` pipes `git archive HEAD` into this script inside WSL. Everything
 # the run makes lies in one folder of the home folder; it is removed at the end, and the
-# script proves that no process is left. The install, the typecheck and the tests run where the
+# script proves that no process is left. `npm ci`, the typecheck and the tests run where the
 # rest of the home folder cannot be written, and prove that before they start.
 set -euo pipefail
 
@@ -33,6 +33,10 @@ SCRIPT=$(realpath "${BASH_SOURCE[0]}")
 readonly SCRIPT
 readonly SETTLE_TENTHS=20
 readonly STOP_WAIT_TENTHS=50
+readonly TRIAL_SECONDS=60
+readonly TRIAL_KILL_SECONDS=10
+# The kernel's number for "read-only file system" on Linux, the same on x86-64 and arm64.
+readonly READ_ONLY_ERROR=30
 readonly PACKAGES=(-w @mythori/shared -w @mythori/data -w @mythori/machine -w @mythori/system -w @mythori/backend -w @mythori/lint)
 # What the npm of NODE_VERSION answers to a dry run of the install when nothing is left
 # to add, change or remove. A new npm with another answer fails a complete install here;
@@ -465,10 +469,13 @@ read_home_mounts() {
 # Proves that whoever runs it cannot write the home folder outside the run's folder. It reads
 # the kernel's table and not the status of the mount commands, because mount can exit 0 and
 # change nothing: its `ro=recursive` does so in this distribution. The table comes before the
-# try, so where the sandbox is not up nothing is made in the home folder.
+# try, so where the sandbox is not up nothing is made in the home folder. The try is made by
+# perl, which hands back the kernel's error number: a try that never ran, or was refused for
+# another reason than a read-only place, is not a proof.
 prove_home_closed() {
   local label='home folder closed to the steps:'
   local home work probe
+  local try_status=0
   home=$(realpath -e -- "$1") && work=$(realpath -e -- "$2") ||
     fail 1 "$label NOT PROVEN, $1 or $2 is not there"
   read_home_mounts "$home" || fail 1 "$label NOT PROVEN, the mount table could not be read"
@@ -487,11 +494,25 @@ prove_home_closed() {
   if [[ -e $probe || -L $probe ]]; then
     fail 1 "$label NOT PROVEN, $probe is already there"
   fi
-  if mkdir -- "$probe" 2> /dev/null; then
+  perl -e 'exit(mkdir($ARGV[0]) ? 0 : $! + 0)' -- "$probe" || try_status=$?
+  if [[ $try_status -eq 0 ]]; then
     rmdir -- "$probe"
     fail 1 "$label NO, a folder was made in $home"
   fi
+  if [[ $try_status -ne $READ_ONLY_ERROR ]]; then
+    fail 1 "$label NOT PROVEN, the try at a folder in $home ended with $try_status," \
+      "and only $READ_ONLY_ERROR is the kernel's refusal of a read-only place"
+  fi
   echo "check-linux: $label yes"
+}
+
+refuse_outside_scope() {
+  local cgroup
+  cgroup=$(< /proc/self/cgroup)
+  cgroup=${cgroup#0::}
+  if [[ $cgroup != */"$SCOPE" ]]; then
+    fail 1 "the steps are not inside $SCOPE (cgroup $cgroup): their processes could not be told from others"
+  fi
 }
 
 # The three commands and the proof that the install is whole, inside the run's systemd scope
@@ -499,12 +520,7 @@ prove_home_closed() {
 # real home folder and the run's folder come as arguments. The sandbox starts the steps in the
 # run's folder, and the path below is relative to it.
 run_steps() {
-  local cgroup
-  cgroup=$(< /proc/self/cgroup)
-  cgroup=${cgroup#0::}
-  if [[ $cgroup != */"$SCOPE" ]]; then
-    fail 1 "the steps are not inside $SCOPE (cgroup $cgroup): their processes could not be told from others"
-  fi
+  refuse_outside_scope
   prove_home_closed "$1" "$2"
   cd repo
   run_step npm ci
@@ -653,11 +669,17 @@ main() {
   cd "$WORK"
   # Tried once before anything is installed: where the steps could not run closed off, the run
   # ends without a change to the distribution.
-  bash "$SCRIPT" sandbox "$REAL_HOME" "$WORK" bash "$SCRIPT" prove "$REAL_HOME" "$WORK" \
-    < /dev/null > /dev/null ||
+  timeout --kill-after="$TRIAL_KILL_SECONDS" "$TRIAL_SECONDS" \
+    bash "$SCRIPT" sandbox "$REAL_HOME" "$WORK" bash "$SCRIPT" prove "$REAL_HOME" "$WORK" \
+    < /dev/null > /dev/null || status=$?
+  if [[ $status -eq 124 || $status -eq 137 ]]; then
+    fail 2 "the trial of the closed home folder did not end in $TRIAL_SECONDS seconds"
+  fi
+  if [[ $status -ne 0 ]]; then
     fail 2 'the run cannot close the home folder to its steps here; the reason is above.' \
       'It needs user and mount namespaces that an ordinary user may make, and a home folder' \
       'with nothing mounted inside it'
+  fi
   ensure_node
   ensure_postgres
   mkdir "$WORK/home" "$WORK/tmp"

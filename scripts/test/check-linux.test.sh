@@ -467,6 +467,82 @@ expect_last "$proof yes"
 expect_same_listing
 end_row
 
+# The stub keeps a writable mount of the home aside and moves it on top after the remount: the
+# table's last line at the home is then still the read-only one. -n, because the real mount
+# would write the move into its own table in /run, which it may not, and exit with an error.
+new_row 'the proof when a folder can be made although the table says read-only'
+mkdir -- "$row_dir/aside"
+make_stub mount << STUB
+#!/usr/bin/env bash
+aside='$row_dir/aside'
+case " \$* " in
+  *' --rbind '*)
+    $real_mount --bind -- "\${@: -1}" "\$aside" || exit 90
+    exec $real_mount "\$@"
+    ;;
+  *' remount,'*)
+    $real_mount "\$@" || exit 91
+    exec $real_mount -n --move -- "\$aside" "\${@: -1}"
+    ;;
+esac
+exec $real_mount "\$@"
+STUB
+run_row env PATH="$row_dir/stubs:$PATH" bash "$script" sandbox "$row_home" "$row_work" \
+  bash "$script" prove "$row_home" "$row_work"
+expect_status 1
+expect_last "$proof NO, a folder was made in $row_home"
+if compgen -G "$row_home/.mythori-check-probe.*" > /dev/null; then
+  fault 'the folder of the proof is left in the home'
+fi
+end_row
+
+# Arguments: the row's name, and the status of a perl that makes no try.
+failed_try_row() {
+  new_row "the proof when $1"
+  make_stub perl << STUB
+#!/usr/bin/env bash
+exit $2
+STUB
+  run_row env PATH="$row_dir/stubs:$PATH" bash "$script" sandbox "$row_home" "$row_work" \
+    bash "$script" prove "$row_home" "$row_work"
+  expect_status 1
+  expect_last_like "$proof NOT PROVEN, the try at a folder in * ended with $2,*"
+  expect_same_listing
+  end_row
+}
+
+failed_try_row 'the try at a folder could not run' 127
+failed_try_row 'the try at a folder was refused for another reason' 13
+
+# The steps with stand-ins for all they start, so that a row sees only what stands before the
+# first of them. There $1 is the script, $2 the home folder and $3 the run's folder.
+readonly steps_with_stand_ins='source "$1"
+  npm() { exit 97; }
+  refuse_outside_scope() { :; }
+  run_step() { echo "ran: $*"; }
+  prove_install_complete() { :; }
+  run_steps "$2" "$3"'
+
+new_row 'the steps do not start where the home is open'
+run_row bash -c "$steps_with_stand_ins" bash "$script" "$row_home" "$row_work"
+expect_status 1
+expect_last "$proof NO, nothing is mounted at $row_home"
+if grep -q '^ran:' "$root/said"; then
+  fault 'a step ran'
+fi
+expect_same_listing
+end_row
+
+new_row 'the steps start after the proof'
+mkdir -- "$row_work/repo"
+run_row bash "$script" sandbox "$row_home" "$row_work" \
+  bash -c "$steps_with_stand_ins" bash "$script" "$row_home" "$row_work"
+expect_status 0
+if [[ ${row_said[0]-} != "$proof yes" || ${row_said[1]-} != 'ran: npm ci' ]]; then
+  fault 'the output does not begin with the proof and then npm ci'
+fi
+end_row
+
 # Reads a written table with the script's own reader. Arguments: the row's name, the home
 # folder, the status, the last line, and the table's lines.
 table_row() {
