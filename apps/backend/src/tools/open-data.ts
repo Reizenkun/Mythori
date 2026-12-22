@@ -1,5 +1,6 @@
 import type { LocalDatabaseSetup } from '@mythori/data/database/index.ts';
 import { createEventStore, EventHub } from '@mythori/data/events/index.ts';
+import { createRunControl } from '@mythori/data/runs/index.ts';
 import type { OpenData, OpenDataParts } from '../types/open-data.ts';
 
 /**
@@ -9,11 +10,9 @@ import type { OpenData, OpenDataParts } from '../types/open-data.ts';
 export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) => Promise<OpenData> {
   return async (setup) => {
     const database = await parts.open(setup);
-    return {
-      db: database.db,
-      account: database.account,
-      close: () => database.close(),
-      hub: new EventHub(createEventStore(database.db)),
-    };
+    const { db, account } = database;
+    const hub = new EventHub(createEventStore(db));
+    const control = createRunControl({ db, hub });
+    return { db, account, close: () => database.close(), hub, control };
   };
 }
