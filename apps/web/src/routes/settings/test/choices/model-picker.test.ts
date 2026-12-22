@@ -20,9 +20,8 @@ import {
   textField,
   type,
 } from '../fakes/controls.ts';
-import { heldChoiceDoors } from '../fakes/held-choice-doors.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
-import { fiveChoices } from '../fakes/model-choices.ts';
+import { fiveChoices, heldChoiceDoors } from '../fakes/model-choices.ts';
 import { probe, wordsOf } from '../fakes/on-screen.ts';
 import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
@@ -293,7 +292,7 @@ describe('the end of the change', () => {
     expect(wordsOf(told)).toBe('Saving the choice');
     expect(areDisabled()).toEqual([true, true, true, true, true]);
     expect(textField('Find a model')?.readOnly).toBe(true);
-    await sets.give(0, TIMEOUT);
+    await sets.give(0, refused(422, 'request.invalid'));
 
     expect(told?.isConnected).toBe(true);
     expect(told?.childElementCount).toBe(0);
@@ -317,12 +316,14 @@ describe('the end of the change', () => {
       trouble: refused(422, 'request.invalid'),
       told: ['The choice was not saved', 'The data service refused the request'],
       detail: 'request.invalid',
+      readings: [],
     },
     {
       name: 'an unreadable answer',
       trouble: failed({ kind: 'unreadable', httpStatus: 200 }),
       told: ['The answer did not come. Save again', 'The data service gave an unreadable answer'],
       detail: '200',
+      readings: [fiveChoices(STRONG)],
     },
     {
       name: 'no answer',
@@ -332,13 +333,17 @@ describe('the end of the change', () => {
         'The data service did not answer in 30 seconds',
       ],
       detail: null,
+      readings: [fiveChoices(STRONG)],
     },
-  ])('$name is told, and what was picked stays', async ({ trouble, told, detail }) => {
-    const { sets } = await openStrong();
+  ])('$name is told, and what was picked stays', async ({ trouble, told, detail, readings }) => {
+    const { lists, sets } = await openStrong();
     pick('Model', 'vendor/small');
     press('Save');
 
     await sets.give(0, trouble);
+    for (const reading of readings) {
+      await lists.give(1, ok(reading));
+    }
 
     expect(alertLines()).toEqual(told);
     expect(wordsOf(probe('technical-detail'))).toBe(detail);
@@ -384,11 +389,12 @@ describe.each(['ru', 'zh-Hans', 'ko'] as const)('in %s', (language) => {
   });
 
   test('what is told of a save is of its script', async () => {
-    const { sets } = await openStrong();
+    const { lists, sets } = await openStrong();
     const [save] = buttons();
     press(save ?? '');
     const found = [wordsOf(region())];
     await sets.give(0, TIMEOUT);
+    await lists.give(1, TIMEOUT);
     found.push(...alertLines());
     press(save ?? '');
     await sets.give(1, refused(422, 'request.invalid'));

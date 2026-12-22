@@ -1,6 +1,8 @@
 import type { ModelChoiceParams, ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { ApiAnswer } from '../../../lib/types/api.ts';
+import type { Trouble } from '../../../lib/types/trouble.ts';
 import type {
+  ChoiceAction,
   ChoiceDoors,
   Choices,
   ChoicesState,
@@ -9,6 +11,8 @@ import type {
   ModelOption,
   ModelsState,
 } from '../types/choices.ts';
+import type { QuietReading } from '../types/quiet-reading.ts';
+import { createQuietReading } from './quiet-reading.ts';
 
 function afterLoad(answer: ApiAnswer<FieldChoice[]>): ChoicesState {
   if (answer.status === 'ok') {
@@ -49,16 +53,30 @@ function paramsToSend(stored: FieldChoice | null, editing: Editing): ModelChoice
   return isStoredModel ? stored.params : {};
 }
 
+// Whether the rows show what the action was sent for. The backend may give a saved model settings of
+// its own, so the settings tell nothing.
+function isCarriedOut(
+  state: ChoicesState,
+  action: ChoiceAction,
+  aim: Pick<FieldChoice, 'field' | 'serviceId' | 'modelId'>,
+): boolean {
+  const row = choiceOf(state, aim.field);
+  if (row === null) {
+    return false;
+  }
+  if (action === 'clear') {
+    return row.modelId === null;
+  }
+  return row.serviceId === aim.serviceId && row.modelId === aim.modelId;
+}
+
 function modelsOf(editing: Editing | null): ModelOption[] {
   return editing?.models?.step === 'ready' ? editing.models.models : [];
 }
 
-// A blank filter leaves every model.
+// Blanks alone leave every model: each id holds the empty text.
 function isLeft(model: ModelOption, filter: string): boolean {
-  if (filter.trim() === '') {
-    return true;
-  }
-  const wanted = filter.toLowerCase();
+  const wanted = filter.trim().toLowerCase();
   const name = model.name ?? '';
   return model.id.toLowerCase().includes(wanted) || name.toLowerCase().includes(wanted);
 }
@@ -93,7 +111,10 @@ function isUnlistedIn(editing: Editing | null): boolean {
 }
 
 function canSaveIt(editing: Editing | null): boolean {
-  return editing !== null && !editing.isSaving && editing.serviceId !== null && isListed(editing);
+  if (editing === null || editing.sending !== null) {
+    return false;
+  }
+  return editing.serviceId !== null && isListed(editing);
 }
 
 class ModelChoices implements Choices {
@@ -103,8 +124,11 @@ class ModelChoices implements Choices {
   readonly hasNoMatch = $derived(hasNoMatchIn(this.editing));
   readonly isUnlisted = $derived(isUnlistedIn(this.editing));
   readonly canSave = $derived(canSaveIt(this.editing));
+  stale = $state.raw<Trouble | null>(null);
+  isReading = $state.raw(false);
 
   readonly #doors: ChoiceDoors;
+  readonly #reading: QuietReading;
   #isLoading = false;
   #isStopped = false;
   // Grows with each new asking of models and each closing of the editor: the models of an earlier
@@ -113,6 +137,10 @@ class ModelChoices implements Choices {
 
   constructor(doors: ChoiceDoors) {
     this.#doors = doors;
+    this.#reading = createQuietReading(
+      () => doors.list(),
+      (answer) => this.#takeChoices(answer),
+    );
   }
 
   async load(): Promise<void> {
@@ -131,9 +159,9 @@ class ModelChoices implements Choices {
   }
 
   open(field: ModelField): void {
-    const isSaving = this.editing?.isSaving === true;
+    const isSending = this.editing !== null && this.editing.sending !== null;
     const stored = choiceOf(this.state, field);
-    if (this.#isStopped || isSaving || stored === null) {
+    if (this.#isStopped || isSending || stored === null) {
       return;
     }
     const { serviceId, modelId } = stored;
@@ -143,7 +171,7 @@ class ModelChoices implements Choices {
       modelId,
       filter: '',
       models: null,
-      isSaving: false,
+      sending: null,
       trouble: null,
     });
   }
@@ -183,7 +211,7 @@ class ModelChoices implements Choices {
     }
     const { field, serviceId, modelId } = editing;
     const params = paramsToSend(choiceOf(this.state, field), editing);
-    await this.#send(editing, { field, serviceId, modelId, params });
+    await this.#send(editing, 'save', { field, serviceId, modelId, params });
   }
 
   async clear(): Promise<void> {
@@ -192,7 +220,7 @@ class ModelChoices implements Choices {
       return;
     }
     const { field } = editing;
-    await this.#send(editing, { field, serviceId: null, modelId: null, params: {} });
+    await this.#send(editing, 'clear', { field, serviceId: null, modelId: null, params: {} });
   }
 
   cancel(): void {
@@ -201,14 +229,23 @@ class ModelChoices implements Choices {
     }
   }
 
+  async reread(): Promise<void> {
+    if (this.isReading) {
+      return;
+    }
+    await this.#readAgain();
+  }
+
   stop(): void {
     this.#isStopped = true;
+    this.#reading.stop();
+    this.isReading = false;
   }
 
   // The editor, while the user may change what is in it.
   #idleEditor(): Editing | null {
-    const isHeld = this.#isStopped || this.editing?.isSaving === true;
-    return isHeld ? null : this.editing;
+    const isSending = this.editing !== null && this.editing.sending !== null;
+    return this.#isStopped || isSending ? null : this.editing;
   }
 
   #close(): void {
@@ -234,19 +271,68 @@ class ModelChoices implements Choices {
     }
   }
 
-  async #send(editing: Editing, choice: FieldChoice): Promise<void> {
-    this.editing = { ...editing, isSaving: true, trouble: null };
+  async #send(editing: Editing, action: ChoiceAction, choice: FieldChoice): Promise<void> {
+    this.editing = { ...editing, sending: action, trouble: null };
     const answer = await this.#doors.set(choice);
     if (this.#isStopped || this.editing === null) {
       return;
     }
-    if (answer.status !== 'ok') {
-      // The models may have come since: the editor is read anew.
-      this.editing = { ...this.editing, isSaving: false, trouble: answer };
+    if (answer.status === 'ok') {
+      this.#reading.changed();
+      this.state = withChoice(this.state, answer.value);
+      this.#close();
       return;
     }
-    this.state = withChoice(this.state, answer.value);
-    this.#close();
+    let isInDoubt = false;
+    if (answer.status === 'failed') {
+      // The backend may have carried the action out without a word of it: only the rows tell.
+      await this.#readAgain();
+      if (this.#isStopped || this.editing === null) {
+        return;
+      }
+      isInDoubt = this.stale !== null;
+      if (!isInDoubt && isCarriedOut(this.state, action, choice)) {
+        this.#close();
+        return;
+      }
+    }
+    // The models may have come since the press: the editor is read anew.
+    const trouble = { action, trouble: answer, isInDoubt };
+    this.editing = { ...this.editing, sending: null, trouble };
+  }
+
+  // Reads the ready choices once more behind the rows.
+  async #readAgain(): Promise<void> {
+    if (this.state.step !== 'ready' || this.#isStopped) {
+      return;
+    }
+    this.isReading = true;
+    await this.#reading.ask();
+  }
+
+  #takeChoices(answer: ApiAnswer<FieldChoice[]>): void {
+    this.isReading = false;
+    if (answer.status !== 'ok') {
+      this.stale = answer;
+      return;
+    }
+    this.state = { step: 'ready', choices: answer.value };
+    this.stale = null;
+    this.#settleDoubt();
+  }
+
+  // A trouble in doubt ends with the first rows that come: they tell whether the action was
+  // carried out.
+  #settleDoubt(): void {
+    const { editing } = this;
+    if (editing === null || editing.trouble === null || !editing.trouble.isInDoubt) {
+      return;
+    }
+    if (isCarriedOut(this.state, editing.trouble.action, editing)) {
+      this.#close();
+      return;
+    }
+    this.editing = { ...editing, trouble: { ...editing.trouble, isInDoubt: false } };
   }
 }
 

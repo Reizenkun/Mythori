@@ -66,8 +66,8 @@
     "Use this folder": "使用此文件夹"
   },
   "src/routes/settings/+page.svelte": {
-    "Model services": "模型服务",
     "Models for the work": "工作所用模型",
+    "Mythori settings": "Mythori 设置",
     "Settings": "设置"
   },
   "src/routes/settings/components/model-field-row.svelte": {
@@ -105,26 +105,49 @@
     "Key saved": "密钥已保存",
     "No key": "没有密钥"
   },
+  "src/routes/settings/components/service-form.svelte": {
+    "Add and check": "添加并检查",
+    "Adding the service": "正在添加服务",
+    "Address": "地址",
+    "Key": "密钥",
+    "Kind of service": "服务类型",
+    "Name": "名称",
+    "New service": "新服务",
+    "The service was added": "服务已添加"
+  },
   "src/routes/settings/components/service-list.svelte": {
+    "Loading the list again": "正在重新加载列表",
     "Loading the model services": "正在加载模型服务",
+    "Model services": "模型服务",
     "No model services yet": "还没有模型服务",
+    "The list may be out of date": "列表可能已过时",
     "The model services did not load": "无法加载模型服务",
-    "This service is no longer there": "该服务已不存在",
+    "The service {name} is no longer there": "服务 {name} 已不存在",
     "Try again": "重试"
   },
   "src/routes/settings/tools/service-text.ts": {
+    "A key has no spaces, only English letters, digits and symbols": "密钥不含空格，只包含英文字母、数字和符号",
     "Checking the service": "正在检查服务",
     "Data sent to this address is not protected": "发往此地址的数据未受保护",
+    "Enter a name for the service": "请输入服务名称",
+    "Enter the address, starting with http:// or https://": "请输入以 http:// 或 https:// 开头的地址",
+    "Enter the key": "请输入密钥",
     "Not checked yet": "尚未检查",
     "Other service": "其他服务",
+    "Something typed here cannot be saved": "输入的内容中有无法保存的项",
+    "The check gave no result. Check again": "检查没有得到结果，请再检查一次",
     "The saved key cannot be read": "无法读取已保存的密钥",
     "The service account has run out of funds": "服务账户余额不足",
+    "The service asks for a key": "服务需要密钥",
     "The service changed during the check. Check it again": "检查期间服务已更改，请再检查一次",
     "The service could not be checked": "无法检查服务",
     "The service did not accept the key": "服务未接受密钥",
     "The service did not pass the check": "服务未通过检查",
+    "The service did not send its list of models": "服务没有返回模型列表",
+    "The service does not answer": "服务没有响应",
     "The service does not answer at this address": "服务在此地址没有响应",
-    "The service gave an answer the program cannot read": "程序无法读取服务的响应",
+    "The service may have been added. See the list": "服务可能已添加，请查看列表",
+    "The service was not added": "服务未添加",
     "The service works": "服务可用"
   },
   "src/routes/tools/setup-text.ts": {

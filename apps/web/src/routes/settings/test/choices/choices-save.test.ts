@@ -2,8 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { createChoices } from '../../tools/choices.svelte.ts';
 import type { FieldChoice } from '../../types/choices.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
-import { heldChoiceDoors } from '../fakes/held-choice-doors.ts';
-import { fiveChoices } from '../fakes/model-choices.ts';
+import { fiveChoices, heldChoiceDoors } from '../fakes/model-choices.ts';
 import { FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
 const TIMEOUT = failed({ kind: 'timeout' });
@@ -46,7 +45,7 @@ describe('save()', () => {
     choices.save();
 
     expect(sets.asked).toEqual([]);
-    expect(choices.editing?.isSaving).toBe(false);
+    expect(choices.editing?.sending).toBeNull();
   });
 
   test('without a model is not made', async () => {
@@ -92,36 +91,42 @@ describe('save()', () => {
     const { choices, sets } = await editing();
     choices.pickModel(SMALL.id);
     choices.save();
-    expect(choices.editing?.isSaving).toBe(true);
+    expect(choices.editing?.sending).toBe('save');
     expect(choices.canSave).toBe(false);
+    const stored = { ...CHANGED, params: { temperature: 1 } };
 
-    await sets.give(0, ok(CHANGED));
+    await sets.give(0, ok(stored));
 
-    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(CHANGED) });
+    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(stored) });
     expect(choices.editing).toBeNull();
   });
 
   test.each([
-    { name: 'a refusal', trouble: REFUSED },
-    { name: 'no answer', trouble: TIMEOUT },
-  ])('$name keeps the editor, and a second save drops the trouble', async ({ trouble }) => {
-    const { choices, sets } = await editing();
+    { name: 'a refusal', trouble: REFUSED, readings: [] },
+    { name: 'no answer', trouble: TIMEOUT, readings: [fiveChoices(STORED)] },
+  ])('$name keeps the editor, and a second save drops the trouble', async (given) => {
+    const { trouble, readings } = given;
+    const { choices, lists, sets } = await editing();
     choices.pickModel(SMALL.id);
     choices.filter('sm');
     choices.save();
 
     await sets.give(0, trouble);
+    expect(lists.asked).toHaveLength(1 + readings.length);
+    for (const reading of readings) {
+      await lists.give(1, ok(reading));
+    }
     expect(choices.editing).toMatchObject({
       serviceId: FIRST_ID,
       modelId: SMALL.id,
       filter: 'sm',
-      isSaving: false,
-      trouble,
+      sending: null,
+      trouble: { action: 'save', trouble, isInDoubt: false },
     });
     expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(STORED) });
 
     choices.save();
-    expect(choices.editing).toMatchObject({ isSaving: true, trouble: null });
+    expect(choices.editing).toMatchObject({ sending: 'save', trouble: null });
     expect(sets.asked).toEqual([CHANGED, CHANGED]);
   });
 
@@ -129,6 +134,7 @@ describe('save()', () => {
     const { choices, sets } = await editing();
     choices.save();
     await sets.give(0, REFUSED);
+    expect(choices.editing?.trouble?.trouble).toEqual(REFUSED);
 
     choices.pickService(SECOND_ID);
 
@@ -142,7 +148,7 @@ describe('clear()', () => {
 
     choices.clear();
     expect(sets.asked).toEqual([CLEARED]);
-    expect(choices.editing?.isSaving).toBe(true);
+    expect(choices.editing?.sending).toBe('clear');
     await sets.give(0, ok(CLEARED));
 
     expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices() });
@@ -150,16 +156,17 @@ describe('clear()', () => {
   });
 
   test('that failed keeps the models that came while it was out', async () => {
-    const { choices, models, sets } = await opened();
+    const { choices, lists, models, sets } = await opened();
     choices.clear();
+    await sets.give(0, TIMEOUT);
     await models.give(0, ok([LARGE]));
 
-    await sets.give(0, TIMEOUT);
+    await lists.give(1, ok(fiveChoices(STORED)));
 
     expect(choices.editing).toMatchObject({
       models: { step: 'ready', models: [LARGE] },
-      isSaving: false,
-      trouble: TIMEOUT,
+      sending: null,
+      trouble: { action: 'clear', trouble: TIMEOUT, isInDoubt: false },
     });
   });
 
@@ -173,7 +180,12 @@ describe('clear()', () => {
   });
 });
 
-describe('while a save is out', () => {
+describe.each([
+  { while: 'a save is out', sending: 'save', isLost: false },
+  { while: 'the choices are read after a lost save', sending: 'save', isLost: true },
+  { while: 'a clearing is out', sending: 'clear', isLost: false },
+  { while: 'the choices are read after a lost clearing', sending: 'clear', isLost: true },
+] as const)('while $while', ({ sending, isLost }) => {
   test.each([
     { name: 'open', act: 'open' },
     { name: 'pickService', act: 'pickService' },
@@ -184,10 +196,14 @@ describe('while a save is out', () => {
     { name: 'clear', act: 'clear' },
     { name: 'cancel', act: 'cancel' },
   ] as const)('$name does nothing', async ({ act }) => {
-    const { choices, models, sets } = await editing();
+    const { choices, lists, models, sets } = await editing();
     choices.pickModel(SMALL.id);
-    choices.save();
+    choices[sending]();
+    if (isLost) {
+      await sets.give(0, TIMEOUT);
+    }
     const before = choices.editing;
+    expect(before?.sending).toBe(sending);
     const acts = {
       open: () => choices.open('junior'),
       pickService: () => choices.pickService(SECOND_ID),
@@ -204,6 +220,7 @@ describe('while a save is out', () => {
     expect(choices.editing).toBe(before);
     expect(models.asked).toHaveLength(1);
     expect(sets.asked).toHaveLength(1);
+    expect(lists.asked).toHaveLength(isLost ? 2 : 1);
   });
 });
 

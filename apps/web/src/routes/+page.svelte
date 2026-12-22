@@ -35,6 +35,9 @@
   }
 </script>
 
+<!-- A page's title stays when the page goes, so this one sets its own too. -->
+<svelte:head><title>Mythori</title></svelte:head>
+
 <main>
   <PageLinks current="work" />
   <dl>

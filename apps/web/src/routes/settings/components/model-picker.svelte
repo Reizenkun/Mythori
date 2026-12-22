@@ -12,7 +12,7 @@
 
   const editing = $derived(choices.editing);
   const models = $derived(editing?.models ?? null);
-  const isSaving = $derived(editing?.isSaving === true);
+  const isSaving = $derived(editing !== null && editing.sending !== null);
   const stored = $derived.by(() => {
     const list = choices.state;
     const isReady = list.step === 'ready';
@@ -99,12 +99,12 @@
   {#if editing.trouble !== null}
     <div role="alert">
       <p>
-        {editing.trouble.status === 'refused'
+        {editing.trouble.trouble.status === 'refused'
           ? t('The choice was not saved')
           : t('The answer did not come. Save again')}
       </p>
-      <p>{troubleText(editing.trouble)}</p>
-      <TechnicalDetails detail={troubleDetail(editing.trouble)} isEnglish={true} />
+      <p>{troubleText(editing.trouble.trouble)}</p>
+      <TechnicalDetails detail={troubleDetail(editing.trouble.trouble)} isEnglish={true} />
     </div>
   {/if}
   <button type="button" disabled={!choices.canSave} onclick={() => choices.save()}>

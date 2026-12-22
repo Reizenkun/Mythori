@@ -12,8 +12,7 @@ import type { Choices, FieldChoice } from '../../types/choices.ts';
 import type { ServiceCard } from '../../types/services.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { pick, press } from '../fakes/controls.ts';
-import { heldChoiceDoors } from '../fakes/held-choice-doors.ts';
-import { backendModel, fiveChoices } from '../fakes/model-choices.ts';
+import { backendModel, fiveChoices, heldChoiceDoors } from '../fakes/model-choices.ts';
 import { probe, settle, wordsOf } from '../fakes/on-screen.ts';
 import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
@@ -192,7 +191,7 @@ test('no field can be opened while a save is out', async () => {
 
   press('Save');
   expect(areDisabled()).toEqual(ALL_DISABLED);
-  await sets.give(0, failed({ kind: 'timeout' }));
+  await sets.give(0, refused(422, 'request.invalid'));
 
   expect(areDisabled()).toEqual(ALL_ENABLED);
 });

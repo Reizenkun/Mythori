@@ -1,13 +1,18 @@
 import type { ApiAnswer } from '../../../lib/types/api.ts';
 import type { Trouble } from '../../../lib/types/trouble.ts';
+import type { QuietReading } from '../types/quiet-reading.ts';
 import type {
+  AddOutcome,
   CardAction,
   CardNote,
+  DraftText,
   ListState,
   ServiceCard,
   ServiceDoors,
   Services,
 } from '../types/services.ts';
+import { createQuietReading } from './quiet-reading.ts';
+import { readDraft } from './service-draft.ts';
 
 const NOT_FOUND = 404;
 const CONFLICT = 409;
@@ -20,13 +25,20 @@ function afterLoad(answer: ApiAnswer<ServiceCard[]>): ListState {
   return { step: 'failed', trouble: answer };
 }
 
-function hasCard(list: ListState, id: string): boolean {
-  return list.step === 'ready' && list.services.some((service) => service.id === id);
+function cardOf(list: ListState, id: string): ServiceCard | null {
+  if (list.step !== 'ready') {
+    return null;
+  }
+  return list.services.find((service) => service.id === id) ?? null;
 }
 
+// The card takes the place of the card of its id; a card of a new id comes last.
 function withCard(list: ListState, card: ServiceCard): ListState {
   if (list.step !== 'ready') {
     return list;
+  }
+  if (cardOf(list, card.id) === null) {
+    return { step: 'ready', services: [...list.services, card] };
   }
   const services = list.services.map((service) => (service.id === card.id ? card : service));
   return { step: 'ready', services };
@@ -65,21 +77,48 @@ function isListInDoubt(trouble: Trouble): boolean {
   return trouble.status === 'failed' || isNotFound(trouble) || isChanged(trouble);
 }
 
+// Whether the request may have reached the backend, so that the service may have been added.
+function isAddInDoubt(trouble: Trouble): boolean {
+  if (trouble.status === 'refused') {
+    return false;
+  }
+  const { failure } = trouble;
+  switch (failure.kind) {
+    case 'no_backend':
+      return false;
+    // A path or a body that cannot be sent ends the call before anything is asked.
+    case 'invalid_call':
+      return failure.part === 'answer';
+    case 'unreachable':
+    case 'timeout':
+    case 'aborted':
+    case 'unreadable':
+      return true;
+    default:
+      return failure satisfies never;
+  }
+}
+
 class ServicesState implements Services {
   list = $state.raw<ListState>({ step: 'loading' });
   busy = $state.raw<Readonly<Record<string, CardAction>>>({});
   notes = $state.raw<Readonly<Record<string, CardNote>>>({});
-  isGone = $state.raw(false);
+  isAdding = $state.raw(false);
+  gone = $state.raw<readonly string[]>([]);
+  stale = $state.raw<Trouble | null>(null);
+  isReading = $state.raw(false);
 
   readonly #doors: ServiceDoors;
+  readonly #reading: QuietReading;
   #isLoading = false;
   #isStopped = false;
-  #isReading = false;
-  // The page changed, or asked for another reading, after the reading that is out was sent.
-  #isReadingOld = false;
 
   constructor(doors: ServiceDoors) {
     this.#doors = doors;
+    this.#reading = createQuietReading(
+      () => doors.list(),
+      (answer) => this.#takeList(answer),
+    );
   }
 
   async load(): Promise<void> {
@@ -89,7 +128,7 @@ class ServicesState implements Services {
     }
     this.#isLoading = true;
     this.list = { step: 'loading' };
-    this.isGone = false;
+    this.gone = [];
     const answer = await this.#doors.list();
     if (this.#isStopped) {
       return;
@@ -98,8 +137,33 @@ class ServicesState implements Services {
     this.list = afterLoad(answer);
   }
 
+  async add(text: DraftText): Promise<AddOutcome> {
+    if (this.#isStopped || this.isAdding || this.list.step !== 'ready') {
+      return { kind: 'busy' };
+    }
+    const reading = readDraft(text);
+    if (reading.kind === 'faulty') {
+      return { kind: 'invalid', faults: reading.faults };
+    }
+    this.isAdding = true;
+    const answer = await this.#doors.add(reading.draft);
+    if (answer.status === 'ok') {
+      this.#takeAdded(answer.value);
+      return { kind: 'added' };
+    }
+    const isInDoubt = isAddInDoubt(answer);
+    if (isInDoubt) {
+      await this.#readAgain();
+    }
+    if (!this.#isStopped) {
+      this.isAdding = false;
+    }
+    return { kind: 'trouble', trouble: answer, isInDoubt };
+  }
+
   async check(id: string): Promise<void> {
-    if (!this.#begin(id, 'check')) {
+    const started = this.#begin(id, 'check');
+    if (started === null) {
       return;
     }
     const answer = await this.#doors.check(id);
@@ -113,7 +177,8 @@ class ServicesState implements Services {
     }
     if (isNotFound(answer)) {
       this.list = withoutCard(this.list, id);
-      this.isGone = true;
+      // By the name it had at the press: a reading may have taken the card off meanwhile.
+      this.gone = [...this.gone, started.name];
     } else {
       this.notes = { ...this.notes, [id]: noteAfterCheck(answer) };
     }
@@ -122,20 +187,30 @@ class ServicesState implements Services {
     }
   }
 
-  stop(): void {
-    this.#isStopped = true;
+  async reread(): Promise<void> {
+    if (this.isReading) {
+      return;
+    }
+    await this.#readAgain();
   }
 
-  // Marks the card as busy; false when no action may start on it.
-  #begin(id: string, action: CardAction): boolean {
+  stop(): void {
+    this.#isStopped = true;
+    this.#reading.stop();
+    this.isReading = false;
+  }
+
+  // Marks the card as busy and gives it as it stands; null when no action may start on it.
+  #begin(id: string, action: CardAction): ServiceCard | null {
+    const card = cardOf(this.list, id);
     const isBusy = this.busy[id] !== undefined;
-    if (this.#isStopped || isBusy || !hasCard(this.list, id)) {
-      return false;
+    if (this.#isStopped || isBusy || card === null) {
+      return null;
     }
     this.busy = { ...this.busy, [id]: action };
     this.notes = without(this.notes, id);
-    this.isGone = false;
-    return true;
+    this.gone = [];
+    return card;
   }
 
   #end(id: string, action: CardAction): void {
@@ -145,40 +220,45 @@ class ServicesState implements Services {
     }
   }
 
-  // A card that a reading took off the list meanwhile does not come back.
-  #takeCard(card: ServiceCard): void {
-    if (!hasCard(this.list, card.id)) {
-      return;
-    }
-    this.list = withCard(this.list, card);
-    if (this.#isReading) {
-      this.#isReadingOld = true;
-    }
-  }
-
-  // Reads the ready list once more without a word on the screen. One reading is out at a time. An
-  // answer older than what the page shows is dropped, and the list is read anew.
-  async #readAgain(): Promise<void> {
-    if (this.list.step !== 'ready') {
-      return;
-    }
-    if (this.#isReading) {
-      this.#isReadingOld = true;
-      return;
-    }
-    this.#isReading = true;
-    let answer = await this.#doors.list();
-    while (this.#isReadingOld && !this.#isStopped) {
-      this.#isReadingOld = false;
-      answer = await this.#doors.list();
-    }
+  // The check of the new card is not waited for: the card tells of it.
+  #takeAdded(card: ServiceCard): void {
     if (this.#isStopped) {
       return;
     }
-    this.#isReading = false;
-    if (answer.status === 'ok') {
-      this.list = { step: 'ready', services: answer.value };
+    this.#putCard(card);
+    this.isAdding = false;
+    void this.check(card.id);
+  }
+
+  // A card that a reading took off the list meanwhile does not come back.
+  #takeCard(card: ServiceCard): void {
+    if (cardOf(this.list, card.id) !== null) {
+      this.#putCard(card);
     }
+  }
+
+  #putCard(card: ServiceCard): void {
+    this.list = withCard(this.list, card);
+    this.#reading.changed();
+  }
+
+  // Reads the ready list once more behind the cards.
+  async #readAgain(): Promise<void> {
+    if (this.list.step !== 'ready' || this.#isStopped) {
+      return;
+    }
+    this.isReading = true;
+    await this.#reading.ask();
+  }
+
+  #takeList(answer: ApiAnswer<ServiceCard[]>): void {
+    this.isReading = false;
+    if (answer.status !== 'ok') {
+      this.stale = answer;
+      return;
+    }
+    this.list = { step: 'ready', services: answer.value };
+    this.stale = null;
   }
 }
 

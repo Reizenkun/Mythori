@@ -1,9 +1,10 @@
+import type { ModelServiceInput } from '@mythori/shared/types/model-services.ts';
 import type { ApiAnswer } from '../../../../lib/types/api.ts';
 import type { ServiceCard, ServiceDoors } from '../../types/services.ts';
 import { settle } from './on-screen.ts';
 
-// The calls of one door: each waits until the test gives its answer, in any order.
-function heldCalls<T>() {
+/** The calls of one door: each waits until the test gives its answer, in any order. */
+export function heldCalls<T>() {
   const calls: PromiseWithResolvers<ApiAnswer<T>>[] = [];
   return {
     get count(): number {
@@ -29,14 +30,20 @@ function heldCalls<T>() {
 /** Stand-in doors whose answers the test lets go one by one. */
 export function heldDoors() {
   const lists = heldCalls<ServiceCard[]>();
+  const adds = heldCalls<ServiceCard>();
   const checks = heldCalls<ServiceCard>();
+  const drafts: ModelServiceInput[] = [];
   const checkedIds: string[] = [];
   const doors: ServiceDoors = {
     list: lists.ask,
+    add: (draft) => {
+      drafts.push(draft);
+      return adds.ask();
+    },
     check: (id) => {
       checkedIds.push(id);
       return checks.ask();
     },
   };
-  return { doors, lists, checks, checkedIds };
+  return { doors, lists, adds, drafts, checks, checkedIds };
 }

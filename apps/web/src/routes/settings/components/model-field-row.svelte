@@ -15,7 +15,7 @@
 
   const service = $derived(services?.find(({ id }) => id === choice.serviceId));
   const hasServices = $derived(services !== null && services.length > 0);
-  const isSaving = $derived(choices.editing?.isSaving === true);
+  const isSaving = $derived(choices.editing !== null && choices.editing.sending !== null);
   const isOpen = $derived(choices.editing?.field === choice.field);
 </script>
 
