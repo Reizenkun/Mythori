@@ -1,5 +1,5 @@
 import type { EventHub, EventListener } from '@mythori/data/events/index.ts';
-import type { JobKind, LoopSetup } from '@mythori/data/queue/index.ts';
+import type { JobKind, Loop, LoopSetup } from '@mythori/data/queue/index.ts';
 import { startLoop } from '@mythori/data/queue/index.ts';
 import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
@@ -39,6 +39,8 @@ interface LiveBackend {
   journal: string[];
   /** How many listeners of the hub are not removed yet. */
   listeners(): number;
+  /** The queue's loop the open data started. */
+  loop(): Loop | undefined;
   /**
    * Closes the listener, then stops the loop; a second call gives the first one's promise. The
    * database is the test file's to close.
@@ -73,9 +75,13 @@ export async function liveBackend(
   };
   // Its close leaves the test database open: the file's next backend stands on it.
   const opened = { db, account: { userId, workspaceId }, close: async () => undefined };
+  let loop: Loop | undefined;
   const open = dataOpener({
     open: async () => opened,
-    startLoop,
+    startLoop: (setup) => {
+      loop = startLoop(setup);
+      return loop;
+    },
     kinds,
     limits,
     waiting: async () => [],
@@ -101,6 +107,7 @@ export async function liveBackend(
     data,
     journal,
     listeners,
+    loop: () => loop,
     close: () => {
       closing ??= closeAll();
       return closing;
