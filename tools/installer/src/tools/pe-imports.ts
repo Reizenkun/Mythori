@@ -23,6 +23,12 @@ const VIRTUAL_ADDRESS_AT = 12;
 const RAW_SIZE_AT = 16;
 const RAW_OFFSET_AT = 20;
 
+// Microsoft's "PE Format" names 96 as the loader's limit. A newer Windows loads more; of 4,505 real
+// files none had more than 36.
+const MAX_SECTIONS = 96;
+const MAX_NAME_BYTES = 256;
+const MAX_LIBRARY_ROWS = 4096;
+
 /** A table that names libraries the file loads; a row whose name has the address 0 ends it. */
 interface ImportTable {
   directory: number;
@@ -36,10 +42,21 @@ const IMPORT_TABLES: readonly ImportTable[] = [
   { directory: 13, rowSize: 32, nameAddressAt: 4 },
 ];
 
+// Windows reads zeros in the part of a section that the file does not hold. This reader refuses a
+// table or a name there instead: no real file tried needed it.
 interface Section {
   address: number;
-  size: number;
+  /** The virtual size; the raw size when the virtual size is 0. */
+  loadedSize: number;
+  /** How much of the loaded size the file holds. */
+  heldSize: number;
   rawOffset: number;
+}
+
+/** Where an address lies in the file, and how many bytes of its section the file holds from there. */
+interface Place {
+  offset: number;
+  held: number;
 }
 
 function refusal(why: string, cause?: unknown): Error {
@@ -50,14 +67,19 @@ function sectionsIn(file: Buffer, peHeader: number): Section[] {
   const table =
     peHeader + OPTIONAL_HEADER_AT + file.readUInt16LE(peHeader + OPTIONAL_HEADER_SIZE_AT);
   const count = file.readUInt16LE(peHeader + SECTION_COUNT_AT);
+  if (count > MAX_SECTIONS) {
+    throw refusal(`it has ${count} sections, and this reader takes no more than ${MAX_SECTIONS}`);
+  }
   const sections: Section[] = [];
   for (let index = 0; index < count; index++) {
     const row = table + index * SECTION_ROW_SIZE;
     const virtualSize = file.readUInt32LE(row + VIRTUAL_SIZE_AT);
     const rawSize = file.readUInt32LE(row + RAW_SIZE_AT);
+    const loadedSize = virtualSize === 0 ? rawSize : virtualSize;
     sections.push({
       address: file.readUInt32LE(row + VIRTUAL_ADDRESS_AT),
-      size: Math.max(virtualSize, rawSize),
+      loadedSize,
+      heldSize: Math.min(loadedSize, rawSize),
       rawOffset: file.readUInt32LE(row + RAW_OFFSET_AT),
     });
   }
@@ -65,37 +87,69 @@ function sectionsIn(file: Buffer, peHeader: number): Section[] {
 }
 
 /** Where in the file lies what the loaded program has at the address. */
-function fileOffsetOf(address: number, sections: readonly Section[]): number {
+function placeOf(address: number, sections: readonly Section[]): Place {
   for (const section of sections) {
-    const isInside = section.address <= address && address < section.address + section.size;
-    if (isInside) {
-      return address - section.address + section.rawOffset;
+    const inside = address - section.address;
+    if (inside < 0 || inside >= section.loadedSize) {
+      continue;
     }
+    if (inside >= section.heldSize) {
+      throw refusal(
+        `the address ${address} lies in a part of a section that the file does not hold`,
+      );
+    }
+    return { offset: section.rawOffset + inside, held: section.heldSize - inside };
   }
   throw refusal(`the address ${address} lies in no section`);
 }
 
-function nameAt(file: Buffer, offset: number): string {
-  const end = file.indexOf(0, offset);
-  if (end === -1) {
-    throw refusal(`the name at byte ${offset} has no end`);
+function nameAt(file: Buffer, { offset, held }: Place): string {
+  const length = file.subarray(offset, offset + Math.min(held, MAX_NAME_BYTES + 1)).indexOf(0);
+  if (length === -1) {
+    const where =
+      held <= MAX_NAME_BYTES
+        ? 'in the part of its section that the file holds'
+        : `within ${MAX_NAME_BYTES} bytes`;
+    throw refusal(`the name at byte ${offset} has no end ${where}`);
   }
-  return file.toString('latin1', offset, end).toLowerCase();
+  return file.toString('latin1', offset, offset + length).toLowerCase();
 }
 
 /** The table's place in the file, or null when the file has none. */
-function tableOffset(
+function tablePlace(
   file: Buffer,
   optionalHeader: number,
   directory: number,
   sections: readonly Section[],
-): number | null {
+): Place | null {
   const directoryCount = file.readUInt32LE(optionalHeader + DIRECTORY_COUNT_AT);
   if (directory >= directoryCount) {
     return null;
   }
   const address = file.readUInt32LE(optionalHeader + DIRECTORIES_AT + directory * DIRECTORY_SIZE);
-  return address === 0 ? null : fileOffsetOf(address, sections);
+  return address === 0 ? null : placeOf(address, sections);
+}
+
+function libraryNames(
+  file: Buffer,
+  table: Place,
+  { rowSize, nameAddressAt }: ImportTable,
+  sections: readonly Section[],
+): string[] {
+  const names: string[] = [];
+  for (let row = 0; ; row++) {
+    if ((row + 1) * rowSize > table.held) {
+      throw refusal('a table of libraries runs past the part of its section that the file holds');
+    }
+    const nameAddress = file.readUInt32LE(table.offset + row * rowSize + nameAddressAt);
+    if (nameAddress === 0) {
+      return names;
+    }
+    if (row === MAX_LIBRARY_ROWS) {
+      throw refusal(`a table of libraries has more than ${MAX_LIBRARY_ROWS} rows`);
+    }
+    names.push(nameAt(file, placeOf(nameAddress, sections)));
+  }
 }
 
 function readImports(file: Buffer): ProgramImports {
@@ -112,15 +166,11 @@ function readImports(file: Buffer): ProgramImports {
   }
   const sections = sectionsIn(file, peHeader);
   const imports = new Set<string>();
-  for (const { directory, rowSize, nameAddressAt } of IMPORT_TABLES) {
-    let row = tableOffset(file, optionalHeader, directory, sections);
-    while (row !== null) {
-      const nameAddress = file.readUInt32LE(row + nameAddressAt);
-      if (nameAddress === 0) {
-        break;
-      }
-      imports.add(nameAt(file, fileOffsetOf(nameAddress, sections)));
-      row += rowSize;
+  for (const importTable of IMPORT_TABLES) {
+    const table = tablePlace(file, optionalHeader, importTable.directory, sections);
+    const names = table === null ? [] : libraryNames(file, table, importTable, sections);
+    for (const name of names) {
+      imports.add(name);
     }
   }
   return {
