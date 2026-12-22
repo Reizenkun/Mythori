@@ -10,7 +10,11 @@
     },
     "windows": {
       "allowDowngrades": false,
-      "nsis": { "installMode": "currentUser", "template": "installer/installer.nsi" }
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Russian", "SimpChinese", "Korean"],
+        "template": "installer/installer.nsi"
+      }
     }
   }
 }

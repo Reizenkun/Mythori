@@ -3,8 +3,14 @@ import type { Finding, ScriptEvidence } from '../types/installer.ts';
 import type { StageReport } from '../types/stage.ts';
 import { blocksOf } from './template.ts';
 
+/**
+ * The languages the setup has, as NSIS names them. A Windows in another language gets the one of
+ * the same primary language when there is one (Traditional Chinese gets Simplified), and the
+ * first of these otherwise.
+ */
+export const SETUP_LANGUAGES = ['English', 'Russian', 'SimpChinese', 'Korean'] as const;
 /** The language files the setup has, as the bundler names them. */
-const LANGUAGE_FILES = ['English.nsh'];
+const LANGUAGE_FILES = SETUP_LANGUAGES.map((name) => `${name}.nsh`);
 
 const INSTALL_SECTION = 'Section Install';
 const UNINSTALL_SECTION = 'Section Uninstall';
@@ -12,6 +18,7 @@ const PROGRAM_LINE = /^File "\$\{MAINBINARYSRCPATH\}"$/;
 const RESOURCE_LINE = /^File \/a "\/oname=([^"]+)" "([^"]*)"$/;
 const REMOVAL_LINE = /^Delete "\$INSTDIR\\([^"]+)"$/;
 const INCLUDE_LINE = /^!include "([^"]*)"$/;
+const LANGUAGE_LINE = /^!insertmacro MUI_LANGUAGE "([^"]*)"$/;
 const PROGRAM_SOURCE_LINE = /^!define MAINBINARYSRCPATH "([^"]*)"$/;
 const OUT_PATH_LINE = 'SetOutPath $INSTDIR';
 
@@ -29,12 +36,21 @@ const SETTINGS = [
     name: 'allowdowngrades',
     line: '!define ALLOWDOWNGRADES "false"',
   },
+  {
+    what: 'language_question',
+    meaning: 'a setup that does not ask for the language',
+    name: 'displaylanguageselector',
+    line: '!define DISPLAYLANGUAGESELECTOR "false"',
+  },
 ] as const;
 
 const FILE_WORDS = ['file', 'reservefile'];
 const SECTION_WORDS = ['section', 'sectionend'];
 const DEFINE_WORDS = ['!define', '!undef'];
+const LANGUAGE_MACRO = 'mui_language';
 const WORD_END = /[ \t]/;
+const BLANKS = /[ \t]+/;
+const QUOTES = /["'`]/g;
 const DRIVE = /^[A-Za-z]:[\\/]/;
 /** What the bundler fills in; a line of the template without it stands in the script as it is. */
 const PLACEHOLDER = '{{';
@@ -158,6 +174,26 @@ function includeFindings(
     }
   }
   return findings;
+}
+
+function isLanguageLine({ word, text }: ScriptLine): boolean {
+  if (word !== '!insertmacro') {
+    return false;
+  }
+  const [, macro = ''] = text.split(BLANKS, 2);
+  return macro.replaceAll(QUOTES, '').toLowerCase() === LANGUAGE_MACRO;
+}
+
+// makensis only warns when a language is missing or added. The text of a missing one replaces the
+// text of the language named before it, and an added one gets an empty box.
+function languageFindings(lines: readonly ScriptLine[]): Finding[] {
+  const found = lines.filter(isLanguageLine);
+  const names = found.map(({ text }) => LANGUAGE_LINE.exec(text)?.[1]);
+  if (JSON.stringify(names) === JSON.stringify(SETUP_LANGUAGES)) {
+    return [];
+  }
+  const detail = `the setup's languages are to be ${SETUP_LANGUAGES.join(', ')}, in this order, each by one line !insertmacro MUI_LANGUAGE "<name>"; found: ${textsOf(found)}`;
+  return [{ what: 'languages', detail }];
 }
 
 function filesIn(
@@ -327,18 +363,25 @@ function stageFindings(
  * our blocks as the template holds them, its sections, every staged file installed once, inside
  * the install section, from the stage's own folder to its place below the program's folder, and
  * removed again inside the uninstall section; the program the build made; one user; no older
- * version over a newer one.
+ * version over a newer one; the setup's languages, English first, and a setup that does not ask
+ * for one. That the uninstaller does not ask either is the work of two of our blocks, which leave
+ * the bundler's question out of it. They are held here like the others: no line read here says so
+ * by itself.
  *
  * It reads lines, not NSIS. Not seen: an instruction after a label or written in quotes, a branch
- * never taken, an instruction that removes or copies files or asks for rights (`RMDir`, a `Delete`
- * of another form, `CopyFiles`, `RequestExecutionLevel`), a value changed by `!searchreplace`, and
- * what a macro, a plugin or a script of the bundler's own does. Such a line can come from the
- * template outside our blocks, which checkTemplate holds by its hash, or from our blocks, which it
- * holds by theirs; the bundler's own scripts and plugins are those of the template's release,
- * which the build checks before it builds. A script the settings name, such as a hook or a
- * language file of another name, is an included line here and is refused. One is not: a language
- * file of the settings named like the bundler's own, `English.nsh`, takes its place in the
- * script's folder and is included by the same line.
+ * never taken, what a macro, a plugin or a script of the bundler's own does, and an instruction
+ * that undoes what the lines read here say: one that removes or overwrites installed files another
+ * way (RMDir, Delete with a wildcard or a switch, CopyFiles), asks for other rights, or changes a
+ * symbol without !define. Such a line can come only from the template outside our blocks, which
+ * checkTemplate holds by its hash, or from our blocks, which it holds by theirs; the bundler's own
+ * scripts and plugins are those of the template's release, which the build checks before it builds.
+ * Where a block stands in the script is not compared either: checkTemplate holds its place in the
+ * template, and the bundler fills lines in without moving them.
+ *
+ * A script the settings name is an included line here and is refused: a hook, or a language file
+ * under a name of its own. A language file named as one of the bundler's own, such as English.nsh,
+ * is not seen: the bundler writes it into the script's folder under that name, in place of its
+ * own, and the include line stays the same. The settings name none.
  */
 export function checkInstallerScript(evidence: ScriptEvidence): Finding[] {
   const { scriptText, scriptFolder, templateText, stage, stageFolder, programFile } = evidence;
@@ -353,6 +396,7 @@ export function checkInstallerScript(evidence: ScriptEvidence): Finding[] {
     ...blockFindings(scriptText, templateText),
     ...sectionFindings(lines, templateLines),
     ...includeFindings(lines, ownLines, scriptFolder),
+    ...languageFindings(lines),
     ...findings,
     ...programFindings(lines, programFile),
     ...resourceFindings(resources, stageFolder),
