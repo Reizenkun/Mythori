@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { eventKinds, jobIdentity } from './events.ts';
-import { runReport, runState } from './runs.ts';
+import { eventKinds, jobIdentity } from '../schemas/events.ts';
+import { runReport, runState } from '../schemas/runs.ts';
 
 /** The run's snapshot; a control call goes to `<path>/<action>`. */
 export const RUN_PATH = '/api/run';

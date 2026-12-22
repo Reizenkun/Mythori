@@ -1,4 +1,4 @@
-import { JOBS_AT_WORK_LIMIT } from '@mythori/shared/schemas/run-api.ts';
+import { JOBS_AT_WORK_LIMIT } from '@mythori/shared/contract/run-api.ts';
 import { runReport } from '@mythori/shared/schemas/runs.ts';
 import type { RunReport, RunSnapshot } from '@mythori/shared/types/runs.ts';
 import { and, asc, desc, eq } from 'drizzle-orm';

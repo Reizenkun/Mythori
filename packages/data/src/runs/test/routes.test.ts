@@ -1,4 +1,4 @@
-import { RUN_NONE, RUN_PATH } from '@mythori/shared/schemas/run-api.ts';
+import { RUN_NONE, RUN_PATH } from '@mythori/shared/contract/run-api.ts';
 import type { RunAction, RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
 import { asc, eq, sql } from 'drizzle-orm';
 import { type AnyElysia, Elysia } from 'elysia';

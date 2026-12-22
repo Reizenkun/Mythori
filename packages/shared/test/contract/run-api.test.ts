@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { eventKinds } from '../../src/schemas/events.ts';
 import {
   JOBS_AT_WORK_LIMIT,
   runAction,
   runSnapshot,
   runStateAnswer,
-} from '../../src/schemas/run-api.ts';
+} from '../../src/contract/run-api.ts';
+import { eventKinds } from '../../src/schemas/events.ts';
 
 const snapshot = { lastEventId: 0, run: null, jobsAtWork: jobsAtWork(1) };
 

@@ -1,4 +1,4 @@
-import { RUN_NONE, RUN_PATH, runAction } from '@mythori/shared/schemas/run-api.ts';
+import { RUN_NONE, RUN_PATH, runAction } from '@mythori/shared/contract/run-api.ts';
 import type { RunAction, RunSnapshot, RunStateAnswer } from '@mythori/shared/types/runs.ts';
 import { Elysia, status } from 'elysia';
 import { z } from 'zod';
