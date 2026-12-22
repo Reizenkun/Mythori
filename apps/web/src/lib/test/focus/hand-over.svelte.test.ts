@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, tick, unmount } from 'svelte';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import FocusBlocks from '../fakes/focus-blocks.svelte';
 
 let page: Record<string, unknown> | null = null;
@@ -9,14 +9,30 @@ let page: Record<string, unknown> | null = null;
 document.body.setAttribute('data-focus-to', 'page-head');
 
 function show() {
-  const shown = $state({ inner: true, outer: true, opener: true, late: false, isOff: false });
+  const shown = $state({
+    inner: true,
+    outer: true,
+    opener: true,
+    late: false,
+    isOff: false,
+    order: ['first', 'second', 'third'],
+    source: true,
+  });
   page = mount(FocusBlocks, { target: document.body, props: { shown } });
   flushSync();
   return shown;
 }
 
+function byId(id: string): HTMLElement {
+  const found = document.getElementById(id);
+  if (found === null) {
+    throw new Error(`no ${id} on the page`);
+  }
+  return found;
+}
+
 function focus(id: string): void {
-  document.getElementById(id)?.focus();
+  byId(id).focus();
   expect(focusedId()).toBe(id);
 }
 
@@ -48,12 +64,34 @@ test('the nearest block names the place', async () => {
   expect(focusedId()).toBe('opener');
 });
 
-test('a place that cannot take the focus is passed over', async () => {
+test('a place that is switched off is passed over', async () => {
   const shown = show();
   focus('inner-button');
 
   shown.isOff = true;
   shown.inner = false;
+  await settled();
+
+  expect(focusedId()).toBe('outer-head');
+});
+
+test('a place whose focus does nothing is passed over', async () => {
+  const shown = show();
+  focus('inner-button');
+  vi.spyOn(byId('opener'), 'focus').mockImplementation(() => {});
+
+  shown.inner = false;
+  await settled();
+
+  expect(focusedId()).toBe('outer-head');
+});
+
+test('a switched-off control that its own block names is passed over', async () => {
+  const shown = show();
+  focus('opener');
+  byId('opener').parentElement?.setAttribute('data-focus-to', 'opener outer-head');
+
+  shown.isOff = true;
   await settled();
 
   expect(focusedId()).toBe('outer-head');
@@ -92,6 +130,29 @@ test('the whole section leaves and no place of it is left', async () => {
   expect(focusedId()).toBe('page-head');
 });
 
+test('ids on two lines are two ids', async () => {
+  const shown = show();
+  focus('inner-button');
+  byId('inner-button').parentElement?.setAttribute('data-focus-to', 'missing\n\tfree');
+
+  shown.inner = false;
+  await settled();
+
+  expect(focusedId()).toBe('free');
+});
+
+test('a block that an effect takes away hands the focus over', async () => {
+  const shown = show();
+  focus('mirrored-button');
+
+  shown.source = false;
+  // Every pending step of Svelte runs before a timer does.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(document.getElementById('mirrored-button')).toBeNull();
+  expect(focusedId()).toBe('page-head');
+});
+
 test('a control that stays keeps it', async () => {
   const shown = show();
   focus('free');
@@ -102,14 +163,45 @@ test('a control that stays keeps it', async () => {
   expect(focusedId()).toBe('free');
 });
 
+test('a control that was moved gets the focus back, and the page is not scrolled', async () => {
+  const shown = show();
+  focus('first');
+  const first = byId('first');
+  const focusOfFirst = vi.spyOn(first, 'focus');
+
+  shown.order = ['second', 'third', 'first'];
+  flushSync();
+  // The move dropped the focus: without that the row would prove nothing.
+  expect(focusedId()).not.toBe('first');
+  await tick();
+
+  expect(document.activeElement).toBe(first);
+  expect(focusOfFirst.mock.calls).toEqual([[{ preventScroll: true }]]);
+});
+
+test('a moved control does not take the focus from another', async () => {
+  const shown = show();
+  focus('first');
+
+  shown.order = ['second', 'third', 'first'];
+  flushSync();
+  focus('free');
+  await tick();
+
+  expect(focusedId()).toBe('free');
+});
+
 test('a focus on nothing stays on nothing', async () => {
   const shown = show();
   expect(document.activeElement).toBe(document.body);
+  const focusOfBody = vi.spyOn(document.body, 'focus');
+  onTestFinished(() => focusOfBody.mockRestore());
 
   shown.inner = false;
   await settled();
 
   expect(document.activeElement).toBe(document.body);
+  expect(focusOfBody).not.toHaveBeenCalled();
 });
 
 test('a focus that another control took after the removal stays there', async () => {
