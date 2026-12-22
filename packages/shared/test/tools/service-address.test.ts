@@ -68,9 +68,13 @@ const NORMALISED = [
   { text: '  http://127.0.0.1:8080/v1  ', isWarned: false },
 ];
 
-// Measured at about 2 ms, 4 ms and 20 to 30 ms: the limit leaves room for a busy machine, while
-// a reader that went over the text again for each of its parts would take seconds.
-const HOSTILE_LIMIT_MS = 250;
+// Measured alone at 1.4 ms, 2.7 ms and 33 ms, and the third at 0.4 to 3.5 s by the clock beside
+// two busy loops for each logical processor: the limit leaves room for that, while a reader that
+// went over the text again for each of its 500,000 parts would take minutes.
+const HOSTILE_LIMIT_MS = 10_000;
+// Above the limit, so that the limit is what fails a slow reading: the runner fails a test that
+// returns after its timeout.
+const HOSTILE_TEST_TIMEOUT_MS = 60_000;
 
 const HOSTILE = [
   {
@@ -128,13 +132,17 @@ describe('isPlainHttpOutside', () => {
 });
 
 describe('hostile text', () => {
-  test.each(HOSTILE)('reads $name within the limit', ({ text, isAddress }) => {
-    const startedAt = performance.now();
-    const isReadAsAddress = isServiceAddress(text);
-    const isWarned = isPlainHttpOutside(text);
-    const elapsedMs = performance.now() - startedAt;
-    expect(elapsedMs).toBeLessThan(HOSTILE_LIMIT_MS);
-    expect(isReadAsAddress).toBe(isAddress);
-    expect(isWarned).toBe(true);
-  });
+  test.each(HOSTILE)(
+    'reads $name within the limit',
+    { timeout: HOSTILE_TEST_TIMEOUT_MS },
+    ({ text, isAddress }) => {
+      const startedAt = performance.now();
+      const isReadAsAddress = isServiceAddress(text);
+      const isWarned = isPlainHttpOutside(text);
+      const elapsedMs = performance.now() - startedAt;
+      expect(elapsedMs).toBeLessThan(HOSTILE_LIMIT_MS);
+      expect(isReadAsAddress).toBe(isAddress);
+      expect(isWarned).toBe(true);
+    },
+  );
 });

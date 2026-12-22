@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { answerOf, ERROR_BODY_MAX_CHARACTERS } from '../../tools/classify-error.ts';
+import { answerOf, classifyThrown, ERROR_BODY_MAX_CHARACTERS } from '../../tools/classify-error.ts';
 
 // What is kept of a service's failure is read out of the error the SDK threw, and which field
 // holds it depends on how the failure came. A thrown value may be anything, so nothing here throws.
@@ -131,5 +131,24 @@ describe('answerOf: the error that holds it', () => {
     ['an object that lets nothing of it be read', new Proxy({}, { get: throwing })],
   ])('thrown %s: nothing', (_, thrown) => {
     expect(answerOf(thrown)).toBeUndefined();
+  });
+});
+
+/** Lists inside one another, deeper than JSON can write on any stack. */
+function nestedLists(depth: number): unknown {
+  let nested: unknown = [];
+  for (let level = 0; level < depth; level++) nested = [nested];
+  return nested;
+}
+
+describe('classifyThrown: an error in the place of an answer that JSON cannot write', () => {
+  test.each<[string, () => unknown]>([
+    ['nested too deep', () => nestedLists(100_000)],
+    ['that holds itself', () => namesItself],
+  ])('%s: a passing failure in the words of the thrown error', (_, make) => {
+    const error = make();
+    expect(() => JSON.stringify(error)).toThrow();
+    const thrown = Object.assign(new Error('boom'), { value: { error } });
+    expect(classifyThrown(thrown)).toEqual({ errorClass: 'transient', detail: 'boom' });
   });
 });
