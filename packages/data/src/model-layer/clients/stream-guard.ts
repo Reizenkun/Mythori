@@ -50,6 +50,11 @@ async function streamOf(answer: Response, signal: Signal): Promise<Response> {
       const isStream = size >= NO_STREAM_BODY_MAX_BYTES || hasDataLine(value);
       if (isStream) return handedOn(answer, reader, chunks);
     }
+  } catch (error) {
+    // Whatever was thrown, nobody reads the body further. One that ended, failed or was let go
+    // already takes no notice.
+    cancelUnawaited(reader, error);
+    throw error;
   } finally {
     signal?.removeEventListener('abort', cancel);
   }
@@ -70,8 +75,10 @@ function handedOn(answer: Response, reader: Reader, chunks: readonly Uint8Array[
     },
     { highWaterMark: 0 },
   );
-  const { status, statusText, headers } = answer;
-  return new Response(body, { status, statusText, headers });
+  // Without the reason phrase: Response refuses one outside Latin-1 or with a control character,
+  // which fetch itself gives as it came, and nothing in the SDK reads the phrase of a good answer.
+  const { status, headers } = answer;
+  return new Response(body, { status, headers });
 }
 
 function noStreamOf(answer: Response, bytes: Uint8Array): Error {
@@ -80,6 +87,6 @@ function noStreamOf(answer: Response, bytes: Uint8Array): Error {
 }
 
 /** Tells the body it is wanted no more. Its source may never answer that, or fail it: neither is waited for. */
-function cancelUnawaited(reader: Reader, reason?: unknown): void {
+function cancelUnawaited(reader: Reader, reason: unknown): void {
   reader.cancel(reason).catch(() => {});
 }
