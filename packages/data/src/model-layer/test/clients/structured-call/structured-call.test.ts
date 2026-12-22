@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import { createLanguageModel } from '../../../clients/provider-factory.ts';
+import { createLanguageModel, providerOptionsFor } from '../../../clients/provider-factory.ts';
 import { callTimeLimit, STOPPED_DETAIL, structuredCall } from '../../../clients/structured-call.ts';
-import { resetGates, sleep } from '../../../tools/service-gate.ts';
+import { gateOf, resetGates, sleep } from '../../../tools/service-gate.ts';
 import type { ScriptedReply } from '../../../types/mock.ts';
 import { EARLY_TIMER_MS } from '../../elapsed.ts';
 import { mockModel, scriptedModel } from '../../mock.ts';
@@ -144,9 +144,9 @@ const STOP_REASONS: [label: string, make: () => unknown][] = [
 
 /** A clock that moves a millisecond at every reading: a call that reads it twice reports at least one. */
 function steppingClock(): { restore(): void } {
-  const from = Date.now();
+  const from = performance.now();
   let readings = 0;
-  const now = vi.spyOn(Date, 'now').mockImplementation(() => {
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => {
     readings++;
     return from + readings;
   });
@@ -245,6 +245,92 @@ function listening(answer: (body: Record<string, unknown>) => Response) {
 }
 
 const ONE_LINE = '{"items":[{"n":1,"text":"Привет"}]}';
+
+/** How long the service of the test below holds a request before it sets the clock back. */
+const HELD_MS = 50;
+/** The limit of its call that ends by the limit: long enough for the request to be held first. */
+const SHORT_LIMIT_MS = 1_000;
+
+/** How the service ends a request it has held. */
+type RequestEnd = (
+  body: Record<string, unknown>,
+  init: RequestInit,
+  stop: AbortController,
+) => unknown;
+
+/** The ends of a call, each of which reads the clock for itself: what the call's result holds, and how the service ends its request. */
+const CALL_ENDS: [label: string, expected: object, end: RequestEnd][] = [
+  ['an answer', { kind: 'ok' }, (body) => chatAnswer(body, ONE_LINE)],
+  [
+    'a connection that gives up',
+    { classified: { errorClass: 'timeout' } },
+    () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
+  ],
+  [
+    'the time limit',
+    { classified: { waitedMs: SHORT_LIMIT_MS } },
+    (_, init) => silent().fetch(provider.baseUrl, init),
+  ],
+  [
+    'a stop',
+    { classified: { detail: STOPPED_DETAIL } },
+    (_, init, stop) => {
+      stop.abort();
+      return silent().fetch(provider.baseUrl, init);
+    },
+  ],
+  [
+    'a refused option, then an answer without it',
+    { kind: 'ok' },
+    (body) =>
+      body.service_tier === undefined
+        ? chatAnswer(body, ONE_LINE)
+        : Response.json({ error: { message: 'no service_tier here' } }, { status: 400 }),
+  ],
+];
+
+// A correction of the machine's time during a call made the call's time too small, or negative, and
+// the log keeps a negative one, or one that is no whole number, as 0.
+test.each(CALL_ENDS)(
+  'a wall clock set back during a call leaves the call its time: %s',
+  async (label, expected, end) => {
+    const stop = new AbortController();
+    const realNow = Date.now;
+    const wallClock = vi.spyOn(Date, 'now');
+    try {
+      let isSetBack = false;
+      const fetch = (async (_url: string | URL | Request, init: RequestInit = {}) => {
+        await sleep(HELD_MS);
+        wallClock.mockImplementation(() => realNow() - 10_000);
+        isSetBack = true;
+        return end(JSON.parse(String(init.body)) as Record<string, unknown>, init, stop);
+      }) as typeof globalThis.fetch;
+      // A service of its own, whose gate lets every request go: a gate keeps to moments of the wall
+      // clock, and would hold the second request for the ten seconds.
+      const model = createLanguageModel(`clock set back, ${label}`, provider, 'm', fetch);
+      const gate = gateOf(model);
+      if (gate === null) throw new Error('the model has no gate');
+      vi.spyOn(gate, 'pass').mockResolvedValue();
+      const result = await structuredCall({
+        model,
+        system: 'Translate.',
+        user: '1. こんにちは',
+        schema,
+        structured: 'prompt',
+        providerOptions: providerOptionsFor(provider, 'm', { serviceTier: 'flex' }),
+        timeoutMs: label === 'the time limit' ? SHORT_LIMIT_MS : STOP_CALL_LIMIT_MS,
+        signal: stop.signal,
+      });
+      expect(isSetBack).toBe(true);
+      expect(result).toMatchObject(expected);
+      expect(result.usage.ms).toBeGreaterThanOrEqual(HELD_MS - EARLY_TIMER_MS);
+      expect(result.usage.ms).toBeLessThan(STOP_CALL_LIMIT_MS);
+      expect(result.usage.ms).toSatisfy(Number.isInteger);
+    } finally {
+      wallClock.mockRestore();
+    }
+  },
+);
 
 // Anthropic's API reads nothing from its prompt cache unless a request marks where its unchanged start ends:
 // the translation of a game of 36,518 lines on Claude models read 0 of 10.3M input tokens from the cache.
