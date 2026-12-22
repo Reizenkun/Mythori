@@ -1,3 +1,4 @@
+import { modelField } from '@mythori/shared/schemas/model-choices.ts';
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { asc, eq, inArray } from 'drizzle-orm';
@@ -73,12 +74,36 @@ afterEach(async () => {
   await Promise.all(stubs.splice(0).map((stub) => stub.close()));
 }, STOP_TIMEOUT_MS);
 
-/** A service chosen for the field, which answers each request as `chat` says then. */
-async function serviceOf(field: ModelField, chat: () => StubChatAnswer): Promise<ServiceStub> {
-  const stub = await startServiceStub({ apiKey: KEY, models: [{ id: MODEL_ID }], chat });
+/** A service whose model is chosen for the field; it answers each request as `chat` says then. */
+async function serviceOf(
+  field: ModelField,
+  modelId: string,
+  chat: () => StubChatAnswer,
+): Promise<ServiceStub> {
+  const stub = await startServiceStub({ apiKey: KEY, models: [{ id: modelId }], chat });
   stubs.push(stub);
-  await bench.choose(field, await bench.aServiceAt(stub.baseUrl, KEY), MODEL_ID);
+  await bench.choose(field, await bench.aServiceAt(stub.baseUrl, KEY), modelId);
   return stub;
+}
+
+/**
+ * A service and a model of its own for every field but the junior one: a call of another role's
+ * model leaves a request that names it. They fail as the junior's does, so that such a call leaves
+ * the role waiting and the test comes to where it reads their requests.
+ */
+async function otherServices(): Promise<ServiceStub[]> {
+  const others: ServiceStub[] = [];
+  for (const field of modelField.options.filter((option) => option !== 'junior')) {
+    others.push(await serviceOf(field, `model-of-${field}`, () => UNAVAILABLE));
+  }
+  return others;
+}
+
+/** Expects that no service but the junior's was asked, and that one for its chosen model alone. */
+function expectOnlyJuniorAsked(junior: ServiceStub, others: ServiceStub[]): void {
+  expect(others.flatMap((stub) => stub.requests)).toEqual([]);
+  const modelsAsked = new Set(junior.requests.map(({ body }) => body?.model));
+  expect([...modelsAsked]).toEqual([MODEL_ID]);
 }
 
 /** The kind whose work is one call of the junior model, its result read as a job kind reads it. */
@@ -214,12 +239,12 @@ function ofRoles(events: HubEvent[]): Pick<HubEvent, 'type' | 'payload'>[] {
     .map(({ type, payload }) => ({ type, payload }));
 }
 
-test('jobs of a role whose service failed stay queued and call no model while the role waits, and are done once the service answers again', {
+test('jobs of a role whose service failed stay queued while the role waits, call no other model, and are done once the service answers again', {
   timeout: TEST_TIMEOUT_MS,
 }, async () => {
   let isServiceUp = false;
-  const junior = await serviceOf('junior', () => (isServiceUp ? GOOD : UNAVAILABLE));
-  const middle = await serviceOf('middle', () => GOOD);
+  const junior = await serviceOf('junior', MODEL_ID, () => (isServiceUp ? GOOD : UNAVAILABLE));
+  const others = await otherServices();
   const work = await startWork();
   const { jobIds } = work;
   const held = { type: 'role.hold', payload: { field: 'junior', reason: 'transient' } };
@@ -248,6 +273,10 @@ test('jobs of a role whose service failed stay queued and call no model while th
 
   expect(await spent()).toEqual(spentBefore);
   expect(spentBefore.requests).toBeGreaterThan(0);
+  // One for each job at most: a call writes the role's hold before its job is handed back, and the
+  // job's next attempt finds the hold.
+  expect(spentBefore.requests).toBeLessThanOrEqual(JOBS);
+  expectOnlyJuniorAsked(junior, others);
   expect(await jobsAsStored(jobIds)).toEqual(
     Array.from({ length: JOBS }, () => ({ status: 'queued', attempts: 0 })),
   );
@@ -255,7 +284,6 @@ test('jobs of a role whose service failed stay queued and call no model while th
   const events = await work.stored();
   expect(ofRoles(events)).toEqual([held]);
   expect(events.map(({ type }) => type)).not.toContain('job.failed');
-  expect(middle.requests).toEqual([]);
   const hold = await bench.holdOfField('junior');
   expect(hold?.detail).toContain(WORDS);
   if (!hold?.retryAt) {
@@ -276,7 +304,7 @@ test('jobs of a role whose service failed stay queued and call no model while th
     held,
     { type: 'role.released', payload: { field: 'junior' } },
   ]);
-  expect(middle.requests).toEqual([]);
+  expectOnlyJuniorAsked(junior, others);
   const calls = await callsOf(jobIds);
   expect(calls.filter(({ outcome }) => outcome !== 'ok')).toEqual(
     Array.from({ length: spentBefore.requests }, () => ({
