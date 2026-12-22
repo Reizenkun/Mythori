@@ -1,6 +1,7 @@
 import { t } from 'yapyak';
 import type { ApiFailure } from '../../types/api.ts';
 import { ANSWER_DEADLINE_MS } from '../api/request.ts';
+import { backendFailureText } from './backend-failure.ts';
 
 type InvalidPart = Extract<ApiFailure, { kind: 'invalid_call' }>['part'];
 
@@ -12,7 +13,11 @@ export function noAnswerText(seconds: number): string {
   );
 }
 
-/** What to tell the user when a request to the backend failed; null for a request the page itself stopped. */
+/**
+ * What to tell the user when a request to the backend failed; null for a request the page itself
+ * stopped. For no_backend it is the sentence of the shell's code, and a caller that shows it also
+ * shows `failure.failure.detail`.
+ */
 export function apiFailureText(failure: ApiFailure): string | null {
   switch (failure.kind) {
     case 'timeout':
@@ -20,7 +25,7 @@ export function apiFailureText(failure: ApiFailure): string | null {
     case 'unreachable':
       return t('No connection to the data service');
     case 'no_backend':
-      return t('The program could not start its data service');
+      return backendFailureText(failure.failure.code);
     case 'unreadable':
       return unreadableText();
     case 'invalid_call':

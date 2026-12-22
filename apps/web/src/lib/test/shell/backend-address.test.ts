@@ -39,7 +39,7 @@ describe('backendAddress', () => {
 
     await backendAddress();
 
-    expect(answer.mock.calls).toEqual([['backend_address']]);
+    expect(answer.mock.calls).toEqual([['backend_address', {}]]);
   });
 
   test('gives the port and the token of a valid answer', async () => {

@@ -55,12 +55,15 @@ describe('callShell', () => {
     expect(hasShell()).toBe(true);
   });
 
-  test("passes on the shell's answer to the command it was given", async () => {
+  test.each([
+    { name: 'no arguments', args: undefined, received: {} },
+    { name: 'arguments', args: { after: 3, name: null }, received: { after: 3, name: null } },
+  ])("passes on the shell's answer to a command with $name", async ({ args, received }) => {
     const answer = vi.fn(() => VALUE);
     fakeShell(answer);
 
-    expect(await callShell(COMMAND, LIMIT_MS)).toEqual({ status: 'done', value: VALUE });
-    expect(answer.mock.calls).toEqual([[COMMAND]]);
+    expect(await callShell(COMMAND, LIMIT_MS, args)).toEqual({ status: 'done', value: VALUE });
+    expect(answer.mock.calls).toEqual([[COMMAND, received]]);
   });
 
   test.each([
