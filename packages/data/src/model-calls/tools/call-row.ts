@@ -96,16 +96,35 @@ function textOf(text: string | undefined, maxCharacters: number): string | null 
   return text === undefined ? null : loggedText(text, maxCharacters);
 }
 
-/** The texts the row keeps: of a call that was read as asked, and of one that was stopped, none. */
+/** The text, or nothing for an empty one. */
+function notEmpty(text: string | undefined): string | undefined {
+  return text === '' ? undefined : text;
+}
+
+/**
+ * The texts the row keeps: of a call that was read as asked, and of one that was stopped, none.
+ * Of a failed call, `response` is the model's text when it wrote any, else what the service sent
+ * with the failure; `errorDetail` is the failure's detail and after it, on a line of its own,
+ * what the service sent whenever `response` holds the model's text. So the service's words are
+ * in one of the two, as far as that column's bound takes them. An empty text counts as none.
+ */
 function textsOf(facts: CallFacts): Pick<CallRecord, 'response' | 'errorDetail'> {
   if (facts.outcome === OUTCOME_ABORTED) {
     return { response: null, errorDetail: null };
   }
-  const response = textOf(facts.raw, RESPONSE_MAX_CHARACTERS);
   if (facts.outcome === OUTCOME_OK) {
-    return { response: facts.isRepaired ? response : null, errorDetail: null };
+    const response = facts.isRepaired ? textOf(facts.raw, RESPONSE_MAX_CHARACTERS) : null;
+    return { response, errorDetail: null };
   }
-  return { response, errorDetail: textOf(facts.detail, DETAIL_MAX_CHARACTERS) };
+  const answer = notEmpty(facts.raw);
+  const body = notEmpty(facts.errorBody);
+  // With no answer the service's words stand in its place.
+  const told = [notEmpty(facts.detail), answer === undefined ? undefined : body];
+  const detail = told.filter((text) => text !== undefined).join('\n');
+  return {
+    response: textOf(answer ?? body, RESPONSE_MAX_CHARACTERS),
+    errorDetail: textOf(notEmpty(detail), DETAIL_MAX_CHARACTERS),
+  };
 }
 
 /** The call's row of the log. Its columns take no empty value: what is unknown is 0 there. */

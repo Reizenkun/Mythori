@@ -16,6 +16,7 @@ let opened: TestDatabase | undefined;
  */
 export async function openCallsDatabase(): Promise<{
   db: Database;
+  workspaceId: string;
   claimNew: () => Promise<Claimed>;
 }> {
   opened = await openTestDatabase();
@@ -32,7 +33,7 @@ export async function openCallsDatabase(): Promise<{
     }
     return claimed;
   };
-  return { db, claimNew };
+  return { db, workspaceId, claimNew };
 }
 
 /** For afterAll: stops the server and removes its folder. */
