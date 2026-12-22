@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { eventKinds, jobIdentity } from '../schemas/events.ts';
+import { modelField } from '../schemas/model-choices.ts';
 import { runReport, runState } from '../schemas/runs.ts';
 
 /** The run's snapshot; a control call goes to `<path>/<action>`. */
@@ -16,25 +17,53 @@ export const runStateAnswer = eventKinds['run.state'].payload;
 /** The most jobs at work a snapshot lists. */
 export const JOBS_AT_WORK_LIMIT = 100;
 
+/** A model role that waits because of its service or its own setup, as the snapshot lists it. */
+export const roleHoldView = z.object({
+  field: modelField,
+  /** Why it waits, in a word of the program. Open: a new reason needs no new contract. */
+  reason: z.string(),
+  /**
+   * The words of the service or of the failure, as they are stored: that they hold no key is the
+   * duty of the code that writes the hold. Null when there are none.
+   */
+  detail: z.string().nullable(),
+  /**
+   * Since when it waits for this reason, in ms, like `retryAt`. It starts again when the reason
+   * changes, and at the role's next call once the hold has been due for longer than the longest
+   * pause.
+   */
+  since: z.number(),
+  /**
+   * When the role may be tried again. A time ahead is the end of its pause, or the latest end of a
+   * trial whose call is under way, died with the program or ended with its release not written: the
+   * snapshot does not tell which. Null or past: the role's next call tries it.
+   */
+  retryAt: z.number().nullable(),
+});
+
 /**
- * The run as the database holds it: the workspace's newest run, its counts and the jobs at work.
+ * The run as the database holds it: the workspace's newest run, its counts, the jobs at work and
+ * the model roles that wait.
  * The page reads it again at each event of the work channel and at the first frame of each
  * connection of the stream, and takes every number from one snapshot: nothing is counted from the
  * events. An event only says "read again": events can come in any order, and one can come with
  * nothing changed.
- * An event comes when a run starts, changes its state or ends, and when a job starts, ends, fails
- * or is split. These changes of jobs send none: a job enqueued, requeued or cancelled; a claimed
- * job handed back before its run began; the jobs a dead worker left running, returned to the queue.
- * A change of the run whose event could not be stored sends none either, so a page also reads the
- * snapshot again after a control call that failed.
+ * An event comes when a run starts, changes its state or ends, when a job starts, ends, fails or
+ * is split, and when a model role begins to wait, has its hold renewed or stops waiting. These
+ * changes send none: a job enqueued, requeued or cancelled; a claimed job handed back before its
+ * run began; the jobs a dead worker left running, returned to the queue; a hold's `retryAt` and
+ * `since`, moved by a call that tries the role. A change of the run whose event could not be
+ * stored sends none either, so a page also reads the snapshot again after a control call that
+ * failed. A hold placed or lifted whose event could not be stored shows at the page's next
+ * reading.
  */
 export const runSnapshot = z.object({
   /**
    * The newest stored event when the reading began, 0 when none was ever stored. What the stored
-   * events up to it tell of the run's state, of a live run's counts and of the jobs at work is in
-   * the snapshot; what a later one tells may be too. An ended run's counts are those of its end.
-   * The snapshot holds no hold of a model role and no single job's failure: an event up to this id
-   * that tells of one is not sent again to a page that follows from here.
+   * events up to it tell of the run's state, of a live run's counts, of the jobs at work and of
+   * the model roles that wait is in the snapshot; what a later one tells may be too. An ended
+   * run's counts are those of its end. The snapshot holds no single job's failure: an event up to
+   * this id that tells of one is not sent again to a page that follows from here.
    */
   lastEventId: z.number().int().nonnegative(),
   /** The workspace's newest run, live or ended; null when it never had one. */
@@ -54,4 +83,9 @@ export const runSnapshot = z.object({
    * `report.running` counts all of its own.
    */
   jobsAtWork: z.array(jobIdentity).max(JOBS_AT_WORK_LIMIT),
+  /**
+   * The model roles that wait, by the name of their field, one for a field at most. A role whose
+   * time to try again has come is listed until a call of it goes through.
+   */
+  holds: z.array(roleHoldView).max(modelField.options.length),
 });

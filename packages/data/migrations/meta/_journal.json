@@ -15,6 +15,13 @@
       "when": 1797793113732,
       "tag": "0001_jobs-worker-deaths",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797939572410,
+      "tag": "0002_choice-settings-generation",
+      "breakpoints": true
     }
   ]
 }
