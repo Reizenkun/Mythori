@@ -6,7 +6,7 @@ import { STUB_TOKENS, startServiceStub } from '../../../../test-service/index.ts
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
 import { structuredCall } from '../../../clients/structured-call.ts';
 import { linesRead } from '../../../tools/answer-lines.ts';
-import { KEY_MARK } from '../../../tools/key-free.ts';
+import { KEY_MARK, withoutKeyOf } from '../../../tools/key-free.ts';
 import { gateOf, resetGates } from '../../../tools/service-gate.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
 import { between, passes } from './gate-passes.ts';
@@ -17,6 +17,9 @@ import { between, passes } from './gate-passes.ts';
 // Shaped like a service's key.
 const KEY = 'sk-test-0123456789abcdefghijkl';
 const WRONG_KEY = 'sk-test-another-key-0123456789';
+
+// Such as a local service is given for a key.
+const WORDY_KEY = 'sk-no-key-required';
 
 const MODEL_ID = 'model-a';
 
@@ -239,6 +242,56 @@ describe('the call against a service over HTTP', () => {
       classified: { errorClass: 'fatal_config', detail: expect.stringContaining(KEY_MARK) },
     });
     expect(holdsPieceOf(result, KEY)).toBe(false);
+  });
+
+  test('keeps the text of an answer that repeats the key as it came, and its detail without the key', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({
+        kind: 'text',
+        content: `Invalid API key provided: ${request.authorization ?? 'NO KEY HEADER'}`,
+      }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'invalid_json', detail: expect.stringContaining(KEY_MARK) },
+    });
+    const classified = result.kind === 'failed' ? result.classified : undefined;
+    expect(holdsPieceOf(classified, KEY)).toBe(false);
+    expect(rawOf(result)).toBe(`Invalid API key provided: Bearer ${KEY}`);
+  });
+
+  // Why that text is not cleaned: a line of the game may hold a piece of the key as its own words.
+  test("reads a line whose words also stand in the service's key", {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const answer =
+      '{"items":[{"n":1,"text":"A key is required,"mergeWithNext":true},{"n":2,"text":"second"}]}';
+    const stub = await startServiceStub({
+      apiKey: WORDY_KEY,
+      models: [{ id: MODEL_ID }],
+      chat: () => ({ kind: 'text', content: answer }),
+    });
+    started.push(stub);
+    const model = modelAt(stub, WORDY_KEY);
+    const result = await translate(model, { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'invalid_json' },
+      raw: answer,
+    });
+    expect(linesRead(rawOf(result))).toEqual({
+      items: [
+        { n: 1, text: 'A key is required,', mergeWithNext: true },
+        { n: 2, text: 'second' },
+      ],
+    });
+    expect(withoutKeyOf(model, answer)).not.toBe(answer);
   });
 
   test('gives a stream the content filter ended as a refusal, with its tokens', async () => {

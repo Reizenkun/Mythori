@@ -10,8 +10,10 @@ import { resetGates } from '../../../tools/service-gate.ts';
 import type { ProviderKind } from '../../../types/provider-factory.ts';
 import type { StructuredCallOptions } from '../../../types/structured-call.ts';
 
-// A failed call leaves without the service's key, whatever the service or the connection said of
-// it. The service here is a fetch that writes the key it was sent into its answer.
+// A failed call's words about its failure (`classified.detail`) leave without the service's key,
+// whatever the service or the connection said of it. The model's own text is not cleaned: the rows
+// for that are in structured-call-service.test.ts. The service here is a fetch that writes the key
+// it was sent into its answer.
 
 // Made-up keys, shaped like a service's.
 const KEY = 'sk-canary-4f9a1c7e2b8d6a3f5c0e';

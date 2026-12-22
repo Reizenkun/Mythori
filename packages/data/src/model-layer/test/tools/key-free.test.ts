@@ -140,6 +140,17 @@ describe('a key written with escapes', () => {
     expect(cleaned(text, AWKWARD)).toBe('[key]');
   });
 
+  // Escapes are undone once: what lies between the escapes of the second writing stays.
+  test('escaped twice, loses its stretches of 8 characters or more between the escapes', () => {
+    const twice = JSON.stringify(JSON.stringify(AWKWARD));
+    expect(cleaned(twice, AWKWARD)).toBe(String.raw`"\"[key]\\\"q\\[key]\""`);
+  });
+
+  test('with no character to escape, is taken out whole of JSON inside JSON', () => {
+    const twice = JSON.stringify(JSON.stringify(PLAIN));
+    expect(cleaned(twice, PLAIN)).toBe(String.raw`"\"[key]\""`);
+  });
+
   // Entities are not undone: only what lies between them is found.
   test('with HTML entities, loses its stretches of 8 characters or more between them', () => {
     const expected = '[key]&quot;q\\&lt;&amp;&gt;[key]&#39;b2a';

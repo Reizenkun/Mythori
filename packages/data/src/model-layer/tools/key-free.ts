@@ -2,7 +2,10 @@
 // in its answer, and an error of fetch may quote the header it could not send. A cut text holds a
 // piece of the key, so pieces are looked for, not the whole. A service or a language's library may
 // also have written the key with escapes (JSON, an address), so the text is read a second time
-// with its escapes undone.
+// with its escapes undone. They are undone once and HTML entities not at all: of a key written with
+// entities, or escaped twice (a JSON error kept as a string inside another JSON), only the
+// stretches of 8 or more characters between the escapes are found, while a key of letters, digits,
+// `-` and `_` is written the same under all of them.
 
 /** What stands in a text in place of the key. */
 export const KEY_MARK = '[key]';

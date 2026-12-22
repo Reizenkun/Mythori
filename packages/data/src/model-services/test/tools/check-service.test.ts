@@ -324,6 +324,11 @@ describe('checkService', () => {
     expect(await check(answering(300, ''))).toEqual({ status: 'error', failure: 'bad_response' });
   });
 
+  test('a redirect whose page speaks of billing is a redirect', async () => {
+    const outcome = await check(answering(302, '<a href="/billing">Found</a>'));
+    expect(outcome).toEqual({ status: 'error', failure: 'redirected' });
+  });
+
   test.each([401, 403])('an answer %i is a rejected key', async (status) => {
     const outcome = await check(answering(status, '{"error":"invalid key"}'));
     expect(outcome).toEqual({ status: 'error', failure: 'key_rejected' });
