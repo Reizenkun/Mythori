@@ -1,4 +1,3 @@
-import type { LocalDatabase } from '@mythori/data/database/index.ts';
 import type {
   FolderProblem,
   FolderVerdict,
@@ -8,6 +7,7 @@ import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import { describe, expect, test } from 'vitest';
 import { startLocalData } from '../../../src/location/tools/local-data.ts';
 import type { LocalData, LocalDataSetup } from '../../../src/location/types/location.ts';
+import type { OpenData } from '../../../src/types/open-data.ts';
 import {
   FOLDER,
   failed,
@@ -109,7 +109,7 @@ describe('the start', () => {
   test('a record whose folder stands: opening, then ready, with one journal line', async () => {
     const fake = fakeSetup();
     fake.state.record = NAMED;
-    const opened = heldCall<LocalDatabase>();
+    const opened = heldCall<OpenData>();
     fake.open.mockImplementation(opened.fake);
     const data = await startLocalData(fake.setup);
     expect(data.location()).toEqual({ state: 'opening', folder: FOLDER });
@@ -174,7 +174,7 @@ describe('a choice', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
 
   test('an accepted folder is recorded before its database opens, by the folder the check gave', async () => {
     const fake = fakeSetup();
-    const opened = heldCall<LocalDatabase>();
+    const opened = heldCall<OpenData>();
     fake.open.mockImplementation(() => {
       fake.recordsAtOpen.push(fake.state.record);
       return opened.fake();
@@ -286,7 +286,7 @@ describe('a choice', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
 
   test('a choice while the database opens and one while it is ready are not asked', async () => {
     const fake = fakeSetup();
-    const opened = heldCall<LocalDatabase>();
+    const opened = heldCall<OpenData>();
     fake.open.mockImplementation(opened.fake);
     const data = await startLocalData(fake.setup);
     await data.choose(TYPED);
@@ -373,7 +373,7 @@ describe('a choice', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
 describe('close()', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
   test('while the database opens: the database that arrives is closed, never ready', async () => {
     const fake = fakeSetup();
-    const opened = heldCall<LocalDatabase>();
+    const opened = heldCall<OpenData>();
     fake.open.mockImplementation(opened.fake);
     const closing = heldCall<void>();
     fake.database.close.mockImplementation(closing.fake);
@@ -429,7 +429,7 @@ describe('close()', { timeout: REACHING_TEST_TIMEOUT_MS }, () => {
 
   test('an open that rejects after close(): close() resolves, the journal tells it', async () => {
     const fake = fakeSetup();
-    const opened = heldCall<LocalDatabase>();
+    const opened = heldCall<OpenData>();
     fake.open.mockImplementation(opened.fake);
     const data = await startLocalData(fake.setup);
     await data.choose(TYPED);
