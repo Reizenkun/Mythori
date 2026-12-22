@@ -10,8 +10,8 @@ import type { AddressInfo } from 'node:net';
 import { LOOPBACK_HOST } from '../../src/system/listen.ts';
 import type { EchoMode, EchoRequest, EchoService } from './types/echo-service.ts';
 
-// A stand-in for a model service that writes the key it was sent back into its refusal, in every
-// form a service may write it.
+// A stand-in for a model service that writes the key it was sent back into its refusal in three
+// forms: as a JSON string, as it is, and percent-encoded.
 
 const KEY_HEADERS = ['authorization', 'x-api-key', 'x-goog-api-key'] as const;
 const BEARER = 'Bearer ';

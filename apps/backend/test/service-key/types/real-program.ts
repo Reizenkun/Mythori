@@ -2,15 +2,19 @@ import type { AnyElysia } from 'elysia';
 import type { LocalData } from '../../../src/location/types/location.ts';
 import type { ListeningServer } from '../../../src/types/launch.ts';
 
-/** The backend as its entry assembles it, in this process and over a temporary folder. */
+/**
+ * The backend's parts put together as its entry does, by a copy of those lines: the holder of the
+ * local data, the app of buildApp, the listener. What the entry starts beside them is not here:
+ * its watch of process faults, its own lines, and any part it starts later that has no route.
+ */
 export interface RealProgram {
   base: string;
   app: AnyElysia;
   server: ListeningServer;
   data: LocalData;
-  /** What the backend, its data folder and PostgreSQL wrote to the journal, piece by piece. */
+  /** What the backend, the data folder's holder and PostgreSQL wrote through the journal function. */
   journal: string[];
-  /** The temporary folder that holds everything the program writes. */
+  /** The fenced folder inside the temporary one; it holds everything the program writes. */
   root: string;
 }
 

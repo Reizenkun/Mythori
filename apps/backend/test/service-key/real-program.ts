@@ -21,6 +21,15 @@ import type { OutputCapture, RealProgram } from './types/real-program.ts';
 /** The launch token of the program: a request without it is refused. */
 export const TOKEN = 'c'.repeat(64);
 
+/**
+ * Stands on both sides of the random characters of the temporary folder's name. No made-up key
+ * may hold it: stays-out.test.ts refuses one that does.
+ */
+export const FENCE = '_';
+
+/** The fixed part of the temporary folder's name. */
+export const ROOT_NAME = `mythori-key-proof${FENCE}`;
+
 const WINDOW_ORIGIN = 'http://tauri.localhost';
 const MASTER_KEY = '7'.repeat(64);
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
@@ -69,8 +78,12 @@ export async function closeTraces(traces: Traces): Promise<void> {
  * the traces as soon as it exists.
  */
 export async function startRealProgram(traces: Traces): Promise<RealProgram> {
-  const root = await mkdtemp(join(tmpdir(), 'mythori-key-proof-'));
-  traces.root = root;
+  // The program repeats its folder's path in answers, in the journal and in the database's files,
+  // and mkdtemp adds six letters or digits to the name. With a fence on both sides of them, a
+  // piece of a key that held some of them would hold a fence too.
+  const made = await mkdtemp(join(tmpdir(), ROOT_NAME));
+  traces.root = made;
+  const root = join(made, FENCE);
   const programFolder = join(root, 'program');
   const serviceFolder = join(root, 'service');
   await mkdir(join(programFolder, RUNTIME_FOLDER), { recursive: true });

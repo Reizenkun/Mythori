@@ -4,8 +4,8 @@ import type { Database } from '@mythori/data/database/index.ts';
 import { sql } from 'drizzle-orm';
 import type { FilesRead, RowsRead } from './types/scans.ts';
 
-// How the proof looks for a service's key. It is code of its own: nothing of the program's
-// cleaning is imported, so a fault there does not hide itself here.
+// How the proof looks for a service's key. It is code of its own and imports nothing of the
+// program's cleaning.
 
 const PIECE_CHARACTERS = 8;
 

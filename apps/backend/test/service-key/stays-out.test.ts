@@ -17,6 +17,8 @@ import {
   captureOutput,
   closeTraces,
   createTraces,
+  FENCE,
+  ROOT_NAME,
   startRealProgram,
   TOKEN,
 } from './real-program.ts';
@@ -28,6 +30,10 @@ import type { FilesRead, RowsRead } from './types/scans.ts';
 // The whole backend is taken through one journey with made-up service keys, against a service
 // that writes every key back. The tests after it look for a piece of a key in everything the
 // journey left: the answers, the journal, the output, the rows and the files of the database.
+// A part the entry starts that has no route is in this journey only when its author starts it in
+// real-program.ts. The journey does not exercise the cleaning of a failure's words: no route makes
+// a model call, and a check of a service keeps a word only; that cleaning has its tests in the
+// data package.
 
 // A request on the loopback address; a check of a service has a limit of 20 s of its own.
 const REQUEST_LIMIT_MS = 30_000;
@@ -38,18 +44,20 @@ const JOURNEY_LIMIT_MS = 2 * SERVER_PATIENCE_MS + REQUESTS_AND_SEARCH_MS + MARGI
 const CLEANUP_TIMEOUT_MS = 2 * SERVER_PATIENCE_MS + MARGIN_MS;
 const POLL_MS = 100;
 
-// Made up, never real ones. No two share 8 characters, so a piece tells whose key it is.
+// Made up, never real ones. No two share 8 characters, so a piece tells whose key it is. No piece
+// is all hexadecimal digits, so a row's random id cannot repeat one, and none holds the fence of
+// the folder's name.
 const KEYS = {
-  plain: 'sk-proof-4f9a1c7e2b8d6a3f5c0e',
+  plain: 'sk-plain-Hq7Zt2Wm9Xv4Kp6Lr8Nj',
   // Holds characters that JSON or an address writes otherwise.
   awkward: String.raw`mk/9+pr~f="q\<&>7f!3e(8d)1*c5'b2a`,
-  changed: 'gk-7d1b9e4c0a6f2e8b5d3c1f7a',
+  changed: 'gk-Ty3Uw8Jn5Bz1Mh6Qs0Vd4Rg7',
   lineFeed: 'Qm4xT8vLz2Wc6Rk0\nHn5sPj9eYb3Gd7Uf',
   spaced: 'Xa1rKw6oMq8iBt4y Zl7uVe2hCs9pFg5n',
-  nameless: 'nl-3e8c5a0d7f2b9e6c1a4d8f0b',
-  broken: 'bk-9c2f6e1a8d4b7c0f3e5a2d6b',
-  patchRefused: 'pr-0a5d3f8b1e7c4a9f6d2b8e3c',
-  late: 'lt-6b0e4d9a2c7f5b1d8a3e9c4f',
+  nameless: 'nl-Pc9Xk2Lf7Wt4Zr1Hy8Gm5Jq3',
+  broken: 'bk-Vn6Jz3Rw9Hq1Xt5Ks8Lp2Ym4',
+  patchRefused: 'pr-Gw4Mt7Yk2Zs9Qh5Jx1Rn8Lv6',
+  late: 'lt-Kz8Hr5Vq2Jw7Ym3Xp9Gt1Ns4',
 };
 const PIECES = Object.values(KEYS).flatMap(piecesOfKey);
 
@@ -71,14 +79,20 @@ const CHECK = '/api/model-services/:id/check';
 const PROBE_PATH = '/probe';
 const LANDING_PATH = '/landed';
 const MODEL_ID = 'model-a';
+const HELLO = { programVersion: '0.0.0', system: 'windows-x64', contract: MACHINE_CONTRACT };
 const UNKNOWN_SERVICE = '00000000-0000-4000-8000-000000000000';
 
 const UNASKED_ROUTE_MESSAGE =
-  'The backend has a route that this journey never asks. Add a request for it to the journey in ' +
-  'this file, after the services with keys exist, through send() with the route spelled as ' +
-  'buildApp spells it; its answer is then searched for the keys with the rest. A route that ' +
-  'streams is asked with stream: true. A route that can make a model call must make one through ' +
-  "the echo service in its fail mode, so that the service's words reach whatever that route stores.";
+  'The backend has a route that this journey does not ask in its counted part: after every ' +
+  'service with a key has failed its checks with the key written back, and before the ' +
+  "services' table is taken away. A request sent earlier or later does not count: its answer " +
+  'could not hold what a leak would show. Add a request for the route to askWithKeys() in this ' +
+  'file, or beside it in journey() before failAndReadRows(), through send() with the route ' +
+  'spelled as buildApp spells it; its answer is then searched for the keys with the rest. A ' +
+  'route that streams is asked with stream: true, and must send by itself a first event that ' +
+  'ends in a blank line, or the request ends at its limit. A route that can make a model call ' +
+  "must make one through the echo service in its fail mode, so that the service's words reach " +
+  'whatever that route stores.';
 
 interface Asked {
   method: string;
@@ -121,6 +135,10 @@ let program: RealProgram;
 let rows: RowsRead;
 let files: FilesRead;
 let storedCipher: string;
+// The counted part of the answers, by their places in the list: from after every service with a
+// key has failed its checks, the key written back, to before the services' table is taken away.
+let countedFrom: number | null = null;
+let countedUntil: number | null = null;
 
 /** Sends a request with the launch token and keeps its answer. */
 async function send(method: string, route: string, options: SendOptions = {}): Promise<Asked> {
@@ -209,10 +227,14 @@ function writeMarks(): void {
 async function askWithoutServices(): Promise<void> {
   await ask(200, 'GET', '/api/health');
   await ask(200, 'GET', '/api/location');
-  await askJson(200, 'POST', '/api/location', { json: { folder: join(program.root, 'data') } });
+  await chooseFolder(200);
   await untilReady();
-  const hello = { programVersion: '0.0.0', system: 'windows-x64', contract: MACHINE_CONTRACT };
-  await askJson(200, 'POST', '/machine/hello', { json: hello });
+  await askJson(200, 'POST', '/machine/hello', { json: HELLO });
+}
+
+function chooseFolder(status: number): Promise<Asked> {
+  const json = { folder: join(program.root, 'data') };
+  return askJson(status, 'POST', '/api/location', { json });
 }
 
 async function untilReady(): Promise<void> {
@@ -260,25 +282,25 @@ async function askRefusedAdditions(): Promise<void> {
   await ask(400, 'POST', SERVICES, { body: `${start}${KEYS.broken}}` });
 }
 
-async function changeKeys(google: string): Promise<void> {
-  await ask(200, 'GET', SERVICES);
-  const params = { id: google };
-  const changed = { baseUrl: echo.baseUrl, apiKey: KEYS.changed };
-  await askJson(200, 'PATCH', SERVICE, { params, json: changed });
-  await askJson(422, 'PATCH', SERVICE, { params, json: { apiKey: KEYS.patchRefused } });
+async function changeKey(google: string): Promise<void> {
+  const json = { baseUrl: echo.baseUrl, apiKey: KEYS.changed };
+  await askJson(200, 'PATCH', SERVICE, { params: { id: google }, json });
 }
 
-/** How a check ends in each mode of the echo service, in the order the journey sets them. */
+/**
+ * How a check ends in each mode of the echo service, in the order the journey sets them: the
+ * refusals that write the key back come last, so the rows are read as such a refusal left them.
+ */
 function checkRows(): { mode: EchoMode; word: ServiceCheckFailure }[] {
   return [
+    { mode: { kind: 'hang-up' }, word: 'unreachable' },
+    { mode: { kind: 'redirect', to: `${other.baseUrl}${LANDING_PATH}` }, word: 'redirected' },
     { mode: { kind: 'fail', status: 401 }, word: 'key_rejected' },
     { mode: { kind: 'fail', status: 400 }, word: 'bad_response' },
-    { mode: { kind: 'redirect', to: `${other.baseUrl}${LANDING_PATH}` }, word: 'redirected' },
-    { mode: { kind: 'hang-up' }, word: 'unreachable' },
   ];
 }
 
-async function checkServices(ids: Record<ServiceKind, string>): Promise<void> {
+async function failChecks(ids: Record<ServiceKind, string>): Promise<void> {
   for (const kind of serviceKind.options) {
     for (const { mode } of checkRows()) {
       echo.mode = mode;
@@ -286,6 +308,22 @@ async function checkServices(ids: Record<ServiceKind, string>): Promise<void> {
       checked.push({ kind, mode, word: card.statusDetail });
     }
   }
+}
+
+/** Asks, now that every service with a key has failed, the routes no other step asks after it. */
+async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
+  await ask(200, 'GET', '/api/health');
+  await ask(200, 'GET', '/api/location');
+  await chooseFolder(409);
+  await askJson(200, 'POST', '/machine/hello', { json: HELLO });
+  await ask(200, 'GET', SERVICES);
+  await askRefusedAdditions();
+  await askJson(200, 'PATCH', SERVICE, { params: { id: ids.openai }, json: { name: 'renamed' } });
+  const refused = { apiKey: KEYS.patchRefused };
+  await askJson(422, 'PATCH', SERVICE, { params: { id: ids.google }, json: refused });
+}
+
+async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {
   echo.mode = { kind: 'models' };
   const params = { id: ids['openai-compatible'] };
   expect(cardOf(await ask(200, 'POST', CHECK, { params }))).toMatchObject({ status: 'ok' });
@@ -337,7 +375,25 @@ async function stopAndReadFiles(): Promise<void> {
   files = await searchFiles(program.root, [...PIECES, storedCipher]);
 }
 
+/** Stops the journey when the search would take the proof's own folder for a leak. */
+function refuseClash(clashing: string[], withWhat: string): void {
+  if (clashing.length === 0) {
+    return;
+  }
+  throw new Error(
+    `${withWhat} holds or may hold pieces of the made-up keys: ${clashing.join(', ')}. The ` +
+      "program repeats its folder's path in answers, in the journal and in the database's files, " +
+      'and the search would report that as a leak, in some runs only where the random part of the ' +
+      'name is involved. Change the made-up key, or FENCE and ROOT_NAME in real-program.ts; do ' +
+      'not loosen the search.',
+  );
+}
+
 async function journey(): Promise<void> {
+  refuseClash(
+    PIECES.filter((piece) => piece.includes(FENCE) || ROOT_NAME.includes(piece)),
+    "the name of the proof's folder",
+  );
   capture = captureOutput();
   try {
     writeMarks();
@@ -346,15 +402,22 @@ async function journey(): Promise<void> {
     other = await startEchoService();
     traces.closers.push(other.close);
     program = await startRealProgram(traces);
+    refuseClash(
+      PIECES.filter((piece) => program.root.includes(piece)),
+      program.root,
+    );
     await askWithoutServices();
     const ids = await addServices();
-    await askRefusedAdditions();
-    await changeKeys(ids.google);
-    await checkServices(ids);
+    await changeKey(ids.google);
+    await failChecks(ids);
+    countedFrom = answers.length;
+    await askWithKeys(ids);
+    await passCheck(ids);
     await probeRedirect();
     await chooseAndRemove(ids);
     const events = await ask(200, 'GET', '/machine/events', { stream: true });
     expect(events.body).toContain(MACHINE_PING_EVENT);
+    countedUntil = answers.length;
     await failAndReadRows();
     await stopAndReadFiles();
   } finally {
@@ -379,12 +442,17 @@ test('what the process printed was captured', () => {
 
 test('every route of the backend was asked', () => {
   const routes = program.app.routes.map(({ method, path }) => `${method} ${path}`);
-  const asked = new Set(answers.map(({ method, route }) => `${method} ${route}`));
+  if (countedFrom === null || countedUntil === null) {
+    throw new Error('the journey did not reach its counted part');
+  }
+  const counted = answers.slice(countedFrom, countedUntil);
+  const asked = new Set(counted.map(({ method, route }) => `${method} ${route}`));
   expect(
     routes.filter((route) => !asked.has(route)),
     UNASKED_ROUTE_MESSAGE,
   ).toEqual([]);
-  expect([...asked].filter((route) => !routes.includes(route))).toEqual([]);
+  const everAsked = answers.map(({ method, route }) => `${method} ${route}`);
+  expect(everAsked.filter((route) => !routes.includes(route))).toEqual([]);
 });
 
 test('each check of a service ended as the mode of the echo service says', () => {
@@ -410,11 +478,16 @@ test('neither the journal nor the output holds a key or the text of a stored one
   // The two requests after the table went: without their records the journal proves little.
   const records = journal.split('backend: unexpected error').length - 1;
   expect(records).toBeGreaterThanOrEqual(2);
+  // Only PostgreSQL writes these lines, and the clusters are made with `--locale=C`.
+  expect(journal).toContain('database system is ready to accept connections');
+  expect(journal).toContain('STATEMENT:');
 });
 
 test('no row of the database holds a key', () => {
   expect(PIECES.filter((piece) => rows.text.includes(piece))).toEqual([]);
   expect(rows.text).toMatch(CIPHER_FORM);
+  // The rows are read as an echoing refusal left them: google, openrouter and anthropic.
+  expect(rows.text.split('bad_response')).toHaveLength(3 + 1);
   const filledTables = rows.tables.filter((table) => table.rows > 0).map((table) => table.name);
   expect(filledTables).toEqual(
     expect.arrayContaining([
