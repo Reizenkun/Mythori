@@ -48,7 +48,8 @@ const DATA_LINE = 'data: ';
 const PING_FRAME = /^event: ping\ndata: \d+$/;
 // Longer than ten waits for a frame, for the test that makes many waits one after another.
 const RUN_TEST_TIMEOUT_MS = 10 * FRAME_WAIT_MS + 10_000;
-// Longer than eight such waits: the most a test of the loop's progress makes.
+// Not the sum of a row's waits: the longest row makes more than eight, each named and under
+// FRAME_WAIT_MS. A row whose waits together pass this limit fails by the runner, with no wait named.
 const PROGRESS_TEST_TIMEOUT_MS = 8 * FRAME_WAIT_MS + 10_000;
 // The listener's close and the loop's stop, which passes its loop by after 20 s, and room.
 const BACKEND_CLOSE_TIMEOUT_MS = 60_000;
