@@ -120,11 +120,11 @@ async function connect(following: Following, connection: Connection): Promise<vo
   }
 }
 
-// The state is only the caller's view of the link: a caller that fails to take one loses that one,
-// and the link goes on.
+// The state is only the caller's view of the link: a caller that fails to take one, by a throw or
+// by a promise that rejects, loses that one, and the link goes on.
 function tell(following: Following, state: LinkState): void {
   try {
-    following.onState(state);
+    Promise.resolve(following.onState(state)).catch(() => {});
   } catch {}
 }
 
@@ -136,8 +136,8 @@ function retryDelay(attempt: number): number {
   return Math.min(FIRST_RETRY_MS * 2 ** (attempt - 1), LONGEST_RETRY_MS);
 }
 
-// Resolves after the delay, or at the stop, which clears the timer.
-function rest(ms: number, signal: AbortSignal): Promise<void> {
+/** Resolves after the delay, or at the stop, which clears the timer. Exported for its test. */
+export function rest(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const onStop = (): void => {
       clearTimeout(timer);

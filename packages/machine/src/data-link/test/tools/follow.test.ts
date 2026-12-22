@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import {
   MACHINE_CONTRACT,
   MACHINE_EVENTS_PATH,
@@ -6,7 +7,7 @@ import {
 import type { MachineHello } from '@mythori/shared/types/machine-link.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { HELLO_DEADLINE_MS } from '../../clients/hello.ts';
-import { followData, LONGEST_RETRY_MS, STEADY_MS } from '../../tools/follow.ts';
+import { followData, LONGEST_RETRY_MS, rest, STEADY_MS } from '../../tools/follow.ts';
 import type { DataAddress, DataFollower, LinkState } from '../../types/data-link.ts';
 import { fakeStream, stubFetch } from '../fake-data.ts';
 
@@ -109,7 +110,8 @@ function startFollowing(onState: (state: LinkState) => void = () => {}, address 
     hello: HELLO,
     onState: (state) => {
       states.push(state);
-      onState(state);
+      // Handed on whole: a promise it gives is the follower's to deal with.
+      return onState(state);
     },
   });
   followers.push(follower);
@@ -451,6 +453,73 @@ describe('followData: an onState that throws', () => {
     await settle();
     await expectOver(calls, states);
     expect(states).toEqual([REFUSED_LINK]);
+  });
+});
+
+describe('followData: an onState that rejects', () => {
+  function rejectAt(status: LinkState['status']): LinkState[] {
+    const { states } = startFollowing(async (state) => {
+      if (state.status === status) {
+        throw new Error('the state was not taken');
+      }
+    });
+    return states;
+  }
+
+  // The rejections nothing handled during the work and one turn of the event loop after it.
+  async function unhandledDuring(work: () => Promise<void>): Promise<unknown[]> {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await work();
+      await settle();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+    return unhandled;
+  }
+
+  test.each(['linked', 'waiting'] as const)(
+    'for %s leaves no unhandled rejection, and the next states still come',
+    async (status) => {
+      dataAnswering({ hello: [welcome], events: [sent(PING)] });
+      const unhandled = await unhandledDuring(async () => {
+        const states = rejectAt(status);
+        await settle();
+        await pass(500);
+        expect(states).toEqual([LINKED, waiting(1), LINKED, waiting(2)]);
+      });
+      expect(unhandled).toEqual([]);
+    },
+  );
+
+  test('for refused leaves no unhandled rejection, and data is not asked again', async () => {
+    const calls = dataAnswering({ hello: [refusal], events: [stalled] });
+    const unhandled = await unhandledDuring(async () => {
+      const states = rejectAt('refused');
+      await settle();
+      await expectOver(calls, states);
+      expect(states).toEqual([REFUSED_LINK]);
+    });
+    expect(unhandled).toEqual([]);
+  });
+});
+
+describe('rest', () => {
+  test('leaves its listener on the signal only for as long as it lasts', async () => {
+    const { signal } = new AbortController();
+    for (let ended = 0; ended < 4; ended += 1) {
+      const resting = rest(500, signal);
+      await vi.advanceTimersByTimeAsync(500);
+      await resting;
+    }
+    const fifth = rest(500, signal);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(500);
+    await fifth;
   });
 });
 
