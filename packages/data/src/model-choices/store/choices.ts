@@ -1,5 +1,5 @@
 import type { ModelChoiceInput, ModelField } from '@mythori/shared/types/model-choices.ts';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { modelChoices, modelServices, roleHolds } from '../../database/index.ts';
 import type { ChoiceRow, SetChoiceOutcome } from '../types/model-choices.ts';
@@ -22,6 +22,41 @@ export function listChoices(db: Database, workspaceId: string): Promise<ChoiceRo
     .from(modelChoices)
     .where(eq(modelChoices.workspaceId, workspaceId))
     .orderBy(asc(modelChoices.field));
+}
+
+/** The field's count of saves; 0 for a field that was never saved. */
+export async function generationOf(
+  db: Database,
+  workspaceId: string,
+  field: ModelField,
+): Promise<number> {
+  const [choice] = await db
+    .select({ generation: modelChoices.generation })
+    .from(modelChoices)
+    .where(isOfField(workspaceId, field));
+  return choice?.generation ?? 0;
+}
+
+/**
+ * The same, read `for share`: a save of the field waits until the transaction ends, and one under
+ * way is waited for. A lock that lets a save by (`for key share`) would not do. A field never
+ * saved has no row to lock: its first save is not held back.
+ */
+export async function generationHeld(
+  transaction: Transaction,
+  workspaceId: string,
+  field: ModelField,
+): Promise<number> {
+  const [choice] = await transaction
+    .select({ generation: modelChoices.generation })
+    .from(modelChoices)
+    .where(isOfField(workspaceId, field))
+    .for('share');
+  return choice?.generation ?? 0;
+}
+
+function isOfField(workspaceId: string, field: ModelField): SQL | undefined {
+  return and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.field, field));
 }
 
 /**

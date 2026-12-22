@@ -96,7 +96,7 @@ function standIn(answer: () => CallResult | Promise<CallResult>): typeof structu
 async function dueHold(): Promise<void> {
   const why = { reason: 'transient', detail: null, leastPauseMs: 10 * SECOND_MS } as const;
   const now = new Date(T - 10 * SECOND_MS);
-  expect(await placeHold(bench.db, { ...role, ...why, now })).not.toBeNull();
+  expect(await placeHold(bench.db, { ...role, ...why, now, generation: 0 })).not.toBeNull();
 }
 
 describe('an event of a hold the store refuses', { timeout: TEST_TIMEOUT_MS }, () => {
@@ -127,14 +127,21 @@ describe('an event of a hold the store refuses', { timeout: TEST_TIMEOUT_MS }, (
 
 describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
   test.each([
-    { name: 'failed', answer: FAILED, isStopped: false, result: TRANSIENT, words: NOT_HELD },
-    { name: 'was answered', answer: READ, isStopped: false, result: OK, words: NOT_RELEASED },
+    {
+      name: 'failed',
+      answer: FAILED,
+      isStopped: false,
+      result: TRANSIENT,
+      // The return of the trial comes after the hold that was not written, and meets the same lock.
+      told: [NOT_HELD, NOT_GIVEN_BACK],
+    },
+    { name: 'was answered', answer: READ, isStopped: false, result: OK, told: [NOT_RELEASED] },
     {
       name: 'its caller stopped',
       answer: FAILED,
       isStopped: true,
       result: { kind: 'aborted' },
-      words: NOT_GIVEN_BACK,
+      told: [NOT_GIVEN_BACK],
     },
   ])('is told after a trial that $name, whose result stands', async (row) => {
     await dueHold();
@@ -153,9 +160,12 @@ describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT
       }
       answered.resolve(row.answer);
       expect(await pending).toMatchObject(row.result);
-      expect(faults).toHaveLength(1);
-      expect(faults[0]?.message.startsWith(row.words)).toBe(true);
-      expect(faults[0]?.cause).toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+      expect(faults.map((fault) => fault.message)).toEqual(
+        row.told.map((words) => expect.stringMatching(new RegExp(`^${words}`))),
+      );
+      for (const fault of faults) {
+        expect(fault.cause).toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+      }
       expect(bench.events).toEqual([]);
     } finally {
       held.release();

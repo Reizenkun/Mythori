@@ -125,20 +125,21 @@ export type RoleCallResult<T> =
   /**
    * The role waits: its hold stands, or this call wrote it. No attempt is paid for it. After a
    * hold that could not be written, which `onFault` is told, there may be none: the next call of
-   * the role is then made with no pause.
+   * the role is then made with no pause. Nor is there one when the field's settings were saved
+   * while the call was under way: its failure says nothing of the new settings.
    */
   | { kind: 'waits'; reason: string };
 
 export interface AttemptCalls {
   /**
    * Calls the field's model and writes the call's row; a role that waits answers `waits` with no
-   * request. Rejects in these cases: the database refused the reading of the role's hold or of
-   * the field's model, or the taking of a trial; the hold of a field with no model or with an
-   * unreadable key could not be written; `readLines` threw, which is thrown on once the call's
-   * row and its hold's step are written. The rows and the sum of the calls made before stand. A
-   * job kind catches a rejection, tells its reason itself (a failed outcome carries a class and
-   * no words) and ends its attempt with an outcome that carries `usage()`: an attempt whose work
-   * throws is recorded with no spending, though its calls were paid.
+   * request. Rejects in these cases: the database refused the reading of the role's hold, of the
+   * field's count of saves or of its model, or the taking of a trial; the hold of a field with no
+   * model or with an unreadable key could not be written; `readLines` threw, which is thrown on
+   * once the call's row and its hold's step are written. The rows and the sum of the calls made
+   * before stand. A job kind catches a rejection, tells its reason itself (a failed outcome
+   * carries a class and no words) and ends its attempt with an outcome that carries `usage()`: an
+   * attempt whose work throws is recorded with no spending, though its calls were paid.
    */
   call<S extends z.ZodType>(request: RoleCall<S>): Promise<RoleCallResult<z.infer<S>>>;
   /**
