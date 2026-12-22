@@ -1,15 +1,19 @@
 import type { ModelChoiceInput, ModelField } from '@mythori/shared/types/model-choices.ts';
-import { and, asc, eq, sql } from 'drizzle-orm';
-import type { Database } from '../../database/index.ts';
-import { modelChoices, modelServices } from '../../database/index.ts';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import type { Database, Transaction } from '../../database/index.ts';
+import { modelChoices, modelServices, roleHolds } from '../../database/index.ts';
 import type { ChoiceRow, SetChoiceOutcome } from '../types/model-choices.ts';
 
 /**
- * How long a choice waits for a row another transaction holds, its service's or its field's,
- * before it gives up with PostgreSQL's error 55P03. Without a limit, a transaction that holds the
- * row and never ends would hold the request for ever, with nothing on the screen.
+ * How long a choice waits for a row another transaction holds, its service's, its field's or that
+ * of the field's hold, before it gives up with PostgreSQL's error 55P03. Without a limit, a
+ * transaction that holds the row and never ends would hold the request for ever, with nothing on
+ * the screen.
  */
 export const CHOICE_LOCK_WAIT_LIMIT_MS = 5000;
+
+/** The reason of the hold of a field with no model to call. */
+const NO_MODEL_REASON = 'no_model';
 
 /** The workspace's choices: a row for each field ever chosen, a cleared one included. */
 export function listChoices(db: Database, workspaceId: string): Promise<ChoiceRow[]> {
@@ -24,6 +28,9 @@ export function listChoices(db: Database, workspaceId: string): Promise<ChoiceRo
  * Sets the field's choice whole: its service, its model and the settings it is called with. A
  * choice of neither clears the field and keeps its row. A service the workspace does not have
  * writes nothing.
+ *
+ * The save counts itself and removes the field's hold in the same transaction: a hold is of
+ * settings that are gone. The hold of a field with no model stays when the field still has none.
  */
 export function setChoice(
   db: Database,
@@ -52,12 +59,31 @@ export function setChoice(
     const choice = { serviceId: input.serviceId, modelId: input.modelId, params: input.params };
     const [written] = await transaction
       .insert(modelChoices)
-      .values({ workspaceId, field, ...choice })
-      .onConflictDoUpdate({ target: [modelChoices.workspaceId, modelChoices.field], set: choice })
+      .values({ workspaceId, field, ...choice, generation: 1 })
+      .onConflictDoUpdate({
+        target: [modelChoices.workspaceId, modelChoices.field],
+        set: { ...choice, generation: sql`${modelChoices.generation} + 1` },
+      })
       .returning();
     if (written === undefined) {
       throw new Error('the model choice was not written');
     }
-    return { kind: 'set', choice: written };
+    return { kind: 'set', choice: written, isHoldLifted: await liftHold(transaction, written) };
   });
+}
+
+/** Removes the hold of the field as it is chosen now; false when there was none to remove. */
+async function liftHold(transaction: Transaction, choice: ChoiceRow): Promise<boolean> {
+  const isStillMissing = choice.modelId === null;
+  const lifted = await transaction
+    .delete(roleHolds)
+    .where(
+      and(
+        eq(roleHolds.workspaceId, choice.workspaceId),
+        eq(roleHolds.field, choice.field),
+        isStillMissing ? ne(roleHolds.reason, NO_MODEL_REASON) : undefined,
+      ),
+    )
+    .returning({ field: roleHolds.field });
+  return lifted.length === 1;
 }

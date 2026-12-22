@@ -152,7 +152,7 @@ describe('the five fields', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect(bodyOf(answer)).toEqual(shown);
     const list = await send('GET', CHOICES);
     const rows = await db.select().from(modelChoices);
-    expect(rows).toEqual([{ workspaceId, ...shown }]);
+    expect(rows).toEqual([{ workspaceId, ...shown, generation: 1 }]);
     for (const text of [answer.text, list.text, JSON.stringify(rows)]) {
       expect(text).not.toContain('"fallback"');
       expect(text).not.toContain('"alt"');

@@ -1,10 +1,14 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ModelChoiceInput, ModelChoiceParams } from '@mythori/shared/types/model-choices.ts';
-import { eq, sql } from 'drizzle-orm';
+import type {
+  ModelChoiceInput,
+  ModelChoiceParams,
+  ModelField,
+} from '@mythori/shared/types/model-choices.ts';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database, Transaction } from '../../../database/index.ts';
-import { modelChoices, modelServices, workspaces } from '../../../database/index.ts';
+import { modelChoices, modelServices, roleHolds, workspaces } from '../../../database/index.ts';
 import { removeService } from '../../../model-services/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
@@ -22,6 +26,7 @@ const ROW_HOLD_LIMIT_MS = 10_000;
 const LOCK_WAITER_POLL_MS = 5;
 const LOCK_WAITER_LIMIT_MS = 5000;
 const CLEARED: ModelChoiceInput = { serviceId: null, modelId: null, params: {} };
+const HOUR_MS = 3_600_000;
 
 let database: TestDatabase | undefined;
 let db: Database;
@@ -42,6 +47,27 @@ function chosen(
   params: ModelChoiceParams = {},
 ): ModelChoiceInput {
   return { serviceId, modelId, params };
+}
+
+/** A hold of the field whose time to try again is an hour ahead. */
+async function aHold(
+  field: ModelField,
+  reason: string,
+  ofWorkspace: string = workspaceId,
+): Promise<void> {
+  const retryAt = new Date(Date.now() + HOUR_MS);
+  await db.insert(roleHolds).values({ workspaceId: ofWorkspace, field, reason, retryAt });
+}
+
+/** The holds of every workspace, by field. */
+function storedHolds() {
+  return db.select().from(roleHolds).orderBy(asc(roleHolds.field));
+}
+
+/** How often each field of the workspace was saved. */
+async function counts(): Promise<Record<string, number>> {
+  const rows = await listChoices(db, workspaceId);
+  return Object.fromEntries(rows.map((row) => [row.field, row.generation]));
 }
 
 /**
@@ -100,6 +126,7 @@ afterAll(async () => {
 }, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
+  await db.delete(roleHolds);
   await db.delete(modelChoices);
   await db.delete(modelServices);
 });
@@ -118,8 +145,15 @@ describe('listChoices and setChoice', { timeout: TEST_DATABASE_TIMEOUT_MS }, () 
       'middle',
       chosen(serviceId, 'model-a', params),
     );
-    const row = { workspaceId, field: 'middle', serviceId, modelId: 'model-a', params };
-    expect(outcome).toEqual({ kind: 'set', choice: row });
+    const row = {
+      workspaceId,
+      field: 'middle',
+      serviceId,
+      modelId: 'model-a',
+      params,
+      generation: 1,
+    };
+    expect(outcome).toEqual({ kind: 'set', choice: row, isHoldLifted: false });
     expect(await listChoices(db, workspaceId)).toEqual([row]);
   });
 
@@ -129,7 +163,14 @@ describe('listChoices and setChoice', { timeout: TEST_DATABASE_TIMEOUT_MS }, () 
     await setChoice(db, workspaceId, 'strong', chosen(serviceId, 'model-a', first));
     await setChoice(db, workspaceId, 'strong', chosen(serviceId, 'model-b', { callsAtOnce: 2 }));
     expect(await listChoices(db, workspaceId)).toEqual([
-      { workspaceId, field: 'strong', serviceId, modelId: 'model-b', params: { callsAtOnce: 2 } },
+      {
+        workspaceId,
+        field: 'strong',
+        serviceId,
+        modelId: 'model-b',
+        params: { callsAtOnce: 2 },
+        generation: 2,
+      },
     ]);
   });
 
@@ -137,8 +178,15 @@ describe('listChoices and setChoice', { timeout: TEST_DATABASE_TIMEOUT_MS }, () 
     const serviceId = await aService();
     await setChoice(db, workspaceId, 'junior', chosen(serviceId));
     const outcome = await setChoice(db, workspaceId, 'junior', CLEARED);
-    const row = { workspaceId, field: 'junior', serviceId: null, modelId: null, params: {} };
-    expect(outcome).toEqual({ kind: 'set', choice: row });
+    const row = {
+      workspaceId,
+      field: 'junior',
+      serviceId: null,
+      modelId: null,
+      params: {},
+      generation: 2,
+    };
+    expect(outcome).toEqual({ kind: 'set', choice: row, isHoldLifted: false });
     expect(await listChoices(db, workspaceId)).toEqual([row]);
   });
 
@@ -194,6 +242,54 @@ describe('listChoices and setChoice', { timeout: TEST_DATABASE_TIMEOUT_MS }, () 
   });
 });
 
+describe('what a save does to the hold of its field', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
+  test('a first save leaves the count at 1, a second at 2', async () => {
+    const serviceId = await aService();
+    await setChoice(db, workspaceId, 'middle', chosen(serviceId, 'model-a'));
+    expect(await counts()).toEqual({ middle: 1 });
+    await setChoice(db, workspaceId, 'middle', chosen(serviceId, 'model-b'));
+    expect(await counts()).toEqual({ middle: 2 });
+  });
+
+  test.each(['no_model', 'key_unreadable', 'fatal_config', 'rate_limit', 'transient', 'timeout'])(
+    'a save with a model removes the hold of %s, though its time is ahead',
+    async (reason) => {
+      const serviceId = await aService();
+      await aHold('middle', reason);
+      const outcome = await setChoice(db, workspaceId, 'middle', chosen(serviceId));
+      expect(outcome).toMatchObject({ kind: 'set', isHoldLifted: true });
+      expect(await storedHolds()).toEqual([]);
+    },
+  );
+
+  test("a save leaves another field's hold and another workspace's, and says that it removed none", async () => {
+    const serviceId = await aService();
+    await aHold('strong', 'transient');
+    await aHold('middle', 'transient', otherWorkspaceId);
+    const before = await storedHolds();
+    const outcome = await setChoice(db, workspaceId, 'middle', chosen(serviceId));
+    expect(outcome).toMatchObject({ kind: 'set', isHoldLifted: false });
+    expect(before).toHaveLength(2);
+    expect(await storedHolds()).toEqual(before);
+  });
+
+  test('a save with no model keeps the hold of a field with no model, and removes another', async () => {
+    await aHold('middle', 'no_model');
+    const before = await storedHolds();
+    const kept = await setChoice(db, workspaceId, 'middle', CLEARED);
+    expect(kept).toMatchObject({ kind: 'set', isHoldLifted: false });
+    expect(await storedHolds()).toEqual(before);
+    expect(await counts()).toEqual({ middle: 1 });
+
+    await db.delete(roleHolds);
+    await aHold('middle', 'fatal_config');
+    const lifted = await setChoice(db, workspaceId, 'middle', CLEARED);
+    expect(lifted).toMatchObject({ kind: 'set', isHoldLifted: true });
+    expect(await storedHolds()).toEqual([]);
+    expect(await counts()).toEqual({ middle: 2 });
+  });
+});
+
 describe('a choice beside another transaction', () => {
   test('a choice made while its service is being removed finds no service, and writes nothing', {
     timeout: HELD_TEST_TIMEOUT_MS,
@@ -243,5 +339,34 @@ describe('a choice beside another transaction', () => {
       held.release();
       await held.done;
     }
+  });
+
+  test("a save that cannot remove the field's hold gives up after its limit, and writes no choice", {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const serviceId = await aService();
+    await setChoice(db, workspaceId, 'middle', chosen(serviceId, 'model-a'));
+    await aHold('middle', 'fatal_config');
+    const choicesBefore = await listChoices(db, workspaceId);
+    const holdsBefore = await storedHolds();
+    const held = holder((transaction) =>
+      transaction
+        .select({ field: roleHolds.field })
+        .from(roleHolds)
+        .where(and(eq(roleHolds.workspaceId, workspaceId), eq(roleHolds.field, 'middle')))
+        .for('update'),
+    );
+    try {
+      await held.locked;
+      await expect(
+        setChoice(db, workspaceId, 'middle', chosen(serviceId, 'model-b')),
+      ).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+    } finally {
+      held.release();
+      await held.done;
+    }
+    expect(choicesBefore).toMatchObject([{ modelId: 'model-a', generation: 1 }]);
+    expect(await listChoices(db, workspaceId)).toEqual(choicesBefore);
+    expect(await storedHolds()).toEqual(holdsBefore);
   });
 });

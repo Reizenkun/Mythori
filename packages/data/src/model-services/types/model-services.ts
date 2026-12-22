@@ -40,7 +40,8 @@ export interface ServiceChange {
  * that holds a key, with no key in the same change, so nothing was written.
  */
 export type ChangeOutcome =
-  | { kind: 'changed'; service: ServiceRow }
+  /** `lifted`: the fields whose holds the change removed, by field. */
+  | { kind: 'changed'; service: ServiceRow; lifted: ModelField[] }
   | { kind: 'not_found' }
   | { kind: 'key_needed' };
 

@@ -13,7 +13,9 @@ export interface ModelChoicesAccess {
 }
 
 /** What became of a choice: the row as written; or a service the workspace does not have, so nothing was written. */
-export type SetChoiceOutcome = { kind: 'set'; choice: ChoiceRow } | { kind: 'service_not_found' };
+export type SetChoiceOutcome =
+  /** `isHoldLifted`: the save removed the field's hold. */
+  { kind: 'set'; choice: ChoiceRow; isHoldLifted: boolean } | { kind: 'service_not_found' };
 
 /** A field's choice with what it takes to become a model: its service, and the list's entry for the model when the list has one. */
 export interface Chosen {
