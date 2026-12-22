@@ -67,7 +67,38 @@
   },
   "src/routes/settings/+page.svelte": {
     "Model services": "모델 서비스",
+    "Models for the work": "작업에 사용할 모델",
     "Settings": "설정"
+  },
+  "src/routes/settings/components/model-field-row.svelte": {
+    "Change": "변경",
+    "Choose a model": "모델 선택",
+    "Not chosen": "선택하지 않음"
+  },
+  "src/routes/settings/components/model-fields.svelte": {
+    "Loading the chosen models": "선택한 모델을 불러오는 중입니다",
+    "No model services yet. Add one above": "아직 모델 서비스가 없습니다. 위에서 추가하세요",
+    "The chosen models did not load": "선택한 모델을 불러오지 못했습니다",
+    "Try again": "다시 시도"
+  },
+  "src/routes/settings/components/model-picker.svelte": {
+    "Cancel": "취소",
+    "Choose a model": "모델을 선택하세요",
+    "Choose a service": "서비스를 선택하세요",
+    "Clear the choice": "선택 지우기",
+    "Find a model": "모델 찾기",
+    "Loading the models of the service": "서비스의 모델을 불러오는 중입니다",
+    "Model": "모델",
+    "No model matches": "일치하는 모델이 없습니다",
+    "Save": "저장",
+    "Saving the choice": "선택을 저장하는 중입니다",
+    "Service": "서비스",
+    "The answer did not come. Save again": "응답이 오지 않았습니다. 다시 저장하세요",
+    "The choice was not saved": "선택이 저장되지 않았습니다",
+    "The chosen model is not in the list of this service": "선택한 모델이 이 서비스의 모델 목록에 없습니다",
+    "The models of the service did not load": "서비스의 모델을 불러오지 못했습니다",
+    "This service has no models listed. Check the service": "이 서비스에는 모델 목록이 없습니다. 서비스를 점검하세요",
+    "Try again": "다시 시도"
   },
   "src/routes/settings/components/service-card.svelte": {
     "Check": "점검",

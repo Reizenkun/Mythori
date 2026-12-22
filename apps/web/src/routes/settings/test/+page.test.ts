@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import type { ModelChoice } from '@mythori/shared/types/model-choices.ts';
+import type { ModelService } from '@mythori/shared/types/model-services.ts';
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
@@ -6,8 +8,17 @@ import { stubFetch } from '../../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
 import Page from '../+page.svelte';
+import { button } from './fakes/controls.ts';
+import { fiveChoices } from './fakes/model-choices.ts';
 import { probe, settle, wordsOf } from './fakes/on-screen.ts';
-import { backendService } from './fakes/service-cards.ts';
+import { backendService, FIRST_ID } from './fakes/service-cards.ts';
+
+const STRONG: ModelChoice = {
+  field: 'strong',
+  serviceId: FIRST_ID,
+  modelId: 'vendor/large',
+  params: {},
+};
 
 let mounted: Record<string, unknown> | null = null;
 
@@ -22,6 +33,15 @@ async function takeAway(): Promise<void> {
     mounted = null;
     await unmount(page);
   }
+}
+
+// A backend that gives these services and choices.
+function stubLists(services: ModelService[], choices = fiveChoices()) {
+  return stubFetch(({ url }) => Response.json(isOfChoices(url) ? choices : services));
+}
+
+function isOfChoices(url: string): boolean {
+  return url.endsWith('/api/model-choices');
 }
 
 function headings(): (string | null)[] {
@@ -39,22 +59,42 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-test('the page reads the services and shows no part of a key', async () => {
-  const calls = stubFetch(() => Response.json([backendService({ keyHint: 'wxyz' })]));
+test('the page reads the services and the choices, and shows no part of a key', async () => {
+  const calls = stubLists([backendService({ keyHint: 'wxyz' })]);
   show();
   await settle();
 
   expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
     'GET http://127.0.0.1:4100/api/model-services',
+    'GET http://127.0.0.1:4100/api/model-choices',
   ]);
-  expect(headings()).toEqual(['Settings', 'Model services']);
+  expect(headings()).toEqual(['Settings', 'Model services', 'Models for the work']);
   expect(wordsOf(document.querySelector('article > h3'))).toBe('Main service');
   expect(wordsOf(probe('service-key'))).toBe('Key saved');
   expect(document.body.innerHTML).not.toContain('wxyz');
 });
 
+test('a chosen model has the name of a service the page has', async () => {
+  const services = Promise.withResolvers<Response>();
+  stubFetch(({ url }) =>
+    isOfChoices(url) ? Response.json(fiveChoices(STRONG)) : services.promise,
+  );
+  show();
+  await settle();
+  const row = document.querySelector('[data-value=strong]');
+  expect(row?.textContent).toContain('vendor/large');
+  expect(row?.textContent).not.toContain('Main service');
+  expect(button('Change')?.disabled).toBe(true);
+
+  services.resolve(Response.json([backendService()]));
+  await settle();
+
+  expect(row?.textContent).toContain('Main service');
+  expect(button('Change')?.disabled).toBe(false);
+});
+
 test('its own link is the current one', () => {
-  stubFetch(() => Response.json([]));
+  stubLists([]);
 
   show();
 
@@ -62,48 +102,51 @@ test('its own link is the current one', () => {
   expect(current?.getAttribute('href')).toBe('/settings');
 });
 
-test('a page taken away while the services are asked for ends without a fault', async () => {
-  const answer = Promise.withResolvers<Response>();
-  const calls = stubFetch(() => answer.promise);
+test('a page taken away while both lists are asked for ends without a fault', async () => {
+  const services = Promise.withResolvers<Response>();
+  const choices = Promise.withResolvers<Response>();
+  const calls = stubFetch(({ url }) => (isOfChoices(url) ? choices.promise : services.promise));
   show();
   await settle();
-  expect(calls).toHaveLength(1);
+  expect(calls).toHaveLength(2);
 
   await expect(takeAway()).resolves.toBeUndefined();
-  answer.resolve(Response.json([backendService()]));
+  services.resolve(Response.json([backendService()]));
+  choices.resolve(Response.json(fiveChoices()));
   await settle();
 
   expect(document.querySelector('main')).toBeNull();
-  expect(calls).toHaveLength(1);
+  expect(calls).toHaveLength(2);
 });
 
 test('a page taken away during a check asks nothing more', async () => {
   const answer = Promise.withResolvers<Response>();
-  const calls = stubFetch(({ method }) =>
-    method === 'POST' ? answer.promise : Response.json([backendService()]),
-  );
+  const calls = stubFetch(({ method, url }) => {
+    const list = isOfChoices(url) ? fiveChoices() : [backendService()];
+    return method === 'POST' ? answer.promise : Response.json(list);
+  });
   show();
   await settle();
   probe('service-check')?.click();
   await settle();
-  expect(calls.map(({ method }) => method)).toEqual(['GET', 'POST']);
+  expect(calls.map(({ method }) => method)).toEqual(['GET', 'GET', 'POST']);
 
   await takeAway();
   answer.resolve(Response.json({ error: { code: 'service.changed' } }, { status: 409 }));
   await settle();
 
-  expect(calls).toHaveLength(2);
+  expect(calls).toHaveLength(3);
 });
 
 test.each(['ru', 'zh-Hans', 'ko'] as const)('in %s the headings are of its script', (language) => {
-  stubFetch(() => Response.json([]));
+  stubLists([]);
   show();
 
   setLocale(language);
   flushSync();
 
-  const [title, section] = headings();
-  expect(title).not.toBe(section);
-  expect(isInScript(language, title ?? '')).toBe(true);
-  expect(isInScript(language, section ?? '')).toBe(true);
+  expect(new Set(headings()).size).toBe(3);
+  for (const heading of headings()) {
+    expect(isInScript(language, heading ?? '')).toBe(true);
+  }
 });

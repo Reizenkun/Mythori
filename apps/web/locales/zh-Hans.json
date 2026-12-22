@@ -67,7 +67,38 @@
   },
   "src/routes/settings/+page.svelte": {
     "Model services": "模型服务",
+    "Models for the work": "工作所用模型",
     "Settings": "设置"
+  },
+  "src/routes/settings/components/model-field-row.svelte": {
+    "Change": "更改",
+    "Choose a model": "选择模型",
+    "Not chosen": "未选择"
+  },
+  "src/routes/settings/components/model-fields.svelte": {
+    "Loading the chosen models": "正在加载已选模型",
+    "No model services yet. Add one above": "还没有模型服务，请先在上方添加",
+    "The chosen models did not load": "无法加载已选模型",
+    "Try again": "重试"
+  },
+  "src/routes/settings/components/model-picker.svelte": {
+    "Cancel": "取消",
+    "Choose a model": "请选择模型",
+    "Choose a service": "请选择服务",
+    "Clear the choice": "清除选择",
+    "Find a model": "查找模型",
+    "Loading the models of the service": "正在加载服务的模型",
+    "Model": "模型",
+    "No model matches": "没有匹配的模型",
+    "Save": "保存",
+    "Saving the choice": "正在保存选择",
+    "Service": "服务",
+    "The answer did not come. Save again": "没有收到响应，请再保存一次",
+    "The choice was not saved": "选择未保存",
+    "The chosen model is not in the list of this service": "所选模型不在此服务的模型列表中",
+    "The models of the service did not load": "无法加载服务的模型",
+    "This service has no models listed. Check the service": "此服务没有模型列表，请检查服务",
+    "Try again": "重试"
   },
   "src/routes/settings/components/service-card.svelte": {
     "Check": "检查",
