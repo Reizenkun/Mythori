@@ -2,11 +2,13 @@ import type { LanguageModel } from 'ai';
 import { Output, streamText } from 'ai';
 import type { z } from 'zod';
 import {
+  answerOf,
   classifyFinish,
   classifyThrown,
   optionRefused,
   parseStructured,
 } from '../tools/classify-error.ts';
+import { withoutKeyOf } from '../tools/key-free.ts';
 import { shapeInstruction } from '../tools/schema-text.ts';
 import { gateOf, rateHeaders } from '../tools/service-gate.ts';
 import type { ProviderOptions } from '../types/provider-factory.ts';
@@ -106,8 +108,26 @@ function turnDown(model: unknown, option: RequestOption) {
  * at the gate of its service and model (service-gate.ts), and one the service
  * refuses as too many waits there and goes again: being too fast is not the
  * job's fault, and every job on that model of the service slows down together.
+ * A failed call's `detail` leaves without the key of the model's service, which
+ * a service may repeat in its answer. The model's own text, `data` and `raw`,
+ * leaves as the service sent it. `errorBody` leaves without the key.
  */
 export async function structuredCall<S extends z.ZodType>(
+  opts: StructuredCallOptions<S>,
+): Promise<StructuredCallResult<z.infer<S>>> {
+  // The caller may put another model into its options while the call waits: the model asked is
+  // the one whose key is taken out.
+  const call = { ...opts };
+  return keyFree(call.model, await gatedCall(call));
+}
+
+function keyFree<T>(model: unknown, result: StructuredCallResult<T>): StructuredCallResult<T> {
+  if (result.kind === 'ok') return result;
+  const detail = withoutKeyOf(model, result.classified.detail);
+  return { ...result, classified: { ...result.classified, detail } };
+}
+
+async function gatedCall<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
 ): Promise<StructuredCallResult<z.infer<S>>> {
   const gate = gateOf(opts.model);
@@ -157,6 +177,8 @@ interface CallRequest {
   providerOptions: ProviderOptions | undefined;
   maxOutputTokens: number;
   abortSignal: AbortSignal;
+  /** Filled with the answer's text as far as it came, when the stream ended with a failure. */
+  partial: { text: string };
 }
 
 /**
@@ -205,7 +227,10 @@ async function wholeAnswer<S extends z.ZodType>(
   });
   try {
     const { text, finishReason, providerMetadata, usage, response } = await stream.finalStep;
-    if (failure) throw failure.error;
+    if (failure) {
+      request.partial.text = text;
+      throw failure.error;
+    }
     return {
       finishReason,
       providerMetadata,
@@ -223,6 +248,17 @@ async function wholeAnswer<S extends z.ZodType>(
   }
 }
 
+/** The answer's text as a failed result keeps it: no `raw` at all when no text came. */
+function keptText(text: string): { raw?: string } {
+  return text === '' ? {} : { raw: text };
+}
+
+/** What the service sent with a thrown failure, without the key of the model's service. */
+function keptBody(model: unknown, error: unknown): { errorBody?: string } {
+  const body = answerOf(error);
+  return body === undefined ? {} : { errorBody: withoutKeyOf(model, body) };
+}
+
 /** What the model's whole answer is: a refusal or truncation by how it finished, else its JSON, or why that cannot be used. */
 function readAnswer<S extends z.ZodType>(
   answer: WholeAnswer,
@@ -233,10 +269,10 @@ function readAnswer<S extends z.ZodType>(
     /"(?:finishReason|blockReason|stop_reason)":"([^"]+)"/,
   )?.[1];
   const finish = classifyFinish(answer.finishReason, raw);
-  if (finish) return { kind: 'failed', classified: finish, usage };
+  if (finish) return { kind: 'failed', classified: finish, usage, ...keptText(answer.text) };
   const parsed = parseStructured(answer.text, schema);
   if (parsed.ok) return { kind: 'ok', data: parsed.data, usage };
-  return { kind: 'failed', classified: parsed.classified, usage, raw: answer.text };
+  return { kind: 'failed', classified: parsed.classified, usage, ...keptText(answer.text) };
 }
 
 /**
@@ -270,6 +306,7 @@ async function callOnce<S extends z.ZodType>(
           usage: { ms: Date.now() - started },
         }
       : null;
+  const partial = { text: '' };
   try {
     // Streamed, though only the whole answer is read: Node's fetch drops a request
     // that brings no byte for five minutes, and a model that thinks long before it
@@ -278,6 +315,7 @@ async function callOnce<S extends z.ZodType>(
       providerOptions,
       maxOutputTokens,
       abortSignal: opts.signal ? AbortSignal.any([opts.signal, limit.signal]) : limit.signal,
+      partial,
     });
     // Once the limit has ended the call, the aborted request's own failure is no news.
     answer.catch(() => {});
@@ -317,12 +355,15 @@ async function callOnce<S extends z.ZodType>(
     const tellsLimit = told.waitMs !== undefined || told.gapMs !== undefined;
     const isOverRate = classified.errorClass === 'rate_limit';
     if (tellsLimit && !isOverRate) gate?.heard(told);
+    // The reason of a stop is the caller's own: no service sent what it holds.
+    const isStopReason = opts.signal?.aborted === true && error === opts.signal.reason;
     const ms = Date.now() - started;
     return {
       kind: 'failed',
       classified:
         classified.errorClass === 'timeout' ? { ...classified, waitedMs: ms } : classified,
       usage: { ms },
+      ...(isStopReason ? {} : { ...keptText(partial.text), ...keptBody(opts.model, error) }),
     };
   } finally {
     limit.clear();

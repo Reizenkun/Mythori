@@ -1,10 +1,12 @@
 import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer } from '../../../../test-service/index.ts';
 import { STUB_TOKENS, startServiceStub } from '../../../../test-service/index.ts';
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
 import { structuredCall } from '../../../clients/structured-call.ts';
 import { linesRead } from '../../../tools/answer-lines.ts';
+import { KEY_MARK, withoutKeyOf } from '../../../tools/key-free.ts';
 import { gateOf, resetGates } from '../../../tools/service-gate.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
 import { between, passes } from './gate-passes.ts';
@@ -16,11 +18,18 @@ import { between, passes } from './gate-passes.ts';
 const KEY = 'sk-test-0123456789abcdefghijkl';
 const WRONG_KEY = 'sk-test-another-key-0123456789';
 
+// Such as a local service is given for a key.
+const WORDY_KEY = 'sk-no-key-required';
+
 const MODEL_ID = 'model-a';
 
 // How long a call waits for an answer that comes; a silent service is waited for less.
 const CALL_LIMIT_MS = 3000;
 const SILENT_LIMIT_MS = 300;
+
+// The call's own limit ends first, so a call that hangs fails by its class and not by the test's.
+const PATIENT_CALL_LIMIT_MS = 30_000;
+const PATIENT_TEST_TIMEOUT_MS = 40_000;
 
 // What a wait for a request to reach the stub may take at most.
 const ARRIVAL_LIMIT_MS = 2000;
@@ -92,6 +101,11 @@ function translate(
     structured: options.structured ?? 'prompt',
     timeoutMs: options.timeoutMs ?? CALL_LIMIT_MS,
   });
+}
+
+/** The body of the stub's error answer with the message. */
+function errorBodyOf(message: string): string {
+  return JSON.stringify({ error: { message } });
 }
 
 /** The answer's text a failed call kept; undefined for any other result. */
@@ -169,6 +183,13 @@ describe('the call against a service over HTTP', () => {
     expect(linesRead(rawOf(result))).toBeNull();
   });
 
+  test('gives an answer that finished with no text as invalid JSON, with no text', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: '' });
+    const result = await translate(modelAt(stub));
+    expect(result).toMatchObject({ kind: 'failed', classified: { errorClass: 'invalid_json' } });
+    expect(result).not.toHaveProperty('raw');
+  });
+
   test.each([
     {
       name: '500',
@@ -194,11 +215,17 @@ describe('the call against a service over HTTP', () => {
       },
     },
   ] as const)(
-    'gives a refusal with $name as $classified.errorClass, sent once',
+    'gives a refusal with $name as $classified.errorClass, with its body, sent once',
     async ({ answer, classified }) => {
       const stub = await serviceThatPlays(answer);
       const result = await translate(modelAt(stub));
-      expect(result).toEqual({ kind: 'failed', classified, usage: { ms: expect.any(Number) } });
+      expect(result).toEqual({
+        kind: 'failed',
+        classified,
+        usage: { ms: expect.any(Number) },
+        errorBody: errorBodyOf(answer.message),
+      });
+      expect(result).not.toHaveProperty('raw');
       expect(stub.requests).toHaveLength(1);
     },
   );
@@ -210,8 +237,97 @@ describe('the call against a service over HTTP', () => {
       kind: 'failed',
       classified: { errorClass: 'fatal_config', detail: 'HTTP 401: the key was rejected' },
       usage: { ms: expect.any(Number) },
+      errorBody: errorBodyOf('invalid api key'),
     });
     expect(stub.requests.map((request) => request.authorization)).toEqual([`Bearer ${WRONG_KEY}`]);
+  });
+
+  test('gives a refusal that repeats the key without the key', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({
+        kind: 'error',
+        status: 400,
+        message: request.authorization ?? 'NO KEY HEADER',
+      }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'fatal_config', detail: expect.stringContaining(KEY_MARK) },
+    });
+    expect(holdsPieceOf(result, KEY)).toBe(false);
+  });
+
+  test('keeps the body of an error answer that repeats the key without the key', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({ kind: 'error', status: 500, message: request.authorization ?? '' }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      errorBody: expect.stringContaining(KEY_MARK),
+    });
+    expect(holdsPieceOf(result, KEY)).toBe(false);
+  });
+
+  test('keeps the text of an answer that repeats the key as it came, and its detail without the key', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({
+        kind: 'text',
+        content: `Invalid API key provided: ${request.authorization ?? 'NO KEY HEADER'}`,
+      }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'invalid_json', detail: expect.stringContaining(KEY_MARK) },
+    });
+    const classified = result.kind === 'failed' ? result.classified : undefined;
+    expect(holdsPieceOf(classified, KEY)).toBe(false);
+    expect(rawOf(result)).toBe(`Invalid API key provided: Bearer ${KEY}`);
+  });
+
+  // Why that text is not cleaned: a line of the game may hold a piece of the key as its own words.
+  test("reads a line whose words also stand in the service's key", {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const answer =
+      '{"items":[{"n":1,"text":"A key is required,"mergeWithNext":true},{"n":2,"text":"second"}]}';
+    const stub = await startServiceStub({
+      apiKey: WORDY_KEY,
+      models: [{ id: MODEL_ID }],
+      chat: () => ({ kind: 'text', content: answer }),
+    });
+    started.push(stub);
+    const model = modelAt(stub, WORDY_KEY);
+    const result = await translate(model, { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'invalid_json' },
+      raw: answer,
+    });
+    expect(linesRead(rawOf(result))).toEqual({
+      items: [
+        { n: 1, text: 'A key is required,', mergeWithNext: true },
+        { n: 2, text: 'second' },
+      ],
+    });
+    expect(withoutKeyOf(model, answer)).not.toBe(answer);
   });
 
   test('gives a stream the content filter ended as a refusal, with its tokens', async () => {
@@ -221,6 +337,17 @@ describe('the call against a service over HTTP', () => {
       kind: 'failed',
       classified: { errorClass: 'refusal', detail: 'finish: content-filter' },
       usage: TOKENS,
+    });
+  });
+
+  test('gives a text the content filter cut as a refusal, with its tokens and the text', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: CUT, finish: 'content_filter' });
+    const result = await translate(modelAt(stub));
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'refusal', detail: 'finish: content-filter' },
+      usage: TOKENS,
+      raw: CUT,
     });
   });
 
@@ -264,17 +391,30 @@ describe('the call against a service over HTTP', () => {
       kind: 'failed',
       classified: { errorClass: 'timeout', waitedMs: SILENT_LIMIT_MS },
     });
+    expect(result).not.toHaveProperty('raw');
+    expect(result).not.toHaveProperty('errorBody');
     // The stub records a request once its whole body came: on a loaded machine, after the call
     // gave up.
     await vi.waitFor(() => expect(stub.requests).toHaveLength(1), { timeout: ARRIVAL_LIMIT_MS });
   });
 
-  test('gives an answer cut by its length as truncated, with its tokens and no text kept', async () => {
+  test('gives an answer cut by its length as truncated, with its tokens and the cut text', async () => {
     const stub = await serviceThatPlays({ kind: 'text', content: CUT, finish: 'length' });
     const result = await translate(modelAt(stub));
     expect(result).toMatchObject({
       kind: 'failed',
       classified: { errorClass: 'truncated', detail: 'output hit the token limit' },
+      usage: TOKENS,
+      raw: CUT,
+    });
+  });
+
+  test('gives an answer that spent its length before any text as truncated, with no text', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: '', finish: 'length' });
+    const result = await translate(modelAt(stub));
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'truncated' },
       usage: TOKENS,
     });
     expect(result).not.toHaveProperty('raw');
