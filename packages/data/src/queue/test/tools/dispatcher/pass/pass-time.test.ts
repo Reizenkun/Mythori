@@ -1,4 +1,6 @@
+import { and, eq, gt } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { roleHolds } from '../../../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
@@ -30,12 +32,12 @@ const PASS_LIMIT_MS = 30_000;
 // within two: five waits in all, within those PASS_TEST_TIMEOUT_MS covers.
 const ROUNDS_WAIT_MS = 3 * PASS_WAIT_MS;
 // The limit on the median pass that fills the free places. It guards against a pass that grows.
-// Measured on 2026-12-21, with no other heavy run on the machine and at least 1,000 jobs waiting:
-// a median of 65.7 ms.
+// Measured on 2026-12-22, with no other heavy run on the machine, at least 1,000 jobs waiting and
+// with the waiting roles read from the table before each look and claim: a median of 34.7 ms.
 const FILLING_PASS_LIMIT_MS = 450;
 // The limit on the median pass that finds every place taken. It guards against a pass that grows.
-// Measured on 2026-12-21, with no other heavy run on the machine and at least 1,000 jobs waiting:
-// a median of 1.3 ms.
+// Measured on 2026-12-22, with no other heavy run on the machine, at least 1,000 jobs waiting and
+// with the waiting roles read from the table before each look and claim: a median of 1.0 ms.
 const STEADY_PASS_LIMIT_MS = 100;
 
 type Bench = ReturnType<typeof passBench>;
@@ -192,6 +194,17 @@ describe('a pass with a thousand jobs waiting', { timeout: PASS_TEST_TIMEOUT_MS 
     const passes = passBench(database, [kind]);
     bench = passes;
     passes.setup.limits = async () => ({ junior: AT_ONCE });
+    let readings = 0;
+    // Reads the workspace's holds that are not yet due from their table, so that each reading costs
+    // a round trip to the database. The table is empty: no role waits.
+    passes.setup.waiting = async (workspaceId) => {
+      readings += 1;
+      const rows = await database.db
+        .select({ field: roleHolds.field })
+        .from(roleHolds)
+        .where(and(eq(roleHolds.workspaceId, workspaceId), gt(roleHolds.retryAt, new Date())));
+      return rows.map((row) => row.field);
+    };
     await enqueueAll(passes);
     ending.signal.throwIfAborted();
     await passes.startRun(database.workspaceId);
@@ -214,6 +227,10 @@ describe('a pass with a thousand jobs waiting', { timeout: PASS_TEST_TIMEOUT_MS 
       console.log(summary('steady passes', steady));
     }
     expect(passes.faults).toEqual([]);
+    // Every pass read before its look, and each filling pass once more before each of its claims.
+    // The looks alone give fewer: without a reading before each claim this fails.
+    const looks = 1 + STEADY_PASSES;
+    expect(readings).toBeGreaterThanOrEqual((ROUNDS + 1) * (looks + AT_ONCE));
     expect(percentile(filling, 0.5), 'the median filling pass, in ms').toBeLessThan(
       FILLING_PASS_LIMIT_MS,
     );

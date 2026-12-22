@@ -150,7 +150,8 @@ async function loggedCall<S extends z.ZodType>(
   const role: Role = { workspaceId: attempt.workspaceId, field: request.field };
   const entry = await enter(attempt.wait, role);
   if (entry.kind === 'waits') {
-    return entry;
+    // The caller may have stopped while the hold was read: then it is told of its stop.
+    return isStopped(request.signal) ? { kind: 'aborted' } : entry;
   }
   const called: CalledRole = { role, trial: entry.trial, generation: 0, isLastWriteAsked: false };
   // Nothing waits between the trial and this guard: a trial nobody ends is kept, and its role

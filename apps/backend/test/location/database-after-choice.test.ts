@@ -24,7 +24,7 @@ import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { startLocalData } from '../../src/location/tools/local-data.ts';
 import type { LocalData } from '../../src/location/types/location.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
-import { dataOpener } from '../../src/tools/open-data.ts';
+import { dataOpener } from '../../src/tools/open-data/open-data.ts';
 import type { ListeningServer, LocalAddress } from '../../src/types/launch.ts';
 
 const TOKEN = 'f'.repeat(64);

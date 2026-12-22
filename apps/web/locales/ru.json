@@ -1,0 +1,67 @@
+{
+  "src/lib/components/backend-state.svelte": {
+    "Start again": "Запустить снова",
+    "Technical details": "Технические подробности",
+    "The data service is starting": "Служба данных запускается",
+    "The data service is stopped": "Служба данных остановлена",
+    "The data service is stopping": "Служба данных останавливается"
+  },
+  "src/lib/components/language-select.svelte": {
+    "Interface language": "Язык интерфейса",
+    "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
+  },
+  "src/lib/tools/failure-text/api-failure.ts": {
+    "No connection to the data service": "Нет связи со службой данных",
+    "Something went wrong inside the program": "Внутри программы что-то пошло не так",
+    "The data service did not answer in {seconds, plural, one {# second} other {# seconds}}": "Служба данных не ответила за {seconds, plural, one {# секунду} few {# секунды} many {# секунд} other {# секунды}}",
+    "The data service gave an unreadable answer": "Служба данных дала нечитаемый ответ"
+  },
+  "src/lib/tools/failure-text/backend-failure.ts": {
+    "Something went wrong with the data service": "Со службой данных что-то пошло не так",
+    "The data service could not be started": "Не удалось запустить службу данных",
+    "The data service did not become ready in time": "Служба данных не запустилась за отведённое время",
+    "The data service gave an unreadable answer": "Служба данных дала нечитаемый ответ",
+    "The data service is not running": "Служба данных не работает",
+    "The data service stopped before it was ready": "Служба данных остановилась, не успев запуститься",
+    "The data service stopped unexpectedly": "Служба данных неожиданно остановилась",
+    "The program could not find the files of the data service": "Программа не нашла файлы службы данных",
+    "The program could not open its log file": "Программа не смогла открыть файл журнала",
+    "The program could not read its encryption key": "Программа не смогла прочитать свой ключ шифрования",
+    "The program could not take control of the data service's processes": "Программа не смогла взять под управление процессы службы данных",
+    "The program did not answer": "Программа не ответила",
+    "The program gave an unreadable answer": "Программа дала нечитаемый ответ",
+    "The request to the program failed": "Запрос к программе не выполнен"
+  },
+  "src/lib/tools/failure-text/refusal.ts": {
+    "The data service ran into an error": "В службе данных произошла ошибка",
+    "The data service refused the request": "Служба данных отклонила запрос"
+  },
+  "src/routes/components/first-run.svelte": {
+    "Check again": "Проверить снова",
+    "Checking the data folder": "Проверяем папку данных",
+    "Checking this folder": "Проверяем эту папку",
+    "Folder for your data": "Папка для ваших данных",
+    "Opening takes longer than usual": "Открытие идёт дольше обычного",
+    "Opening the data folder": "Открываем папку данных",
+    "Technical details": "Технические подробности",
+    "Try again": "Повторить",
+    "Use this folder": "Использовать эту папку"
+  },
+  "src/routes/tools/setup-text.ts": {
+    "Choose a folder outside the program settings": "Выберите папку вне настроек программы",
+    "Enter the full path, starting with the drive": "Введите полный путь, начиная с диска",
+    "Mythori cannot write to this folder": "Mythori не может записывать в эту папку",
+    "Mythori could not check this folder": "Mythori не удалось проверить эту папку",
+    "Mythori could not save the choice": "Mythori не удалось сохранить выбор",
+    "Mythori keeps its own files here, choose another folder": "Здесь лежат собственные файлы Mythori, выберите другую папку",
+    "Part of this path is a file, not a folder": "Часть этого пути — файл, а не папка",
+    "The data folder could not be checked": "Не удалось проверить папку данных",
+    "The data in this folder did not open": "Данные в этой папке не открылись",
+    "The earlier choice could not be read": "Не удалось прочитать прежний выбор папки",
+    "The folder chosen earlier was not found": "Выбранная ранее папка не найдена",
+    "The path holds a name Windows does not allow": "В пути есть имя, которое Windows не допускает",
+    "The path is longer than {limit, plural, one {# character} other {# characters}}": "Путь длиннее {limit, plural, one {# символа} few {# символов} many {# символов} other {# символа}}",
+    "The path is too long": "Путь слишком длинный",
+    "This folder was not checked, try again": "Эта папка не была проверена, попробуйте ещё раз"
+  }
+}
