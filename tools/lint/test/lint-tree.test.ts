@@ -55,6 +55,18 @@ test('the native Biome is started itself, and ended by force below the limit of 
   expect(options?.killSignal).toBe('SIGKILL');
   expect(options?.timeout).toBeGreaterThan(0);
   expect(options?.timeout).toBeLessThan(LINT_TREE_TIMEOUT_MS);
+  expect(options?.maxBuffer).toBe(1024 * 1024);
+});
+
+test('a Biome ended for the size of its report is reported as such, with the cause', () => {
+  const bufferError = errorWithCode('ENOBUFS');
+  biome.end = { error: bufferError, status: null, signal: 'SIGTERM' };
+  const error = lintError();
+  expect(error).toMatchObject({
+    message: expect.stringContaining('Biome printed more than 1048576 bytes'),
+  });
+  expect(error).not.toMatchObject({ message: expect.stringContaining('did not start') });
+  expect(error).toHaveProperty('cause', bufferError);
 });
 
 test('a Biome that is not there is reported as one that did not start', () => {

@@ -37,6 +37,8 @@ const BIOME_LIMIT_MS = 300_000;
 // Above Biome's own limit, so a run that hangs ends with Biome's reason. For the hooks and tests
 // that call lintTree: the runner fails one that returned past its limit.
 export const LINT_TREE_TIMEOUT_MS = BIOME_LIMIT_MS + 60_000;
+// How much Biome may print before it is ended; the reports of these trees are far below it.
+const BIOME_OUTPUT_LIMIT_BYTES = 1024 * 1024;
 
 // The globs of a plugin entry hold only below the folder of the config, so the tree gets a copy
 // of the repository's config and plugins and Biome runs inside it; a plugin missing from that
@@ -82,12 +84,17 @@ function runBiome(tree: string): BiomeReport {
     encoding: 'utf8',
     timeout: BIOME_LIMIT_MS,
     killSignal: 'SIGKILL',
+    maxBuffer: BIOME_OUTPUT_LIMIT_BYTES,
   });
-  const isCutOff =
-    result.error !== undefined && 'code' in result.error && result.error.code === 'ETIMEDOUT';
-  if (isCutOff) {
+  const errorCode =
+    result.error !== undefined && 'code' in result.error ? result.error.code : undefined;
+  if (errorCode === 'ETIMEDOUT') {
     const printed = result.stderr === '' ? '' : `:\n${result.stderr}`;
     const message = `Biome did not end within ${BIOME_LIMIT_MS} ms and was cut off${printed}`;
+    throw new Error(message, { cause: result.error });
+  }
+  if (errorCode === 'ENOBUFS') {
+    const message = `Biome printed more than ${BIOME_OUTPUT_LIMIT_BYTES} bytes and was ended`;
     throw new Error(message, { cause: result.error });
   }
   if (result.error !== undefined) {

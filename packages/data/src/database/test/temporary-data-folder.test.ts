@@ -13,12 +13,28 @@ import {
 } from './temporary-data-folder.ts';
 
 // Counts the readings of the process table, and lets a test give the table, make its reading
-// fail, or act while it is being read. The real table is read otherwise.
+// fail, or act while it is being read. The real table is read otherwise. The removal of the
+// folder it names as unremovable fails.
 const gate = vi.hoisted(() => ({
   readings: 0,
   table: null as Error | ProcessRow[] | null,
   whileReading: null as (() => Promise<void>) | null,
+  unremovable: null as string | null,
 }));
+const unremovableError = vi.hoisted(() => new Error('the folder of this test cannot be removed'));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...real,
+    rm: async (...args: Parameters<typeof real.rm>): Promise<void> => {
+      if (args[0] === gate.unremovable) {
+        throw unremovableError;
+      }
+      await real.rm(...args);
+    },
+  };
+});
 
 vi.mock('@mythori/system/processes/index.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('@mythori/system/processes/index.ts')>();
@@ -79,6 +95,7 @@ async function removalError(): Promise<Error> {
 }
 
 afterEach(async () => {
+  gate.unremovable = null;
   gate.readings = 0;
   gate.table = null;
   gate.whileReading = null;
@@ -118,6 +135,7 @@ describe('serverRowIn', () => {
         { id: 600, parent: ID, createdMs: S * 1000 },
       ],
     },
+    { name: 'the id made 1,200 ms after the start second', rows: [madeAt(S * 1000 + 1_200)] },
     { name: 'the id made three seconds after the start second', rows: [madeAt((S + 3) * 1000)] },
     { name: 'the id made an hour later', rows: [madeAt((S + 3600) * 1000)] },
   ])('finds no server in $name', ({ rows }) => {
@@ -127,7 +145,7 @@ describe('serverRowIn', () => {
   test.each([
     { name: 'made before the start second', createdMs: S * 1000 - 400, start: S },
     { name: 'made at the end of the start second', createdMs: S * 1000 + 999, start: S },
-    { name: 'made just inside the allowance', createdMs: (S + 3) * 1000 - 1, start: S },
+    { name: 'made just inside the allowance', createdMs: S * 1000 + 1_199, start: S },
     { name: 'whose creation time is unknown', createdMs: 0, start: S },
     { name: 'when the file has no start second', createdMs: (S + 3600) * 1000, start: null },
   ])('takes for the server the process $name', ({ createdMs, start }) => {
@@ -234,4 +252,46 @@ describe('removeTemporaryDataFolders', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
       expect(existsSync(laterRoot)).toBe(false);
     },
   );
+
+  test('tells of a server left running and of a root that cannot be removed', async () => {
+    const lockedRoot = dirname(await dataFolderOfTest());
+    gate.unremovable = lockedRoot;
+    const serverRoot = await rootWithLockFile(process.pid, thisSecond());
+    const error = await removalError();
+    if (!(error instanceof AggregateError)) {
+      throw new Error('one failure was not told', { cause: error });
+    }
+    expect(error.errors).toHaveLength(2);
+    expect(error.errors).toContain(unremovableError);
+    expect(error.errors).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining(stillRunsIn(serverRoot)) }),
+    );
+    expect(error.message).toContain(stillRunsIn(serverRoot));
+    expect(error.message).toContain(unremovableError.message);
+    expect(existsSync(lockedRoot)).toBe(true);
+    expect(existsSync(serverRoot)).toBe(true);
+  });
+
+  test('removes the other roots when one cannot be removed', async () => {
+    gate.unremovable = dirname(await dataFolderOfTest());
+    const otherRoot = dirname(await dataFolderOfTest());
+    expect(await removalError()).toBe(unremovableError);
+    expect(existsSync(otherRoot)).toBe(false);
+  });
+
+  test('keeps a root whose lock file cannot be read, and removes the others', async () => {
+    const dataFolder = await dataFolderOfTest();
+    const root = dirname(dataFolder);
+    // A folder in the file's place: it is there, and no read of it succeeds.
+    await mkdir(join(databasePlaces(dataFolder).clusterFolder, 'postmaster.pid'), {
+      recursive: true,
+    });
+    const otherRoot = dirname(await dataFolderOfTest());
+    const error = await removalError();
+    expect(error.message).toContain(`the lock file in ${root} could not be read`);
+    expect(error.cause).toMatchObject({ code: 'EISDIR' });
+    expect(existsSync(otherRoot)).toBe(false);
+    expect(existsSync(root)).toBe(true);
+    await expect(removeTemporaryDataFolders()).resolves.toBeUndefined();
+  });
 });

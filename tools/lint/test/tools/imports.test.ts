@@ -117,17 +117,18 @@ test.each([
 // A line comment runs to the end of its line. Read any shorter, a line of many '//' after a
 // 'from' takes the reader seconds, and the time triples with each one more: 16 took 3 s, 18
 // took 25 s. The count is kept low, so that a slow reader fails this test instead of hanging
-// the run.
+// the run. The limit is on the processor time of the test's own thread, as for the texts below.
 const LINE_COMMENTS = 16;
 const READ_LIMIT_MS = 100;
 
 test('a line of many line comments after a from is read at once', () => {
   const text = `// data comes from ${'// x '.repeat(LINE_COMMENTS)}\nconst a = 1;\n`;
-  const start = performance.now();
-  const specifiers = importSpecifiers(text);
-  const elapsedMs = performance.now() - start;
+  let specifiers: ImportSpecifier[] | undefined;
+  const readingMs = processorMs(() => {
+    specifiers = importSpecifiers(text);
+  });
   expect(specifiers).toEqual([]);
-  expect(elapsedMs).toBeLessThan(READ_LIMIT_MS);
+  expect(readingMs).toBeLessThan(READ_LIMIT_MS);
 });
 
 // Texts that made the reader scan on from every token to the end; each took seconds. The limit is

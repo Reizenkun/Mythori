@@ -31,8 +31,9 @@ export const USERS_ENTRY = ';BU)';
 // test files.
 const PROCESS_TABLE_LIMIT_MS = 20_000;
 // How far past its lock file's start second a server's own creation may lie: the rest of that
-// second, which the file cuts off, and two seconds for clocks, as pg_ctl allows.
-const OWN_START_ALLOWANCE_SECONDS = 3;
+// second, which the file cuts off, and 200 ms for a clock set back between the two readings. Both
+// are the system's clock, and a process is made before its own first reading of it.
+const OWN_START_ALLOWANCE_MS = 1_200;
 
 const roots: string[] = [];
 
@@ -93,7 +94,7 @@ export function serverRowIn(rows: readonly ProcessRow[], file: PostmasterFile): 
   if (file.startedAtSeconds === null) {
     return row;
   }
-  const tooLateMs = (file.startedAtSeconds + OWN_START_ALLOWANCE_SECONDS) * 1000;
+  const tooLateMs = file.startedAtSeconds * 1000 + OWN_START_ALLOWANCE_MS;
   return row.createdMs >= tooLateMs ? null : row;
 }
 
@@ -140,30 +141,61 @@ async function judge(suspects: readonly Suspect[]): Promise<Judgement> {
 }
 
 /**
- * Removes every temporary root; a removal that fails fails the test. A root whose server
- * still runs, or may still run when the process table cannot be read, is kept, and the test
- * fails naming it.
+ * Throws what failed: nothing for none, one failure as itself, several as one AggregateError
+ * whose message holds each reason on a line of its own.
  */
-export async function removeTemporaryDataFolders(): Promise<void> {
+function throwEvery(failures: readonly unknown[]): void {
+  if (failures.length === 1) {
+    throw failures[0];
+  }
+  if (failures.length > 1) {
+    throw new AggregateError(failures, failures.map(reasonText).join('\n'));
+  }
+}
+
+/** Removes every temporary root it may, forgets them all, and returns what went wrong. */
+async function removalFailures(): Promise<unknown[]> {
   // A folder made while this call waits is left to the next one.
   const examined = [...roots];
   const toRemove: string[] = [];
   const suspects: Suspect[] = [];
+  const unread: unknown[] = [];
   for (const root of examined) {
-    const suspect = await suspectIn(root);
-    if (suspect === null) {
-      toRemove.push(root);
-    } else {
-      suspects.push(suspect);
+    try {
+      const suspect = await suspectIn(root);
+      if (suspect === null) {
+        toRemove.push(root);
+      } else {
+        suspects.push(suspect);
+      }
+    } catch (error) {
+      const message = `the lock file in ${root} could not be read: ${reasonText(error)}`;
+      unread.push(new Error(message, { cause: error }));
     }
   }
   const { kept, withoutServer, tableError } = await judge(suspects);
+  const unremoved: unknown[] = [];
   for (const root of [...toRemove, ...withoutServer]) {
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    try {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (error) {
+      unremoved.push(error);
+    }
   }
   roots.splice(0, examined.length);
+  const failures = [...unread, ...unremoved];
   if (kept.length > 0) {
-    const message = kept.join('\n');
-    throw tableError === null ? new Error(message) : new Error(message, { cause: tableError });
+    const cause = tableError === null ? undefined : { cause: tableError };
+    failures.unshift(new Error(kept.join('\n'), cause));
   }
+  return failures;
+}
+
+/**
+ * Removes every temporary root; a removal that fails fails the test, and so does a lock file
+ * that cannot be read. A root whose server still runs, or may still run when the process table
+ * cannot be read, is kept, and the test fails naming it.
+ */
+export async function removeTemporaryDataFolders(): Promise<void> {
+  throwEvery(await removalFailures());
 }
