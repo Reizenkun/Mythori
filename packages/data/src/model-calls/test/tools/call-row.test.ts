@@ -1,6 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import type { ErrorClass } from '../../../model-layer/index.ts';
+import type { CallUsage, ErrorClass } from '../../../model-layer/index.ts';
 import {
   callRow,
   costUsd,
@@ -8,10 +8,11 @@ import {
   OUTCOME_ABORTED,
   OUTCOME_OK,
   RESPONSE_MAX_CHARACTERS,
+  spentOf,
   tokenCount,
 } from '../../tools/call-row.ts';
 import { CUT_MARK } from '../../tools/logged-text.ts';
-import type { CallFacts } from '../../types/model-calls.ts';
+import type { CallFacts, CallOutcome } from '../../types/model-calls.ts';
 
 /** The largest number the columns of the counts hold. */
 const COLUMN_MAX = 2_147_483_647;
@@ -31,19 +32,23 @@ const ERROR_CLASSES = [
   'timeout',
 ] as const satisfies readonly ErrorClass[];
 
-/** A call that was read, with the answer and a detail given: the row decides what it keeps. */
-function someFacts(fields: Partial<CallFacts> = {}): CallFacts {
+const READ = { outcome: OUTCOME_OK, isRepaired: false } as const;
+const REPAIRED = { outcome: OUTCOME_OK, isRepaired: true } as const;
+
+type End = typeof READ | typeof REPAIRED | { outcome: Exclude<CallOutcome, 'ok'> };
+type Details = Partial<Pick<CallFacts, 'model' | 'usage' | 'raw' | 'detail'>>;
+
+/** A call with the answer and a detail given: the row decides what it keeps. */
+function someFacts(end: End = READ, details: Details = {}): CallFacts {
+  const call = { attemptId: randomUUIDv7(), seq: 1, field: 'junior' } as const;
   return {
-    attemptId: randomUUIDv7(),
-    seq: 1,
-    field: 'junior',
+    ...call,
     model: { serviceId: randomUUIDv7(), modelId: 'vendor/model-a', pricing: PRICING },
-    outcome: OUTCOME_OK,
-    isRepaired: false,
     usage: { inputTokens: 1000, cachedInputTokens: 400, outputTokens: 200, ms: 1500 },
     raw: ANSWER,
     detail: DETAIL,
-    ...fields,
+    ...details,
+    ...end,
   };
 }
 
@@ -84,8 +89,11 @@ describe('the cost of a call', () => {
     expect(costUsd(cached, { ...PRICING, cacheRead: null })).toBe(0.006);
   });
 
+  test('is 0 for a model that costs nothing', () => {
+    expect(costUsd(cached, { input: 0, output: 0, cacheRead: 0 })).toBe(0);
+  });
+
   test.each([
-    ['a model that costs nothing', { input: 0, output: 0, cacheRead: 0 }],
     ['a model whose prices are unknown', null],
     ['an input price that is NaN', { ...PRICING, input: Number.NaN }],
     ['an output price that is NaN', { ...PRICING, output: Number.NaN }],
@@ -94,8 +102,72 @@ describe('the cost of a call', () => {
     ['a negative output price', { ...PRICING, output: -15 }],
     ['a negative cache price', { ...PRICING, cacheRead: -0.5 }],
     ['prices whose sum is no finite number', { ...PRICING, input: Number.MAX_VALUE }],
-  ])('is 0 for %s', (_name, pricing) => {
-    expect(costUsd(cached, pricing)).toBe(0);
+  ])('is unknown for %s', (_name, pricing) => {
+    expect(costUsd(cached, pricing)).toBeUndefined();
+  });
+});
+
+describe('what a call spent', () => {
+  const counts = { inputTokens: 1000, cachedInputTokens: 400, outputTokens: 200 };
+  const usage = { ...counts, ms: 1 };
+  const NOT_COUNTS = [undefined, -1, 1.5, Number.NaN, COLUMN_MAX + 1, '5'];
+
+  test('is its counts and its cost when every count is known', () => {
+    expect(spentOf(usage, PRICING)).toStrictEqual({ ...counts, costUsd: 0.005 });
+  });
+
+  test.each(NOT_COUNTS)('with an input of %s is the output alone', (value) => {
+    const given = { ...usage, inputTokens: value } as CallUsage;
+    expect(spentOf(given, PRICING)).toStrictEqual({ outputTokens: 200 });
+  });
+
+  test.each(NOT_COUNTS)('with a cached input of %s has none, and costs as if none', (value) => {
+    const given = { ...usage, cachedInputTokens: value } as CallUsage;
+    const known = { inputTokens: 1000, outputTokens: 200, costUsd: 0.006 };
+    expect(spentOf(given, PRICING)).toStrictEqual(known);
+  });
+
+  test.each(NOT_COUNTS)('with an output of %s has no output and no cost', (value) => {
+    const given = { ...usage, outputTokens: value } as CallUsage;
+    const known = { inputTokens: 1000, cachedInputTokens: 400 };
+    expect(spentOf(given, PRICING)).toStrictEqual(known);
+  });
+
+  test('leaves out a cached count that comes with no input', () => {
+    expect(spentOf({ cachedInputTokens: 9, ms: 1 }, PRICING)).toStrictEqual({});
+  });
+
+  test('holds no more cached input than there was input, and its cost by that', () => {
+    const given = { inputTokens: 5, cachedInputTokens: 9, outputTokens: 0, ms: 1 };
+    const pricing = { input: 1_000_000, output: 0, cacheRead: 500_000 };
+    expect(spentOf(given, pricing)).toStrictEqual({
+      inputTokens: 5,
+      cachedInputTokens: 5,
+      outputTokens: 0,
+      costUsd: 2.5,
+    });
+  });
+
+  test.each([
+    ['prices that are unknown', null],
+    ['an input price that is NaN', { ...PRICING, input: Number.NaN }],
+    ['a negative output price', { ...PRICING, output: -15 }],
+  ])('is its counts alone for %s', (_name, pricing) => {
+    expect(spentOf(usage, pricing)).toStrictEqual(counts);
+  });
+
+  test.each([-1, Number.NaN])(
+    'has no cost for a cache price of %s it does not use',
+    (cacheRead) => {
+      const uncached = { inputTokens: 1000, cachedInputTokens: 0, outputTokens: 200 };
+      const pricing = { ...PRICING, cacheRead };
+      expect(spentOf({ ...uncached, ms: 1 }, pricing)).toStrictEqual(uncached);
+    },
+  );
+
+  test('costs 0 for a model that costs nothing', () => {
+    const pricing = { input: 0, output: 0, cacheRead: 0 };
+    expect(spentOf(usage, pricing)).toStrictEqual({ ...counts, costUsd: 0 });
   });
 });
 
@@ -121,7 +193,7 @@ describe("a call's row", () => {
   });
 
   test('of a repaired call keeps the answer and no detail', () => {
-    expect(callRow(someFacts({ isRepaired: true }))).toMatchObject({
+    expect(callRow(someFacts(REPAIRED))).toMatchObject({
       outcome: 'ok',
       repaired: true,
       response: ANSWER,
@@ -139,7 +211,8 @@ describe("a call's row", () => {
   });
 
   test('of a failed call with no answer and no detail has neither text', () => {
-    const facts = someFacts({ outcome: 'transient', raw: undefined, detail: undefined });
+    const nothing = { raw: undefined, detail: undefined };
+    const facts = someFacts({ outcome: 'transient' }, nothing);
     expect(callRow(facts)).toMatchObject({ response: null, errorDetail: null });
   });
 
@@ -155,7 +228,7 @@ describe("a call's row", () => {
     const usage = { inputTokens: 5, cachedInputTokens: 9, outputTokens: 0, ms: 1 };
     const pricing = { input: 1_000_000, output: 0, cacheRead: 500_000 };
     const model = { serviceId: randomUUIDv7(), modelId: 'model-a', pricing };
-    expect(callRow(someFacts({ usage, model }))).toMatchObject({
+    expect(callRow(someFacts(READ, { usage, model }))).toMatchObject({
       inputTokens: 5,
       cachedInputTokens: 5,
       costUsd: 2.5,
@@ -163,7 +236,7 @@ describe("a call's row", () => {
   });
 
   test('of a call with no counts holds zeros', () => {
-    expect(callRow(someFacts({ usage: { ms: 7 } }))).toMatchObject({
+    expect(callRow(someFacts(READ, { usage: { ms: 7 } }))).toMatchObject({
       inputTokens: 0,
       cachedInputTokens: 0,
       outputTokens: 0,
@@ -173,16 +246,18 @@ describe("a call's row", () => {
   });
 
   test('of a call whose duration the column would refuse holds 0 for it', () => {
-    expect(callRow(someFacts({ usage: { ms: -1 } })).ms).toBe(0);
+    expect(callRow(someFacts(READ, { usage: { ms: -1 } })).ms).toBe(0);
   });
 
   test('cuts an answer and a detail that are too long, each at its own limit', () => {
     const { response, errorDetail } = callRow(
-      someFacts({
-        outcome: 'invalid_json',
-        raw: 'x'.repeat(RESPONSE_MAX_CHARACTERS + 1),
-        detail: 'y'.repeat(DETAIL_MAX_CHARACTERS + 1),
-      }),
+      someFacts(
+        { outcome: 'invalid_json' },
+        {
+          raw: 'x'.repeat(RESPONSE_MAX_CHARACTERS + 1),
+          detail: 'y'.repeat(DETAIL_MAX_CHARACTERS + 1),
+        },
+      ),
     );
     expect(response).toHaveLength(RESPONSE_MAX_CHARACTERS);
     expect(response?.endsWith(`x${CUT_MARK}`)).toBe(true);
@@ -191,7 +266,27 @@ describe("a call's row", () => {
   });
 
   test('holds no null character of an answer or a detail', () => {
-    const facts = someFacts({ outcome: 'transient', raw: 'a\u0000b', detail: 'c\u0000d' });
+    const texts = { raw: 'a\u0000b', detail: 'c\u0000d' };
+    const facts = someFacts({ outcome: 'transient' }, texts);
     expect(callRow(facts)).toMatchObject({ response: 'a\uFFFDb', errorDetail: 'c\uFFFDd' });
+  });
+
+  test('is repaired only of a call that was read, whatever its facts were made from', () => {
+    const { attemptId, seq, field, model, usage } = someFacts();
+    const call = { attemptId, seq, field, model, usage };
+    const repaired = { ...call, ...REPAIRED };
+    // @ts-expect-error a failed call was not repaired
+    const literal: CallFacts = { ...call, outcome: 'transient', isRepaired: true };
+    // @ts-expect-error a failed call keeps nothing of the repaired one it was made from
+    const spread: CallFacts = { ...repaired, outcome: 'transient' as const };
+    for (const facts of [literal, spread]) {
+      expect(callRow(facts).repaired).toBe(false);
+    }
+  });
+
+  test('is made of an outcome a call can have, and of no other word', () => {
+    // @ts-expect-error this word names no end of a call
+    const unnamed: CallFacts['outcome'] = 'no such outcome';
+    expect([OUTCOME_OK, OUTCOME_ABORTED, ...ERROR_CLASSES]).not.toContain(unnamed);
   });
 });
