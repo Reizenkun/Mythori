@@ -3,7 +3,7 @@ import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
-import { dataOpener } from '../../src/tools/open-data.ts';
+import { dataOpener } from '../../src/tools/open-data/open-data.ts';
 import type { LocalAddress } from '../../src/types/launch.ts';
 import type { OpenData } from '../../src/types/open-data.ts';
 import { readyBacking } from '../location/fake-data.ts';
