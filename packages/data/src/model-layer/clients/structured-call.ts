@@ -70,6 +70,9 @@ export function cachedSystem(system: string): CallSystem {
   };
 }
 
+/** The detail of a call its caller stopped. */
+export const STOPPED_DETAIL = 'stopped by its caller';
+
 /** Refusals over the rate a call waits out at the gate of its service and model before it gives the 429 to its caller. */
 const RATE_REFUSALS = 8;
 
@@ -172,13 +175,19 @@ interface WholeAnswer {
   headers: Record<string, string> | undefined;
 }
 
+/** What a request has heard so far: the answer's text as far as it was read, and the first failure the SDK told, the service's own or the connection's. */
+interface Heard {
+  text: string;
+  failure?: { error: unknown };
+}
+
 /** What one request of a call is sent beside the call's own options. */
 interface CallRequest {
   providerOptions: ProviderOptions | undefined;
   maxOutputTokens: number;
   abortSignal: AbortSignal;
-  /** Filled with the answer's text as far as it came, when the stream ended with a failure. */
-  partial: { text: string };
+  /** Filled as the answer comes, so a call cut short still has what came before. */
+  heard: Heard;
 }
 
 /**
@@ -210,7 +219,6 @@ async function wholeAnswer<S extends z.ZodType>(
   const providerOptions = isShapeInPrompt
     ? request.providerOptions
     : withoutStrictSchema(request.providerOptions);
-  let failure: { error: unknown } | undefined;
   const stream = streamText({
     model: opts.model as LanguageModel,
     instructions: cachedSystem(system),
@@ -221,16 +229,17 @@ async function wholeAnswer<S extends z.ZodType>(
     maxRetries: 0,
     ...(providerOptions ? { providerOptions } : {}),
     abortSignal: request.abortSignal,
+    // The model's reasoning comes here too, and is not its answer.
+    onChunk: ({ chunk }) => {
+      if (chunk.type === 'text-delta') request.heard.text += chunk.text;
+    },
     onError: ({ error }) => {
-      failure ??= { error };
+      request.heard.failure ??= { error };
     },
   });
   try {
     const { text, finishReason, providerMetadata, usage, response } = await stream.finalStep;
-    if (failure) {
-      request.partial.text = text;
-      throw failure.error;
-    }
+    if (request.heard.failure) throw request.heard.failure.error;
     return {
       finishReason,
       providerMetadata,
@@ -244,7 +253,7 @@ async function wholeAnswer<S extends z.ZodType>(
     };
   } catch (error) {
     // On an abort the caught error is the signal's reason.
-    throw failure ? failure.error : error;
+    throw request.heard.failure ? request.heard.failure.error : error;
   }
 }
 
@@ -257,6 +266,29 @@ function keptText(text: string): { raw?: string } {
 function keptBody(model: unknown, error: unknown): { errorBody?: string } {
   const body = answerOf(error);
   return body === undefined ? {} : { errorBody: withoutKeyOf(model, body) };
+}
+
+/**
+ * Whether the thrown value is the caller's own stop: the signal is aborted and the value is the
+ * signal's reason. The SDK rejects with the reason itself, whatever it holds and wherever the stop
+ * came; the rows of a stop while the request is out hold it to that.
+ */
+function isStopOf(error: unknown, signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true && Object.is(error, signal.reason);
+}
+
+/**
+ * A call its caller stopped, with the text read before. The reason of a stop is the caller's own
+ * value; no service sent it, so nothing is read from it: no class, no refused option, no word of
+ * the service's pace.
+ */
+function stoppedResult(ms: number, text: string): StructuredCallResult<never> {
+  return {
+    kind: 'failed',
+    classified: { errorClass: 'transient', detail: STOPPED_DETAIL },
+    usage: { ms },
+    ...keptText(text),
+  };
 }
 
 /** What the model's whole answer is: a refusal or truncation by how it finished, else its JSON, or why that cannot be used. */
@@ -286,6 +318,8 @@ async function callOnce<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
   gate: Gate | null = null,
 ): Promise<StructuredCallResult<z.infer<S>>> {
+  // Stopped before it began, or while it waited at the gate: nothing is sent.
+  if (opts.signal?.aborted) return stoppedResult(0, '');
   const providerOptions = withoutTurnedDown(opts.model, opts.providerOptions);
   const started = Date.now();
   // The model's thinking counts against the limit (provider-factory.ts): with its room on top, the answer keeps the step's.
@@ -293,6 +327,7 @@ async function callOnce<S extends z.ZodType>(
     (opts.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) + thinkingRoom(providerOptions);
   const limitMs = opts.timeoutMs ?? callTimeLimit(maxOutputTokens);
   const limit = deadline(limitMs);
+  const heard: Heard = { text: '' };
   // The run's stop is the run's; only the limit makes a timeout.
   const timedOut = (): StructuredCallResult<z.infer<S>> | null =>
     limit.signal.aborted && !opts.signal?.aborted
@@ -304,9 +339,10 @@ async function callOnce<S extends z.ZodType>(
             waitedMs: limitMs,
           },
           usage: { ms: Date.now() - started },
+          ...keptText(heard.text),
+          ...(heard.failure ? keptBody(opts.model, heard.failure.error) : {}),
         }
       : null;
-  const partial = { text: '' };
   try {
     // Streamed, though only the whole answer is read: Node's fetch drops a request
     // that brings no byte for five minutes, and a model that thinks long before it
@@ -315,7 +351,7 @@ async function callOnce<S extends z.ZodType>(
       providerOptions,
       maxOutputTokens,
       abortSignal: opts.signal ? AbortSignal.any([opts.signal, limit.signal]) : limit.signal,
-      partial,
+      heard,
     });
     // Once the limit has ended the call, the aborted request's own failure is no news.
     answer.catch(() => {});
@@ -329,6 +365,7 @@ async function callOnce<S extends z.ZodType>(
   } catch (error) {
     const late = timedOut();
     if (late) return late;
+    if (isStopOf(error, opts.signal)) return stoppedResult(Date.now() - started, heard.text);
     // Flex turned down for this model or for now, or a reasoning effort the
     // model does not take: the same call without that option, a request like
     // any other at the gate. Flex with no room now (a 429) may have room for
@@ -355,15 +392,14 @@ async function callOnce<S extends z.ZodType>(
     const tellsLimit = told.waitMs !== undefined || told.gapMs !== undefined;
     const isOverRate = classified.errorClass === 'rate_limit';
     if (tellsLimit && !isOverRate) gate?.heard(told);
-    // The reason of a stop is the caller's own: no service sent what it holds.
-    const isStopReason = opts.signal?.aborted === true && error === opts.signal.reason;
     const ms = Date.now() - started;
     return {
       kind: 'failed',
       classified:
         classified.errorClass === 'timeout' ? { ...classified, waitedMs: ms } : classified,
       usage: { ms },
-      ...(isStopReason ? {} : { ...keptText(partial.text), ...keptBody(opts.model, error) }),
+      ...keptText(heard.text),
+      ...keptBody(opts.model, error),
     };
   } finally {
     limit.clear();

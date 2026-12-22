@@ -43,16 +43,33 @@ export interface CallUsage {
 export type StructuredCallResult<T> =
   | { kind: 'ok'; data: T; usage: CallUsage }
   /**
-   * `raw`: the answer's own text as the service sent it, as far as it came, when the call failed:
-   * not JSON, another shape, cut by its length, refused, ended early, or a stream that failed after
-   * some text. It is the model's text, kept whole for the reading of lines, so the service's key is
-   * not taken out of it: what is stored or shown of it goes through `withoutKeyOf` first.
+   * `raw`: the model's own text as far as this program read it, when the call failed: an answer
+   * that is not JSON, has another shape, was cut by its length or was refused; a stream that
+   * ended early or failed after some text; a call that its time limit or its caller stopped
+   * after some text. The model's reasoning is not in it. It is kept as it came, for the reading
+   * of lines: nothing here takes the service's key out of it, or out of the lines read from it.
+   * A caller that stores or shows the text takes the key out itself, with `withoutKeyOf` and the
+   * model it called.
    *
-   * `errorBody`: what the service sent with a failure in place of an answer: the body of an error
-   * answer, or an error event of the stream, at most `ERROR_BODY_MAX_CHARACTERS`, without the
-   * service's key.
+   * A call its caller stopped fails as `transient` with the detail `STOPPED_DETAIL`, whatever the
+   * stop's reason holds; the caller tells a stop by its own signal.
    *
-   * Each is absent when nothing of it came.
+   * `errorBody`: what the service told of a failure: the body of an error answer, or the first
+   * error event of the stream as the SDK read it, written anew as JSON; at most
+   * `ERROR_BODY_MAX_CHARACTERS`. It can come beside `raw`, when the failure came after some text.
+   * The service's key is taken out with `withoutKeyOf`: a piece of it under 8 characters can
+   * stay, also at the end of a cut body. For a request refused before it was sent, it is the
+   * refused value of the call's own options.
+   *
+   * Both are of the call's last request: a request asked again (a refusal over the rate, a
+   * request option turned down) leaves nothing of the one before.
+   *
+   * An absent field means that none was read, not that the service sent none. Not read: an answer
+   * with status 200 that is no event stream; an error event in another service's form that comes
+   * first in a stream of the anthropic kind; text or an error event still on its way when the
+   * connection broke, the time limit ended or the call was stopped; a failure deeper than four
+   * causes. Neither field is made fit for a database column: a null character or half of a
+   * surrogate pair stays as it came, and the cut of `errorBody` can leave such a half.
    */
   | {
       kind: 'failed';
