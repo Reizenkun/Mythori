@@ -56,6 +56,8 @@ interface LoopState {
   isStopping: boolean;
   /** The current cycle's term, or the last one's between two cycles. */
   term: Term;
+  /** The current term, after those before it that still have a job in hand. */
+  terms: Term[];
   /** The current cycle's lock; null until its take gave one. */
   held: Held | null;
 }
@@ -196,6 +198,7 @@ async function drain(
 async function cycle(state: LoopState): Promise<void> {
   const term = newTerm(state.registry);
   state.term = term;
+  state.terms = [...state.terms.filter((earlier) => earlier.inHand.size > 0), term];
   state.held = null;
   const held = await seek(state, term);
   if (held === null) {
@@ -355,6 +358,7 @@ export function startLoop(setup: LoopSetup): Loop {
     isStopping: false,
     // Replaced by each cycle's own as it begins: the first begins before startLoop returns.
     term: newTerm(registry),
+    terms: [],
     held: null,
   };
   const ended = loopUntilStopped(state);
@@ -369,5 +373,6 @@ export function startLoop(setup: LoopSetup): Loop {
       stopping ??= stopLoop(state, ended);
       return stopping;
     },
+    inHand: () => state.terms.flatMap((term) => [...term.inHand.keys()]),
   };
 }
