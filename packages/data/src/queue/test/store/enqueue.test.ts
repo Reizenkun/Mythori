@@ -6,6 +6,7 @@ import { jobs } from '../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { standingJob } from '../../store/enqueue.ts';
 import { createQueue } from '../../store/queue.ts';
+import { MAX_WORKER_DEATHS } from '../../tools/dispatcher/run-job.ts';
 import type { Job, JobStatus, Queue } from '../../types/queue.ts';
 import type { QueueDatabase } from '../../types/queue-database.ts';
 import {
@@ -176,6 +177,17 @@ describe('requeue', () => {
       basis: { card: '2' },
     });
     expect(await db.$count(jobs)).toBe(1);
+  });
+
+  test('restarts a job failed for the deaths of its worker with none counted', async () => {
+    const id = await queue.enqueue(database.job('translate', 's'));
+    await setJob(id, 'failed', { workerDeaths: MAX_WORKER_DEATHS, errorClass: 'worker_died' });
+    expect(await queue.requeue(database.job('translate', 's'))).toBe(id);
+    expect(await jobRow(db, id)).toMatchObject({
+      status: 'queued',
+      workerDeaths: 0,
+      errorClass: null,
+    });
   });
 
   test('a job asked for again while it runs is marked', async () => {

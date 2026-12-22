@@ -581,14 +581,17 @@ test('a job’s attempts are found through an index', async () => {
 // jobs in the claim's own order. The planner reads the plan from its statistics, and those of a
 // table where no job waits, as a race of claims leaves them, make it sort the few rows that
 // match instead: the test gives it the statistics of jobs waiting, the case the index is for.
-test('a claim picks its job through the claim index, with no sort', async () => {
-  for (let i = 0; i < WAITING_JOBS; i++) {
-    await queue.enqueue(database.job('translate', `s${i}`));
-  }
-  await db.execute(sql`analyze ${jobs}`);
-  const plan = await planOf(db, nextJob(db, new Date(clock), EVERY_JOB));
-  expect(plan).toContainEqual({ node: 'Index Scan', index: 'jobs_claim' });
-  const nodes = plan.map((step) => step.node);
-  expect(nodes).not.toContain('Sort');
-  expect(nodes).not.toContain('Seq Scan');
-});
+test.each<JobFilter>([EVERY_JOB, { belowWorkerDeaths: 2 }])(
+  'a claim of %o picks its job through the claim index, with no sort',
+  async (filter) => {
+    for (let i = 0; i < WAITING_JOBS; i++) {
+      await queue.enqueue(database.job('translate', `s${i}`));
+    }
+    await db.execute(sql`analyze ${jobs}`);
+    const plan = await planOf(db, nextJob(db, new Date(clock), filter));
+    expect(plan).toContainEqual({ node: 'Index Scan', index: 'jobs_claim' });
+    const nodes = plan.map((step) => step.node);
+    expect(nodes).not.toContain('Sort');
+    expect(nodes).not.toContain('Seq Scan');
+  },
+);
