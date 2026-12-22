@@ -1,10 +1,16 @@
 // @vitest-environment happy-dom
-import type { RunAction, RunState } from '@mythori/shared/types/runs.ts';
+import type { RunAction, RunReport, RunState } from '@mythori/shared/types/runs.ts';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
 import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
 import type { StreamBreak } from '../../../../lib/types/events.ts';
-import { breakDetail, controlsOf, runStateText } from '../../tools/work-text.ts';
+import {
+  breakDetail,
+  controlsOf,
+  reasonDetail,
+  reasonText,
+  runStateText,
+} from '../../tools/work-text.ts';
 
 const STATES: { state: RunState | null; text: string }[] = [
   { state: null, text: 'Work has not started' },
@@ -14,8 +20,41 @@ const STATES: { state: RunState | null; text: string }[] = [
   { state: 'ended', text: 'Work has ended' },
 ];
 
+const STALE_TEXT = 'The job was out of date when it finished';
+const UNKNOWN_TEXT = 'Unknown reason';
+
+// The classes that have words of their own; three of them share one text.
+const FAILED_CLASSES: { errorClass: string; text: string }[] = [
+  { errorClass: 'refusal', text: 'The model refused to work with this text' },
+  { errorClass: 'truncated', text: 'The answer was cut off because of its length' },
+  { errorClass: 'invalid_json', text: 'The model gave an answer that could not be read' },
+  { errorClass: 'schema_violation', text: 'The model gave an answer that could not be read' },
+  { errorClass: 'validation', text: 'The model gave an answer that could not be read' },
+  { errorClass: 'rate_limit', text: 'The service limited the number of requests' },
+  { errorClass: 'transient', text: 'The service was not working' },
+  { errorClass: 'fatal_config', text: 'The service rejected the key or the model' },
+  { errorClass: 'timeout', text: 'The service did not answer in time' },
+  { errorClass: 'internal', text: 'An error inside the program' },
+];
+
 function stateTexts(): string[] {
   return STATES.map(({ state }) => runStateText(state));
+}
+
+function reasonOf(
+  of: 'failed' | 'stale',
+  errorClass: string | null,
+  reason: string | null = null,
+): RunReport['reasons'][number] {
+  return { of, errorClass, reason, count: 1 };
+}
+
+function reasonTexts(): string[] {
+  return [
+    reasonText(reasonOf('stale', null)),
+    reasonText(reasonOf('failed', null)),
+    ...FAILED_CLASSES.map(({ errorClass }) => reasonText(reasonOf('failed', errorClass))),
+  ];
 }
 
 beforeEach(() => {
@@ -78,5 +117,59 @@ describe('breakDetail', () => {
     { reason: { kind: 'handler', detail: '' }, detail: 'handler' },
   ])('$detail', ({ reason, detail }) => {
     expect(breakDetail(reason)).toBe(detail);
+  });
+});
+
+describe('reasonText', () => {
+  test.each(FAILED_CLASSES)('a job that failed by $errorClass: $text', ({ errorClass, text }) => {
+    expect(reasonText(reasonOf('failed', errorClass))).toBe(text);
+  });
+
+  test.each([null, '', 'worker_died'])('a failure of the class %j is not known', (errorClass) => {
+    expect(reasonText(reasonOf('failed', errorClass))).toBe(UNKNOWN_TEXT);
+  });
+
+  test.each([null, 'timeout'])(
+    'a stale job of the class %j is out of date [catches: its class is read first]',
+    (errorClass) => {
+      expect(reasonText(reasonOf('stale', errorClass))).toBe(STALE_TEXT);
+    },
+  );
+
+  test('the failures have eight texts, and none is that of an unknown one', () => {
+    const texts = new Set(FAILED_CLASSES.map(({ text }) => text));
+
+    expect(texts.size).toBe(8);
+    expect(texts.has(UNKNOWN_TEXT)).toBe(false);
+  });
+
+  test.each(['ru', 'zh-Hans', 'ko'] as const)(
+    'in %s the ten texts are different and of its script',
+    (language) => {
+      const english = reasonTexts();
+      setLocale(language);
+
+      const texts = reasonTexts();
+
+      expect(new Set(texts).size).toBe(10);
+      expect(new Set([...texts, ...english]).size).toBe(20);
+      for (const text of texts) {
+        expect(isInScript(language, text)).toBe(true);
+      }
+    },
+  );
+});
+
+describe('reasonDetail', () => {
+  test.each([
+    ['timeout', 'no answer', 'timeout: no answer'],
+    ['timeout', null, 'timeout'],
+    ['timeout', ' ', 'timeout'],
+    [null, 'no answer', 'no answer'],
+    ['', 'no answer', 'no answer'],
+    [null, null, null],
+    ['', ' \n', null],
+  ])('the class %j and the text %j give %j', (errorClass, reason, detail) => {
+    expect(reasonDetail(reasonOf('failed', errorClass, reason))).toBe(detail);
   });
 });

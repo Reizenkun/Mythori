@@ -1,6 +1,8 @@
-import type { RunAction, RunState } from '@mythori/shared/types/runs.ts';
+import type { RunAction, RunReport, RunState } from '@mythori/shared/types/runs.ts';
 import { t } from 'yapyak';
 import type { StreamBreak } from '../../../lib/types/events.ts';
+
+type Reason = RunReport['reasons'][number];
 
 /** Where the work stands; null when the workspace never had a run. */
 export function runStateText(state: RunState | null): string {
@@ -55,4 +57,39 @@ export function breakDetail(reason: StreamBreak): string {
     default:
       return reason.kind;
   }
+}
+
+/** Why these jobs failed or were closed. A stale job is out of date, whatever class it carries. */
+export function reasonText(reason: Reason): string {
+  if (reason.of === 'stale') {
+    return t('The job was out of date when it finished');
+  }
+  switch (reason.errorClass) {
+    case 'refusal':
+      return t('The model refused to work with this text');
+    case 'truncated':
+      return t('The answer was cut off because of its length');
+    case 'invalid_json':
+    case 'schema_violation':
+    case 'validation':
+      return t('The model gave an answer that could not be read');
+    case 'rate_limit':
+      return t('The service limited the number of requests');
+    case 'transient':
+      return t('The service was not working');
+    case 'fatal_config':
+      return t('The service rejected the key or the model');
+    case 'timeout':
+      return t('The service did not answer in time');
+    case 'internal':
+      return t('An error inside the program');
+    default:
+      return t('Unknown reason');
+  }
+}
+
+/** The class and the text of a reason as the backend stored them; null when it has neither. */
+export function reasonDetail({ errorClass, reason }: Reason): string | null {
+  const parts = [errorClass, reason].filter((part) => part !== null && part.trim() !== '');
+  return parts.length === 0 ? null : parts.join(': ');
 }

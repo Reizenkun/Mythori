@@ -113,6 +113,10 @@
     "Work progress": "工作进度",
     "Work progress in Mythori": "Mythori 工作进度"
   },
+  "src/routes/work/components/failure-reasons.svelte": {
+    "Other reasons": "其他原因",
+    "Why jobs were not done": "任务未完成的原因"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "暂停",
     "Resume": "继续",
@@ -122,10 +126,31 @@
     "The command was received": "操作已提交",
     "The work has already ended": "工作已经结束"
   },
+  "src/routes/work/components/run-counts.svelte": {
+    "Cancelled": "已取消",
+    "Closed as out of date": "因过时而关闭",
+    "Done": "已完成",
+    "Failed": "失败",
+    "In progress": "进行中",
+    "Jobs in this run": "本次运行的任务",
+    "Split into parts": "已拆分为多个部分",
+    "Still in the queue after the run": "运行结束后仍在队列中",
+    "Waiting in the queue": "在队列中等待"
+  },
   "src/routes/work/components/stream-note.svelte": {
     "Progress is not updating. Reconnecting": "进度没有更新，正在重新连接"
   },
   "src/routes/work/tools/work-text.ts": {
+    "An error inside the program": "程序内部错误",
+    "The answer was cut off because of its length": "响应因过长被截断",
+    "The job was out of date when it finished": "任务完成时已过时",
+    "The model gave an answer that could not be read": "模型的响应无法读取",
+    "The model refused to work with this text": "模型拒绝处理这段文本",
+    "The service did not answer in time": "服务未及时响应",
+    "The service limited the number of requests": "服务限制了请求次数",
+    "The service rejected the key or the model": "服务拒绝了密钥或模型",
+    "The service was not working": "服务当时不可用",
+    "Unknown reason": "未知原因",
     "Work has ended": "工作已结束",
     "Work has not started": "工作尚未开始",
     "Work is paused": "工作已暂停",

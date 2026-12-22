@@ -5,7 +5,9 @@
   import TechnicalDetails from '../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
+  import FailureReasons from './components/failure-reasons.svelte';
   import RunControls from './components/run-controls.svelte';
+  import RunCounts from './components/run-counts.svelte';
   import StreamNote from './components/stream-note.svelte';
   import { createWork } from './tools/work.svelte.ts';
   import { windowWorkDoors } from './tools/work-doors.ts';
@@ -32,7 +34,8 @@
   let head = $state<HTMLHeadingElement>();
 
   // A reading, the stream or a command can take a control off the page while it has the focus: the
-  // heading takes it then. Read before the page changes, while that control is still known. A focus
+  // heading takes it then. A control that only moved, with the row of its reason, loses the focus
+  // too and gets it back. Read before the page changes, while that control is still known. A focus
   // that something else took meanwhile, or that was on nothing before, is left where it is.
   $effect.pre(() => {
     void work.snapshot;
@@ -40,8 +43,13 @@
     void work.note;
     const held = document.activeElement;
     void tick().then(() => {
-      if (held?.isConnected === false && document.activeElement === document.body) {
+      if (document.activeElement !== document.body) {
+        return;
+      }
+      if (held?.isConnected === false) {
         head?.focus();
+      } else if (held instanceof HTMLElement && held !== document.body) {
+        held.focus();
       }
     });
   });
@@ -100,4 +108,10 @@
     {@render failedReading('snapshot-stale', t('What is shown may be out of date'), shown.stale)}
   {/if}
   <RunControls {work} {actions} />
+  <!-- In no status region: these numbers change with every reading, and would be read aloud without
+    end. -->
+  {#if shown.step === 'shown' && shown.snapshot.run !== null}
+    <RunCounts run={shown.snapshot.run} />
+    <FailureReasons report={shown.snapshot.run.report} />
+  {/if}
 </main>

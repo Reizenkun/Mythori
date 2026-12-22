@@ -7,7 +7,14 @@ import { FIRST_RETRY_MS } from '../../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
 import { PING, pausedFrame } from '../fakes/backend.ts';
 import { pass } from '../fakes/clock.ts';
-import { alertLines, commandButton, commandsShown, probe, words } from '../fakes/on-screen.ts';
+import {
+  alertLines,
+  commandButton,
+  commandsShown,
+  probe,
+  reasonsShown,
+  words,
+} from '../fakes/on-screen.ts';
 import { snapshotOf } from '../fakes/snapshot.ts';
 import { failing, heading, opened, press, retry, showing, takeAway } from '../fakes/work-page.ts';
 
@@ -226,6 +233,54 @@ describe('when the stream is live again', () => {
 
     expect(summary()).toBeNull();
     expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('when a reading changes the reasons', () => {
+  const LATE = { of: 'failed', errorClass: 'timeout', reason: null } as const;
+  const REFUSED = { of: 'failed', errorClass: 'refusal', reason: null } as const;
+
+  // The page over these two reasons, with the focus on the details of the first.
+  async function onReason() {
+    const served = await opened();
+    const reasons = [
+      { ...LATE, count: 3 },
+      { ...REFUSED, count: 2 },
+    ];
+    await served.good(0, snapshotOf('running', 0, { failed: 5, reasons }));
+    await pass(REREAD_GAP_MS);
+    summary()?.focus();
+    expect(document.activeElement?.closest('li')?.textContent).toContain('did not answer in time');
+    return served;
+  }
+
+  test('the focus of the details of one that leaves goes to the heading', async () => {
+    const { good, send } = await onReason();
+
+    await send(PING);
+    await good(1, snapshotOf('running', 0, { failed: 2, reasons: [{ ...REFUSED, count: 2 }] }));
+
+    expect(reasonsShown()).toEqual([['The model refused to work with this text', '2']]);
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('the focus of the details of one that changes its place stays on them', async () => {
+    const { good, send } = await onReason();
+    const held = summary();
+
+    await send(PING);
+    const reasons = [
+      { ...REFUSED, count: 4 },
+      { ...LATE, count: 3 },
+    ];
+    await good(1, snapshotOf('running', 0, { failed: 7, reasons }));
+
+    expect(reasonsShown()).toEqual([
+      ['The model refused to work with this text', '4'],
+      ['The service did not answer in time', '3'],
+    ]);
+    expect(held?.closest('li')?.textContent).toContain('did not answer in time');
+    expect(document.activeElement).toBe(held);
   });
 });
 

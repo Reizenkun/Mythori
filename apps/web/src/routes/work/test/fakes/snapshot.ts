@@ -1,5 +1,5 @@
 import { runSnapshot } from '@mythori/shared/contract/run-api.ts';
-import type { RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
+import type { RunReport, RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
 
 const STARTED_AT = 1_796_185_571_949;
 
@@ -17,14 +17,33 @@ const NO_JOBS = {
   reasons: [],
 };
 
-/** A snapshot of a workspace whose newest run is in this state; null: it never had a run. */
-export function snapshotOf(state: RunState | null, lastEventId = 0): RunSnapshot {
+/**
+ * A snapshot of a workspace whose newest run is in this state; null: it never had a run. A count
+ * that is not given is zero.
+ */
+export function snapshotOf(
+  state: RunState | null,
+  lastEventId = 0,
+  counts: Partial<RunReport> = {},
+): RunSnapshot {
   const run = {
     id: 1,
     state,
     startedAt: STARTED_AT,
     endedAt: state === 'ended' ? STARTED_AT + 2_000 : null,
-    report: NO_JOBS,
+    report: { ...NO_JOBS, ...counts },
   };
   return runSnapshot.parse({ lastEventId, run: state === null ? null : run, jobsAtWork: [] });
+}
+
+/** The run of such a snapshot. */
+export function runOf(
+  state: RunState,
+  counts: Partial<RunReport> = {},
+): NonNullable<RunSnapshot['run']> {
+  const { run } = snapshotOf(state, 0, counts);
+  if (run === null) {
+    throw new Error('A snapshot of a state holds its run.');
+  }
+  return run;
 }

@@ -113,6 +113,10 @@
     "Work progress": "Ход работы",
     "Work progress in Mythori": "Ход работы в Mythori"
   },
+  "src/routes/work/components/failure-reasons.svelte": {
+    "Other reasons": "Другие причины",
+    "Why jobs were not done": "Почему задания не выполнены"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "Поставить на паузу",
     "Resume": "Продолжить",
@@ -122,10 +126,31 @@
     "The command was received": "Команда принята",
     "The work has already ended": "Работа уже закончилась"
   },
+  "src/routes/work/components/run-counts.svelte": {
+    "Cancelled": "Отменено",
+    "Closed as out of date": "Устарели и закрыты",
+    "Done": "Выполнено",
+    "Failed": "С ошибкой",
+    "In progress": "В работе",
+    "Jobs in this run": "Заданий в этом запуске",
+    "Split into parts": "Разделено на части",
+    "Still in the queue after the run": "Осталось в очереди после окончания работы",
+    "Waiting in the queue": "Ждут в очереди"
+  },
   "src/routes/work/components/stream-note.svelte": {
     "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
   },
   "src/routes/work/tools/work-text.ts": {
+    "An error inside the program": "Ошибка внутри программы",
+    "The answer was cut off because of its length": "Ответ обрезан из-за длины",
+    "The job was out of date when it finished": "Задание устарело, пока выполнялось",
+    "The model gave an answer that could not be read": "Модель дала ответ, который не удалось прочитать",
+    "The model refused to work with this text": "Модель отказалась работать с этим текстом",
+    "The service did not answer in time": "Сервис не ответил вовремя",
+    "The service limited the number of requests": "Сервис ограничил число запросов",
+    "The service rejected the key or the model": "Сервис отклонил ключ или модель",
+    "The service was not working": "Сервис не работал",
+    "Unknown reason": "Неизвестная причина",
     "Work has ended": "Работа закончена",
     "Work has not started": "Работа не начата",
     "Work is paused": "Работа на паузе",
