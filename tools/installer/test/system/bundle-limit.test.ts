@@ -14,7 +14,7 @@ const TEST_LIMIT_MS = BUNDLE_LIMIT_MS + 30_000;
 vi.mock('esbuild', { spy: true });
 
 describe('the bundle of the backend', { timeout: TEST_LIMIT_MS }, () => {
-  test("is stopped at its limit, and esbuild's process with it", async () => {
+  test('is stopped at its limit, and esbuild is told to stop', async () => {
     const bundling = bundleBackend(BACKEND_ENTRY, REPOSITORY_ROOT, 1);
     await expect(bundling).rejects.toThrow('did not end within 1 ms');
     expect(stop).toHaveBeenCalledOnce();

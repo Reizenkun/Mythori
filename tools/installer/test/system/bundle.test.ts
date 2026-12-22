@@ -1,11 +1,17 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, parse } from 'node:path';
+import { dirname, join, parse } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, test } from 'vitest';
 import { BUNDLE_LIMIT_MS, bundleBackend } from '../../src/system/bundle.ts';
 
-// Longer than a bundle may take, so a hung one ends with its own reason.
-const TEST_LIMIT_MS = BUNDLE_LIMIT_MS + 30_000;
+const runFile = promisify(execFile);
+
+// A small program ends in under a second; the rest is for a loaded machine.
+const RUN_LIMIT_MS = 30_000;
+// Longer than a bundle and its run may take, so a hung one ends with its own reason.
+const TEST_LIMIT_MS = BUNDLE_LIMIT_MS + RUN_LIMIT_MS + 30_000;
 const CLEANUP_LIMIT_MS = 30_000;
 const ENTRY = 'main.ts';
 
@@ -15,7 +21,9 @@ async function folderWith(files: Record<string, string>): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'mythori-bundle-'));
   folders.push(folder);
   for (const [name, text] of Object.entries(files)) {
-    await writeFile(join(folder, name), text);
+    const path = join(folder, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text);
   }
   return folder;
 }
@@ -27,6 +35,37 @@ async function bundleIn(folder: string): Promise<string> {
 
 async function bundleOf(entryText: string): Promise<string> {
   return bundleIn(await folderWith({ [ENTRY]: entryText }));
+}
+
+function isEndedByLimit(error: unknown): boolean {
+  // An output over the buffer's size sets `killed` too, with a code.
+  const { killed, code } = error as { killed?: unknown; code?: unknown };
+  return killed === true && code === null;
+}
+
+/** Runs the file under this Node, with nothing of the machine that changes where Node looks. */
+async function runBundle(
+  file: string,
+  args: readonly string[] = [],
+  env: Readonly<Record<string, string>> = {},
+): Promise<{ stdout: string; stderr: string }> {
+  const ownEnv = Object.entries(process.env).filter(
+    ([name]) => !/^NODE_(?:OPTIONS|PATH)$/i.test(name),
+  );
+  try {
+    return await runFile(process.execPath, [file, ...args], {
+      env: { ...Object.fromEntries(ownEnv), ...env },
+      timeout: RUN_LIMIT_MS,
+      killSignal: 'SIGKILL',
+      windowsHide: true,
+    });
+  } catch (error) {
+    if (isEndedByLimit(error)) {
+      const reason = `the bundle did not end within ${RUN_LIMIT_MS} ms and was ended`;
+      throw new Error(reason, { cause: error });
+    }
+    throw error;
+  }
 }
 
 afterEach(async () => {
@@ -45,6 +84,15 @@ describe('bundleBackend', { timeout: TEST_LIMIT_MS }, () => {
     expect(text).toMatch(/^import \{ createRequire as __stageCreateRequire \} from 'node:module';/);
     expect(text).toContain('marker of the entry');
     expect(text).toContain('marker of the side');
+  });
+
+  test("runs under Node, and its require() finds Node's own modules", async () => {
+    const folder = await folderWith({ [ENTRY]: "console.log(typeof require('node:os').cpus);\n" });
+    const bytes = await bundleBackend(join(folder, ENTRY), folder);
+    const file = join(await folderWith({}), 'backend.mjs');
+    await writeFile(file, bytes);
+    const { stdout } = await runBundle(file);
+    expect(stdout.trim()).toBe('function');
   });
 
   test('gives the place of the migrations beside the bundle', async () => {

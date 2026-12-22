@@ -4,7 +4,10 @@ import { type BuildOptions, type BuildResult, build, type Message, stop } from '
 /** How long a bundle may take; it takes seconds. */
 export const BUNDLE_LIMIT_MS = 120_000;
 
-/** Packages the bundle looks for when it runs and does well without. */
+/**
+ * Packages that a `require()` or an `import()` in the bundle names, that the staged program does
+ * not hold and does well without.
+ */
 export const ABSENT_AT_RUN = [
   // pg loads it only when a caller asks for pg.native, and the program does not.
   'pg-native',
@@ -66,7 +69,14 @@ function isExpectedAtRun(name: string): boolean {
   return isBuiltin(name) || name.startsWith(POSTGRES_PACKAGES) || isKnownAbsent;
 }
 
-/** The packages the bundle would look for when it runs, and would not find. */
+/**
+ * The packages esbuild left for the run under a name written out in a `require()` or an `import()`,
+ * and that the staged program does not hold. A lookup that is not in esbuild's list is not seen
+ * here: a computed name, a `require` the code made for itself, `require.resolve`,
+ * `import.meta.resolve`. Today's bundle has `bufferutil` and `utf-8-validate` (the WebSocket code of
+ * crossws tries both and works without them) and `strtok3` (file-type imports it by a computed name
+ * when asked to read a file by its path).
+ */
 function absentPackages({ metafile }: Bundle): string[] {
   const names = new Set<string>();
   for (const output of Object.values(metafile.outputs)) {
@@ -80,8 +90,9 @@ function absentPackages({ metafile }: Bundle): string[] {
 }
 
 /**
- * The program that begins at the entry file, as one file of JavaScript that needs no package but
- * PostgreSQL's. The names of its sources stand in it as seen from the working folder.
+ * The program that begins at the entry file, as one file of JavaScript. Every package its sources
+ * name is inside the file, except PostgreSQL's and those of `ABSENT_AT_RUN`. The names of its
+ * sources stand in it as seen from the working folder.
  */
 export async function bundleBackend(
   entry: string,
