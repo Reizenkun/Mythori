@@ -2,7 +2,9 @@
 # Runs the typecheck and the tests of the backend packages on Linux, for one commit.
 # `npm run check:linux` pipes `git archive HEAD` into this script inside WSL. Everything
 # the run makes lies in one folder of the home folder; it is removed at the end, and the
-# script proves that nothing else in the home folder changed and no process is left.
+# script proves that no process is left and that nothing else in the home folder changed,
+# except where GitHub Actions runners and installs by bun write at any time: a change there is
+# printed and not counted.
 set -euo pipefail
 
 readonly NODE_VERSION=24.21.0
@@ -80,6 +82,16 @@ print_paths() {
   shift
   for path in "$@"; do
     printf 'check-linux: %s: %s\n' "$label" "$path"
+  done
+}
+
+# One line for each folder of the array named: how many paths changed there. Nothing for none.
+print_counts() {
+  local label=$1
+  local -n folders=$2
+  local folder
+  for folder in "${!folders[@]}"; do
+    printf 'check-linux: %s: %s changed in %s\n' "$label" "${folders[$folder]}" "$folder"
   done
 }
 
@@ -510,18 +522,57 @@ is_runner_log() {
     [[ $2 == d && $1 =~ ^"${REAL_HOME%/}"/actions-runner-[^/]*/_diag$ ]]
 }
 
-prove_home_unchanged() {
-  local names_after gone changed line
-  local -a counted=() not_counted=()
-  local scan_status=0
-  local not_counted_label='not counted, a runner writes its own logs in ~/actions-runner-*/_diag'
-  names_after=$(home_names)
-  gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
-  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line,
-  # after a letter for its type: a line break inside a name is shown as `?`, so one name
-  # cannot pass for several paths.
-  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" -printf '%y%p\0' |
-    tr '\n\0' '?\n') || scan_status=$?
+# Other programs install into two folders of the home folder at any time: the jobs of a GitHub
+# Actions runner check out and install in the folder _work of the runner's folder, and bun
+# keeps the packages it has installed in ~/.bun/install/cache. A change inside such a folder,
+# or of the folder itself, is not the run's: its steps start no bun and write into no runner's
+# folder. A file or a link of that name is no such folder and is counted. Arguments as for
+# is_runner_log. On success it sets install_kind (work or cache) and install_root, the folder
+# as find prints it.
+is_install_folder() {
+  local LC_ALL=C
+  local kind
+  if [[ $1 =~ ^("${REAL_HOME%/}"/actions-runner-[^/]*/_work)(/|$) ]]; then
+    kind=work
+  elif [[ $1 =~ ^("${REAL_HOME%/}/.bun/install/cache")(/|$) ]]; then
+    kind=cache
+  else
+    return 1
+  fi
+  if [[ -z ${BASH_REMATCH[2]} && $2 != d ]]; then
+    return 1
+  fi
+  install_kind=$kind
+  install_root=${BASH_REMATCH[1]}
+}
+
+# bun installs a package by giving its cached files a second name (a hard link) in the
+# project, under node_modules/.bun/<package>/. A link made or removed anywhere changes the
+# record of the file under all its names, so an install in a runner's work folder shows as a
+# change in every project of the home folder that holds the same package. True when the path
+# lies in such a package folder.
+in_bun_install() {
+  local LC_ALL=C
+  [[ $1 =~ /node_modules/\.bun/[^/]+/. ]]
+}
+
+# Sorts the records of the scan, one a line in $changed, into the caller's arrays: counted and
+# runner_logs hold paths; work_counts, cache_counts and name_counts hold, for each folder, how
+# many paths are not counted there. One install changes over a hundred thousand paths, so
+# those are counted and not listed. The first pass takes the folders of installs and the
+# runners' logs, and keeps the device and inode of each regular file of bun's cache. The second
+# pass does not count a regular file in a package folder of an install by bun that is one of
+# those cached files under another name and has no newer time of writing. That time is what
+# the file says: a write that puts the old time back is not seen. A change of such a file's
+# rights or owner touches the record alone, as a link does, so it is not counted either. A link
+# made while find walks, after it passed the cached file, leaves the other name counted. For
+# speed the folders are tried before the logs, because most records lie in them, and the locale
+# is set once here.
+sort_changes() {
+  local LC_ALL=C
+  local line flag type rest id path top_folder install_kind install_root
+  local -a pending=()
+  local -A cache_files=()
   # Split in memory, by line breaks alone and with no globbing, so a space, a tab or a `*` in
   # a name stays as it is, and no empty word comes out. A here-string of a list this long
   # would be a temporary file, and one that cannot be written would leave the paths unread.
@@ -529,30 +580,92 @@ prove_home_unchanged() {
   set -f
   local IFS=$'\n'
   for line in $changed; do
-    if is_runner_log "${line:1}" "${line:0:1}"; then
-      not_counted+=("${line:1}")
+    type=${line:1:1}
+    rest=${line:2}
+    path=${rest#* }
+    if is_install_folder "$path" "$type"; then
+      if [[ $install_kind == work ]]; then
+        work_counts[$install_root]=$((${work_counts[$install_root]:-0} + 1))
+      else
+        cache_counts[$install_root]=$((${cache_counts[$install_root]:-0} + 1))
+        if [[ $type == f ]]; then
+          id=${rest%% *}
+          cache_files[$id]=1
+        fi
+      fi
+    elif is_runner_log "$path" "$type"; then
+      runner_logs+=("$path")
     else
-      counted+=("${line:1}")
+      pending+=("$line")
     fi
   done
-  if [[ $scan_status -eq 0 && $names_after == "$home_names_before" && ${#counted[@]} -eq 0 ]]; then
-    if [[ ${#not_counted[@]} -eq 0 ]]; then
+  for line in "${pending[@]}"; do
+    flag=${line:0:1}
+    type=${line:1:1}
+    rest=${line:2}
+    id=${rest%% *}
+    path=${rest#* }
+    if [[ $flag == r && $type == f && -n ${cache_files[$id]:-} ]] && in_bun_install "$path" &&
+      [[ $path =~ ^"${REAL_HOME%/}"/[^/]* ]]; then
+      top_folder=${BASH_REMATCH[0]}
+      name_counts[$top_folder]=$((${name_counts[$top_folder]:-0} + 1))
+    else
+      counted+=("$path")
+    fi
+  done
+}
+
+prove_home_unchanged() {
+  local names_after gone changed
+  local -a counted=() runner_logs=()
+  local -A work_counts=() cache_counts=() name_counts=()
+  local names_status=0
+  local scan_status=0
+  local verdict=0
+  # The cleanup goes on after a failed command, so the listing's status is read here: names
+  # that could not all be read are not a home folder that kept its names.
+  names_after=$(home_names) || names_status=$?
+  gone=$(LC_ALL=C comm -23 <(echo "$home_names_before") <(echo "$names_after"))
+  # -xdev: a filesystem mounted inside the home folder is not scanned. One path is one line: a
+  # letter for what is newer than the start (w: the time of writing, r: the record alone), a
+  # letter for its type, its device and inode, a space, the path. A line break inside a name is
+  # shown as `?`, so one name cannot pass for several paths.
+  changed=$(find "$REAL_HOME" -xdev -mindepth 1 -newerct "$start_time" \
+    \( -newermt "$start_time" -printf 'w%y%D:%i %p\0' -o -printf 'r%y%D:%i %p\0' \) |
+    tr '\n\0' '?\n') || scan_status=$?
+  sort_changes
+  if [[ $names_status -eq 0 && $scan_status -eq 0 && $names_after == "$home_names_before" &&
+    ${#counted[@]} -eq 0 ]]; then
+    if ((${#runner_logs[@]} + ${#work_counts[@]} + ${#cache_counts[@]} +
+      ${#name_counts[@]} == 0)); then
       echo 'check-linux: home folder unchanged: yes'
       return 0
     fi
-    echo 'check-linux: home folder unchanged: yes, apart from the logs of GitHub Actions' \
-      'runners, which are not counted'
-    print_paths "$not_counted_label" "${not_counted[@]}"
-    return 0
+    echo 'check-linux: home folder unchanged: yes, apart from the folders of GitHub Actions' \
+      'runners and of installs by bun, which are not counted'
+  else
+    verdict=1
+    echo 'check-linux: home folder unchanged: NO'
+    if [[ $names_status -ne 0 ]]; then
+      echo "check-linux: could not list the home folder (exit $names_status)"
+    fi
+    if [[ $scan_status -ne 0 ]]; then
+      echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
+    fi
+    # A name that a failed listing did not print is not known to be gone.
+    if [[ $names_status -eq 0 ]]; then
+      print_each 'gone from the home folder' "$gone"
+    fi
+    print_paths 'changed in the home folder' "${counted[@]}"
   fi
-  echo 'check-linux: home folder unchanged: NO'
-  if [[ $scan_status -ne 0 ]]; then
-    echo "check-linux: the scan of the home folder failed (find exit $scan_status)"
-  fi
-  print_each 'gone from the home folder' "$gone"
-  print_paths 'changed in the home folder' "${counted[@]}"
-  print_paths "$not_counted_label" "${not_counted[@]}"
-  return 1
+  print_paths 'not counted, a runner writes its own logs in ~/actions-runner-*/_diag' \
+    "${runner_logs[@]}"
+  print_counts "not counted, a runner's jobs write in its work folder ~/actions-runner-*/_work" \
+    work_counts
+  print_counts 'not counted, bun keeps its packages in ~/.bun/install/cache' cache_counts
+  print_counts "not counted, another name under node_modules/.bun of a file in bun's cache, with no newer time of writing" \
+    name_counts
+  return "$verdict"
 }
 
 clean_up() {

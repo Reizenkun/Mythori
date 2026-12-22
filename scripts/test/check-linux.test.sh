@@ -43,12 +43,16 @@ trap 'exit 143' TERM
 root=$(mktemp -d -- "$tmp_base/mythori-check-linux-test.XXXXXX")
 
 readonly line_yes='check-linux: home folder unchanged: yes'
-readonly line_apart='check-linux: home folder unchanged: yes, apart from the logs of GitHub Actions runners, which are not counted'
+readonly line_apart='check-linux: home folder unchanged: yes, apart from the folders of GitHub Actions runners and of installs by bun, which are not counted'
 readonly line_no='check-linux: home folder unchanged: NO'
 readonly line_scan_failed='check-linux: the scan of the home folder failed (find exit 1)'
+readonly line_listing_failed='check-linux: could not list the home folder (exit 1)'
 readonly label_changed='check-linux: changed in the home folder'
 readonly label_gone='check-linux: gone from the home folder'
 readonly label_not_counted='check-linux: not counted, a runner writes its own logs in ~/actions-runner-*/_diag'
+readonly label_work="check-linux: not counted, a runner's jobs write in its work folder ~/actions-runner-*/_work"
+readonly label_cache='check-linux: not counted, bun keeps its packages in ~/.bun/install/cache'
+readonly label_names="check-linux: not counted, another name under node_modules/.bun of a file in bun's cache, with no newer time of writing"
 
 failed_rows=0
 case_count=0
@@ -71,55 +75,118 @@ sorted_lines() {
   fi
 }
 
-# One string row: whether is_runner_log skips the path of the type given, as find's %y prints
-# it (a file unless the row says otherwise), when the home folder is the one given. It makes
-# no file, so the home folder need not exist.
-match_case() {
-  local home=$1
-  local path=$2
-  local expected=$3
-  local type=${4:-f}
-  local row got status
-  local -a got_lines=()
-  row="is_runner_log $(printf '%q' "$path") $type in the home folder $(printf '%q' "$home"): $expected"
-  set +e
-  got=$(
-    exec 2>&1
-    HOME=$home
-    source "$script"
-    if [[ $REAL_HOME != "$home" || $HOME != "$home" ]]; then
-      echo "the script did not take the fake home: REAL_HOME is $REAL_HOME, HOME is $HOME"
-      exit 3
-    fi
-    if ! declare -F is_runner_log > /dev/null; then
-      echo 'is_runner_log is not defined'
-      exit 3
-    fi
-    # The run's cleanup calls it with HOME in the run's folder, not in the home it scans.
-    HOME=$home/elsewhere
-    rc=0
-    is_runner_log "$path" "$type" || rc=$?
-    if [[ $rc -eq 0 ]]; then
-      echo skip
-    elif [[ $rc -eq 1 ]]; then
-      echo count
-    else
-      echo "is_runner_log exited $rc"
-      exit 3
-    fi
-  )
-  status=$?
-  set -e
+# In the subshell of a string row: sources the script with the home folder given, then moves
+# HOME away, because the run's cleanup scans with HOME in the run's folder, not in the home.
+source_with_home() {
+  HOME=$1
+  source "$script"
+  if [[ $REAL_HOME != "$1" || $HOME != "$1" ]]; then
+    echo "the script did not take the fake home: REAL_HOME is $REAL_HOME, HOME is $HOME"
+    exit 3
+  fi
+  HOME=$1/elsewhere
+}
+
+# Tells a string row's result: its subshell's exit status and what it printed, beside what is
+# expected.
+judge() {
+  local row=$1
+  local expected=$2
+  local status=$3
+  local got=$4
+  local -a expected_lines=() got_lines=()
   if [[ $status -eq 0 && $got == "$expected" ]]; then
     echo "ok: $row"
     return
   fi
   failed_rows=$((failed_rows + 1))
-  echo "FAILED: $row"
-  echo "  expected: $expected"
-  echo "  got (exit $status):"
+  mapfile -t expected_lines <<< "$expected"
   mapfile -t got_lines <<< "$got"
+  echo "FAILED: $row"
+  echo '  expected:'
+  print_indented "${expected_lines[@]}"
+  echo "  got (exit $status):"
   print_indented "${got_lines[@]}"
+}
+
+# One string row: whether the script's function named skips the path of the type given, as
+# find's %y prints it (a file unless the row says otherwise), when the home folder is the one
+# given. What is_install_folder sets is part of the answer. It makes no file, so the home
+# folder need not exist.
+rule_case() {
+  local rule=$1
+  local home=$2
+  local path=$3
+  local expected=$4
+  local type=${5:-f}
+  local row got status
+  row="$rule $(printf '%q' "$path") $type in the home folder $(printf '%q' "$home"): $expected"
+  set +e
+  got=$(
+    exec 2>&1
+    source_with_home "$home"
+    if ! declare -F "$rule" > /dev/null; then
+      echo "$rule is not defined"
+      exit 3
+    fi
+    rc=0
+    "$rule" "$path" "$type" || rc=$?
+    if [[ $rc -eq 0 ]]; then
+      echo "skip${install_kind:+ $install_kind $install_root}"
+    elif [[ $rc -eq 1 ]]; then
+      echo "count${install_kind:+ $install_kind $install_root}"
+    else
+      echo "$rule exited $rc"
+      exit 3
+    fi
+  )
+  status=$?
+  set -e
+  judge "$row" "$expected" "$status" "$got"
+}
+
+# Arguments of both: the home folder, the path, what is expected, the type. A row of
+# is_install_folder expects `skip <kind> <folder>` or `count`.
+match_case() {
+  rule_case is_runner_log "$@"
+}
+
+install_case() {
+  rule_case is_install_folder "$@"
+}
+
+# Arguments: the path and what is expected, `skip` or `count`. The rule reads the path alone.
+bun_case() {
+  rule_case in_bun_install /home/u "$@"
+}
+
+# One string row of the sorting: its name, the home folder, the scan's records one a line, and
+# the lines the script then prints of them, in any order. It makes no file.
+sort_case() {
+  local name=$1
+  local home=$2
+  local records=$3
+  local got status
+  local -a got_lines=()
+  shift 3
+  set +e
+  got=$(
+    exec 2>&1
+    source_with_home "$home"
+    declare -a counted=() runner_logs=()
+    declare -A work_counts=() cache_counts=() name_counts=()
+    changed=$records
+    sort_changes
+    print_paths "${label_changed#check-linux: }" "${counted[@]}"
+    print_paths "${label_not_counted#check-linux: }" "${runner_logs[@]}"
+    print_counts "${label_work#check-linux: }" work_counts
+    print_counts "${label_cache#check-linux: }" cache_counts
+    print_counts "${label_names#check-linux: }" name_counts
+  )
+  status=$?
+  set -e
+  mapfile -t got_lines <<< "$got"
+  judge "$name" "$(sorted_lines "$@")" "$status" "$(sorted_lines "${got_lines[@]}")"
 }
 
 # A file's change time comes from the kernel's coarse clock, which lags `date`: a file
@@ -243,6 +310,35 @@ scan_without_temp_files() {
   return "${PIPESTATUS[0]}"
 }
 
+# The scan when the listing of the home folder's names prints them all and then fails: of the
+# script's two calls of find, that listing alone names a -maxdepth.
+scan_with_failed_listing() {
+  find() {
+    local argument
+    command find "$@" || return
+    for argument in "$@"; do
+      if [[ $argument == -maxdepth ]]; then
+        return 1
+      fi
+    done
+  }
+  prove_home_unchanged
+}
+
+# The scan when the same listing fails before it prints a name.
+scan_with_empty_listing() {
+  find() {
+    local argument
+    for argument in "$@"; do
+      if [[ $argument == -maxdepth ]]; then
+        return 1
+      fi
+    done
+    command find "$@"
+  }
+  prove_home_unchanged
+}
+
 # The many files' row: 700 names of 108 bytes make a list of changed paths longer than a pipe
 # holds (65,536 bytes), so a here-string of it would be a temporary file.
 readonly many_files=700
@@ -268,10 +364,11 @@ change_old_file_rights() {
 }
 
 create_many_files() {
+  local folder=${1:-$case_home/work}
   local number name
   for ((number = 1; number <= many_files; number++)); do
     printf -v name "$many_name_format" "$number"
-    echo new > "$case_home/work/$name"
+    echo new > "$folder/$name"
   done
 }
 
@@ -355,6 +452,214 @@ append_edge_names() {
   echo more >> "$case_home/actions-runner-one/\\_diag"
 }
 
+# The work folders of the two runners, one with a checkout, and bun's cache with one package.
+readonly cached_package=.bun/install/cache/pkg@1.0.0@@@1
+make_install_folders() {
+  mkdir -p "$case_home/actions-runner-one/_work/repo" "$case_home/actions-runner-two/_work" \
+    "$case_home/$cached_package"
+  echo index > "$case_home/$cached_package/index.js"
+}
+
+create_checkout_file() {
+  echo new > "$case_home/actions-runner-one/_work/repo/new.txt"
+}
+
+make_checkout() {
+  local repo=$case_home/actions-runner-one/_work/repo
+  make_install_folders
+  echo old > "$repo/written.txt"
+  echo old > "$repo/rights.txt"
+  echo old > "$repo/gone.txt"
+  mkdir "$repo/gone-folder"
+}
+
+change_checkout() {
+  local repo=$case_home/actions-runner-one/_work/repo
+  echo more >> "$repo/written.txt"
+  chmod 600 "$repo/rights.txt"
+  rm "$repo/gone.txt"
+  mkdir "$repo/new-folder"
+  rmdir "$repo/gone-folder"
+  ln -s written.txt "$repo/new-link"
+}
+
+create_work_file() {
+  echo new > "$case_home/actions-runner-one/_work/new.txt"
+}
+
+change_cache() {
+  echo more >> "$case_home/$cached_package/index.js"
+  mkdir "$case_home/.bun/install/cache/pkg@2.0.0@@@1"
+  echo index > "$case_home/.bun/install/cache/pkg@2.0.0@@@1/index.js"
+}
+
+create_file_in_each_install_folder() {
+  echo new > "$case_home/actions-runner-one/_work/new.txt"
+  echo new > "$case_home/actions-runner-two/_work/new.txt"
+  echo new > "$case_home/.bun/install/cache/new.txt"
+}
+
+create_checkout_file_and_append_log_and_old_file() {
+  create_checkout_file
+  append_log_and_old_file
+}
+
+# Links in a runner's work folder that lead to other work outside it.
+make_links_out_of_work() {
+  make_install_folders
+  ln -s ../../work/old.txt "$case_home/actions-runner-one/_work/to-file"
+  ln -s ../../work "$case_home/actions-runner-one/_work/to-folder"
+}
+
+# In two more runners' folders, a file and a link named _work in place of the work folder.
+make_work_file_and_link() {
+  mkdir "$case_home/actions-runner-three" "$case_home/actions-runner-four"
+  echo three > "$case_home/actions-runner-three/_work"
+  ln -s ../work "$case_home/actions-runner-four/_work"
+}
+
+change_work_file_and_link() {
+  echo more >> "$case_home/actions-runner-three/_work"
+  touch -h "$case_home/actions-runner-four/_work"
+}
+
+make_cache_file() {
+  mkdir -p "$case_home/.bun/install"
+  echo cache > "$case_home/.bun/install/cache"
+}
+
+append_cache_file() {
+  echo more >> "$case_home/.bun/install/cache"
+}
+
+make_cache_link() {
+  mkdir -p "$case_home/.bun/install" "$case_home/elsewhere"
+  echo x > "$case_home/elsewhere/x"
+  ln -s ../../elsewhere "$case_home/.bun/install/cache"
+}
+
+change_cache_link() {
+  echo more >> "$case_home/elsewhere/x"
+  touch -h "$case_home/.bun/install/cache"
+}
+
+readonly near_files=(actions-runner-one_work/x actions-runner-one/_work2/x
+  actions-runner-one/sub/_work/x .bun/install/cache2/x dir/.bun/install/cache/x
+  .npm/_cacache/x .npm/_logs/x)
+make_near_files() {
+  local file
+  for file in "${near_files[@]}"; do
+    mkdir -p "$case_home/${file%/*}"
+    echo old > "$case_home/$file"
+  done
+}
+
+append_near_files() {
+  local file
+  for file in "${near_files[@]}"; do
+    echo more >> "$case_home/$file"
+  done
+}
+
+# A line break in the name of a file inside a work folder, and one in the name of a folder
+# outside, which then holds a copy of the fake home's path down to bun's cache.
+make_line_break_install_names() {
+  local folder=$case_home/x$'\n'$case_home/.bun/install/cache
+  make_install_folders
+  echo old > "$case_home/actions-runner-one/_work/a"$'\n'b
+  mkdir -p "$folder"
+  echo leaf > "$folder/leaf"
+}
+
+append_line_break_install_names() {
+  echo more >> "$case_home/actions-runner-one/_work/a"$'\n'b
+  echo more >> "$case_home/x"$'\n'"$case_home/.bun/install/cache/leaf"
+}
+
+remove_work_folder() {
+  rm -r "$case_home/actions-runner-one/_work"
+}
+
+remove_cache_folder() {
+  rm -r "$case_home/.bun/install/cache"
+}
+
+make_closed_checkout_folder() {
+  make_install_folders
+  mkdir "$case_home/actions-runner-one/_work/repo/closed"
+  chmod 000 "$case_home/actions-runner-one/_work/repo/closed"
+}
+
+create_checkout_file_and_cached_file() {
+  create_checkout_file
+  echo new > "$case_home/$cached_package/new.js"
+}
+
+create_many_cached_files() {
+  create_many_files "$case_home/$cached_package"
+}
+
+# A package as bun installs it in a project: its file is a second name of the cached one.
+readonly bun_package=node_modules/.bun/pkg@1.0.0
+readonly package_file=$bun_package/node_modules/pkg/index.js
+install_package() {
+  local project=$1
+  mkdir -p "$case_home/$project/${package_file%/*}"
+  ln "$case_home/$cached_package/index.js" "$case_home/$project/$package_file"
+}
+
+make_project() {
+  make_install_folders
+  install_package proj
+}
+
+make_two_projects() {
+  make_project
+  install_package proj-two
+}
+
+# The same package installed in a runner's checkout: one more name of the cached file.
+link_cached_file_into_checkout() {
+  ln "$case_home/$cached_package/index.js" "$case_home/actions-runner-one/_work/repo/index.js"
+}
+
+append_package_file() {
+  echo more >> "$case_home/proj/$package_file"
+}
+
+change_package_file_rights() {
+  chmod 600 "$case_home/proj/$package_file"
+}
+
+make_uncached_package() {
+  make_install_folders
+  mkdir -p "$case_home/proj/$bun_package"
+  echo a > "$case_home/proj/$bun_package/a.js"
+  ln "$case_home/proj/$bun_package/a.js" "$case_home/proj/$bun_package/b.js"
+}
+
+change_uncached_package_rights() {
+  chmod 600 "$case_home/proj/$bun_package/a.js"
+}
+
+make_checkout_file_with_name_in_project() {
+  make_install_folders
+  mkdir -p "$case_home/proj/$bun_package"
+  echo a > "$case_home/actions-runner-one/_work/repo/a.js"
+  ln "$case_home/actions-runner-one/_work/repo/a.js" "$case_home/proj/$bun_package/a.js"
+}
+
+change_checkout_file_rights() {
+  chmod 600 "$case_home/actions-runner-one/_work/repo/a.js"
+}
+
+make_names_outside_packages() {
+  make_install_folders
+  mkdir "$case_home/.npm"
+  ln "$case_home/$cached_package/index.js" "$case_home/work/index.js"
+  ln "$case_home/$cached_package/index.js" "$case_home/.npm/index.js"
+}
+
 match_case /home/u /home/u/actions-runner-a/_diag skip d
 match_case /home/u /home/u/actions-runner-a/_diag count f
 match_case /home/u /home/u/actions-runner-a/_diag count l
@@ -392,6 +697,150 @@ match_case /home/u/ /home/u/actions-runner-a/_diag/x skip
 match_case /home/u// /home/u//actions-runner-a/_diag/x skip
 match_case / /actions-runner-a/_diag/x skip
 
+install_case /home/u /home/u/actions-runner-a/_work 'skip work /home/u/actions-runner-a/_work' d
+install_case /home/u /home/u/actions-runner-a/_work count f
+install_case /home/u /home/u/actions-runner-a/_work count l
+install_case /home/u /home/u/actions-runner-a/_work/repo/x.js \
+  'skip work /home/u/actions-runner-a/_work'
+install_case /home/u /home/u/actions-runner-a/_work/link \
+  'skip work /home/u/actions-runner-a/_work' l
+install_case /home/u /home/u/actions-runner-/_work/x 'skip work /home/u/actions-runner-/_work'
+install_case /home/u '/home/u/actions-runner-a b.c+d/_work/x' \
+  'skip work /home/u/actions-runner-a b.c+d/_work'
+install_case /home/u '/home/u/actions-runner-'$'\xff\xfe''/_work/x' \
+  'skip work /home/u/actions-runner-'$'\xff\xfe''/_work'
+install_case /home/u '/home/u/actions-runner-a?b/_work/a?b' \
+  'skip work /home/u/actions-runner-a?b/_work'
+install_case /home/u /home/u/actions-runner-a_work/x count
+install_case /home/u /home/u/actions-runner-a/_work2/x count
+install_case /home/u /home/u/actions-runner-a/_work2 count d
+install_case /home/u /home/u/actions-runner-a/x_work/y count
+install_case /home/u /home/u/actions-runner-a/sub/_work/x count
+install_case /home/u /home/u/actions-runner/_work/x count
+install_case /home/u /home/u/x-actions-runner-a/_work/x count
+install_case /home/u /home/u/dir/actions-runner-a/_work/x count
+install_case /home/u /home/u/dir/home/u/actions-runner-a/_work/x count
+install_case /home/u /home/u/actions-runner-a/_WORK/x count
+install_case /home/u '/home/u/actions-runner-a/_work /x' count
+install_case /home/u '/home/u/work/x?/home/u/actions-runner-a/_work/y' count
+install_case /home/u /home/u/actions-runner-a/.runner count
+install_case /home/u /home/u/.bun/install/cache 'skip cache /home/u/.bun/install/cache' d
+install_case /home/u /home/u/.bun/install/cache count f
+install_case /home/u /home/u/.bun/install/cache count l
+install_case /home/u /home/u/.bun/install/cache/pkg@1.0.0@@@1/index.js \
+  'skip cache /home/u/.bun/install/cache'
+install_case /home/u '/home/u/.bun/install/cache/a b?c' 'skip cache /home/u/.bun/install/cache'
+install_case /home/u /home/u/.bun/install count d
+install_case /home/u /home/u/.bun/bin/bun count
+install_case /home/u /home/u/.bun/install/cache2/x count
+install_case /home/u /home/u/.bun/install/x/cache/y count
+install_case /home/u /home/u/xbun/install/cache/x count
+install_case /home/u /home/u/.bunx/install/cache/x count
+install_case /home/u /home/u/dir/.bun/install/cache/x count
+install_case /home/u '/home/u/work/x?/home/u/.bun/install/cache/y' count
+install_case /home/u /home/u/.bun/install/Cache/x count
+install_case /home/u /home/u/.npm/_cacache/x count
+install_case /home/u /home/u/.npm/_logs/x.log count
+install_case /home/u /home/u/.cache/x count
+install_case '/home/u(1).x+[y]' '/home/u(1).x+[y]/actions-runner-a/_work/x' \
+  'skip work /home/u(1).x+[y]/actions-runner-a/_work'
+install_case '/home/u(1).x+[y]' '/home/u(1).x+[y]/.bun/install/cache/x' \
+  'skip cache /home/u(1).x+[y]/.bun/install/cache'
+install_case /home/u.x /home/uZx/actions-runner-a/_work/x count
+install_case /home/u.x /home/uZx/.bun/install/cache/x count
+install_case /home/u/ /home/u/actions-runner-a/_work/x 'skip work /home/u/actions-runner-a/_work'
+install_case /home/u/ /home/u/.bun/install/cache/x 'skip cache /home/u/.bun/install/cache'
+install_case / /actions-runner-a/_work/x 'skip work /actions-runner-a/_work'
+install_case / /.bun/install/cache/x 'skip cache /.bun/install/cache'
+install_case '/home/u v' '/home/u v/.bun/install/cache/x' 'skip cache /home/u v/.bun/install/cache'
+
+bun_case /home/u/proj/node_modules/.bun/pkg@1.0.0/node_modules/pkg/index.js skip
+bun_case /home/u/proj/node_modules/.bun/@scope+pkg@1.0.0+ef9f/node_modules/@scope/pkg/a.js skip
+bun_case /home/u/node_modules/.bun/pkg@1.0.0/x.js skip
+bun_case '/home/u/a b/node_modules/.bun/p q/x y.js' skip
+bun_case /home/u/proj/packages/app/node_modules/.bun/p/x.js skip
+bun_case /home/u/proj/node_modules/.bun/x.js count
+bun_case /home/u/proj/node_modules/.bun/p count
+bun_case /home/u/proj/node_modules/xbun/p/x.js count
+bun_case /home/u/proj/node_modules/.bunx/p/x.js count
+bun_case /home/u/proj/xnode_modules/.bun/p/x.js count
+bun_case /home/u/proj/node_modules2/.bun/p/x.js count
+bun_case /home/u/proj/node_modules/pkg/x.js count
+bun_case /home/u/proj/node_modules/pkg/.bun/x.js count
+bun_case /home/u/proj/Node_Modules/.bun/p/x.js count
+bun_case /home/u/proj/.bun/p/x.js count
+bun_case /home/u/.npm/_cacache/x.js count
+bun_case /home/u/work/a.js count
+
+readonly cached=/home/u/.bun/install/cache/pkg@1.0.0@@@1/a.js
+readonly installed=/home/u/proj/node_modules/.bun/pkg@1.0.0/node_modules/pkg/a.js
+readonly cached_one="$label_cache: 1 changed in /home/u/.bun/install/cache"
+
+sort_case 'a cached file, then its other name' /home/u \
+  "rf7:10 $cached"$'\n'"rf7:10 $installed" \
+  "$cached_one" "$label_names: 1 changed in /home/u/proj"
+sort_case 'the other name, then its cached file' /home/u \
+  "rf7:10 $installed"$'\n'"rf7:10 $cached" \
+  "$cached_one" "$label_names: 1 changed in /home/u/proj"
+sort_case 'the inode of a cached file on another device' /home/u \
+  "rf7:10 $cached"$'\n'"rf8:10 $installed" \
+  "$cached_one" "$label_changed: $installed"
+sort_case 'blanks inside and at the end of a path' /home/u \
+  $'wf7:20 /home/u/blanks  two/  c .js\nwf7:21 /home/u/work/end ' \
+  "$label_changed: /home/u/blanks  two/  c .js" "$label_changed: /home/u/work/end "
+sort_case 'a link in the cache with the inode of a package file' /home/u \
+  "rl7:10 $cached"$'\n'"rf7:10 $installed" \
+  "$cached_one" "$label_changed: $installed"
+sort_case 'a link in a package with the inode of a cached file' /home/u \
+  "rf7:10 $cached"$'\n'"rl7:10 $installed" \
+  "$cached_one" "$label_changed: $installed"
+sort_case 'a folder in a package with the inode of a cached file' /home/u \
+  "rf7:10 $cached"$'\n'"rd7:10 $installed" \
+  "$cached_one" "$label_changed: $installed"
+sort_case 'a package file whose cached file the scan did not show as changed' /home/u \
+  "rf7:10 $installed" "$label_changed: $installed"
+sort_case 'a package file written, beside its cached file' /home/u \
+  "rf7:10 $cached"$'\n'"wf7:10 $installed" \
+  "$cached_one" "$label_changed: $installed"
+
+# Quotes, brackets, a dollar and globs in the home and in the names of the folders counted.
+readonly odd_home='/home/u(1).x+[y] v'
+readonly odd_name=']"'\''$x*'
+readonly in_package=node_modules/.bun/p
+sort_case 'characters the shell reads in the names of folders' "$odd_home" \
+  "wf7:1 $odd_home/actions-runner-a$odd_name d/_work/x  y
+wd7:2 $odd_home/actions-runner-a$odd_name d/_work
+wf7:3 $odd_home/actions-runner-@/_work/x
+wf7:4 $odd_home/actions-runner-*/_work/x
+rf7:10 $odd_home/.bun/install/cache/p@1@@@1/a.js
+rf7:11 $odd_home/.bun/install/cache/p@1@@@1/b.js
+rd7:11 $odd_home/elsewhere/$in_package/folder
+rf7:10 $odd_home/proj $odd_name/$in_package/a.js
+rf7:10 $odd_home/@/$in_package/a.js
+rf7:10 $odd_home/*/$in_package/a.js
+wf7:10 $odd_home/written/$in_package/a.js
+rf8:10 $odd_home/other-device/$in_package/a.js
+rl7:11 $odd_home/link-type/$in_package/b.js
+rf7:12 $odd_home/no-such-id/$in_package/c.js
+rf7:13 $odd_home/blanks  two/  c .js
+wf7:14 $odd_home/work/x?$odd_home/.bun/install/cache/y
+rf7:10 $odd_home/early?$odd_home/.bun/install/cache/p@1@@@1/a.js" \
+  "$label_work: 2 changed in $odd_home/actions-runner-a$odd_name d/_work" \
+  "$label_work: 1 changed in $odd_home/actions-runner-@/_work" \
+  "$label_work: 1 changed in $odd_home/actions-runner-*/_work" \
+  "$label_cache: 2 changed in $odd_home/.bun/install/cache" \
+  "$label_names: 1 changed in $odd_home/proj $odd_name" \
+  "$label_names: 1 changed in $odd_home/@" \
+  "$label_names: 1 changed in $odd_home/*" \
+  "$label_changed: $odd_home/elsewhere/$in_package/folder" \
+  "$label_changed: $odd_home/written/$in_package/a.js" \
+  "$label_changed: $odd_home/other-device/$in_package/a.js" \
+  "$label_changed: $odd_home/link-type/$in_package/b.js" \
+  "$label_changed: $odd_home/no-such-id/$in_package/c.js" \
+  "$label_changed: $odd_home/blanks  two/  c .js" \
+  "$label_changed: $odd_home/work/x?$odd_home/.bun/install/cache/y" \
+  "$label_changed: $odd_home/early?$odd_home/.bun/install/cache/p@1@@@1/a.js"
+
 run_case 'nothing changes' nothing nothing
 expect 0 "$line_yes"
 
@@ -409,6 +858,14 @@ expect 1 "$line_no" "$label_gone: gone.txt"
 
 run_case 'a folder the scan cannot read' make_closed_folder nothing
 expect 1 "$line_no" "$line_scan_failed"
+
+run_case 'the listing of the names fails after printing them' nothing nothing \
+  scan_with_failed_listing
+expect 1 "$line_no" "$line_listing_failed"
+
+run_case 'the listing of the names fails before it prints one' nothing nothing \
+  scan_with_empty_listing
+expect 1 "$line_no" "$line_listing_failed"
 
 run_case "a runner's log written" nothing append_log_one
 expect 0 "$line_apart" "$label_not_counted: $case_home/actions-runner-one/_diag/Runner_1.log"
@@ -463,6 +920,126 @@ for ((number = 1; number <= many_files; number++)); do
   many_lines+=("$label_changed: $case_home/work/$name")
 done
 expect 1 "$line_no" "${many_lines[@]}"
+
+run_case "a file made in a runner's checkout" make_install_folders create_checkout_file
+expect 0 "$line_apart" "$label_work: 2 changed in $case_home/actions-runner-one/_work"
+
+run_case "every kind of change in a runner's checkout" make_checkout change_checkout
+expect 0 "$line_apart" "$label_work: 5 changed in $case_home/actions-runner-one/_work"
+
+run_case "a file made directly in a runner's work folder" make_install_folders create_work_file
+expect 0 "$line_apart" "$label_work: 2 changed in $case_home/actions-runner-one/_work"
+
+run_case "a cached package written and one added to bun's cache" make_install_folders change_cache
+expect 0 "$line_apart" "$label_cache: 4 changed in $case_home/.bun/install/cache"
+
+run_case "two runners' work folders and bun's cache" make_install_folders \
+  create_file_in_each_install_folder
+expect 0 "$line_apart" \
+  "$label_work: 2 changed in $case_home/actions-runner-one/_work" \
+  "$label_work: 2 changed in $case_home/actions-runner-two/_work" \
+  "$label_cache: 2 changed in $case_home/.bun/install/cache"
+
+run_case 'a work folder, a log and something else' make_install_folders \
+  create_checkout_file_and_append_log_and_old_file
+expect 1 "$line_no" \
+  "$label_changed: $case_home/work/old.txt" \
+  "$label_not_counted: $case_home/actions-runner-one/_diag/Runner_1.log" \
+  "$label_work: 2 changed in $case_home/actions-runner-one/_work"
+
+run_case 'a file that links in a work folder lead to' make_links_out_of_work append_old_file
+expect 1 "$line_no" "$label_changed: $case_home/work/old.txt"
+
+run_case "a file and a link named _work in a runner's folder" make_work_file_and_link \
+  change_work_file_and_link
+expect 1 "$line_no" \
+  "$label_changed: $case_home/actions-runner-three/_work" \
+  "$label_changed: $case_home/actions-runner-four/_work"
+
+run_case "a file in place of bun's cache" make_cache_file append_cache_file
+expect 1 "$line_no" "$label_changed: $case_home/.bun/install/cache"
+
+run_case "a link in place of bun's cache" make_cache_link change_cache_link
+expect 1 "$line_no" \
+  "$label_changed: $case_home/elsewhere/x" \
+  "$label_changed: $case_home/.bun/install/cache"
+
+run_case "folders named nearly like a work folder or bun's cache" make_near_files \
+  append_near_files
+expect 1 "$line_no" "${near_files[@]/#/$label_changed: $case_home/}"
+
+run_case 'line breaks in names in and outside the folders of installs' \
+  make_line_break_install_names append_line_break_install_names
+expect 1 "$line_no" \
+  "$label_changed: $case_home/x?$case_home/.bun/install/cache/leaf" \
+  "$label_work: 1 changed in $case_home/actions-runner-one/_work"
+
+run_case "a runner's work folder removed" make_install_folders remove_work_folder
+expect 1 "$line_no" "$label_changed: $case_home/actions-runner-one"
+
+run_case "bun's cache removed" make_install_folders remove_cache_folder
+expect 1 "$line_no" "$label_changed: $case_home/.bun/install"
+
+run_case 'a folder the scan cannot read in a work folder' make_closed_checkout_folder nothing
+expect 1 "$line_no" "$line_scan_failed"
+
+run_case 'folders of installs in a home written with a slash at its end' make_install_folders \
+  create_checkout_file_and_cached_file prove_home_unchanged /
+expect 0 "$line_apart" \
+  "$label_work: 2 changed in $case_home/actions-runner-one/_work" \
+  "$label_cache: 2 changed in $case_home/.bun/install/cache"
+
+run_case "many paths changed in bun's cache and no room for a temporary file" \
+  make_install_folders create_many_cached_files scan_without_temp_files
+expect 0 "$line_apart" \
+  "$label_cache: $((many_files + 1)) changed in $case_home/.bun/install/cache"
+
+run_case "a project's package file when a checkout links the same cached file" make_project \
+  link_cached_file_into_checkout
+expect 0 "$line_apart" \
+  "$label_work: 2 changed in $case_home/actions-runner-one/_work" \
+  "$label_cache: 1 changed in $case_home/.bun/install/cache" \
+  "$label_names: 1 changed in $case_home/proj"
+
+run_case "a project's package file written" make_project append_package_file
+expect 1 "$line_no" \
+  "$label_changed: $case_home/proj/$package_file" \
+  "$label_cache: 1 changed in $case_home/.bun/install/cache"
+
+# The record alone changes, as it does when a link is made, so the scan cannot tell them apart.
+run_case "a project's package file, another name of a cached file, given other rights" \
+  make_project change_package_file_rights
+expect 0 "$line_apart" \
+  "$label_cache: 1 changed in $case_home/.bun/install/cache" \
+  "$label_names: 1 changed in $case_home/proj"
+
+run_case 'two names of a package file that is not in the cache' make_uncached_package \
+  change_uncached_package_rights
+expect 1 "$line_no" \
+  "$label_changed: $case_home/proj/$bun_package/a.js" \
+  "$label_changed: $case_home/proj/$bun_package/b.js"
+
+run_case "a project's package file that is another name of a checkout's file" \
+  make_checkout_file_with_name_in_project change_checkout_file_rights
+expect 1 "$line_no" \
+  "$label_changed: $case_home/proj/$bun_package/a.js" \
+  "$label_work: 1 changed in $case_home/actions-runner-one/_work"
+
+run_case 'package files of two projects when a checkout links the same cached file' \
+  make_two_projects link_cached_file_into_checkout
+expect 0 "$line_apart" \
+  "$label_work: 2 changed in $case_home/actions-runner-one/_work" \
+  "$label_cache: 1 changed in $case_home/.bun/install/cache" \
+  "$label_names: 1 changed in $case_home/proj" \
+  "$label_names: 1 changed in $case_home/proj-two"
+
+run_case 'other names of a cached file outside the packages of a project' \
+  make_names_outside_packages link_cached_file_into_checkout
+expect 1 "$line_no" \
+  "$label_changed: $case_home/work/index.js" \
+  "$label_changed: $case_home/.npm/index.js" \
+  "$label_work: 2 changed in $case_home/actions-runner-one/_work" \
+  "$label_cache: 1 changed in $case_home/.bun/install/cache"
 
 if ((failed_rows > 0)); then
   echo "check-linux test: FAILED ($failed_rows rows)"
