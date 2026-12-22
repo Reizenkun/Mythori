@@ -28,10 +28,11 @@ export async function limitReturn(transaction: Transaction): Promise<void> {
  * it. An attempt that still runs loses its job. Its later word changes neither the job's status
  * nor its result nor its checkpoint: it ends the attempt's record as discarded, with the error
  * class it names, and what the attempt spent is recorded there and added to the job's cost once. A
- * job asked to run again starts over from the basis that request gave; any other gets back the
- * attempt its last claim counted, and keeps the attempts counted before, its basis, checkpoint,
- * error and cost. Its transaction waits for a job's row no longer than LOCK_WAIT_LIMIT_MS, and each
- * of its statements, and each idle wait between them, has RETURN_STATEMENT_LIMIT_MS at the server.
+ * job asked to run again starts over from the basis that request gave, its count of worker deaths
+ * at 0; any other gets back the attempt its last claim counted, has one more death of its worker
+ * in a row counted, and keeps the attempts counted before, its basis, checkpoint, error and cost.
+ * Its transaction waits for a job's row no longer than LOCK_WAIT_LIMIT_MS, and each of its
+ * statements, and each idle wait between them, has RETURN_STATEMENT_LIMIT_MS at the server.
  */
 export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]): Promise<number> {
   // Copied at the call: a caller that changes its list while the return waits does not change it.
@@ -63,12 +64,14 @@ export function returnAbandoned(store: QueueStore, exceptIds?: readonly number[]
     if (keptIds.length > 0) {
       // The attempt its last claim counted is given back: a job left behind, by a worker that died
       // or by a program that lost the lead and still runs it, has not failed. The failures counted
-      // before stay.
+      // before stay. One more death of its worker in a row is counted instead: a job that kills
+      // every worker it runs on is closed by that count.
       await transaction
         .update(jobs)
         .set({
           status: 'queued',
           attempts: sql`greatest(${jobs.attempts} - 1, 0)`,
+          workerDeaths: sql`${jobs.workerDeaths} + 1`,
           attemptId: null,
           leaseUntil: null,
         })

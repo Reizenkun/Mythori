@@ -85,20 +85,21 @@ export async function attemptOf(
 }
 
 /**
- * The job's row locked for update by a transaction of another connection, until released and for
- * the hold limit at most: ROW_HOLD_LIMIT_MS, or a longer one from a test whose code waits for the
- * row more than once. Release it in a finally.
+ * The job's row locked by a transaction of another connection, for update unless another strength
+ * is given, until released and for the hold limit at most: ROW_HOLD_LIMIT_MS, or a longer one from
+ * a test whose code waits for the row more than once. Release it in a finally.
  */
 export function heldRow(
   db: Database,
   jobId: number,
   holdLimitMs = ROW_HOLD_LIMIT_MS,
+  strength: 'update' | 'key share' = 'update',
 ): { locked: Promise<void>; release: () => void; done: Promise<void> } {
   const locked = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   const holdLimit = setTimeout(() => released.resolve(), holdLimitMs);
   const done = db.transaction(async (transaction) => {
-    await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for('update');
+    await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for(strength);
     locked.resolve();
     await released.promise;
   });

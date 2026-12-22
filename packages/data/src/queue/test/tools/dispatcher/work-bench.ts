@@ -34,7 +34,8 @@ const UNTIL_LIMIT_MS = 5000;
 const STAND_IN_WORKSPACE = '00000000-0000-4000-8000-000000000001';
 const STAND_IN_ATTEMPT = '00000000-0000-4000-8000-000000000002';
 
-// The answers of the stand-in queue to an attempt that owns its job.
+// The answers of the stand-in queue to an attempt that owns its job, and to a pass's look for a
+// job that must run alone: there is none.
 const OWNING_ANSWERS: Partial<Queue> = {
   heartbeat: async () => true,
   checkpoint: async () => true,
@@ -42,6 +43,7 @@ const OWNING_ANSWERS: Partial<Queue> = {
   complete: async () => 'done',
   split: async () => [1, 2],
   fail: async (_claimed, _errorClass, options) => (options.retry ? 'queued' : 'failed'),
+  anyClaimable: async () => false,
 };
 
 // The job runs only send events: a read of them back is a mistake of the test.
@@ -191,6 +193,7 @@ export function standInQueue(answers: Partial<Queue> = {}): {
     cancel: operation('cancel'),
     counts: operation('counts'),
     anyActive: operation('anyActive'),
+    anyClaimable: operation('anyClaimable'),
     takeLead: operation('takeLead'),
   };
   return { queue, calls };
@@ -210,6 +213,7 @@ export function standInClaimed(attempts = 1): Claimed {
     attemptId: STAND_IN_ATTEMPT,
     leaseUntil: new Date(0),
     attempts,
+    workerDeaths: 0,
     errorClass: null,
     closedReason: null,
     basis: null,

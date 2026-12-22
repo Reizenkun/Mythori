@@ -94,6 +94,8 @@ export interface Slots {
   jobsOf(runId: number): number[];
   /** How many jobs are in hand in all. */
   size(): number;
+  /** Whether a job that must run alone is in hand. */
+  hasAlone(): boolean;
 }
 
 /** One term of leading: its places, its abort, the runs as last read, the jobs in hand. */
