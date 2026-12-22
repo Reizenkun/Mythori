@@ -63,10 +63,17 @@ const RESTORE_LIMIT: Duration = Duration::from_secs(5);
 const RESTART_LIMIT: Duration = Duration::from_secs(120);
 const EXIT_LIMIT: Duration = Duration::from_secs(80);
 const TREE_END_LIMIT: Duration = Duration::from_secs(10);
+// The window's own processes leave by themselves after the program: in 0.15 s on an idle machine,
+// in up to 23 s beside two busy loops for each processor.
+const ALONE_LIMIT: Duration = Duration::from_secs(90);
 // The folder's check, initdb, the server's start and the migrations. The backend's own patience with
 // a server is 184 s.
 const DATABASE_LIMIT: Duration = Duration::from_secs(200);
 const LOCK_FILE_LIMIT: Duration = Duration::from_secs(10);
+// For one Node process to start and write a file.
+const LEFT_BEHIND_LIMIT: Duration = Duration::from_secs(60);
+// The shell gives itself 10 s for the end of a tree. The rest is for it to notice the exit.
+const LEFTOVER_END_LIMIT: Duration = Duration::from_secs(60);
 const DEATH_TOLD_LIMIT: Duration = Duration::from_secs(30);
 // For a program whose backend is gone already: there is nothing left to stop.
 const IDLE_EXIT_LIMIT: Duration = Duration::from_secs(15);
@@ -98,6 +105,31 @@ process.exit = (code) => {
   leave();
   setInterval(leave, 50);
 };
+";
+const WHEN_VARIABLE: &str = "LEAVE_BEHIND_WHEN";
+const LEFT_VARIABLE: &str = "LEFT_BEHIND_FILE";
+// Loaded into the backend before its own code. Once the first file is there, the backend starts
+// one detached process that never leaves by itself; that process writes its own id into the
+// second file when its timer is set. The test makes the first file only after the backend
+// listens, when the shell's job has long held the backend, so the process is born inside that
+// job. Node's own job does not take a detached child, so it outlives a killed backend until the
+// shell ends it. It gets no NODE_OPTIONS, so it does not load this script itself.
+const LEAVE_BEHIND: &str = "\
+const { existsSync } = require('node:fs');
+const { spawn } = require('node:child_process');
+const { isMainThread } = require('node:worker_threads');
+const stay = `setInterval(() => {}, 1000); require('node:fs').writeFileSync(process.argv[1], String(process.pid));`;
+if (isMainThread) {
+  const timer = setInterval(() => {
+    if (!existsSync(process.env.LEAVE_BEHIND_WHEN)) return;
+    clearInterval(timer);
+    const env = { ...process.env };
+    delete env.NODE_OPTIONS;
+    const options = { detached: true, stdio: 'ignore', env };
+    spawn(process.execPath, ['-e', stay, process.env.LEFT_BEHIND_FILE], options).unref();
+  }, 50);
+  timer.unref();
+}
 ";
 
 static TURN: Mutex<()> = Mutex::new(());
@@ -228,9 +260,12 @@ fn closing_the_window_stops_the_backend_and_its_database_in_order() {
     record_data_folder(&places);
     assert_alone(job);
 
-    DatabaseRun::start(&places).close_in_order(job);
+    DatabaseRun::start(&places, &[]).close_in_order(job);
 
-    let mut second = DatabaseRun::start(&places);
+    let when = folder.path().join("leave-behind.when");
+    let left_file = folder.path().join("left-behind.txt");
+    let behind = leave_behind(&when, &left_file, folder.path());
+    let mut second = DatabaseRun::start(&places, &behind);
     let text = second.told();
     assert!(
         text.contains(SHUT_DOWN_LINE),
@@ -238,7 +273,21 @@ fn closing_the_window_stops_the_backend_and_its_database_in_order() {
     );
     assert!(!text.contains(RECOVERY_LINE), "{RECOVERY_LINE:?}:\n{text}");
 
+    fs::write(&when, b"").expect("the file the backend waits for could not be made");
+    let left = open_first_line(&left_file, LEFT_BEHIND_LIMIT);
+    let has_left = has_ended_within(&left, Duration::ZERO);
+    assert!(
+        !has_left,
+        "the process the backend left behind ended before the kill"
+    );
+
     end_process(second.backend_process(), KILLED);
+    let is_ended = has_ended_within(&left, LEFTOVER_END_LIMIT);
+    assert!(
+        is_ended,
+        "what the killed backend left lives on after {LEFTOVER_END_LIMIT:?}:\n{}",
+        second.told()
+    );
     second.assert_death_told();
     let is_gone = has_ended_within(&second.server, TREE_END_LIMIT);
     assert!(is_gone, "PostgreSQL outlived its killed backend");
@@ -250,7 +299,7 @@ fn closing_the_window_stops_the_backend_and_its_database_in_order() {
     assert_alone(job);
 
     // No stop in order came before this start, so the line that was missing above has to be here.
-    let third = DatabaseRun::start(&places);
+    let third = DatabaseRun::start(&places, &[]);
     let text = third.told();
     assert!(
         text.contains(RECOVERY_LINE),
@@ -304,7 +353,11 @@ fn record_data_folder(places: &Places) {
             program_folder: program.display().to_string(),
         })
     };
-    let backend = Backend::new(Box::new(prepare), Limits::default());
+    let limits = Limits {
+        port: LISTENS_LIMIT,
+        ..Limits::default()
+    };
+    let backend = Backend::new(Box::new(prepare), limits);
     backend.start().expect("the start was refused");
     let address = backend.address().map_err(|failure| failure.detail);
     let recorded = address.and_then(|address| choose_folder(&address, &places.data));
@@ -350,11 +403,11 @@ struct DatabaseRun<'a> {
 }
 
 impl<'a> DatabaseRun<'a> {
-    fn start(places: &'a Places) -> Self {
+    fn start(places: &'a Places, variables: &[(&str, String)]) -> Self {
         let text = read_journal(&places.journal);
         let mark = text.len();
         let listening_line = listening_ports(&text).len() + 1;
-        let mut program = start_program(&places.service, &places.webview, &[]);
+        let mut program = start_program(&places.service, &places.webview, variables);
         wait_for_port(&mut program, &places.journal, listening_line, LISTENS_LIMIT);
         wait_for_database(&mut program, &places.journal, mark);
         let window = wait_for_window(program.child.id());
@@ -362,7 +415,7 @@ impl<'a> DatabaseRun<'a> {
         Self {
             program,
             window,
-            server: open_server(&places.lock_file()),
+            server: open_first_line(&places.lock_file(), LOCK_FILE_LIMIT),
             places,
             mark,
         }
@@ -382,8 +435,8 @@ impl<'a> DatabaseRun<'a> {
         process_id.parse().expect("a process note without a number")
     }
 
-    // Node takes its PostgreSQL down with itself, so the server's end alone would not show that the
-    // shell did anything. The note does: it counts what the job still held after the exit.
+    // The process left behind is always there at the shell's count, so the note is certain. It is
+    // the shell's own word that it counted the tree, ended it and saw its job empty.
     fn assert_death_told(&self) {
         let exit = format!("the backend exited with code {KILLED}");
         let tree = "the backend's process tree: processes left and ended: ";
@@ -424,19 +477,20 @@ fn wait_for_database(program: &mut Program, journal: &Path, mark: usize) {
     );
 }
 
-// Its first line is the server's process id. A read can fail for a moment, while the server writes
-// the file.
-fn open_server(lock_file: &Path) -> OwnedHandle {
+// Opens the process whose id is the file's first line. The file may not be there yet, and a read
+// can fail for a moment while its owner writes it.
+fn open_first_line(file: &Path, limit: Duration) -> OwnedHandle {
     let mut process_id = None;
-    let is_read = holds_within(LOCK_FILE_LIMIT, || {
-        let text = fs::read_to_string(lock_file).unwrap_or_default();
+    let is_read = holds_within(limit, || {
+        let text = fs::read_to_string(file).unwrap_or_default();
         process_id = text
             .lines()
             .next()
             .and_then(|line| line.trim().parse().ok());
         process_id.is_some()
     });
-    assert!(is_read, "PostgreSQL's lock file names no process");
+    let name = file.display();
+    assert!(is_read, "{name} names no process within {limit:?}");
     open_process(process_id.expect("a process id that was read"))
 }
 
@@ -469,8 +523,9 @@ fn count(job: &KillOnCloseJob) -> u32 {
         .expect("the job's processes could not be counted")
 }
 
+#[track_caller]
 fn assert_alone(job: &KillOnCloseJob) {
-    let is_alone = holds_within(TREE_END_LIMIT, || count(job) == 1);
+    let is_alone = holds_within(ALONE_LIMIT, || count(job) == 1);
     let left = count(job);
     assert!(is_alone, "{left} processes are in the test's job");
 }
@@ -499,15 +554,33 @@ fn start_program(service: &Path, webview: &Path, variables: &[(&str, String)]) -
     Program { child }
 }
 
+// Writes the script into the folder and gives the NODE_OPTIONS value that loads it.
+fn required(folder: &Path, name: &str, script: &str) -> String {
+    let file = folder.join(name);
+    fs::write(&file, script).expect("the script for the backend could not be written");
+    // Inside its quotes Node reads a backslash as an escape.
+    let path = file.display().to_string().replace('\\', "/");
+    format!("--require \"{path}\"")
+}
+
 // The variables with which the program's backend holds its exit until the marker is there.
 fn hold_exit_until(marker: &Path, folder: &Path) -> [(&'static str, String); 2] {
-    let script = folder.join("hold-exit.cjs");
-    fs::write(&script, HOLD_EXIT).expect("the script that holds the exit could not be written");
-    // Inside its quotes Node reads a backslash as an escape.
-    let path = script.display().to_string().replace('\\', "/");
     [
-        ("NODE_OPTIONS", format!("--require \"{path}\"")),
+        ("NODE_OPTIONS", required(folder, "hold-exit.cjs", HOLD_EXIT)),
         (HOLD_VARIABLE, marker.display().to_string()),
+    ]
+}
+
+// The variables with which the program's backend starts a process that outlives it, once the file
+// `when` is there. The process writes its id into the file `left`.
+fn leave_behind(when: &Path, left: &Path, folder: &Path) -> [(&'static str, String); 3] {
+    [
+        (
+            "NODE_OPTIONS",
+            required(folder, "leave-behind.cjs", LEAVE_BEHIND),
+        ),
+        (WHEN_VARIABLE, when.display().to_string()),
+        (LEFT_VARIABLE, left.display().to_string()),
     ]
 }
 

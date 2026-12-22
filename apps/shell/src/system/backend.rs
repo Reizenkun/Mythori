@@ -1046,7 +1046,11 @@ mod tests {
                 ..stand_in_parts(&path, &json!({}))
             })
         };
-        let backend = Backend::new(Box::new(prepare), Limits::default());
+        let limits = Limits {
+            port: START_LIMIT,
+            ..Limits::default()
+        };
+        let backend = Backend::new(Box::new(prepare), limits);
         backend.start().expect("the start was refused");
         let trial = Trial { backend, folder };
         trial.wait_for(Phase::Running, START_LIMIT);
