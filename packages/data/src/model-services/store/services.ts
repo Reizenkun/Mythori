@@ -171,10 +171,23 @@ async function liftHolds(transaction: Transaction, service: ServiceRow): Promise
     .set({ generation: sql`${modelChoices.generation} + 1` })
     .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.serviceId, service.id)))
     .returning({ field: modelChoices.field });
-  if (saved.length === 0) {
+  const fields = saved.map((choice) => choice.field);
+  return await removeHolds(transaction, workspaceId, fields);
+}
+
+/**
+ * Removes the holds of those fields of the workspace and gives the fields that had one, by field.
+ * With no field it sends nothing. The caller has locked the fields' choices: no field is moved to
+ * another service between its reading and this.
+ */
+export async function removeHolds(
+  transaction: Transaction,
+  workspaceId: string,
+  fields: readonly ModelField[],
+): Promise<ModelField[]> {
+  if (fields.length === 0) {
     return [];
   }
-  const fields = saved.map((choice) => choice.field);
   const lifted = await transaction
     .delete(roleHolds)
     .where(and(eq(roleHolds.workspaceId, workspaceId), inArray(roleHolds.field, fields)))

@@ -66,6 +66,7 @@ export type CheckOutcome =
  * changed since the check read it, so the check says nothing of it and nothing was written.
  */
 export type SaveCheckOutcome =
-  | { kind: 'saved'; service: ServiceRow }
+  /** `lifted`: the fields whose holds a check that passed removed, by field; none after a failed one. */
+  | { kind: 'saved'; service: ServiceRow; lifted: ModelField[] }
   | { kind: 'not_found' }
   | { kind: 'changed' };

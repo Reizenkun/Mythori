@@ -69,6 +69,11 @@ const FAILED: CallResult = {
   classified: { errorClass: 'transient', detail: 'why it failed' },
   usage: { ms: 1 },
 };
+const REFUSED: CallResult = {
+  kind: 'failed',
+  classified: { errorClass: 'fatal_config', detail: 'why it was refused' },
+  usage: { ms: 1 },
+};
 
 let bench: CallsBench;
 let claimed: Claimed;
@@ -184,6 +189,38 @@ describe('a call whose field is saved meanwhile', { timeout: TEST_TIMEOUT_MS }, 
     expect(await bench.rowsOf(claimed.attemptId)).toMatchObject([{ modelId: 'model-a' }]);
     expect(await bench.holdOfField('strong')).toBeNull();
     expect(bench.events).toEqual([]);
+  });
+});
+
+describe('a call that has the trial of a hold', { timeout: TEST_TIMEOUT_MS }, () => {
+  test.each([
+    {
+      name: 'fails, writes a new hold and tells it once',
+      answer: REFUSED,
+      result: { kind: 'waits', reason: 'fatal_config' },
+      left: expect.objectContaining({ reason: 'fatal_config', since: new Date(T) }),
+      told: [{ type: 'role.hold', payload: { reason: 'fatal_config' } }],
+    },
+    {
+      name: 'is answered, and tells nothing of a hold it did not remove',
+      answer: READ,
+      result: { kind: 'ok' },
+      left: null,
+      told: [],
+    },
+  ])('a passed check removed meanwhile $name', async ({ answer, result, left, told }) => {
+    await dueHold();
+    const { asked, point } = standIn();
+    const pending = point.call(REQUEST);
+    const trying = await reached(asked, 0);
+    expect(await bench.holdOfField('strong')).toMatchObject({ retryAt: new Date(T + TRIAL_MS) });
+    bench.events.splice(0);
+    // A check that passed removes the row and leaves the choice and its count of saves.
+    await bench.clearHolds();
+    trying.resolve(answer);
+    expect(await pending).toMatchObject(result);
+    expect(await bench.holdOfField('strong')).toEqual(left);
+    expect(bench.events).toMatchObject(told);
   });
 });
 
