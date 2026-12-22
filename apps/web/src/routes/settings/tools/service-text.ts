@@ -1,7 +1,6 @@
 import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { t } from 'yapyak';
 import type { CardAction, CardNote, DraftFault, ServiceCard } from '../types/services.ts';
-import { isOutcomeUnknown } from './answers.ts';
 
 /** The name of a kind of service: a product's own name is the same in every language. */
 export function kindName(kind: ServiceKind): string {
@@ -85,17 +84,17 @@ export function noteTitle(note: CardNote): string {
   switch (note.action) {
     case 'check':
       // Without an answer nobody knows whether the check was made; a refusal says it was not.
-      return isOutcomeUnknown(note.trouble)
+      return note.isInDoubt
         ? t('The check gave no result. Check again')
         : t('The service could not be checked');
     case 'key':
       // Without an answer nobody knows whether the key was saved. A second save does no harm.
-      return isOutcomeUnknown(note.trouble)
+      return note.isInDoubt
         ? t('The key may not have been saved. Save it again')
         : t('The key was not saved');
     case 'remove':
       // Without an answer the service may be deleted all the same. Then the list no longer has it.
-      return isOutcomeUnknown(note.trouble)
+      return note.isInDoubt
         ? t('The service may not have been deleted. See the list')
         : t('The service was not deleted');
     default:

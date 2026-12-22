@@ -80,14 +80,31 @@ function isConflict({ httpStatus, code }: Refusal, expected: string): boolean {
 }
 
 function noteAfterCheck(trouble: Trouble): CardNote {
-  return isChanged(trouble) ? { kind: 'changed' } : { kind: 'trouble', action: 'check', trouble };
+  if (isChanged(trouble)) {
+    return { kind: 'changed' };
+  }
+  return { kind: 'trouble', action: 'check', trouble, isInDoubt: isOutcomeUnknown(trouble) };
 }
 
-function noteAfterRemove(trouble: Trouble): CardNote {
+function troubleNote(
+  action: 'key' | 'remove',
+  trouble: Trouble,
+  earlier: CardNote | undefined,
+): CardNote {
+  // A refusal, or a call never sent, proves nothing about an earlier try of the same action that got
+  // no answer: its doubt stays, beside the reason of the newest try.
+  const isLeftInDoubt =
+    earlier?.kind === 'trouble' && earlier.action === action && earlier.isInDoubt;
+  const isInDoubt = isOutcomeUnknown(trouble) || isLeftInDoubt;
+  return { kind: 'trouble', action, trouble, isInDoubt };
+}
+
+function noteAfterRemove(trouble: Trouble, earlier: CardNote | undefined): CardNote {
+  // The backend found the service there and says why it stays: an earlier delete was not carried out.
   if (trouble.status === 'refused' && isConflict(trouble.refusal, IN_USE)) {
     return { kind: 'in_use', fields: fieldsInUse(trouble.refusal) };
   }
-  return { kind: 'trouble', action: 'remove', trouble };
+  return troubleNote('remove', trouble, earlier);
 }
 
 // Whether the backend may hold other services than the page shows. A call without an answer may
@@ -109,6 +126,8 @@ class ServicesState implements Services {
   readonly #reading: QuietReading;
   #isLoading = false;
   #isStopped = false;
+  // An add got no answer, and no add has been carried out since.
+  #isAddInDoubt = false;
 
   constructor(doors: ServiceDoors) {
     this.#doors = doors;
@@ -146,17 +165,18 @@ class ServicesState implements Services {
     this.gone = [];
     const answer = await this.#doors.add(reading.draft);
     if (answer.status === 'ok') {
+      this.#isAddInDoubt = false;
       this.#takeAdded(answer.value);
       return { kind: 'added' };
     }
-    const isInDoubt = isOutcomeUnknown(answer);
-    if (isInDoubt) {
+    if (isOutcomeUnknown(answer)) {
+      this.#isAddInDoubt = true;
       await this.#readAgain();
     }
     if (!this.#isStopped) {
       this.isAdding = false;
     }
-    return { kind: 'trouble', trouble: answer, isInDoubt };
+    return { kind: 'trouble', trouble: answer, isInDoubt: this.#isAddInDoubt };
   }
 
   check(id: string): Promise<void> {
@@ -197,6 +217,7 @@ class ServicesState implements Services {
     if (reading.kind === 'faulty') {
       return reading.fault;
     }
+    const earlier = this.notes[id];
     if (this.#begin(id, 'key') === null) {
       return 'busy';
     }
@@ -213,7 +234,7 @@ class ServicesState implements Services {
     if (isGone) {
       this.#takeOff(id, card.name);
     } else {
-      this.notes = { ...this.notes, [id]: { kind: 'trouble', action: 'key', trouble: answer } };
+      this.notes = { ...this.notes, [id]: troubleNote('key', answer, earlier) };
     }
     if (isGone || isOutcomeUnknown(answer)) {
       await this.#readAgain();
@@ -222,6 +243,7 @@ class ServicesState implements Services {
   }
 
   async remove(id: string): Promise<void> {
+    const earlier = this.notes[id];
     const started = this.#begin(id, 'remove');
     if (started === null) {
       return;
@@ -240,7 +262,7 @@ class ServicesState implements Services {
     if (isGone) {
       this.#takeOff(id, started.name);
     } else {
-      this.notes = { ...this.notes, [id]: noteAfterRemove(answer) };
+      this.notes = { ...this.notes, [id]: noteAfterRemove(answer, earlier) };
     }
     if (isGone || isOutcomeUnknown(answer)) {
       await this.#readAgain();

@@ -554,21 +554,21 @@ describe.each(['ru', 'zh-Hans', 'ko'] as const)('in %s', (language) => {
   });
 
   test('what is told of a save and of a clearing is of its script', async () => {
-    const { lists, sets } = await openStrong();
-    const [save, , clear] = buttons();
+    const SAVE = 0;
+    const CLEAR = 2;
     const found: (string | null)[] = [];
-    const actions = [
-      { action: save, first: 0, reading: 1 },
-      { action: clear, first: 2, reading: 2 },
-    ];
-    for (const { action, first, reading } of actions) {
-      press(action ?? '');
-      await sets.give(first, REFUSED);
+    // Each on a change opened anew: the doubt a save left would stay over the clearing.
+    for (const place of [SAVE, CLEAR]) {
+      const { lists, sets } = await openStrong();
+      const action = buttons()[place] ?? '';
+      press(action);
+      await sets.give(0, REFUSED);
       found.push(alertLines()[0] ?? null);
-      press(action ?? '');
-      await sets.give(first + 1, TIMEOUT);
-      await lists.give(reading, UNREACHABLE);
+      press(action);
+      await sets.give(1, TIMEOUT);
+      await lists.give(1, UNREACHABLE);
       found.push(alertLines()[0] ?? null);
+      await takeAway();
     }
 
     expectOwnTexts(found, 4);

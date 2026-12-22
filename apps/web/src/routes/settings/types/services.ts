@@ -27,7 +27,16 @@ export type CardAction = 'check' | 'key' | 'remove';
 
 /** How the last action on a service ended, when it did not end well. */
 export type CardNote =
-  | { kind: 'trouble'; action: CardAction; trouble: Trouble }
+  | {
+      kind: 'trouble';
+      action: CardAction;
+      trouble: Trouble;
+      /**
+       * Nobody knows whether the action was carried out: this request may have reached the backend,
+       * or an earlier one of the same action did and no answer since has told how it ended.
+       */
+      isInDoubt: boolean;
+    }
   /** The service was changed while it was checked: the backend dropped what the check found. */
   | { kind: 'changed' }
   /**
@@ -81,7 +90,10 @@ export type AddOutcome =
   | { kind: 'added' }
   /** Nothing was sent. */
   | { kind: 'invalid'; faults: DraftFault[] }
-  /** In doubt: the request may have reached the backend, so the service may have been added. */
+  /**
+   * In doubt: this request, or an earlier add that no carried-out add has followed, may have reached
+   * the backend, so a service may have been added.
+   */
   | { kind: 'trouble'; trouble: Trouble; isInDoubt: boolean }
   /** Nothing was sent: the list is not ready, another add is out, or the page is stopped. */
   | { kind: 'busy' };

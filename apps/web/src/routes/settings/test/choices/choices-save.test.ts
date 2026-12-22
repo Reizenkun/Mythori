@@ -1,15 +1,18 @@
 import { describe, expect, test } from 'vitest';
 import { createChoices } from '../../tools/choices.svelte.ts';
-import type { FieldChoice } from '../../types/choices.ts';
+import type { ChoiceAction, FieldChoice } from '../../types/choices.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { fiveChoices, heldChoiceDoors } from '../fakes/model-choices.ts';
 import { FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
 const TIMEOUT = failed({ kind: 'timeout' });
 const REFUSED = refused(422, 'request.invalid');
+const BROKEN = refused(500, 'server.unexpected');
+const NOT_SENT = failed({ kind: 'no_backend', failure: { code: 'stopped', detail: '' } });
 
 const LARGE = { id: 'large', name: 'Large' };
 const SMALL = { id: 'small', name: null };
+const THIRD = { id: 'third', name: null };
 
 const STORED: FieldChoice = {
   field: 'strong',
@@ -195,6 +198,76 @@ describe('clear()', () => {
     choices.clear();
 
     expect(sets.asked).toEqual([]);
+  });
+});
+
+// The action sent with the small model picked, no answer to it, and rows after it that do not show it.
+async function inDoubt(action: ChoiceAction) {
+  const all = await editing([LARGE, SMALL, THIRD]);
+  all.choices.pickModel(SMALL.id);
+  all.choices[action]();
+  await all.sets.give(0, TIMEOUT);
+  await all.lists.give(1, ok(fiveChoices(STORED)));
+  expect(all.choices.editing?.trouble?.isInDoubt).toBe(true);
+  return all;
+}
+
+describe.each([
+  { action: 'save', aim: CHANGED },
+  { action: 'clear', aim: CLEARED },
+] as const)('a $action in doubt', ({ action, aim }) => {
+  test.each([
+    { name: 'refused', answer: BROKEN },
+    { name: 'never sent', answer: NOT_SENT },
+  ])('stays so when a second one is $name, until the rows show it', async ({ answer }) => {
+    const { choices, lists, sets } = await inDoubt(action);
+
+    choices[action]();
+    await sets.give(1, answer);
+    expect(choices.editing?.trouble).toEqual({
+      action,
+      trouble: answer,
+      isInDoubt: true,
+      picked: { serviceId: FIRST_ID, modelId: SMALL.id },
+    });
+    expect(lists.asked).toHaveLength(2);
+    choices.reread();
+    await lists.give(2, ok(fiveChoices(aim)));
+
+    expect(choices.editing).toBeNull();
+    expect(choices.state).toEqual({ step: 'ready', choices: fiveChoices(aim) });
+  });
+});
+
+describe('a save in doubt', () => {
+  test('stays the one told of when a clearing after it is refused', async () => {
+    const { choices, sets } = await inDoubt('save');
+
+    choices.clear();
+    await sets.give(1, BROKEN);
+
+    expect(choices.editing?.trouble).toEqual({
+      action: 'save',
+      trouble: BROKEN,
+      isInDoubt: true,
+      picked: { serviceId: FIRST_ID, modelId: SMALL.id },
+    });
+  });
+
+  test('gives way to a save of another model that got no answer either', async () => {
+    const { choices, lists, sets } = await inDoubt('save');
+    choices.pickModel(THIRD.id);
+
+    choices.save();
+    await sets.give(1, TIMEOUT);
+    await lists.give(2, ok(fiveChoices(STORED)));
+
+    expect(choices.editing?.trouble).toEqual({
+      action: 'save',
+      trouble: TIMEOUT,
+      isInDoubt: true,
+      picked: { serviceId: FIRST_ID, modelId: THIRD.id },
+    });
   });
 });
 

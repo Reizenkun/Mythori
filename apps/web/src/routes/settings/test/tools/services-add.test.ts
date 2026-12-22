@@ -9,6 +9,8 @@ import { watched } from '../fakes/watched.ts';
 const TIMEOUT = failed({ kind: 'timeout' });
 const UNREACHABLE = failed({ kind: 'unreachable' });
 const REFUSED = refused(422, 'request.invalid');
+const BROKEN = refused(500, 'server.unexpected');
+const NOT_SENT = failed({ kind: 'no_backend', failure: { code: 'stopped', detail: '' } });
 
 const FIRST = card({ id: FIRST_ID, name: 'First' });
 const ADDED = card({ id: SECOND_ID, name: 'Added' });
@@ -234,6 +236,41 @@ describe('an add that did not end well', () => {
     expect(services.stale).toEqual(TIMEOUT);
     expect(services.list).toEqual({ step: 'ready', services: [FIRST] });
     expect(services.isAdding).toBe(false);
+  });
+});
+
+describe('an add after one without an answer', () => {
+  // The services after an add without an answer, and no reading out.
+  async function inDoubt() {
+    const all = await ready();
+    all.services.add(typed());
+    await all.adds.give(0, TIMEOUT);
+    await all.lists.give(1, ok([FIRST]));
+    return all;
+  }
+
+  test.each([
+    { name: 'is refused', answer: BROKEN },
+    { name: 'is never sent', answer: NOT_SENT },
+  ])('leaves the doubt when it $name', async ({ answer }) => {
+    const { adds, lists, services } = await inDoubt();
+
+    const adding = services.add(typed());
+    await adds.give(1, answer);
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: answer, isInDoubt: true });
+    expect(lists.count).toBe(2);
+  });
+
+  test('ends the doubt for the next one when it is carried out', async () => {
+    const { adds, services } = await inDoubt();
+    services.add(typed());
+    await adds.give(1, ok(ADDED));
+
+    const adding = services.add(typed());
+    await adds.give(2, BROKEN);
+
+    expect(await adding).toEqual({ kind: 'trouble', trouble: BROKEN, isInDoubt: false });
   });
 });
 

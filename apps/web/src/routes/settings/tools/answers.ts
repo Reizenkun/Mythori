@@ -69,8 +69,10 @@ export function fieldsInUse(refusal: Refusal): ModelField[] {
 
 /**
  * Whether the request may have reached the backend, so that nobody knows whether it was carried
- * out. A refusal is an answer: the routes of the services and of the choices do nothing after
- * their write that can fail. A call that was never sent changed nothing.
+ * out. A refusal is taken as an answer that it was not: the routes of the services and of the
+ * choices do nothing that can fail once their write is confirmed. A write whose confirmation the
+ * database lost is refused too, and is told as not carried out though it may stand. A call that was
+ * never sent changed nothing.
  */
 export function isOutcomeUnknown(trouble: Trouble): boolean {
   if (trouble.status === 'refused') {

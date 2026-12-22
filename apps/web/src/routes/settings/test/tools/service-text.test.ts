@@ -72,11 +72,13 @@ const REFUSED: CardNote = {
   kind: 'trouble',
   action: 'check',
   trouble: refused(500, 'server.unexpected'),
+  isInDoubt: false,
 };
 const NO_RESULT: CardNote = {
   kind: 'trouble',
   action: 'check',
   trouble: failed({ kind: 'timeout' }),
+  isInDoubt: true,
 };
 
 function statusTexts(): string[] {
@@ -157,8 +159,8 @@ describe('a check', () => {
 
 describe('a new key', () => {
   const notes: CardNote[] = [
-    { kind: 'trouble', action: 'key', trouble: refused(422, 'request.invalid') },
-    { kind: 'trouble', action: 'key', trouble: failed({ kind: 'timeout' }) },
+    { kind: 'trouble', action: 'key', trouble: refused(422, 'request.invalid'), isInDoubt: false },
+    { kind: 'trouble', action: 'key', trouble: failed({ kind: 'timeout' }), isInDoubt: true },
   ];
 
   test('is told while it is saved, and by an end that is not good', () => {
@@ -183,8 +185,13 @@ describe('a new key', () => {
 
 describe('a delete', () => {
   const notes: CardNote[] = [
-    { kind: 'trouble', action: 'remove', trouble: refused(500, 'server.unexpected') },
-    { kind: 'trouble', action: 'remove', trouble: failed({ kind: 'timeout' }) },
+    {
+      kind: 'trouble',
+      action: 'remove',
+      trouble: refused(500, 'server.unexpected'),
+      isInDoubt: false,
+    },
+    { kind: 'trouble', action: 'remove', trouble: failed({ kind: 'timeout' }), isInDoubt: true },
     { kind: 'in_use', fields: ['strong'] },
   ];
 
@@ -207,6 +214,19 @@ describe('a delete', () => {
       expect(isInScript(language, text)).toBe(true);
     }
   });
+});
+
+test('a key and a delete in doubt are told so also beside the refusal of a later try', () => {
+  const later = { trouble: refused(500, 'server.unexpected'), isInDoubt: true };
+  const notes: CardNote[] = [
+    { kind: 'trouble', action: 'key', ...later },
+    { kind: 'trouble', action: 'remove', ...later },
+  ];
+
+  expect(notes.map(noteTitle)).toEqual([
+    'The key may not have been saved. Save it again',
+    'The service may not have been deleted. See the list',
+  ]);
 });
 
 describe('faultText', () => {

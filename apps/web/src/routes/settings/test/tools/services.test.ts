@@ -19,7 +19,7 @@ const FIRST = card({ id: FIRST_ID, name: 'First' });
 const SECOND = card({ id: SECOND_ID, name: 'Second' });
 const THIRD = card({ id: THIRD_ID, name: 'Third' });
 const FIRST_WORKS = card({ id: FIRST_ID, name: 'First', status: 'ok' });
-const NOT_CHECKED = { kind: 'trouble', action: 'check', trouble: TIMEOUT };
+const NOT_CHECKED = { kind: 'trouble', action: 'check', trouble: TIMEOUT, isInDoubt: true };
 
 function fresh() {
   const held = heldDoors();
@@ -209,7 +209,7 @@ describe('check()', () => {
     await checks.give(0, answer);
 
     expect(services.notes).toEqual({
-      [FIRST_ID]: { kind: 'trouble', action: 'check', trouble: answer },
+      [FIRST_ID]: { kind: 'trouble', action: 'check', trouble: answer, isInDoubt: false },
     });
     expect(services.list).toEqual({ step: 'ready', services: [FIRST, SECOND] });
     expect(lists.count).toBe(1);

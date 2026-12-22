@@ -280,6 +280,7 @@ class ModelChoices implements Choices {
   }
 
   async #send(editing: Editing, action: ChoiceAction, choice: FieldChoice): Promise<void> {
+    const earlier = editing.trouble?.isInDoubt === true ? editing.trouble : null;
     this.editing = { ...editing, sending: action, trouble: null };
     const answer = await this.#doors.set(choice);
     if (this.#isStopped || this.editing === null) {
@@ -306,7 +307,10 @@ class ModelChoices implements Choices {
       }
     }
     const picked = { serviceId: editing.serviceId, modelId: editing.modelId };
-    const trouble = { action, trouble: answer, isInDoubt, picked };
+    const own = { action, trouble: answer, isInDoubt, picked };
+    // A refusal, or a call never sent, proves nothing about an earlier action that got no answer:
+    // its doubt stays, beside the reason of the newest action.
+    const trouble = isInDoubt || earlier === null ? own : { ...earlier, trouble: answer };
     // The models may have come since the press: the editor is read anew.
     this.editing = { ...this.editing, sending: null, trouble };
   }

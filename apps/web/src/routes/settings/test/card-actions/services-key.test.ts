@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import type { Trouble } from '../../../../lib/types/trouble.ts';
 import { noteTitle } from '../../tools/service-text.ts';
 import { createServices } from '../../tools/services.svelte.ts';
-import type { ServiceCard } from '../../types/services.ts';
+import type { ServiceCard, Services } from '../../types/services.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
 import { settle } from '../fakes/on-screen.ts';
@@ -11,6 +12,8 @@ import { watched } from '../fakes/watched.ts';
 const TIMEOUT = failed({ kind: 'timeout' });
 const REFUSED = refused(422, 'request.invalid');
 const NOT_FOUND = refused(404, 'service.not_found');
+const BROKEN = refused(500, 'server.unexpected');
+const NOT_SENT = failed({ kind: 'no_backend', failure: { code: 'stopped', detail: '' } });
 
 const ADDRESS = 'https://models.example/v1';
 const FIRST = card({ id: FIRST_ID, name: 'First', status: 'error', statusDetail: 'key_rejected' });
@@ -171,7 +174,7 @@ describe('a key that is not saved', () => {
 
     expect(await saving).toBe('failed');
     expect(services.notes).toEqual({
-      [FIRST_ID]: { kind: 'trouble', action: 'key', trouble: REFUSED },
+      [FIRST_ID]: { kind: 'trouble', action: 'key', trouble: REFUSED, isInDoubt: false },
     });
     expect(services.busy).toEqual({});
     expect(services.list).toEqual({ step: 'ready', services: [FIRST, SECOND] });
@@ -204,7 +207,7 @@ describe('a key that is not saved', () => {
     const seen = watched(saving);
     await keys.give(0, TIMEOUT);
     expect(services.notes).toEqual({
-      [FIRST_ID]: { kind: 'trouble', action: 'key', trouble: TIMEOUT },
+      [FIRST_ID]: { kind: 'trouble', action: 'key', trouble: TIMEOUT, isInDoubt: true },
     });
     expect(services.busy).toEqual({});
     expect(lists.count).toBe(2);
@@ -232,6 +235,63 @@ describe('a key that is not saved', () => {
     expect(await saving).toBe('failed');
     expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
     expect(services.gone).toEqual(['First']);
+  });
+});
+
+describe('a key after one that was not saved', () => {
+  // The first service with its key sent and this answer to it, and no reading out.
+  async function sentOnce(answer: Trouble) {
+    const all = await ready();
+    all.services.replaceKey(FIRST_ID, 'a-key');
+    await all.keys.give(0, answer);
+    if (answer.status === 'failed') {
+      await all.lists.give(1, ok([FIRST, SECOND]));
+    }
+    return all;
+  }
+
+  function titles(services: Services): string[] {
+    return Object.values(services.notes).map(noteTitle);
+  }
+
+  test.each([
+    { name: 'is refused', answer: BROKEN },
+    { name: 'is never sent', answer: NOT_SENT },
+  ])('for want of an answer leaves the doubt when it $name', async ({ answer }) => {
+    const { keys, lists, services } = await sentOnce(TIMEOUT);
+
+    const saving = services.replaceKey(FIRST_ID, 'a-key');
+    await keys.give(1, answer);
+
+    expect(await saving).toBe('failed');
+    expect(services.notes).toEqual({
+      [FIRST_ID]: { kind: 'trouble', action: 'key', trouble: answer, isInDoubt: true },
+    });
+    expect(titles(services)).toEqual(['The key may not have been saved. Save it again']);
+    expect(lists.count).toBe(2);
+  });
+
+  test('by a refusal is told as not saved when it is refused too', async () => {
+    const { keys, services } = await sentOnce(REFUSED);
+
+    services.replaceKey(FIRST_ID, 'a-key');
+    await keys.give(1, BROKEN);
+
+    expect(services.notes).toEqual({
+      [FIRST_ID]: { kind: 'trouble', action: 'key', trouble: BROKEN, isInDoubt: false },
+    });
+    expect(titles(services)).toEqual(['The key was not saved']);
+  });
+
+  test('for want of an answer leaves no doubt to a delete that is refused', async () => {
+    const { removes, services } = await sentOnce(TIMEOUT);
+
+    services.remove(FIRST_ID);
+    await removes.give(0, BROKEN);
+
+    expect(services.notes).toEqual({
+      [FIRST_ID]: { kind: 'trouble', action: 'remove', trouble: BROKEN, isInDoubt: false },
+    });
   });
 });
 

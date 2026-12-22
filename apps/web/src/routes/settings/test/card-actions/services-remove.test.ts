@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { noteTitle } from '../../tools/service-text.ts';
 import { createServices } from '../../tools/services.svelte.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
@@ -9,6 +10,8 @@ import { watched } from '../fakes/watched.ts';
 const DELETED = ok<unknown>({ ok: true });
 const TIMEOUT = failed({ kind: 'timeout' });
 const NOT_FOUND = refused(404, 'service.not_found');
+const BROKEN = refused(500, 'server.unexpected');
+const NOT_SENT = failed({ kind: 'no_backend', failure: { code: 'stopped', detail: '' } });
 const IN_USE = refused(409, 'service.in_use', { fields: ['strong', 'extraction_agent'] });
 
 const FIRST = card({ id: FIRST_ID, name: 'First' });
@@ -162,7 +165,7 @@ describe('a delete that is refused', () => {
     await removes.give(0, answer);
 
     expect(services.notes).toEqual({
-      [FIRST_ID]: { kind: 'trouble', action: 'remove', trouble: answer },
+      [FIRST_ID]: { kind: 'trouble', action: 'remove', trouble: answer, isInDoubt: false },
     });
     expect(services.list).toEqual({ step: 'ready', services: [FIRST, SECOND] });
     expect(services.gone).toEqual([]);
@@ -171,7 +174,9 @@ describe('a delete that is refused', () => {
 });
 
 describe('a delete without an answer', () => {
-  const NOTED = { [FIRST_ID]: { kind: 'trouble', action: 'remove', trouble: TIMEOUT } };
+  const NOTED = {
+    [FIRST_ID]: { kind: 'trouble', action: 'remove', trouble: TIMEOUT, isInDoubt: true },
+  };
 
   test('ends when the list was read again, and keeps its note while the service is there', async () => {
     const { lists, removes, removing, services } = await deleting();
@@ -212,6 +217,39 @@ describe('a delete without an answer', () => {
     expect(services.notes).toEqual(NOTED);
     expect(services.gone).toEqual([]);
     expect(services.stale).toEqual(TIMEOUT);
+  });
+
+  test.each([
+    { name: 'refused', answer: BROKEN },
+    { name: 'never sent', answer: NOT_SENT },
+  ])('stays in doubt when a second delete is $name', async ({ answer }) => {
+    const { lists, removes, services } = await deleting();
+    await removes.give(0, TIMEOUT);
+    await lists.give(1, ok([FIRST, SECOND]));
+
+    services.remove(FIRST_ID);
+    await removes.give(1, answer);
+
+    expect(services.notes).toEqual({
+      [FIRST_ID]: { kind: 'trouble', action: 'remove', trouble: answer, isInDoubt: true },
+    });
+    expect(Object.values(services.notes).map(noteTitle)).toEqual([
+      'The service may not have been deleted. See the list',
+    ]);
+    expect(lists.count).toBe(2);
+  });
+
+  test('was not carried out when a second delete finds the service in use', async () => {
+    const { lists, removes, services } = await deleting();
+    await removes.give(0, TIMEOUT);
+    await lists.give(1, ok([FIRST, SECOND]));
+
+    services.remove(FIRST_ID);
+    await removes.give(1, IN_USE);
+
+    expect(services.notes).toEqual({
+      [FIRST_ID]: { kind: 'in_use', fields: ['strong', 'extraction_agent'] },
+    });
   });
 
   test('that went through is told by the first good reading, however late, and once', async () => {
