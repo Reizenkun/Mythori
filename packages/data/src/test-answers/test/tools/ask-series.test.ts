@@ -211,6 +211,36 @@ describe('a series of asks', () => {
     expect(end.error).toEqual(new Error('2 were late'));
   });
 
+  test('ends at its deadline while it still sends, with no ask out', async () => {
+    let asks = 0;
+    let looks = 0;
+    const end = watched(
+      askSeries({
+        ask: async () => {
+          asks += 1;
+          return '';
+        },
+        deadline: start + 2 * ASK_EVERY_MS + 20,
+        signal: ending.signal,
+        isOver: () => {
+          looks += 1;
+          // About ten looks are right: a series deaf to its deadline would look without an end.
+          if (looks > 100) {
+            throw new Error(`the series looked ${looks} times`);
+          }
+          return false;
+        },
+        late,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(2 * ASK_EVERY_MS + 19);
+    expect(end).toEqual({});
+    expect(asks).toBe(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(end.error).toEqual(new Error('0 were late'));
+    expect(asks).toBe(3);
+  });
+
   test('fails for an answer that came at the deadline, before its own timer ran', async () => {
     const { more } = heldSeries(1);
     // The answer's timer is made before the series', so it runs first at the same moment.
@@ -285,6 +315,34 @@ describe('the warm-up', () => {
     expect(end).toEqual({});
     await vi.advanceTimersByTimeAsync(1);
     expect(end.error).toEqual(new Error('1 were late'));
+  });
+
+  test('ends at its deadline between two asks, and sends no ask after it', async () => {
+    let asks = 0;
+    const ask = async (): Promise<void> => {
+      asks += 1;
+      if (asks === 2) {
+        // The clock stands at the deadline when this ask answers. It still wins its race: it is
+        // the first there, and both have ended.
+        vi.advanceTimersByTime(DEADLINE_MS);
+      } else if (asks > 2) {
+        await new Promise<never>(() => {});
+      }
+    };
+    const end = watched(warmUp(ask, start + DEADLINE_MS, ending.signal, late));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(end.error).toEqual(new Error('0 were late'));
+    expect(asks).toBe(2);
+  });
+
+  test('sends nothing when its signal has aborted before', async () => {
+    const { ask, sent } = heldAsk();
+    const reason = new Error('the test has ended');
+    ending.abort(reason);
+    const end = watched(warmUp(ask, start + DEADLINE_MS, ending.signal, late));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(end.error).toBe(reason);
+    expect(sent).toEqual([]);
   });
 
   test("ends at once with the reason of its signal's abort", async () => {
