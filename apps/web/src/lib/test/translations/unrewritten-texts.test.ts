@@ -57,6 +57,23 @@ describe('checkedPath', () => {
     { name: 'a component', id: `${SOURCE}/routes/+page.svelte`, path: 'routes/+page.svelte' },
     { name: 'a Svelte module', id: `${SOURCE}/lib/a.svelte.ts`, path: 'lib/a.svelte.ts' },
     { name: 'a JavaScript module', id: `${SOURCE}/lib/a.js`, path: 'lib/a.js' },
+    { name: 'a .mts module', id: `${SOURCE}/lib/a.mts`, path: 'lib/a.mts' },
+    { name: 'a .mjs module', id: `${SOURCE}/lib/a.mjs`, path: 'lib/a.mjs' },
+    { name: 'a .cts module', id: `${SOURCE}/lib/a.cts`, path: 'lib/a.cts' },
+    { name: 'a .cjs module', id: `${SOURCE}/lib/a.cjs`, path: 'lib/a.cjs' },
+    { name: 'a .tsx module', id: `${SOURCE}/lib/a.tsx`, path: 'lib/a.tsx' },
+    { name: 'a .jsx module', id: `${SOURCE}/lib/a.jsx`, path: 'lib/a.jsx' },
+    {
+      name: 'a component the development server reloads',
+      id: `${SOURCE}/lib/a.svelte?t=1766354000000`,
+      path: 'lib/a.svelte',
+    },
+    { name: 'a module it reloads', id: `${SOURCE}/lib/a.ts?t=5`, path: 'lib/a.ts' },
+    {
+      name: 'the styles of a component it reloads',
+      id: `${SOURCE}/lib/a.svelte?t=5&svelte&type=style&lang.css`,
+      path: null,
+    },
     { name: 'a folder beside the source folder', id: `${SOURCE}-other/a.ts`, path: null },
     { name: 'a file above the source folder', id: `${SOURCE}/../scripts/a.ts`, path: null },
     {
@@ -99,10 +116,15 @@ describe('a module of the interface loaded in a test run', () => {
   // machine: 10 s were seen for a component.
   const MODULE_LOAD_MS = 120_000;
 
-  test.each(['../fakes/unrewritten-text.ts', '../fakes/unrewritten-text.svelte'])(
+  test.each([
+    '../fakes/unrewritten-text.ts',
+    '../fakes/unrewritten-text.svelte',
+    '../fakes/unrewritten-text.ts?t=5',
+    '../fakes/unrewritten-text.svelte?t=5',
+  ])(
     '%s is refused, for its t was not rewritten',
     async (file) => {
-      const path = file.replace('../', 'lib/test/');
+      const path = file.replace('../', 'lib/test/').replace(/\?.*/, '');
 
       await expect(import(/* @vite-ignore */ file)).rejects.toThrow(`${path}: ${STILL_IMPORTED}`);
     },

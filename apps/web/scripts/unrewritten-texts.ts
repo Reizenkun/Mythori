@@ -6,7 +6,10 @@ type ImportStatement = Extract<Statement, { type: 'ImportDeclaration' }>;
 
 const LIBRARY = 'yapyak';
 const TRANSLATE = 't';
-const CHECKED_EXTENSION = /\.(?:svelte|ts|js)$/;
+// The extensions the translation tool reads.
+const CHECKED_EXTENSION = /\.(?:svelte|[cm]?[jt]s|[jt]sx)$/;
+// The development server asks for an edited module again as <file>?t=<time>.
+const RELOAD_STAMP = /\?t=\d+$/;
 
 const REMEDY = "Import t by name from 'yapyak' in the script that calls it, and only call it.";
 
@@ -63,12 +66,13 @@ function nameOf(node: { type: string; name?: string; value?: unknown }): string 
 
 /** The path of a checked module inside the source folder, with forward slashes; null for any other id. */
 export function checkedPath(sourceFolder: string, id: string): string | null {
+  const file = id.replace(RELOAD_STAMP, '');
   // A part of a component, such as its styles, has a query; a module without a file, a null character.
-  const isFile = !id.includes('?') && !id.includes('\0');
-  if (!isFile || !CHECKED_EXTENSION.test(id)) {
+  const isFile = !file.includes('?') && !file.includes('\0');
+  if (!isFile || !CHECKED_EXTENSION.test(file)) {
     return null;
   }
-  const path = relative(sourceFolder, id);
+  const path = relative(sourceFolder, file);
   if (path === '' || path.startsWith('..') || isAbsolute(path)) {
     return null;
   }

@@ -2,8 +2,8 @@
 // It vouches for the texts yapyak extracted. yapyak's own check passes with a stale entry, with a
 // text read at module scope, with a language that has no file and with a plural that lacks a form
 // of its language; it is silent about a text read once in a component's script and about a stray
-// file in locales/. A use of t that yapyak did not rewrite is not seen here: the build and the
-// tests refuse it (unrewritten-texts.ts).
+// file in locales/. A use of t that yapyak did not rewrite is not seen here: the build refuses it
+// in a file the program uses, and so does a test run for a module it loads (unrewritten-texts.ts).
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
