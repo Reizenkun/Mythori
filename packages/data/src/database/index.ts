@@ -1,6 +1,6 @@
 export { CONNECTION_WAIT_MS } from './store/connect.ts';
 export { openLocalDatabase, openServerDatabase } from './store/open.ts';
-export { ownConnection, takenConnections } from './store/own-connection.ts';
+export { databaseOn, ownConnection, takenConnections } from './store/own-connection.ts';
 export { users, workspaces } from './store/schema/accounts.ts';
 export { events } from './store/schema/events.ts';
 export {
