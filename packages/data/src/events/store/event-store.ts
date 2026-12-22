@@ -14,7 +14,7 @@ export const EVENT_INSERT_LIMIT_MS = 4_000;
 
 /**
  * The longest a read of the events takes once it has its connection: a stream whose client has
- * left keeps its listener and its connection until its read ends.
+ * left keeps that connection until its read ends.
  */
 export const EVENT_READ_LIMIT_MS = 4_000;
 

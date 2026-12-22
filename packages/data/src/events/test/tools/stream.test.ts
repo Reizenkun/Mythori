@@ -1,9 +1,10 @@
+import { getEventListeners } from 'node:events';
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { settle } from '../../../test-stream/index.ts';
 import { EventHub } from '../../tools/hub.ts';
 import { MAX_PENDING, PAGE_SIZE, PING_MS, streamEvents } from '../../tools/stream.ts';
-import type { EventInput, EventScope, StreamFrame } from '../../types/events.ts';
+import type { EventBounds, EventInput, EventScope, StreamFrame } from '../../types/events.ts';
 import { countListeners } from '../listener-count.ts';
 import { DAY_MS, MemoryEventStore } from '../memory-store.ts';
 
@@ -11,7 +12,8 @@ const WORKSPACE_ID = 'workspace-a';
 const SCOPE: EventScope = { workspaceId: WORKSPACE_ID, channels: [WORK_CHANNEL] };
 const job = { id: 7, kind: 'translate', scope: 'scene' };
 
-// How long old events are kept: the backend prunes them at start.
+// The age in days past which the memory store's removal takes a row. The program itself removes no
+// old events yet.
 const KEEP_DAYS = 7;
 
 function stored(
@@ -303,6 +305,81 @@ describe('streamEvents: the replay', () => {
     await hub.publish(stored());
     expect(storedIdsOf(await waiting)).toEqual([PAGE_SIZE + 6]);
     await frames.return(undefined);
+  });
+});
+
+describe('streamEvents: a client that leaves', () => {
+  test('an abort while the bounds are read takes the listener away before the read ends', async () => {
+    const store = new MemoryEventStore();
+    const held = Promise.withResolvers<EventBounds | null>();
+    const bounds = vi.spyOn(store, 'bounds').mockReturnValue(held.promise);
+    const hub = new EventHub(store);
+    const listenerCount = countListeners(hub);
+    const client = connect(hub, null);
+    await settle();
+    expect(bounds).toHaveBeenCalledTimes(1);
+    expect(listenerCount()).toBe(1);
+
+    const closed = client.close();
+    expect(listenerCount()).toBe(0);
+    held.resolve(null);
+    await closed;
+    expect(client.frames).toEqual([]);
+  });
+
+  test('an abort while a page of the replay is read takes the listener away before the read ends', async () => {
+    const store = new MemoryEventStore();
+    const hub = new EventHub(store);
+    await publishMany(hub, 3);
+    store.isHoldingPages = true;
+    const listenerCount = countListeners(hub);
+    const client = connect(hub, '0');
+    await settle();
+    expect(store.heldPageCount).toBe(1);
+    expect(listenerCount()).toBe(1);
+
+    const closed = client.close();
+    expect(listenerCount()).toBe(0);
+    store.releasePage();
+    await closed;
+    expect(kinds(client.frames)).toEqual(['ping']);
+  });
+
+  test('an abort while the client does not read takes the listener away without another read', async () => {
+    const hub = new EventHub(new MemoryEventStore());
+    const listenerCount = countListeners(hub);
+    const controller = new AbortController();
+    const request = { scope: SCOPE, lastEventId: null, signal: controller.signal };
+    const frames = streamEvents(hub, request);
+    await frames.next();
+    expect(listenerCount()).toBe(1);
+
+    controller.abort();
+    expect(listenerCount()).toBe(0);
+    expect((await frames.next()).done).toBe(true);
+  });
+
+  test('a stream whose client left before it began takes no listener and gives no frame', async () => {
+    const store = new MemoryEventStore();
+    const held = Promise.withResolvers<EventBounds | null>();
+    vi.spyOn(store, 'bounds').mockReturnValue(held.promise);
+    const hub = new EventHub(store);
+    const listenerCount = countListeners(hub);
+    const request = { scope: SCOPE, lastEventId: null, signal: AbortSignal.abort() };
+    const first = streamEvents(hub, request).next();
+    await settle();
+    expect(listenerCount()).toBe(0);
+    held.resolve(null);
+    expect((await first).done).toBe(true);
+  });
+
+  test('a stream that ends without an abort leaves nothing on its signal', async () => {
+    const { signal } = new AbortController();
+    const request = { scope: SCOPE, lastEventId: null, signal };
+    const frames = streamEvents(new EventHub(new MemoryEventStore()), request);
+    await frames.next();
+    await frames.return(undefined);
+    expect(getEventListeners(signal, 'abort')).toEqual([]);
   });
 });
 
