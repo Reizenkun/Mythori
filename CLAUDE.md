@@ -105,7 +105,7 @@ A text of the interface added or changed: write it in English as `t('Text')`, im
 - No literal braces in a text, and no apostrophe before a brace.
 - A plural holds every form of its language: `one` and `other` in English; `one`, `few`, `many` and `other` in Russian; `other` in Korean and Chinese. `=1` does not stand in for `one`.
 - A number from a refusal's `details` passes `Number.isFinite` before it goes into a text.
-- Simplified Chinese uses mainland terms, Korean: statements in the 합니다 style, requests in -세요. The data service is «数据服务» and «데이터 서비스».
+- Simplified Chinese uses mainland terms. Korean: statements in the 합니다 style, requests in -세요. The data service is «数据服务» and «데이터 서비스».
 
 A table changed: edit its schema in `packages/data/src/database/store/schema/`, then from `packages/data`:
 
