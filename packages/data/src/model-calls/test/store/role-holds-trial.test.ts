@@ -4,6 +4,7 @@ import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import {
+  extendTrial,
   holdOf,
   placeHold,
   releaseHold,
@@ -350,6 +351,80 @@ describe('the return of a trial', () => {
   });
 });
 
+describe('a trial moved on', () => {
+  const BEAT = at(MINUTE_MS);
+  /** When a trial moved on at BEAT ends. */
+  const MOVED_END = at(MINUTE_MS + TRIAL_MS);
+
+  test('stands from now for the time given, and the hold is released by its new end alone', async () => {
+    await db.insert(roleHolds).values({ ...role, ...stored({ retryAt: TRIAL_END }) });
+    const extension = { ...role, trialAt: TRIAL_END, now: BEAT, forMs: TRIAL_MS };
+    expect(await extendTrial(db, extension)).toEqual(MOVED_END);
+    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: MOVED_END }) }]);
+    expect(await releaseHold(db, { ...role, trialAt: TRIAL_END })).toBe(false);
+    expect(await releaseHold(db, { ...role, trialAt: MOVED_END })).toBe(true);
+  });
+
+  test("by a time that is not the hold's leaves it", async () => {
+    const row = { ...role, ...stored({ retryAt: TRIAL_END }) };
+    await db.insert(roleHolds).values(row);
+    const trialAt = new Date(TRIAL_END.getTime() - 1);
+    const extension = { ...role, trialAt, now: BEAT, forMs: TRIAL_MS };
+    expect(await extendTrial(db, extension)).toBeNull();
+    expect(await allHolds(db)).toEqual([row]);
+  });
+
+  test('of a role with no hold finds nothing', async () => {
+    const extension = { ...role, trialAt: TRIAL_END, now: BEAT, forMs: TRIAL_MS };
+    expect(await extendTrial(db, extension)).toBeNull();
+    expect(await allHolds(db)).toEqual([]);
+  });
+
+  test('leaves the holds of other roles with the same time', async () => {
+    const { elsewhere, another } = neighbours(TRIAL_END);
+    const own = { ...role, ...stored({ retryAt: TRIAL_END }) };
+    await db.insert(roleHolds).values([own, elsewhere, another]);
+    const extension = { ...role, trialAt: TRIAL_END, now: BEAT, forMs: TRIAL_MS };
+    expect(await extendTrial(db, extension)).toEqual(MOVED_END);
+    expect(await allHolds(db)).toEqual([{ ...own, retryAt: MOVED_END }, another, elsewhere]);
+  });
+
+  test('for a length that makes no time is refused, and the hold stays', async () => {
+    const row = { ...role, ...stored({ retryAt: TRIAL_END }) };
+    await db.insert(roleHolds).values(row);
+    // Past the trial's end: a length of 0 or less that was written would show in the row.
+    const now = new Date(TRIAL_END.getTime() + SECOND_MS);
+    for (const forMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1e16]) {
+      const extended = extendTrial(db, { ...role, trialAt: TRIAL_END, now, forMs });
+      await expect(extended, `for ${forMs} ms`).rejects.toThrow(TypeError);
+      expect(await allHolds(db), `for ${forMs} ms`).toEqual([row]);
+    }
+  });
+
+  test('changed by its caller while it is made is the one that was given', async () => {
+    await db.insert(roleHolds).values({ ...role, ...stored({ retryAt: TRIAL_END }) });
+    const times = { trialAt: new Date(TRIAL_END), now: new Date(BEAT) };
+    const extension = { ...role, ...times, forMs: TRIAL_MS };
+    const extended = extendTrial(db, extension);
+    extension.now.setTime(0);
+    extension.trialAt.setTime(0);
+    extension.forMs = 1;
+    extension.workspaceId = other;
+    extension.field = 'strong';
+    expect(await extended).toEqual(MOVED_END);
+    expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: MOVED_END }) }]);
+  });
+
+  test('to an end before its own keeps its own: a clock set back takes nothing from it', async () => {
+    const row = { ...role, ...stored({ retryAt: TRIAL_END }) };
+    await db.insert(roleHolds).values(row);
+    const extension = { ...role, trialAt: TRIAL_END, now: T, forMs: SECOND_MS };
+    expect(await extendTrial(db, extension)).toEqual(TRIAL_END);
+    expect(await allHolds(db)).toEqual([row]);
+    expect(await releaseHold(db, { ...role, trialAt: TRIAL_END })).toBe(true);
+  });
+});
+
 test.each<{ name: string; write: () => Promise<unknown> }>([
   { name: 'a trial', write: () => takeTrial(db, { ...role, now: DUE, forMs: TRIAL_MS }) },
   {
@@ -361,6 +436,10 @@ test.each<{ name: string; write: () => Promise<unknown> }>([
   },
   { name: 'a release', write: () => releaseHold(db, { ...role, trialAt: DUE }) },
   { name: 'a return', write: () => returnTrial(db, { ...role, trialAt: DUE, now: T }) },
+  {
+    name: 'an extension',
+    write: () => extendTrial(db, { ...role, trialAt: DUE, now: DUE, forMs: TRIAL_MS }),
+  },
 ])(
   '$name whose hold another transaction keeps locked gives up by its own limit',
   { timeout: HELD_TEST_TIMEOUT_MS },
