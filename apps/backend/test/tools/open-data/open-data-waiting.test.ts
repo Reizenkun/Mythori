@@ -61,29 +61,39 @@ async function openedData(): Promise<{ data: OpenData; setup: LoopSetup }> {
   return { data, setup };
 }
 
-describe('the waiting roles the loop is given', { timeout: READING_TEST_TIMEOUT_MS }, () => {
+describe('the holds the loop is given', { timeout: READING_TEST_TIMEOUT_MS }, () => {
   test('are those of the opened database and of the workspace asked for, at the time of each call', async () => {
     const { db, workspaceId } = database;
+    const reason = 'transient';
+    const ahead = new Date(T + HOUR_MS);
+    const past = new Date(T - SECOND_MS);
     await db.insert(roleHolds).values([
-      { workspaceId, field: 'junior', reason: 'transient', retryAt: new Date(T + HOUR_MS) },
-      { workspaceId, field: 'middle', reason: 'transient', retryAt: new Date(T - SECOND_MS) },
-      { workspaceId, field: 'strong', reason: 'transient', retryAt: null },
-      {
-        workspaceId: otherWorkspaceId,
-        field: 'uncensored',
-        reason: 'transient',
-        retryAt: new Date(T + HOUR_MS),
-      },
+      { workspaceId, field: 'junior', reason, retryAt: ahead, failedJobIds: [7, 8] },
+      { workspaceId, field: 'middle', reason, retryAt: past, failedJobIds: [9] },
+      { workspaceId, field: 'strong', reason, retryAt: null },
+      { workspaceId: otherWorkspaceId, field: 'uncensored', reason, retryAt: ahead },
     ]);
+    const others = [
+      { field: 'middle', isWaiting: false, failedJobIds: [9] },
+      { field: 'strong', isWaiting: false, failedJobIds: [] },
+    ];
     // Date alone: the database's connection keeps its real timers.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(T);
     const { data, setup } = await openedData();
     try {
-      expect(await setup.waiting(workspaceId)).toEqual(['junior']);
-      expect(await setup.waiting(otherWorkspaceId)).toEqual(['uncensored']);
+      expect(await setup.waiting(workspaceId)).toEqual([
+        { field: 'junior', isWaiting: true, failedJobIds: [7, 8] },
+        ...others,
+      ]);
+      expect(await setup.waiting(otherWorkspaceId)).toEqual([
+        { field: 'uncensored', isWaiting: true, failedJobIds: [] },
+      ]);
       vi.setSystemTime(T + 2 * HOUR_MS);
-      expect(await setup.waiting(workspaceId)).toEqual([]);
+      expect(await setup.waiting(workspaceId)).toEqual([
+        { field: 'junior', isWaiting: false, failedJobIds: [7, 8] },
+        ...others,
+      ]);
     } finally {
       await data.close();
     }

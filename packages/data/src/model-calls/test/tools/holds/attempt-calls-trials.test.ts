@@ -131,7 +131,7 @@ async function dueHold(): Promise<void> {
   const why = { reason: 'transient', detail: DETAIL, leastPauseMs: 10 * SECOND_MS } as const;
   const now = at(-10 * SECOND_MS);
   const placed = await placeHold(bench.db, { ...role, ...why, now, generation: 0 });
-  expect(placed?.retryAt).toEqual(at(0));
+  expect(placed).toMatchObject({ retryAt: at(0) });
 }
 
 describe('two calls of one role', { timeout: TEST_TIMEOUT_MS }, () => {

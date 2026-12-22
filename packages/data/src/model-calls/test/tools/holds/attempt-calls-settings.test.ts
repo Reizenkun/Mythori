@@ -141,7 +141,7 @@ async function dueHold(): Promise<void> {
   const why = { reason: 'transient', detail: null, leastPauseMs: 10 * SECOND_MS } as const;
   const now = new Date(T - 10 * SECOND_MS);
   const placed = await placeHold(bench.db, { ...role, ...why, now, generation: 0 });
-  expect(placed?.retryAt).toEqual(new Date(T));
+  expect(placed).toMatchObject({ retryAt: new Date(T) });
 }
 
 describe('a call whose field is saved meanwhile', { timeout: TEST_TIMEOUT_MS }, () => {

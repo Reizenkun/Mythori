@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import type { ErrorClass } from '../../../../model-layer/index.ts';
 import {
+  ANSWER_CLASSES,
   FIRST_PAUSE_MS,
   holdReasonOf,
   isStanding,
   LONGEST_PAUSE_MS,
   leastPauseMs,
+  SERVICE_CLASSES,
 } from '../../../tools/hold-rule.ts';
 import type { HoldReason } from '../../../types/role-holds.ts';
 
@@ -22,9 +24,15 @@ const REASONS: Record<ErrorClass, HoldReason | null> = {
   validation: null,
 };
 
-test.each(Object.entries(REASONS))('a call that failed with %s: the reason %s', (word, reason) => {
-  expect(holdReasonOf(word as ErrorClass)).toBe(reason);
-});
+test.each(Object.entries(REASONS))(
+  'a call that failed with %s: the reason %s, and its class in one of the two lists',
+  (word, reason) => {
+    const errorClass = word as ErrorClass;
+    expect(holdReasonOf(errorClass)).toBe(reason);
+    expect(SERVICE_CLASSES.includes(errorClass)).toBe(reason !== null);
+    expect(ANSWER_CLASSES.includes(errorClass)).toBe(reason === null);
+  },
+);
 
 describe('the shortest wait', () => {
   test('of a failure with no classification is the first pause', () => {

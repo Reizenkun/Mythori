@@ -181,6 +181,18 @@ describe('a call that comes to its role', { timeout: TEST_TIMEOUT_MS }, () => {
   });
 });
 
+test('a hold of settings saved since the call read them tells no event, and says so', {
+  timeout: TEST_TIMEOUT_MS,
+}, async () => {
+  const why = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
+  // The field was never saved: its count is 0.
+  const holding = hold(setup, role, null, { ...why, generation: 1 });
+  expect(await changeAt(0).write()).toBeNull();
+  changeAt(0).end.resolve(DONE);
+  expect(await holding).toEqual({ kind: 'saved_since' });
+  expect(await storedRetryAt()).toEqual(at(0));
+});
+
 describe('the beat of a trial', { timeout: TEST_TIMEOUT_MS }, () => {
   test('moves its end on from the time of its turn, and the trial has the new end at once', async () => {
     const trial = await trialTaken();

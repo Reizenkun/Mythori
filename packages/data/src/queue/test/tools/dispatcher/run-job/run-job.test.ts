@@ -49,6 +49,8 @@ const USAGE: AttemptUsage = {
   calls: 3,
 };
 const STALE_REASON = 'card 1 is now 2';
+const FAILURE_REASON = 'the service refused the text';
+const FAILURE: JobOutcome = { kind: 'failed', errorClass: 'model_error', reason: FAILURE_REASON };
 // A short limit on the work after the stop. The row waits for the run's end through until, with
 // no bound of its own: the timer, the fault and the hand-back's transaction run after the limit.
 const SHORT_ABORT_LIMIT_MS = 50;
@@ -214,11 +216,7 @@ describe('the work returns', () => {
 
   test('a failure at the first attempt is queued again and announced as not final', async () => {
     const claimed = await claimedJob();
-    const kind = kindReturning(async () => ({
-      kind: 'failed',
-      errorClass: 'model_error',
-      usage: USAGE,
-    }));
+    const kind = kindReturning(async () => ({ ...FAILURE, usage: USAGE }));
 
     await runJob(runner(), runOf(claimed, kind));
 
@@ -226,6 +224,7 @@ describe('the work returns', () => {
       status: 'queued',
       attempts: 1,
       errorClass: 'model_error',
+      closedReason: null,
       costUsd: 0.125,
     });
     expect(await attemptOf(db, claimed.attemptId)).toMatchObject({
@@ -241,13 +240,14 @@ describe('the work returns', () => {
   test('a failure at the last attempt stands and is announced as final', async () => {
     const claimed = await claimedJob(MAX_ATTEMPTS);
     expect(claimed.job.attempts).toBe(MAX_ATTEMPTS);
-    const kind = kindReturning(async () => ({ kind: 'failed', errorClass: 'model_error' }));
+    const kind = kindReturning(async () => FAILURE);
 
     await runJob(runner(), runOf(claimed, kind));
 
     expect(await jobRow(db, claimed.job.id)).toMatchObject({
       status: 'failed',
       errorClass: 'model_error',
+      closedReason: FAILURE_REASON,
     });
     const failed = { ...identityOf(claimed), code: 'model_error', isFinal: true };
     expect(stored).toEqual([storedEvent('job.failed', failed)]);

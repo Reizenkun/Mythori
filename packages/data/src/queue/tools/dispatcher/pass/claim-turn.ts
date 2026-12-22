@@ -1,12 +1,12 @@
 import { reasonOf } from '../../../../errors/index.ts';
 import type { Run } from '../../../../runs/index.ts';
-import type { PassSetup, RoleLimits, Term } from '../../../types/dispatcher.ts';
+import type { PassSetup, RoleLimits, RoleOnTrial, Term } from '../../../types/dispatcher.ts';
 import type { Claimed, JobFilter } from '../../../types/queue.ts';
 import { announceLeft } from '../job-left.ts';
 import { ALONE_FROM_WORKER_DEATHS, runJob } from '../run-job.ts';
 import { toldOf } from './call-limit.ts';
 import { typeWord } from './type-word.ts';
-import { openKinds } from './waiting-roles.ts';
+import { openRoles } from './waiting-roles.ts';
 
 /** Marks limits that did not come within the wait: no answer of a provider can be it. */
 const LATE = Symbol('late');
@@ -167,16 +167,64 @@ export async function claimOne(
   return 'started';
 }
 
+/** The limits, with one place for each role on trial. */
+function limitsOnTrial(limits: RoleLimits, trials: readonly RoleOnTrial[]): RoleLimits {
+  const narrowed: RoleLimits = { ...limits };
+  for (const { field } of trials) {
+    narrowed[field] = 1;
+  }
+  return narrowed;
+}
+
+/**
+ * One round of a turn: a claim of the kinds that leaves out the jobs a role on trial lists, so that
+ * its trial goes to a job whose call has not failed while its hold stands. When that claim finds
+ * nothing and left such jobs out, one more, of those roles' kinds, that lets them in: a role with
+ * no other job is tried by a listed one. Ends and throws as claimOne does.
+ */
+async function claimRound(
+  setup: PassSetup,
+  term: Term,
+  run: Run,
+  ask: { kinds: string[]; trials: readonly RoleOnTrial[]; goesOn: () => boolean },
+): Promise<'started' | 'none' | 'over'> {
+  const { kinds, trials, goesOn } = ask;
+  const aside = new Map(trials.map(({ field, jobIds }) => [field, jobIds]));
+  const listedOf = (name: string): readonly number[] => {
+    const role = setup.registry.kind(name)?.role;
+    return role === undefined ? [] : (aside.get(role) ?? []);
+  };
+  const claim = (of: string[], exceptIds: number[]): ReturnType<typeof claimOne> => {
+    const { workspaceId } = run;
+    const belowWorkerDeaths = ALONE_FROM_WORKER_DEATHS;
+    const filter = { workspaceId, kinds: of, exceptIds, belowWorkerDeaths };
+    return claimOne(setup, term, run, { filter, goesOn });
+  };
+  const listed = new Set(kinds.flatMap(listedOf));
+  const claimed = await claim(kinds, [...setup.busy, ...listed]);
+  if (claimed !== 'none' || listed.size === 0) {
+    return claimed;
+  }
+  if (!goesOn()) {
+    return 'over';
+  }
+  const letIn = kinds.filter((name) => listedOf(name).length > 0);
+  return await claim(letIn, [...setup.busy]);
+}
+
 /**
  * One running run's claims in a pass: the jobs of its workspace, of the kinds that still have a
  * place under the workspace's limits, until a claim finds none, every place is taken, the pass is
  * over, or a job of the term has ended since the turn began: a place freed during the turn is
- * filled by the next pass, which that end asks for. Before each claim it reads the roles that wait
- * and leaves their kinds out; with every kind left out no claim is made. It never claims a job that
- * must run alone. A job the claim gave when the pass turns out to be over is handed back with no
- * run: it takes no place and is not put into busy. Throws when the limits fail, are not an object or
- * do not come in time, when the roles that wait cannot be read, when a claim fails, and when a job's
- * run cannot be started, which hands the job back first rather than leave it running.
+ * filled by the next pass, which that end asks for. Before each claim it reads the holds of the
+ * roles and leaves out the kinds of those that wait; with every kind left out no claim is made. A
+ * role whose hold no longer waits is on trial until the hold is gone: it has one place, whatever
+ * its limit, and its listed jobs are claimed only when the claim without them finds none. It never
+ * claims a job that must run alone. A job the claim gave when the pass turns out to be over is
+ * handed back with no run: it takes no place and is not put into busy. Throws when the limits fail,
+ * are not an object or do not come in time, when the holds of the roles cannot be read, when a claim
+ * fails, and when a job's run cannot be started, which hands the job back first rather than leave it
+ * running.
  */
 export async function claimTurn(
   setup: PassSetup,
@@ -205,13 +253,18 @@ export async function claimTurn(
     if (free.length === 0) {
       return;
     }
-    const kinds = await openKinds(setup, workspaceId, free);
-    if (!goesOn() || kinds.length === 0) {
+    const open = await openRoles(setup, workspaceId, free);
+    if (!goesOn()) {
       return;
     }
-    const exceptIds = [...setup.busy];
-    const filter = { workspaceId, kinds, exceptIds, belowWorkerDeaths: ALONE_FROM_WORKER_DEATHS };
-    if ((await claimOne(setup, term, run, { filter, goesOn })) !== 'started') {
+    const { trials } = open;
+    const withPlace = new Set(term.slots.freeKinds(workspaceId, limitsOnTrial(limits, trials)));
+    const kinds = open.kinds.filter((name) => withPlace.has(name));
+    // An empty list of kinds would name every kind.
+    if (kinds.length === 0) {
+      return;
+    }
+    if ((await claimRound(setup, term, run, { kinds, trials, goesOn })) !== 'started') {
       return;
     }
     started += 1;

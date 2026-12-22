@@ -62,15 +62,16 @@ async function save(modelId: string | null = 'model-a'): Promise<void> {
   expect(outcome).toMatchObject({ kind: 'set', choice: { modelId } });
 }
 
-/** What a call that failed at FAILED_AT writes, by the count of saves it read. */
+/** What a call that failed at FAILED_AT writes for its job, by the count of saves it read. */
 function failedCall(generation: number, trialAt?: Date): NewHold {
-  const why = { reason: 'transient', detail: 'why it failed' } as const;
+  const why = { reason: 'transient', detail: 'why it failed', jobId: 8 } as const;
   return { ...role, ...why, now: FAILED_AT, leastPauseMs: 10 * SECOND_MS, generation, trialAt };
 }
 
 /** A hold of the role that is due at T, its trial taken there. */
 async function trialOfHold(reason: string): Promise<{ before: RoleHold; trialAt: Date }> {
-  const before = { ...role, reason, detail: null, since: at(-10 * SECOND_MS), retryAt: T };
+  const times = { since: at(-10 * SECOND_MS), retryAt: T };
+  const before = { ...role, reason, detail: null, ...times, failedJobIds: [7] };
   await db.insert(roleHolds).values(before);
   const trialAt = await takeTrial(db, { ...role, now: T, forMs: TRIAL_MS });
   if (trialAt === null) {
@@ -94,7 +95,7 @@ describe('a hold of a field', () => {
 
   test('saved since the call read it is not written', async () => {
     await save();
-    expect(await placeHold(db, failedCall(0))).toBeNull();
+    expect(await placeHold(db, failedCall(0))).toBe('saved_since');
     expect(await allHolds(db)).toEqual([]);
   });
 });
@@ -103,14 +104,14 @@ describe('the trial of a call whose field was saved meanwhile', () => {
   test('is given back when its hold stayed: a field with no model has none still', async () => {
     const { before, trialAt } = await trialOfHold('no_model');
     await save(null);
-    expect(await placeHold(db, failedCall(0, trialAt))).toBeNull();
+    expect(await placeHold(db, failedCall(0, trialAt))).toBe('saved_since');
     expect(await allHolds(db)).toEqual([{ ...before, retryAt: FAILED_AT }]);
   });
 
   test('brings no hold back when the save removed it', async () => {
     const { trialAt } = await trialOfHold('transient');
     await save();
-    expect(await placeHold(db, failedCall(0, trialAt))).toBeNull();
+    expect(await placeHold(db, failedCall(0, trialAt))).toBe('saved_since');
     expect(await allHolds(db)).toEqual([]);
   });
 
@@ -119,9 +120,10 @@ describe('the trial of a call whose field was saved meanwhile', () => {
     { name: 'a trial of another time', trialAt: at(TRIAL_MS) },
   ])('leaves a newer hold as it is, the call with $name', async ({ trialAt }) => {
     await save();
-    const newer = { ...role, reason: 'fatal_config', detail: 'a detail', since: T };
+    const why = { reason: 'fatal_config', detail: 'a detail' };
+    const newer = { ...role, ...why, since: T, failedJobIds: [7] };
     await db.insert(roleHolds).values({ ...newer, retryAt: at(HOUR_MS) });
-    expect(await placeHold(db, failedCall(0, trialAt))).toBeNull();
+    expect(await placeHold(db, failedCall(0, trialAt))).toBe('saved_since');
     expect(await allHolds(db)).toEqual([{ ...newer, retryAt: at(HOUR_MS) }]);
   });
 });

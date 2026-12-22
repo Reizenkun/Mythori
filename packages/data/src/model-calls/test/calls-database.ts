@@ -2,7 +2,7 @@ import { randomUUIDv7 } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { expect, vi } from 'vitest';
 import type { Database, Transaction } from '../../database/index.ts';
-import { modelChoices, roleHolds, workspaces } from '../../database/index.ts';
+import { modelCalls, modelChoices, roleHolds, workspaces } from '../../database/index.ts';
 import type { Claimed } from '../../queue/index.ts';
 import { createQueue } from '../../queue/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
@@ -124,6 +124,13 @@ export function heldChoice(db: Database, { workspaceId, field }: Role): HeldLock
 export function heldChoices(db: Database): HeldLock {
   return heldLock(db, async (transaction) => {
     await transaction.execute(sql`lock table ${modelChoices} in access exclusive mode`);
+  });
+}
+
+/** The log of calls locked, reading included: the reading of a proof waits. */
+export function heldCallLog(db: Database): HeldLock {
+  return heldLock(db, async (transaction) => {
+    await transaction.execute(sql`lock table ${modelCalls} in access exclusive mode`);
   });
 }
 

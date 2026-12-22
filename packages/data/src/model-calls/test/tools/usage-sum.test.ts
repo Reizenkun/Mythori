@@ -22,7 +22,7 @@ function aCall(
   fields: Partial<Pick<CallFacts, 'model' | 'usage'>> = {},
   end: End = READ,
 ): CallFacts {
-  const call = { attemptId: randomUUIDv7(), seq: 1, field: 'junior' } as const;
+  const call = { attemptId: randomUUIDv7(), seq: 1, field: 'junior', generation: 0 } as const;
   return { ...call, model: MODEL, usage: COUNTS, ...fields, ...end };
 }
 

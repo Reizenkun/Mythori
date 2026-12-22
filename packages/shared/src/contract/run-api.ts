@@ -35,7 +35,7 @@ export const roleHoldView = z.object({
   since: z.number(),
   /**
    * When the role may be tried again. A time ahead does not say why: its pause runs, a call is
-   * trying the role, or such a call died with the program or could not write its release. A call
+   * trying the role, or such a call died with the program or ended without its last write. A call
    * moves the time on while it tries the role, and no event tells of it: the call may still run
    * when the time shown has passed. Null, or past at the reading: the role's next call may try it.
    */
