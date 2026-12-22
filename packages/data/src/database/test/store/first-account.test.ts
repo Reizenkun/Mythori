@@ -10,7 +10,7 @@ import type { Database, FirstAccount, LocalDatabase, OpenDatabase } from '../../
 import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
-  removeTemporaryDataFolders,
+  removeTemporaryDataFoldersAfter,
   temporaryDataFolder,
 } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
@@ -66,8 +66,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.allSettled(opened.map((database) => database.close()));
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(() => testServer?.stop());
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('ensureFirstAccount', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {

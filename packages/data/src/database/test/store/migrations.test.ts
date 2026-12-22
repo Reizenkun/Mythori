@@ -7,7 +7,7 @@ import type { Database, OpenDatabase } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
-  removeTemporaryDataFolders,
+  removeTemporaryDataFoldersAfter,
   temporaryDataFolder,
 } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
@@ -135,8 +135,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.allSettled(opened.map((database) => database.close()));
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(() => testServer?.stop());
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {

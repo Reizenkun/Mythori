@@ -8,6 +8,7 @@ import type { PostmasterFile } from '../types/database.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
   removeTemporaryDataFolders,
+  removeTemporaryDataFoldersAfter,
   serverRowIn,
   temporaryDataFolder,
 } from './temporary-data-folder.ts';
@@ -86,8 +87,8 @@ function stillRunsIn(root: string): string {
   return `a database server (process ${process.pid}) still runs in ${root}`;
 }
 
-async function removalError(): Promise<Error> {
-  const error = await removeTemporaryDataFolders().catch((thrown: unknown) => thrown);
+async function removalError(removal = removeTemporaryDataFolders()): Promise<Error> {
+  const error = await removal.catch((thrown: unknown) => thrown);
   if (!(error instanceof Error)) {
     throw new Error('the removal did not fail');
   }
@@ -293,5 +294,41 @@ describe('removeTemporaryDataFolders', { timeout: DATABASE_TEST_TIMEOUT_MS }, ()
     expect(existsSync(otherRoot)).toBe(false);
     expect(existsSync(root)).toBe(true);
     await expect(removeTemporaryDataFolders()).resolves.toBeUndefined();
+  });
+});
+
+describe('removeTemporaryDataFoldersAfter', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  const stopError = new Error('the stop of this test failed');
+  const failingStop = (): Promise<void> => Promise.reject(stopError);
+
+  test('removes the roots after stops that resolve, and one with nothing to stop', async () => {
+    const root = dirname(await dataFolderOfTest());
+    await removeTemporaryDataFoldersAfter(
+      () => Promise.resolve(),
+      () => undefined,
+    );
+    expect(existsSync(root)).toBe(false);
+  });
+
+  test('removes the roots after a stop that fails, and fails with its error', async () => {
+    const root = dirname(await dataFolderOfTest());
+    expect(await removalError(removeTemporaryDataFoldersAfter(failingStop))).toBe(stopError);
+    expect(existsSync(root)).toBe(false);
+  });
+
+  test('runs the second stop after a first that fails', async () => {
+    const secondStop = vi.fn(() => Promise.resolve());
+    const removal = removeTemporaryDataFoldersAfter(failingStop, secondStop);
+    expect(await removalError(removal)).toBe(stopError);
+    expect(secondStop).toHaveBeenCalledTimes(1);
+  });
+
+  test('tells of a stop that fails and of a server left running', async () => {
+    const root = await rootWithLockFile(process.pid, thisSecond());
+    const error = await removalError(removeTemporaryDataFoldersAfter(failingStop));
+    expect(error).toBeInstanceOf(AggregateError);
+    expect(error).toMatchObject({
+      errors: [stopError, { message: expect.stringContaining(stillRunsIn(root)) }],
+    });
   });
 });

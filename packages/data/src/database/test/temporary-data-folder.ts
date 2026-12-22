@@ -199,3 +199,22 @@ async function removalFailures(): Promise<unknown[]> {
 export async function removeTemporaryDataFolders(): Promise<void> {
   throwEvery(await removalFailures());
 }
+
+/**
+ * Runs each stop in turn, then removes the temporary folders whatever the stops did. A failure
+ * does not skip the rest. One failure is thrown as itself, several as one AggregateError.
+ */
+export async function removeTemporaryDataFoldersAfter(
+  ...stops: (() => Promise<unknown> | undefined)[]
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const stop of stops) {
+    try {
+      await stop();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  failures.push(...(await removalFailures()));
+  throwEvery(failures);
+}

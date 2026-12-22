@@ -8,7 +8,10 @@ import { ownConnection, takenConnections } from '../../store/own-connection.ts';
 import type { Database } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import { shortenWait } from '../pool-wait.ts';
-import { DATABASE_TEST_TIMEOUT_MS, removeTemporaryDataFolders } from '../temporary-data-folder.ts';
+import {
+  DATABASE_TEST_TIMEOUT_MS,
+  removeTemporaryDataFoldersAfter,
+} from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
 
 // The pool's own wait for a free connection: short enough to keep the tests quick, long enough
@@ -80,8 +83,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(() => testServer?.stop());
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
