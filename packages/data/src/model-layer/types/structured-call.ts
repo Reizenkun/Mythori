@@ -54,22 +54,25 @@ export type StructuredCallResult<T> =
    * A call its caller stopped fails as `transient` with the detail `STOPPED_DETAIL`, whatever the
    * stop's reason holds; the caller tells a stop by its own signal.
    *
-   * `errorBody`: what the service told of a failure: the body of an error answer, or the first
-   * error event of the stream: as the SDK read it, written anew as JSON, or its own text when it
-   * is no JSON; at most `ERROR_BODY_MAX_CHARACTERS`. It can come beside `raw`, when the failure
-   * came after some text. The service's key is taken out with `withoutKeyOf`: a piece of it under
-   * 8 characters can stay, also at the end of a cut body. For a request refused before it was
-   * sent, it is the refused value of the call's own options.
+   * `errorBody`: what the service told of a failure: the body of an error answer; the first error
+   * event of the stream: as the SDK read it, written anew as JSON, or its own text when it is no
+   * JSON; or the body of an answer with a good status that is no stream of events, as far as
+   * `NO_STREAM_BODY_MAX_BYTES` of it were read. At most `ERROR_BODY_MAX_CHARACTERS`. It can come
+   * beside `raw`, when the failure came after some text. The service's key is taken out with
+   * `withoutKeyOf`: a piece of it under 8 characters can stay, also at the end of a cut body. For
+   * a request refused before it was sent, it is the refused value of the call's own options.
    *
    * Both are of the call's last request: a request asked again (a refusal over the rate, a
    * request option turned down) leaves nothing of the one before.
    *
-   * An absent field means that none was read, not that the service sent none. Not read: an answer
-   * with status 200 that is no event stream; an error event in another service's form that comes
-   * first in a stream of the anthropic kind; text or an error event still on its way when the
-   * connection broke, the time limit ended or the call was stopped; a failure deeper than four
-   * causes. Neither field is made fit for a database column: a null character or half of a
-   * surrogate pair stays as it came, and the cut of `errorBody` can leave such a half.
+   * An absent field means that none was read, not that the service sent none. Not read: an error
+   * event in another service's form that comes first in a stream of the anthropic kind; an answer
+   * of that kind in plain text, when the SDK asks the model through a tool (asked natively, a
+   * name it does not know as Claude's or an older Claude): even a whole and right one ends as
+   * `invalid_json`; text or an error event still on its way when the connection broke, the time
+   * limit ended or the call was stopped; a failure deeper than four causes. Neither field is made
+   * fit for a database column: a null character or half of a surrogate pair stays as it came, and
+   * the cut of `errorBody` can leave such a half.
    */
   | {
       kind: 'failed';
