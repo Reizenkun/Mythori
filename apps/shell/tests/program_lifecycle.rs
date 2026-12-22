@@ -64,7 +64,7 @@ const RESTART_LIMIT: Duration = Duration::from_secs(120);
 const EXIT_LIMIT: Duration = Duration::from_secs(80);
 const TREE_END_LIMIT: Duration = Duration::from_secs(10);
 // The window's own processes leave by themselves after the program: in 0.15 s on an idle machine,
-// in up to 23 s beside two busy loops for each processor.
+// in up to 23 s beside one busy loop for each logical processor.
 const ALONE_LIMIT: Duration = Duration::from_secs(90);
 // The folder's check, initdb, the server's start and the migrations. The backend's own patience with
 // a server is 184 s.
