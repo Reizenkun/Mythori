@@ -237,6 +237,30 @@ describe('the list', () => {
   });
 });
 
+describe('the focus', () => {
+  test('can be put on the heading, and never on the region', () => {
+    show(still({ step: 'loading' }));
+
+    expect(wordsOf(heading())).toBe('Model services');
+    expect(heading()?.getAttribute('tabindex')).toBe('-1');
+    expect(probe('services-status')?.hasAttribute('tabindex')).toBe(false);
+  });
+
+  test('goes to the heading when a press takes "Try again" off the page', async () => {
+    const { lists } = showLoading();
+    await lists.give(0, UNREACHABLE);
+    retry()?.focus();
+    expect(document.activeElement).toBe(retry());
+
+    retry()?.click();
+    flushSync();
+
+    expect(retry()).toBeNull();
+    expect(document.activeElement).toBe(heading());
+    expect(lists.count).toBe(2);
+  });
+});
+
 test('a check holds the button of its own card alone, and is told on that card', async () => {
   const { lists, checks, checkedIds } = showLoading();
   await lists.give(0, ok(TWO_CARDS));
@@ -305,14 +329,6 @@ test('two gone services of one name have a line each', () => {
   show(still({ step: 'ready', services: [] }, { gone: ['First', 'First'] }));
 
   expect(goneLines()).toHaveLength(2);
-});
-
-test('the heading can take the focus, and the region cannot', () => {
-  show(still({ step: 'loading' }));
-
-  expect(wordsOf(heading())).toBe('Model services');
-  expect(heading()?.getAttribute('tabindex')).toBe('-1');
-  expect(probe('services-status')?.hasAttribute('tabindex')).toBe(false);
 });
 
 describe('a list that could not be read again', () => {

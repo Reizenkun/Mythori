@@ -59,6 +59,7 @@
     "Use this folder": "使用此文件夹"
   },
   "src/routes/settings/+page.svelte": {
+    "Mythori settings": "Mythori 设置",
     "Settings": "设置"
   },
   "src/routes/settings/components/service-card.svelte": {
@@ -84,12 +85,14 @@
     "The check gave no result. Check again": "检查没有得到结果，请再检查一次",
     "The saved key cannot be read": "无法读取已保存的密钥",
     "The service account has run out of funds": "服务账户余额不足",
+    "The service asks for a key": "服务需要密钥",
     "The service changed during the check. Check it again": "检查期间服务已更改，请再检查一次",
     "The service could not be checked": "无法检查服务",
     "The service did not accept the key": "服务未接受密钥",
     "The service did not pass the check": "服务未通过检查",
+    "The service did not send its list of models": "服务没有返回模型列表",
+    "The service does not answer": "服务没有响应",
     "The service does not answer at this address": "服务在此地址没有响应",
-    "The service gave an answer the program cannot read": "程序无法读取服务的响应",
     "The service works": "服务可用"
   },
   "src/routes/tools/setup-text.ts": {

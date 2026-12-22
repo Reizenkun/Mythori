@@ -13,6 +13,11 @@
   // Takes the focus when a button that had it leaves the page.
   let head = $state<HTMLHeadingElement>();
 
+  function loadAgain(): void {
+    head?.focus();
+    void services.load();
+  }
+
   async function readAgain(): Promise<void> {
     if (services.isReading) {
       return;
@@ -52,7 +57,7 @@
     <p>{troubleText(list.trouble)}</p>
     <TechnicalDetails detail={troubleDetail(list.trouble)} isEnglish={true} />
   </div>
-  <button type="button" onclick={() => services.load()}>{t('Try again')}</button>
+  <button type="button" onclick={loadAgain}>{t('Try again')}</button>
 {:else if list.step === 'ready'}
   {#if services.stale !== null}
     <div role="alert" data-probe="services-stale">

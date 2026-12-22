@@ -14,6 +14,8 @@
   });
 </script>
 
+<svelte:head><title>{t('Mythori settings')}</title></svelte:head>
+
 <main>
   <PageLinks current="settings" />
   <h1>{t('Settings')}</h1>

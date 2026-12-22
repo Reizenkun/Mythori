@@ -1,4 +1,4 @@
-import type { ServiceCheckFailure, ServiceKind } from '@mythori/shared/types/model-services.ts';
+import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { t } from 'yapyak';
 import type { CardAction, CardNote, ServiceCard } from '../types/services.ts';
 
@@ -28,28 +28,34 @@ export function statusText(service: ServiceCard): string {
     case 'ok':
       return t('The service works');
     case 'error':
-      return checkFailureText(service.statusDetail);
+      return checkFailureText(service);
     default:
       return service.status satisfies never;
   }
 }
 
-function checkFailureText(detail: ServiceCheckFailure | null): string {
-  switch (detail) {
+function checkFailureText(service: ServiceCard): string {
+  switch (service.statusDetail) {
     case 'unreachable':
-      return t('The service does not answer at this address');
+      // A card without an address shows none, so its words name none.
+      return service.baseUrl === null
+        ? t('The service does not answer')
+        : t('The service does not answer at this address');
     case 'key_rejected':
-      return t('The service did not accept the key');
+      return service.hasKey
+        ? t('The service did not accept the key')
+        : t('The service asks for a key');
     case 'billing':
       return t('The service account has run out of funds');
+    // An answer with an error status, or one that is no list.
     case 'bad_response':
-      return t('The service gave an answer the program cannot read');
+      return t('The service did not send its list of models');
     case 'key_unreadable':
       return t('The saved key cannot be read');
     case null:
       return t('The service did not pass the check');
     default:
-      return detail satisfies never;
+      return service.statusDetail satisfies never;
   }
 }
 
