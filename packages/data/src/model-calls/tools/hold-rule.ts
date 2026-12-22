@@ -22,7 +22,7 @@ export const SERVICE_CLASSES: readonly ErrorClass[] = [
 export const FIRST_PAUSE_MS = 10_000;
 /**
  * The longest pause between two tries, whatever the service asked. The role can wait longer: until
- * the end of a trial, also when the call that took it was killed or could not write its release,
+ * the end of a trial, also when the call that took it was killed or ended without its last write,
  * and after a clock set back since the hold was written.
  */
 export const LONGEST_PAUSE_MS = 15 * 60_000;

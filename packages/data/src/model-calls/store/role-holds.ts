@@ -115,8 +115,8 @@ export async function returnTrial(db: Database, back: TrialReturn): Promise<bool
  * code on the error's cause.
  *
  * The hold lists the jobs whose calls failed while it stands, the call's own added. A job already
- * listed that fails by the hold's trial begins the list anew: every job of the role has had its
- * turn. A hold written for no job lists none.
+ * listed that fails by the hold's trial begins the list anew, with itself alone. A hold written for
+ * no job lists none.
  */
 export async function placeHold(
   db: Database,
