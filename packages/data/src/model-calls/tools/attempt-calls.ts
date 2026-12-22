@@ -138,13 +138,15 @@ async function loggedCall<S extends z.ZodType>(
     return entry;
   }
   const called: CalledRole = { role, trial: entry.trial, isLastWriteAsked: false };
-  // Nothing waits between the trial and this guard: a trial nobody ends keeps the role waiting
-  // until its time is over, with no call trying it.
+  // Nothing waits between the trial and this guard: a trial nobody ends is kept, and its role
+  // waits for as long as the program runs, with no call trying it.
   try {
     return await callOfRole(attempt, request, called);
   } catch (error) {
     await giveTrialBack(attempt.wait, called);
     throw error;
+  } finally {
+    called.trial?.stop();
   }
 }
 

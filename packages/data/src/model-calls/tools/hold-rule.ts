@@ -10,10 +10,15 @@ export const FIRST_PAUSE_MS = 10_000;
  */
 export const LONGEST_PAUSE_MS = 15 * 60_000;
 /**
- * How long a trial is taken for: after a killed program the role waits no longer than this with
- * nobody trying it.
+ * How long a trial stands unless the call that holds it moves its end on: after a killed program
+ * the role waits no longer than this with nobody trying it.
  */
 export const TRIAL_MS = 120_000;
+/**
+ * How often a call that holds a trial moves its end on. Three beats fit into a trial, so two may
+ * fail.
+ */
+export const TRIAL_BEAT_MS = 30_000;
 
 /**
  * Why the role waits after a call that failed so; null when the failure is of the answer and not

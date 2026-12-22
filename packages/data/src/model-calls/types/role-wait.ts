@@ -12,11 +12,13 @@ export interface RoleWaitSetup {
 }
 
 /**
- * A trial a call holds. `at` is the time the hold carries for it; every write of the call reads
- * it when its turn has come.
+ * A trial a call holds. `at` is the time the hold carries for it now; every write of the call
+ * reads it when its turn has come.
  */
 export interface HeldTrial {
   at: Date;
+  /** Ends the keeping of the trial: no extension is begun after it. Safe to call twice. */
+  stop(): void;
 }
 
 /** What the role's hold says to a call about to be made. */
