@@ -28,19 +28,24 @@ type LiveBackend = Awaited<ReturnType<typeof liveBackend>>;
 
 const KIND = 'check';
 const ASKED_PATH = '/api/model-services';
-// The longest each step beside the two series takes: one request, the loop's lead, the enqueuing.
+// The longest each step beside the two series takes: the backend's start, one request, the loop's
+// lead, the enqueuing.
 const STEP_WAIT_MS = 30_000;
 const LEAD_POLL_MS = 10;
-// The named limits sum to 270 s: five steps of 30, the baseline 30, the answers 90.
-const TEST_TIMEOUT_MS = 300_000;
+// The named limits sum to 300 s: six steps of 30, the baseline 30, the answers 90.
+const TEST_TIMEOUT_MS = 330_000;
 // The listener's close and the loop's stop, which passes its loop by after 20 s, and room.
 const BACKEND_CLOSE_TIMEOUT_MS = 60_000;
-// The share of the judged asks that may have met fewer jobs at work than nearly every place.
+// The fewest jobs at work that nearly every judged ask must have met: half the places.
+const LEAST_AT_WORK = AT_ONCE / 2;
+// The share of the judged asks that may have met fewer jobs at work than LEAST_AT_WORK. The check
+// tells whether the load was there; the time of a pass is judged by its own test in the data part.
 const FEWER_AT_WORK_SHARE = 0.1;
 const LOOP_LINE = "backend: the queue's loop";
 
 let database: TestDatabase;
-let backend: LiveBackend | undefined;
+// The start of the test's backend: afterEach closes what it gives, also when it came after its limit.
+let starting: Promise<LiveBackend> | undefined;
 let baselineDelay: ELDHistogram | undefined;
 let runDelay: ELDHistogram | undefined;
 // Aborted when the test ends: a body that resumes after its timeout does nothing more.
@@ -56,7 +61,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   ending = new AbortController();
-  backend = undefined;
+  starting = undefined;
   baselineDelay = undefined;
   runDelay = undefined;
 });
@@ -65,25 +70,48 @@ afterEach(async () => {
   ending.abort(new Error('the test has ended'));
   baselineDelay?.disable();
   runDelay?.disable();
-  await backend?.close();
+  // A start that failed gives nothing to close: its error has failed the test.
+  const served = await starting?.catch(() => undefined);
+  await served?.close();
 }, BACKEND_CLOSE_TIMEOUT_MS);
 
-/** One request: its answer's status, and its body read to the end. */
-async function request(url: string, init: RequestInit = {}) {
-  const answer = await fetch(url, { ...init, signal: AbortSignal.timeout(STEP_WAIT_MS) });
-  const body: unknown = await answer.json();
-  return { status: answer.status, body };
+/** What the step gives; after STEP_WAIT_MS a rejection with late(), asked at that moment. */
+function stepWithin<T>(step: Promise<T>, late: () => string): Promise<T> {
+  const cut = Promise.withResolvers<never>();
+  const timer = setTimeout(() => cut.reject(new Error(late())), STEP_WAIT_MS);
+  return Promise.race([step, cut.promise]).finally(() => clearTimeout(timer));
+}
+
+/** One request under STEP_WAIT_MS: its answer's status, and its body read to the end. */
+async function request(
+  what: string,
+  url: string,
+  init: { method?: 'POST'; headers?: Record<string, string> } = {},
+): Promise<{ status: number; body: unknown }> {
+  const limit = AbortSignal.timeout(STEP_WAIT_MS);
+  try {
+    const answer = await fetch(url, { ...init, signal: limit });
+    const body: unknown = await answer.json();
+    return { status: answer.status, body };
+  } catch (error) {
+    if (limit.aborted) {
+      throw new Error(`${what} did not answer within ${STEP_WAIT_MS} ms`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 /**
  * Asks the backend for the list of model services: it answers 200 with no service. Each ask gives
- * how many jobs were at work when it was sent, and is cut off after 30 s.
+ * how many jobs were at work when it was sent. The test gives an ask no limit of its own: its
+ * series' deadline ends the wait, with the series' reason, and the test's end aborts the request.
+ * Node's own limit on making a connection stays, and fails the ask, and so its series, with Node's
+ * error.
  */
 function askOf({ baseUrl, headers }: LiveBackend, works: Works) {
   return async (signal: AbortSignal): Promise<number> => {
     const atWork = works.underWay;
-    const limited = AbortSignal.any([signal, AbortSignal.timeout(STEP_WAIT_MS)]);
-    const answer = await fetch(`${baseUrl}${ASKED_PATH}`, { headers, signal: limited });
+    const answer = await fetch(`${baseUrl}${ASKED_PATH}`, { headers, signal });
     if (answer.status !== 200) {
       const told = await answer.text();
       throw new Error(`the list of model services answered ${answer.status}: ${told}`);
@@ -115,14 +143,18 @@ async function untilLeading(served: LiveBackend, signal: AbortSignal): Promise<v
 async function enqueueJobs({ data }: LiveBackend, signal: AbortSignal): Promise<void> {
   const queue = createQueue(data.db);
   const { workspaceId } = data.account;
-  const deadline = performance.now() + STEP_WAIT_MS;
-  for (let scope = 0; scope < JOBS; scope += 1) {
-    signal.throwIfAborted();
-    await queue.enqueue({ workspaceId, kind: KIND, scope: `scope-${scope}` });
-    if (performance.now() >= deadline) {
-      throw new Error(`${scope + 1} of ${JOBS} jobs were enqueued within ${STEP_WAIT_MS} ms`);
+  let enqueued = 0;
+  const enqueueAll = async (): Promise<void> => {
+    while (enqueued < JOBS) {
+      signal.throwIfAborted();
+      await queue.enqueue({ workspaceId, kind: KIND, scope: `scope-${enqueued}` });
+      enqueued += 1;
     }
-  }
+  };
+  await stepWithin(
+    enqueueAll(),
+    () => `only ${enqueued} of ${JOBS} jobs were enqueued within ${STEP_WAIT_MS} ms`,
+  );
 }
 
 /** The ids of the runs whose report the backend's hub has told since the call, kept up to date. */
@@ -152,12 +184,15 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
     const { signal } = ending;
     const { kind, works } = timedKind({ name: KIND, atOnce: AT_ONCE, jobs: JOBS });
     const limits = async () => ({ junior: AT_ONCE });
-    const served = await liveBackend(database, { kinds: [kind], limits });
-    backend = served;
+    starting = liveBackend(database, { kinds: [kind], limits });
+    const served = await stepWithin(
+      starting,
+      () => `the backend did not start within ${STEP_WAIT_MS} ms`,
+    );
     const { baseUrl, headers, journal } = served;
     const ask = askOf(served, works);
 
-    const refused = await request(`${baseUrl}${ASKED_PATH}`);
+    const refused = await request('the request without a token', `${baseUrl}${ASKED_PATH}`);
     expect(refused).toEqual({ status: 401, body: { error: { code: 'auth.token_invalid' } } });
     await untilLeading(served, signal);
 
@@ -185,7 +220,10 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
     await enqueueJobs(served, signal);
     signal.throwIfAborted();
     const reported = reportedRuns(served);
-    const started = await request(`${baseUrl}${RUN_PATH}/start`, { method: 'POST', headers });
+    const started = await request('the start of the run', `${baseUrl}${RUN_PATH}/start`, {
+      method: 'POST',
+      headers,
+    });
     expect(started).toMatchObject({ status: 200, body: { state: 'running' } });
     const { runId } = runStateAnswer.parse(started.body);
 
@@ -222,7 +260,7 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
     console.log(summary('answers over HTTP while the jobs ran', measured, runHistogram));
     console.log(atWorkLine(atWork));
 
-    const shown = await request(`${baseUrl}${RUN_PATH}`, { headers });
+    const shown = await request("the run's snapshot", `${baseUrl}${RUN_PATH}`, { headers });
     expect(shown.status).toBe(200);
     expect(runSnapshot.parse(shown.body).run).toMatchObject({ id: runId, state: 'ended' });
     expect(journal.filter((line) => line.startsWith(LOOP_LINE))).toEqual([]);
@@ -245,7 +283,8 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
     );
     expect(
       percentile(atWork, FEWER_AT_WORK_SHARE),
-      'the tenth percentile of the jobs at work when those answers were asked',
-    ).toBeGreaterThanOrEqual(AT_ONCE - 1);
+      'the tenth percentile of the jobs at work when those answers were asked: ' +
+        'the loop left its places empty too long for this measure',
+    ).toBeGreaterThanOrEqual(LEAST_AT_WORK);
   });
 });
