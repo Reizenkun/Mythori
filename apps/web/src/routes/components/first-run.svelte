@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { t } from 'yapyak';
+  import { handOverFocus, PAGE_HEAD } from '../../lib/tools/focus/index.ts';
   import { hasShell } from '../../lib/tools/shell/index.ts';
   import { createSetup, withoutAsciiBlanks } from '../tools/setup.svelte.ts';
   import { windowDoors } from '../tools/setup-doors.ts';
@@ -12,6 +13,9 @@
   const isAsked = hasShell();
   const setup = createSetup(windowDoors());
   const shown = $derived(setup.state);
+
+  // Every step shows other controls.
+  handOverFocus(() => void setup.state);
 
   onMount(() => {
     if (isAsked) {
@@ -40,7 +44,8 @@
 {#if !isAsked || shown.step === 'ready'}
   {@render children()}
 {:else}
-  <section data-probe="setup" data-step={shown.step}>
+  <section data-probe="setup" data-step={shown.step} data-focus-to={PAGE_HEAD}>
+    <h1 id={PAGE_HEAD} tabindex="-1">{t('Data folder')}</h1>
     <!-- One region for every state: a screen reader tells what changes inside it, not a region that
       comes with its words. -->
     <div role="status">
@@ -73,10 +78,12 @@
             oninput={(event) => setup.edit(event.currentTarget.value)}
           >
         </label>
+        <!-- Not disabled while the folder is checked: a disabled button loses the keyboard's focus. -->
         <button
           type="submit"
           data-probe="setup-choose"
-          disabled={shown.isSending || withoutAsciiBlanks(shown.text) === ''}
+          aria-disabled={shown.isSending ? 'true' : undefined}
+          disabled={withoutAsciiBlanks(shown.text) === ''}
         >
           {t('Use this folder')}
         </button>
