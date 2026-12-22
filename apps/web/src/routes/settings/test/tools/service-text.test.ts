@@ -165,7 +165,7 @@ describe('a new key', () => {
     expect(busyText('key')).toBe('Saving the key');
     expect(notes.map(noteTitle)).toEqual([
       'The key was not saved',
-      'The key may not be saved. Save it again',
+      'The key may not have been saved. Save it again',
     ]);
   });
 
@@ -192,8 +192,8 @@ describe('a delete', () => {
     expect(busyText('remove')).toBe('Deleting the service');
     expect(notes.map(noteTitle)).toEqual([
       'The service was not deleted',
-      'The service may not be deleted. See the list',
-      'Models of this service are chosen for the work. Change those choices first',
+      'The service may not have been deleted. See the list',
+      'Not deleted: its models were chosen for the work. Change those choices first',
     ]);
   });
 

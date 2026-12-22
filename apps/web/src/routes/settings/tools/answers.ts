@@ -7,6 +7,7 @@ import {
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { z } from 'zod';
 import type { Refusal } from '../../../lib/types/api.ts';
+import type { Trouble } from '../../../lib/types/trouble.ts';
 import type { FieldChoice, ModelOption } from '../types/choices.ts';
 import type { ServiceCard } from '../types/services.ts';
 
@@ -64,4 +65,30 @@ const FIELDS_IN_USE = z.array(modelField);
 export function fieldsInUse(refusal: Refusal): ModelField[] {
   const read = FIELDS_IN_USE.safeParse(refusal.details.fields);
   return read.success ? read.data : [];
+}
+
+/**
+ * Whether the request may have reached the backend, so that nobody knows whether it was carried
+ * out. A refusal is an answer: the routes of the services and of the choices do nothing after
+ * their write that can fail. A call that was never sent changed nothing.
+ */
+export function isOutcomeUnknown(trouble: Trouble): boolean {
+  if (trouble.status === 'refused') {
+    return false;
+  }
+  const { failure } = trouble;
+  switch (failure.kind) {
+    case 'no_backend':
+      return false;
+    // A path or a body that cannot be sent ends the call before anything is asked.
+    case 'invalid_call':
+      return failure.part === 'answer';
+    case 'unreachable':
+    case 'timeout':
+    case 'aborted':
+    case 'unreadable':
+      return true;
+    default:
+      return failure satisfies never;
+  }
 }

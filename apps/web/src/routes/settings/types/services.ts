@@ -86,7 +86,11 @@ export type AddOutcome =
   /** Nothing was sent: the list is not ready, another add is out, or the page is stopped. */
   | { kind: 'busy' };
 
-/** All the logic of the services reaches outside itself: the backend. None rejects. */
+/**
+ * All the logic of the services reaches outside itself: the backend. None rejects. The writes take
+ * no signal: an action the user pressed is sent to its end also when the page is left; its answer
+ * then reaches no one.
+ */
 export interface ServiceDoors {
   list(): Promise<ApiAnswer<ServiceCard[]>>;
   /** Saves a new service, and gives it as saved: not checked yet. */
@@ -107,7 +111,10 @@ export interface Services {
   readonly notes: Readonly<Record<string, CardNote>>;
   /** A new service is sent, and it is not known yet how that ended. */
   readonly isAdding: boolean;
-  /** The names of the services the page deleted, or acted on and found no longer there. */
+  /**
+   * The names of the services the page deleted, or that an answer or a good reading found no longer
+   * there. Each is told once; the next action empties the list.
+   */
   readonly gone: readonly string[];
   /** Why the newest quiet reading of the list failed: what is shown may be old. */
   readonly stale: Trouble | null;
@@ -127,8 +134,8 @@ export interface Services {
    */
   replaceKey(id: string, key: string): Promise<KeyOutcome>;
   /**
-   * Deletes the service. A deleted one is among the gone; a delete without an answer ends when the
-   * list was read again, well or not.
+   * Deletes the service. A deleted one is among the gone. A delete without an answer, or answered
+   * that the service is not there, ends when the list was read again, well or not.
    */
   remove(id: string): Promise<void>;
   /** Reads the ready list again behind what is shown; resolves when that has ended, well or not. */

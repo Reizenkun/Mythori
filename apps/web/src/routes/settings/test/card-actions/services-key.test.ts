@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { noteTitle } from '../../tools/service-text.ts';
 import { createServices } from '../../tools/services.svelte.ts';
 import type { ServiceCard } from '../../types/services.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
@@ -183,7 +184,24 @@ describe('a key that is not saved', () => {
     expect(await saving).toBe('failed');
     expect(services.list).toEqual({ step: 'ready', services: [FIRST_SAVED, SECOND] });
     expect(Object.keys(services.notes)).toEqual([FIRST_ID]);
+    expect(Object.values(services.notes).map(noteTitle)).toEqual([
+      'The key may not have been saved. Save it again',
+    ]);
+    expect(services.gone).toEqual([]);
     expect(checks.count).toBe(0);
+  });
+
+  test('for want of an answer names the service when the list no longer has it', async () => {
+    const { keys, lists, services } = await ready();
+
+    const saving = services.replaceKey(FIRST_ID, 'a-key');
+    await keys.give(0, TIMEOUT);
+    expect(services.gone).toEqual([]);
+    await lists.give(1, ok([SECOND]));
+
+    expect(await saving).toBe('failed');
+    expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+    expect(services.gone).toEqual(['First']);
   });
 });
 

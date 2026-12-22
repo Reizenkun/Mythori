@@ -16,7 +16,7 @@ const TWO_CARDS = [
   card({ id: SECOND_ID, name: 'Second', kind: 'openai-compatible', hasKey: false }),
 ];
 
-const IN_USE_WORDS = 'Models of this service are chosen for the work. Change those choices first';
+const IN_USE_WORDS = 'Not deleted: its models were chosen for the work. Change those choices first';
 
 let mounted: Record<string, unknown> | null = null;
 
@@ -277,7 +277,7 @@ describe('a delete', () => {
       end: 'no answer',
       answer: failed({ kind: 'timeout' }),
       lines: [
-        'The service may not be deleted. See the list',
+        'The service may not have been deleted. See the list',
         'The data service did not answer in 30 seconds',
       ],
     },

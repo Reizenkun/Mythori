@@ -351,7 +351,7 @@ describe('the form', () => {
       end: 'no answer',
       answer: TIMEOUT,
       lines: [
-        'The key may not be saved. Save it again',
+        'The key may not have been saved. Save it again',
         'The data service did not answer in 30 seconds',
       ],
     },

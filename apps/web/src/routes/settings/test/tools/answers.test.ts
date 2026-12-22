@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { fieldsInUse, serviceCard, serviceCards } from '../../tools/answers.ts';
+import type { ApiFailure } from '../../../../lib/types/api.ts';
+import { fieldsInUse, isOutcomeUnknown, serviceCard, serviceCards } from '../../tools/answers.ts';
+import { failed, refused } from '../fakes/api-answers.ts';
 import { backendService, card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
 describe('serviceCard', () => {
@@ -68,5 +70,27 @@ describe('fieldsInUse', () => {
     { name: 'a list with one entry that is no field', details: { fields: ['strong', 'giant'] } },
   ])('gives none for $name', ({ details }) => {
     expect(named(details)).toEqual([]);
+  });
+});
+
+describe('isOutcomeUnknown', () => {
+  test.each<{ failure: ApiFailure; isUnknown: boolean }>([
+    { failure: { kind: 'unreachable' }, isUnknown: true },
+    { failure: { kind: 'timeout' }, isUnknown: true },
+    { failure: { kind: 'aborted' }, isUnknown: true },
+    { failure: { kind: 'unreadable', httpStatus: 200 }, isUnknown: true },
+    { failure: { kind: 'invalid_call', part: 'answer' }, isUnknown: true },
+    { failure: { kind: 'invalid_call', part: 'path' }, isUnknown: false },
+    { failure: { kind: 'invalid_call', part: 'body' }, isUnknown: false },
+    {
+      failure: { kind: 'no_backend', failure: { code: 'stopped', detail: '' } },
+      isUnknown: false,
+    },
+  ])('of $failure is $isUnknown', ({ failure, isUnknown }) => {
+    expect(isOutcomeUnknown(failed(failure))).toBe(isUnknown);
+  });
+
+  test.each([404, 409, 500])('of a refusal with status %i is false', (httpStatus) => {
+    expect(isOutcomeUnknown(refused(httpStatus, 'any.code'))).toBe(false);
   });
 });

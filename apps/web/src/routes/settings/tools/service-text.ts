@@ -1,6 +1,7 @@
 import type { ServiceKind } from '@mythori/shared/types/model-services.ts';
 import { t } from 'yapyak';
 import type { CardAction, CardNote, DraftFault, ServiceCard } from '../types/services.ts';
+import { isOutcomeUnknown } from './answers.ts';
 
 /** The name of a kind of service: a product's own name is the same in every language. */
 export function kindName(kind: ServiceKind): string {
@@ -79,30 +80,30 @@ export function noteTitle(note: CardNote): string {
     return t('The service changed during the check. Check it again');
   }
   if (note.kind === 'in_use') {
-    return t('Models of this service are chosen for the work. Change those choices first');
+    return t('Not deleted: its models were chosen for the work. Change those choices first');
   }
   switch (note.action) {
     case 'check':
       // Without an answer nobody knows whether the check was made; a refusal says it was not.
-      return note.trouble.status === 'failed'
+      return isOutcomeUnknown(note.trouble)
         ? t('The check gave no result. Check again')
         : t('The service could not be checked');
     case 'key':
       // Without an answer nobody knows whether the key was saved. A second save does no harm.
-      return note.trouble.status === 'failed'
-        ? t('The key may not be saved. Save it again')
+      return isOutcomeUnknown(note.trouble)
+        ? t('The key may not have been saved. Save it again')
         : t('The key was not saved');
     case 'remove':
       // Without an answer the service may be deleted all the same. Then the list no longer has it.
-      return note.trouble.status === 'failed'
-        ? t('The service may not be deleted. See the list')
+      return isOutcomeUnknown(note.trouble)
+        ? t('The service may not have been deleted. See the list')
         : t('The service was not deleted');
     default:
       return note.action satisfies never;
   }
 }
 
-/** What is wrong with what was typed for a new service. */
+/** What is wrong with what was typed for a new service or a new key. */
 export function faultText(fault: DraftFault): string {
   switch (fault) {
     case 'name':

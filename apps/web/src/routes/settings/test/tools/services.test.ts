@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { noteTitle } from '../../tools/service-text.ts';
 import { createServices } from '../../tools/services.svelte.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
@@ -10,6 +11,7 @@ const TIMEOUT = failed({ kind: 'timeout' });
 const REFUSED = refused(500, 'server.unexpected');
 const CHANGED = refused(409, 'service.changed');
 const NOT_FOUND = refused(404, 'service.not_found');
+const NOT_SENT = failed({ kind: 'no_backend', failure: { code: 'stopped', detail: '' } });
 
 const THIRD_ID = '5b7d2c90-1e3a-4f46-9c08-7a6e4d1b3f33';
 
@@ -250,17 +252,65 @@ describe('check()', () => {
     expect(services.gone).toEqual([]);
   });
 
-  test('a service that a reading took off during its check is named all the same', async () => {
+  test('a service that a reading takes off during its check is named by the reading, and once', async () => {
     const { checks, lists, services } = await ready();
     services.check(FIRST_ID);
     services.reread();
     await lists.give(1, ok([SECOND]));
     expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+    expect(services.gone).toEqual(['First']);
 
     await checks.give(0, NOT_FOUND);
+    expect(lists.count).toBe(3);
+    await lists.give(2, ok([SECOND]));
 
     expect(services.gone).toEqual(['First']);
   });
+
+  test('without an answer names the service when the list no longer has it', async () => {
+    const { checks, lists, services } = await ready();
+    services.check(FIRST_ID);
+    await checks.give(0, TIMEOUT);
+    expect(services.gone).toEqual([]);
+
+    await lists.give(1, ok([SECOND]));
+
+    expect(services.gone).toEqual(['First']);
+  });
+
+  test('that ends well has a list that may be old read again', async () => {
+    const { checks, lists, services } = await ready();
+    services.reread();
+    await lists.give(1, TIMEOUT);
+    services.check(SECOND_ID);
+
+    await checks.give(0, ok(SECOND));
+    expect(lists.count).toBe(3);
+    expect(services.stale).toEqual(TIMEOUT);
+    await lists.give(2, ok([FIRST, SECOND]));
+
+    expect(services.stale).toBeNull();
+    expect(lists.count).toBe(3);
+  });
+});
+
+test('a check, a key and a delete that were never sent are told as not done, and nothing is read', async () => {
+  const { checks, keys, lists, removes, services } = await ready([FIRST, SECOND, THIRD]);
+  services.check(FIRST_ID);
+  services.replaceKey(SECOND_ID, 'a-key');
+  services.remove(THIRD_ID);
+
+  await checks.give(0, NOT_SENT);
+  await keys.give(0, NOT_SENT);
+  await removes.give(0, NOT_SENT);
+
+  expect(Object.values(services.notes).map(noteTitle)).toEqual([
+    'The service could not be checked',
+    'The key was not saved',
+    'The service was not deleted',
+  ]);
+  expect(services.stale).toBeNull();
+  expect(lists.count).toBe(1);
 });
 
 describe('the list read again', () => {
@@ -308,8 +358,28 @@ describe('the list read again', () => {
     await checks.give(0, ok(FIRST_WORKS));
 
     expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
+    expect(services.gone).toEqual(['First']);
     expect(services.busy).toEqual({});
     expect(lists.count).toBe(2);
+  });
+
+  test('names each service it takes off, also two of one name', async () => {
+    const { lists, services } = await ready([FIRST, { ...SECOND, name: 'First' }, THIRD]);
+    services.reread();
+
+    await lists.give(1, ok([THIRD]));
+
+    expect(services.gone).toEqual(['First', 'First']);
+  });
+
+  test('names nothing when it only brings a card', async () => {
+    const { lists, services } = await ready();
+    services.reread();
+
+    await lists.give(1, ok([THIRD, SECOND, FIRST]));
+
+    expect(services.list).toEqual({ step: 'ready', services: [THIRD, SECOND, FIRST] });
+    expect(services.gone).toEqual([]);
   });
 
   test('that was sent before a service was found gone does not put its card back', async () => {

@@ -12,7 +12,7 @@ import type {
   ServiceDoors,
   Services,
 } from '../types/services.ts';
-import { fieldsInUse } from './answers.ts';
+import { fieldsInUse, isOutcomeUnknown } from './answers.ts';
 import { createQuietReading } from './quiet-reading.ts';
 import { readDraft, readKey } from './service-draft.ts';
 
@@ -54,6 +54,15 @@ function withoutCard(list: ListState, id: string): ListState {
   return { step: 'ready', services: list.services.filter((service) => service.id !== id) };
 }
 
+// The names of the services on the page that the newer list does not hold.
+function namesMissing(list: ListState, newer: readonly ServiceCard[]): string[] {
+  if (list.step !== 'ready') {
+    return [];
+  }
+  const kept = new Set(newer.map(({ id }) => id));
+  return list.services.filter(({ id }) => !kept.has(id)).map(({ name }) => name);
+}
+
 function without<T>(byId: Readonly<Record<string, T>>, id: string): Readonly<Record<string, T>> {
   return Object.fromEntries(Object.entries(byId).filter(([key]) => key !== id));
 }
@@ -84,29 +93,7 @@ function noteAfterRemove(trouble: Trouble): CardNote {
 // Whether the backend may hold other services than the page shows. A call without an answer may
 // have been carried out.
 function isListInDoubt(trouble: Trouble): boolean {
-  return trouble.status === 'failed' || isNotFound(trouble) || isChanged(trouble);
-}
-
-// Whether the request may have reached the backend, so that the service may have been added.
-function isAddInDoubt(trouble: Trouble): boolean {
-  if (trouble.status === 'refused') {
-    return false;
-  }
-  const { failure } = trouble;
-  switch (failure.kind) {
-    case 'no_backend':
-      return false;
-    // A path or a body that cannot be sent ends the call before anything is asked.
-    case 'invalid_call':
-      return failure.part === 'answer';
-    case 'unreachable':
-    case 'timeout':
-    case 'aborted':
-    case 'unreadable':
-      return true;
-    default:
-      return failure satisfies never;
-  }
+  return isOutcomeUnknown(trouble) || isNotFound(trouble) || isChanged(trouble);
 }
 
 class ServicesState implements Services {
@@ -161,7 +148,7 @@ class ServicesState implements Services {
       this.#takeAdded(answer.value);
       return { kind: 'added' };
     }
-    const isInDoubt = isAddInDoubt(answer);
+    const isInDoubt = isOutcomeUnknown(answer);
     if (isInDoubt) {
       await this.#readAgain();
     }
@@ -183,6 +170,7 @@ class ServicesState implements Services {
     this.#end(id, 'check');
     if (answer.status === 'ok') {
       this.#takeCard(answer.value);
+      this.#readIfStale();
       return;
     }
     if (isNotFound(answer)) {
@@ -222,7 +210,7 @@ class ServicesState implements Services {
     } else {
       this.notes = { ...this.notes, [id]: { kind: 'trouble', action: 'key', trouble: answer } };
     }
-    if (isGone || answer.status === 'failed') {
+    if (isGone || isOutcomeUnknown(answer)) {
       await this.#readAgain();
     }
     return 'failed';
@@ -238,14 +226,19 @@ class ServicesState implements Services {
       return;
     }
     this.#end(id, 'remove');
-    if (answer.status === 'ok' || isNotFound(answer)) {
+    if (answer.status === 'ok') {
       this.#takeOff(id, started.name);
+      this.#readIfStale();
       return;
     }
-    this.notes = { ...this.notes, [id]: noteAfterRemove(answer) };
-    if (answer.status === 'failed') {
+    const isGone = isNotFound(answer);
+    if (isGone) {
+      this.#takeOff(id, started.name);
+    } else {
+      this.notes = { ...this.notes, [id]: noteAfterRemove(answer) };
+    }
+    if (isGone || isOutcomeUnknown(answer)) {
       await this.#readAgain();
-      this.#tellRemoved(id, started.name);
     }
   }
 
@@ -302,17 +295,21 @@ class ServicesState implements Services {
     void this.check(id);
   }
 
-  // By the name the card had at the press: a reading may have taken it off meanwhile.
+  // By the name the card had at the press.
   #takeOff(id: string, name: string): void {
+    // A card that a reading took off meanwhile was told then: a service is told once.
+    if (cardOf(this.list, id) === null) {
+      return;
+    }
     this.list = withoutCard(this.list, id);
     this.#reading.changed();
     this.gone = [...this.gone, name];
   }
 
-  // A delete that got no answer may have been carried out: then the list no longer has the card.
-  #tellRemoved(id: string, name: string): void {
-    if (!this.#isStopped && cardOf(this.list, id) === null) {
-      this.gone = [...this.gone, name];
+  // An action that ended well shows the backend is there: a list that may be old is read again.
+  #readIfStale(): void {
+    if (this.stale !== null) {
+      void this.#readAgain();
     }
   }
 
@@ -343,6 +340,8 @@ class ServicesState implements Services {
       this.stale = answer;
       return;
     }
+    // A service that a good reading no longer holds is told, whoever asked for the reading.
+    this.gone = [...this.gone, ...namesMissing(this.list, answer.value)];
     this.list = { step: 'ready', services: answer.value };
     this.stale = null;
   }

@@ -32,9 +32,9 @@ async function deleting() {
 
 describe('a deleted service', () => {
   test.each([
-    { name: 'by this delete', answer: DELETED },
-    { name: 'by someone else before it', answer: NOT_FOUND },
-  ])('$name leaves the list by its name', async ({ answer }) => {
+    { name: 'by this delete', answer: DELETED, isEnded: true, asked: 1 },
+    { name: 'by someone else before it', answer: NOT_FOUND, isEnded: false, asked: 2 },
+  ])('$name leaves the list by its name', async ({ answer, isEnded, asked }) => {
     const { lists, removedIds, removes, removing, services } = await deleting();
     expect(services.busy).toEqual({ [FIRST_ID]: 'remove' });
     expect(services.list).toEqual({ step: 'ready', services: [FIRST, SECOND] });
@@ -42,12 +42,41 @@ describe('a deleted service', () => {
     await removes.give(0, answer);
 
     expect(removedIds).toEqual([FIRST_ID]);
-    expect(removing.isSettled).toBe(true);
+    expect(removing.isSettled).toBe(isEnded);
     expect(services.list).toEqual({ step: 'ready', services: [SECOND] });
     expect(services.gone).toEqual(['First']);
     expect(services.notes).toEqual({});
     expect(services.busy).toEqual({});
-    expect(lists.count).toBe(1);
+    expect(lists.count).toBe(asked);
+  });
+
+  test('by someone else before it ends with a new reading, which shows what else changed', async () => {
+    const third = card({ id: '5b7d2c90-1e3a-4f46-9c08-7a6e4d1b3f33', name: 'Third' });
+    const { lists, removes, removing, services } = await deleting();
+    await removes.give(0, NOT_FOUND);
+    expect(removing.isSettled).toBe(false);
+
+    await lists.give(1, ok([SECOND, third]));
+
+    expect(removing.isSettled).toBe(true);
+    expect(services.list).toEqual({ step: 'ready', services: [SECOND, third] });
+    expect(services.gone).toEqual(['First']);
+    expect(lists.count).toBe(2);
+  });
+
+  test('has a list that may be old read again, and does not wait for it', async () => {
+    const { lists, removes, removing, services } = await deleting();
+    services.reread();
+    await lists.give(1, TIMEOUT);
+    expect(services.stale).toEqual(TIMEOUT);
+
+    await removes.give(0, DELETED);
+    expect(removing.isSettled).toBe(true);
+    expect(lists.count).toBe(3);
+    await lists.give(2, ok([SECOND]));
+
+    expect(services.stale).toBeNull();
+    expect(services.gone).toEqual(['First']);
   });
 
   test('is not brought back by a list that is older than its delete', async () => {
@@ -184,6 +213,38 @@ describe('a delete without an answer', () => {
     expect(services.gone).toEqual([]);
     expect(services.stale).toEqual(TIMEOUT);
   });
+
+  test('that went through is told by the first good reading, however late, and once', async () => {
+    const { lists, removes, services } = await deleting();
+    await removes.give(0, TIMEOUT);
+    await lists.give(1, TIMEOUT);
+    expect(services.gone).toEqual([]);
+
+    services.reread();
+    await lists.give(2, ok([SECOND]));
+    expect(services.gone).toEqual(['First']);
+    services.reread();
+    await lists.give(3, ok([SECOND]));
+
+    expect(services.gone).toEqual(['First']);
+  });
+
+  test.each(['remove', 'check'] as const)(
+    'that went through is told once when a new %s finds the service gone before the list does',
+    async (action) => {
+      const { checks, lists, removes, removing, services } = await deleting();
+      await removes.give(0, TIMEOUT);
+      services[action](FIRST_ID);
+      await (action === 'remove' ? removes.give(1, NOT_FOUND) : checks.give(0, NOT_FOUND));
+      expect(services.gone).toEqual(['First']);
+
+      await lists.give(1, ok([SECOND]));
+      await lists.give(2, ok([SECOND]));
+
+      expect(removing.isSettled).toBe(true);
+      expect(services.gone).toEqual(['First']);
+    },
+  );
 });
 
 describe('stop()', () => {
@@ -210,14 +271,16 @@ describe('stop()', () => {
     const { lists, removes, removing, services } = await deleting();
     services.reread();
     await lists.give(1, ok([SECOND]));
+    expect(services.gone).toEqual(['First']);
     await removes.give(0, TIMEOUT);
     expect(lists.count).toBe(3);
 
     services.stop();
     await settle();
-
     expect(removing.isSettled).toBe(true);
-    expect(services.gone).toEqual([]);
+    await lists.give(2, ok([]));
+
+    expect(services.gone).toEqual(['First']);
   });
 
   test('no delete starts after it', async () => {
