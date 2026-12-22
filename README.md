@@ -90,8 +90,8 @@ In `main`:
 
 As of 22 December 2026 these parts are built and tested, and the program joins them, except for what "To do" below names and for this:
 
-- the program takes no jobs from the queue and runs none: it calls neither the code that claims a run's jobs nor the code that runs a job to its end;
-- the program makes no structured call to a model: it asks a model service only to check it and to list its models;
+- the program calls nothing of the job queue: it adds no jobs, takes none and runs none, and it ends no run;
+- the program resolves no model field to a model and makes no structured call: it asks a model service only to check it and to list its models;
 - of the user-machine part the program calls the data folder's check and record, and not the part's client of the border;
 - no page of the interface follows the event stream.
 
