@@ -112,7 +112,11 @@
   },
   "src/routes/settings/components/service-card.svelte": {
     "Add key": "Добавить ключ",
+    "Cancel": "Отменить",
     "Check": "Проверить",
+    "Delete": "Удалить",
+    "Delete this service and its key?": "Удалить этот сервис и его ключ?",
+    "Delete this service?": "Удалить этот сервис?",
     "Key saved": "Ключ сохранён",
     "No key": "Ключа нет",
     "Replace key": "Заменить ключ"
@@ -141,9 +145,11 @@
     "A key has no spaces, only English letters, digits and symbols": "В ключе нет пробелов, только английские буквы, цифры и символы",
     "Checking the service": "Проверяем сервис",
     "Data sent to this address is not protected": "Данные на этот адрес передаются без защиты",
+    "Deleting the service": "Удаляем сервис",
     "Enter a name for the service": "Введите название сервиса",
     "Enter the address, starting with http:// or https://": "Введите адрес. Он начинается с http:// или https://",
     "Enter the key": "Введите ключ",
+    "Models of this service are chosen for the work. Change those choices first": "Модели этого сервиса выбраны для работы. Сначала измените этот выбор",
     "Not checked yet": "Ещё не проверен",
     "Other service": "Другой сервис",
     "Saving the key": "Сохраняем ключ",
@@ -162,7 +168,9 @@
     "The service does not answer": "Сервис не отвечает",
     "The service does not answer at this address": "Сервис не отвечает по этому адресу",
     "The service may have been added. See the list": "Возможно, сервис добавлен. Посмотрите список",
+    "The service may not be deleted. See the list": "Возможно, сервис не удалён. Посмотрите список",
     "The service was not added": "Сервис не добавлен",
+    "The service was not deleted": "Сервис не удалён",
     "The service works": "Сервис работает"
   },
   "src/routes/tools/setup-text.ts": {

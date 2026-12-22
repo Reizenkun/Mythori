@@ -33,9 +33,11 @@ export function heldDoors() {
   const adds = heldCalls<ServiceCard>();
   const checks = heldCalls<ServiceCard>();
   const keys = heldCalls<ServiceCard>();
+  const removes = heldCalls<unknown>();
   const drafts: ModelServiceInput[] = [];
   const checkedIds: string[] = [];
   const sentKeys: { id: string; update: KeyUpdate }[] = [];
+  const removedIds: string[] = [];
   const doors: ServiceDoors = {
     list: lists.ask,
     add: (draft) => {
@@ -50,6 +52,10 @@ export function heldDoors() {
       sentKeys.push({ id, update });
       return keys.ask();
     },
+    remove: (id) => {
+      removedIds.push(id);
+      return removes.ask();
+    },
   };
-  return { doors, lists, adds, drafts, checks, checkedIds, keys, sentKeys };
+  return { doors, lists, adds, drafts, checks, checkedIds, keys, sentKeys, removes, removedIds };
 }

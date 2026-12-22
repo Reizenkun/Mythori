@@ -57,6 +57,7 @@ function showOver(changes: Partial<Services>): void {
     add: async () => ({ kind: 'busy' }),
     check: async () => {},
     replaceKey: async () => 'busy',
+    remove: async () => {},
     reread: async () => {},
     stop: () => {},
     ...changes,

@@ -1,3 +1,4 @@
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type {
   ModelServiceInput,
   ServiceCheckFailure,
@@ -22,13 +23,18 @@ export interface ServiceCard {
 }
 
 /** What the page is doing with a service. */
-export type CardAction = 'check' | 'key';
+export type CardAction = 'check' | 'key' | 'remove';
 
 /** How the last action on a service ended, when it did not end well. */
 export type CardNote =
   | { kind: 'trouble'; action: CardAction; trouble: Trouble }
   /** The service was changed while it was checked: the backend dropped what the check found. */
-  | { kind: 'changed' };
+  | { kind: 'changed' }
+  /**
+   * The service was not deleted: a model of it is chosen in these fields. None are named when the
+   * backend named none.
+   */
+  | { kind: 'in_use'; fields: ModelField[] };
 
 /** Where the list stands. A list that is ready stays ready. */
 export type ListState =
@@ -89,6 +95,8 @@ export interface ServiceDoors {
   check(id: string): Promise<ApiAnswer<ServiceCard>>;
   /** Saves a new key, and gives the service as saved: not checked yet. */
   replaceKey(id: string, update: KeyUpdate): Promise<ApiAnswer<ServiceCard>>;
+  /** Deletes the service with its key. What a good answer holds is not read. */
+  remove(id: string): Promise<ApiAnswer<unknown>>;
 }
 
 export interface Services {
@@ -99,7 +107,7 @@ export interface Services {
   readonly notes: Readonly<Record<string, CardNote>>;
   /** A new service is sent, and it is not known yet how that ended. */
   readonly isAdding: boolean;
-  /** The names of the services the page acted on and found no longer there. */
+  /** The names of the services the page deleted, or acted on and found no longer there. */
   readonly gone: readonly string[];
   /** Why the newest quiet reading of the list failed: what is shown may be old. */
   readonly stale: Trouble | null;
@@ -118,6 +126,11 @@ export interface Services {
    * card. A replacement without an answer ends when the list was read again, well or not.
    */
   replaceKey(id: string, key: string): Promise<KeyOutcome>;
+  /**
+   * Deletes the service. A deleted one is among the gone; a delete without an answer ends when the
+   * list was read again, well or not.
+   */
+  remove(id: string): Promise<void>;
   /** Reads the ready list again behind what is shown; resolves when that has ended, well or not. */
   reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { serviceCard, serviceCards } from '../../tools/answers.ts';
+import { fieldsInUse, serviceCard, serviceCards } from '../../tools/answers.ts';
 import { backendService, card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
 describe('serviceCard', () => {
@@ -48,4 +48,25 @@ test('serviceCards keeps the order of the backend', () => {
   const sent = [backendService({ id: SECOND_ID }), backendService({ id: FIRST_ID })];
 
   expect(serviceCards.parse(sent)).toEqual([card({ id: SECOND_ID }), card({ id: FIRST_ID })]);
+});
+
+describe('fieldsInUse', () => {
+  function named(details: Record<string, unknown>) {
+    return fieldsInUse({ httpStatus: 409, code: 'service.in_use', details });
+  }
+
+  test('gives the fields the refusal names, in its order', () => {
+    expect(named({ fields: ['strong', 'junior'] })).toEqual(['strong', 'junior']);
+  });
+
+  test.each([
+    { name: 'no fields', details: {} },
+    { name: 'null', details: { fields: null } },
+    { name: 'a string', details: { fields: 'strong' } },
+    { name: 'a number', details: { fields: 2 } },
+    { name: 'an object', details: { fields: { 0: 'strong' } } },
+    { name: 'a list with one entry that is no field', details: { fields: ['strong', 'giant'] } },
+  ])('gives none for $name', ({ details }) => {
+    expect(named(details)).toEqual([]);
+  });
 });

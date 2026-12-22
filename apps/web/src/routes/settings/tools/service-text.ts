@@ -66,6 +66,8 @@ export function busyText(action: CardAction): string {
       return t('Checking the service');
     case 'key':
       return t('Saving the key');
+    case 'remove':
+      return t('Deleting the service');
     default:
       return action satisfies never;
   }
@@ -75,6 +77,9 @@ export function busyText(action: CardAction): string {
 export function noteTitle(note: CardNote): string {
   if (note.kind === 'changed') {
     return t('The service changed during the check. Check it again');
+  }
+  if (note.kind === 'in_use') {
+    return t('Models of this service are chosen for the work. Change those choices first');
   }
   switch (note.action) {
     case 'check':
@@ -87,6 +92,11 @@ export function noteTitle(note: CardNote): string {
       return note.trouble.status === 'failed'
         ? t('The key may not be saved. Save it again')
         : t('The key was not saved');
+    case 'remove':
+      // Without an answer the service may be deleted all the same. Then the list no longer has it.
+      return note.trouble.status === 'failed'
+        ? t('The service may not be deleted. See the list')
+        : t('The service was not deleted');
     default:
       return note.action satisfies never;
   }

@@ -8,7 +8,7 @@ import { createServices } from '../../tools/services.svelte.ts';
 import type { ListState, Services } from '../../types/services.ts';
 import { failed, ok, refused } from '../fakes/api-answers.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
-import { probe, wordsOf } from '../fakes/on-screen.ts';
+import { probe, settle, wordsOf } from '../fakes/on-screen.ts';
 import { card, FIRST_ID, SECOND_ID } from '../fakes/service-cards.ts';
 
 const UNREACHABLE = failed({ kind: 'unreachable' });
@@ -71,6 +71,7 @@ function still(
     add: async () => ({ kind: 'busy' }),
     check: async () => {},
     replaceKey: async () => 'busy',
+    remove: async () => {},
     reread: async () => {},
     stop: () => {},
   };
@@ -326,6 +327,64 @@ test('services that were gone when they were checked are named until the next ch
   flushSync();
 
   expect(goneLines()).toEqual([]);
+});
+
+describe('a deleted service', () => {
+  // The list with the delete of its first service under way, by presses that gave each button the
+  // focus.
+  async function showDeleting() {
+    const held = showLoading();
+    await held.lists.give(0, ok(TWO_CARDS));
+    pressIn(0, ':scope > button[id$=-delete]');
+    pressIn(0, '[data-probe=delete-confirm]');
+    await settle();
+    expect(held.removedIds).toEqual([FIRST_ID]);
+    return held;
+  }
+
+  function pressIn(index: number, selector: string): void {
+    const button = cards()[index]?.querySelector<HTMLButtonElement>(selector);
+    button?.focus();
+    button?.click();
+    flushSync();
+  }
+
+  test('is told by its name in the region that was there, and the heading takes the focus', async () => {
+    const { removes } = await showDeleting();
+    const region = probe('services-status');
+    expect(goneLines()).toEqual([]);
+
+    await removes.give(0, ok({ ok: true }));
+
+    expect(cards().map((article) => wordsOf(article.querySelector('h3')))).toEqual(['Second']);
+    expect(probe('services-status')).toBe(region);
+    expect(goneLines()).toEqual(['The service First is no longer there']);
+    expect(alertLines()).toEqual([]);
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('leaves the focus where the user moved it meanwhile', async () => {
+    const { removes } = await showDeleting();
+    const other = checkButton(1);
+    other.focus();
+
+    await removes.give(0, ok({ ok: true }));
+
+    expect(cards()).toHaveLength(1);
+    expect(document.activeElement).toBe(other);
+  });
+
+  test('is told, and the heading takes the focus, also when only the list knows of it', async () => {
+    const { lists, removes } = await showDeleting();
+    await removes.give(0, TIMEOUT);
+    expect(cards()).toHaveLength(2);
+
+    await lists.give(1, ok(TWO_CARDS.slice(1)));
+
+    expect(cards()).toHaveLength(1);
+    expect(goneLines()).toEqual(['The service First is no longer there']);
+    expect(document.activeElement).toBe(heading());
+  });
 });
 
 test('two gone services of one name have a line each', () => {

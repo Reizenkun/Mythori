@@ -4,7 +4,9 @@ import {
   serviceKind,
   serviceStatus,
 } from '@mythori/shared/schemas/model-services.ts';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { z } from 'zod';
+import type { Refusal } from '../../../lib/types/api.ts';
 import type { FieldChoice, ModelOption } from '../types/choices.ts';
 import type { ServiceCard } from '../types/services.ts';
 
@@ -55,3 +57,11 @@ export const fieldChoices: z.ZodType<FieldChoice[]> = z.array(fieldChoice);
 export const modelOptions: z.ZodType<ModelOption[]> = z.array(
   z.object({ id: z.string(), name: z.string().nullable() }),
 );
+
+const FIELDS_IN_USE = z.array(modelField);
+
+/** The fields a refused delete names as using the service; none when it names them in no way we know. */
+export function fieldsInUse(refusal: Refusal): ModelField[] {
+  const read = FIELDS_IN_USE.safeParse(refusal.details.fields);
+  return read.success ? read.data : [];
+}

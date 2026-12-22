@@ -182,16 +182,16 @@ describe('the key button of a card', () => {
 
   test('opens nothing while the service is checked, and no button of the card is disabled', async () => {
     const { checks } = await showReady();
-    expect(usability(cardButtons(0))).toEqual(Array(2).fill([false, null]));
+    expect(usability(cardButtons(0))).toEqual(Array(3).fill([false, null]));
 
     press('Check', cardAt(0));
-    expect(usability(cardButtons(0))).toEqual(Array(2).fill([false, 'true']));
-    expect(usability(cardButtons(1))).toEqual(Array(2).fill([false, null]));
+    expect(usability(cardButtons(0))).toEqual(Array(3).fill([false, 'true']));
+    expect(usability(cardButtons(1))).toEqual(Array(3).fill([false, null]));
     pressKeyButton(0);
     expect(forms()).toEqual([]);
     await checks.give(0, ok(card({ name: 'First', status: 'ok' })));
 
-    expect(usability(cardButtons(0))).toEqual(Array(2).fill([false, null]));
+    expect(usability(cardButtons(0))).toEqual(Array(3).fill([false, null]));
     pressKeyButton(0);
     expect(forms()).toHaveLength(1);
   });
@@ -258,7 +258,7 @@ describe('the form', () => {
       [false, 'true'],
       [false, 'true'],
     ]);
-    expect(usability(cardButtons(0))).toEqual(Array(2).fill([false, 'true']));
+    expect(usability(cardButtons(0))).toEqual(Array(3).fill([false, 'true']));
     expect(region()).toBe('Saving the key');
     expect(cardAt(0).querySelector('[role=status]')).toBe(before);
     expect(document.activeElement).toBe(button('Save and check'));

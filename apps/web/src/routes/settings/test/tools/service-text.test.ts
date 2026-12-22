@@ -181,6 +181,34 @@ describe('a new key', () => {
   });
 });
 
+describe('a delete', () => {
+  const notes: CardNote[] = [
+    { kind: 'trouble', action: 'remove', trouble: refused(500, 'server.unexpected') },
+    { kind: 'trouble', action: 'remove', trouble: failed({ kind: 'timeout' }) },
+    { kind: 'in_use', fields: ['strong'] },
+  ];
+
+  test('is told while it is out, and by an end that is not good', () => {
+    expect(busyText('remove')).toBe('Deleting the service');
+    expect(notes.map(noteTitle)).toEqual([
+      'The service was not deleted',
+      'The service may not be deleted. See the list',
+      'Models of this service are chosen for the work. Change those choices first',
+    ]);
+  });
+
+  test.each(TRANSLATED)('in %s its four texts differ and are of its script', (language) => {
+    setLocale(language);
+
+    const texts = [busyText('remove'), ...notes.map(noteTitle)];
+
+    expect(new Set(texts).size).toBe(4);
+    for (const text of texts) {
+      expect(isInScript(language, text)).toBe(true);
+    }
+  });
+});
+
 describe('faultText', () => {
   test.each(FAULTS)('$fault', ({ fault, text }) => {
     expect(faultText(fault)).toBe(text);

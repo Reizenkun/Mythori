@@ -76,7 +76,7 @@
     </button>
   {/if}
   {#each list.services as service (service.id)}
-    <ServiceCard {services} {service} />
+    <ServiceCard {services} {service} tohead={() => head?.focus()} />
   {:else}
     <p>{t('No model services yet')}</p>
   {/each}

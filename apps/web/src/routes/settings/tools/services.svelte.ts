@@ -1,4 +1,4 @@
-import type { ApiAnswer } from '../../../lib/types/api.ts';
+import type { ApiAnswer, Refusal } from '../../../lib/types/api.ts';
 import type { Trouble } from '../../../lib/types/trouble.ts';
 import type { QuietReading } from '../types/quiet-reading.ts';
 import type {
@@ -12,12 +12,14 @@ import type {
   ServiceDoors,
   Services,
 } from '../types/services.ts';
+import { fieldsInUse } from './answers.ts';
 import { createQuietReading } from './quiet-reading.ts';
 import { readDraft, readKey } from './service-draft.ts';
 
 const NOT_FOUND = 404;
 const CONFLICT = 409;
 const CHANGED = 'service.changed';
+const IN_USE = 'service.in_use';
 
 function afterLoad(answer: ApiAnswer<ServiceCard[]>): ListState {
   if (answer.status === 'ok') {
@@ -61,15 +63,22 @@ function isNotFound(trouble: Trouble): boolean {
 }
 
 function isChanged(trouble: Trouble): boolean {
-  if (trouble.status !== 'refused') {
-    return false;
-  }
-  const { httpStatus, code } = trouble.refusal;
-  return httpStatus === CONFLICT && code === CHANGED;
+  return trouble.status === 'refused' && isConflict(trouble.refusal, CHANGED);
+}
+
+function isConflict({ httpStatus, code }: Refusal, expected: string): boolean {
+  return httpStatus === CONFLICT && code === expected;
 }
 
 function noteAfterCheck(trouble: Trouble): CardNote {
   return isChanged(trouble) ? { kind: 'changed' } : { kind: 'trouble', action: 'check', trouble };
+}
+
+function noteAfterRemove(trouble: Trouble): CardNote {
+  if (trouble.status === 'refused' && isConflict(trouble.refusal, IN_USE)) {
+    return { kind: 'in_use', fields: fieldsInUse(trouble.refusal) };
+  }
+  return { kind: 'trouble', action: 'remove', trouble };
 }
 
 // Whether the backend may hold other services than the page shows. A call without an answer may
@@ -219,6 +228,27 @@ class ServicesState implements Services {
     return 'failed';
   }
 
+  async remove(id: string): Promise<void> {
+    const started = this.#begin(id, 'remove');
+    if (started === null) {
+      return;
+    }
+    const answer = await this.#doors.remove(id);
+    if (this.#isStopped) {
+      return;
+    }
+    this.#end(id, 'remove');
+    if (answer.status === 'ok' || isNotFound(answer)) {
+      this.#takeOff(id, started.name);
+      return;
+    }
+    this.notes = { ...this.notes, [id]: noteAfterRemove(answer) };
+    if (answer.status === 'failed') {
+      await this.#readAgain();
+      this.#tellRemoved(id, started.name);
+    }
+  }
+
   async reread(): Promise<void> {
     if (this.isReading) {
       return;
@@ -275,7 +305,15 @@ class ServicesState implements Services {
   // By the name the card had at the press: a reading may have taken it off meanwhile.
   #takeOff(id: string, name: string): void {
     this.list = withoutCard(this.list, id);
+    this.#reading.changed();
     this.gone = [...this.gone, name];
+  }
+
+  // A delete that got no answer may have been carried out: then the list no longer has the card.
+  #tellRemoved(id: string, name: string): void {
+    if (!this.#isStopped && cardOf(this.list, id) === null) {
+      this.gone = [...this.gone, name];
+    }
   }
 
   // A card that a reading took off the list meanwhile does not come back.

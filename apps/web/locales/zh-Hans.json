@@ -112,7 +112,11 @@
   },
   "src/routes/settings/components/service-card.svelte": {
     "Add key": "添加密钥",
+    "Cancel": "取消",
     "Check": "检查",
+    "Delete": "删除",
+    "Delete this service and its key?": "删除此服务及其密钥？",
+    "Delete this service?": "删除此服务？",
     "Key saved": "密钥已保存",
     "No key": "没有密钥",
     "Replace key": "更换密钥"
@@ -141,9 +145,11 @@
     "A key has no spaces, only English letters, digits and symbols": "密钥不含空格，只包含英文字母、数字和符号",
     "Checking the service": "正在检查服务",
     "Data sent to this address is not protected": "发往此地址的数据未受保护",
+    "Deleting the service": "正在删除服务",
     "Enter a name for the service": "请输入服务名称",
     "Enter the address, starting with http:// or https://": "请输入以 http:// 或 https:// 开头的地址",
     "Enter the key": "请输入密钥",
+    "Models of this service are chosen for the work. Change those choices first": "此服务的模型已被选用，请先更改这些选择",
     "Not checked yet": "尚未检查",
     "Other service": "其他服务",
     "Saving the key": "正在保存密钥",
@@ -162,7 +168,9 @@
     "The service does not answer": "服务没有响应",
     "The service does not answer at this address": "服务在此地址没有响应",
     "The service may have been added. See the list": "服务可能已添加，请查看列表",
+    "The service may not be deleted. See the list": "服务可能未删除，请查看列表",
     "The service was not added": "服务未添加",
+    "The service was not deleted": "服务未删除",
     "The service works": "服务可用"
   },
   "src/routes/tools/setup-text.ts": {

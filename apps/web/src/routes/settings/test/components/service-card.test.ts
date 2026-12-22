@@ -16,7 +16,7 @@ const OPEN_ADDRESS = 'http://10.0.0.5:8080/v1';
 let mounted: Record<string, unknown> | null = null;
 
 function show(service: ServiceCard, services = createServices(heldDoors().doors)): void {
-  mounted = mount(Card, { target: document.body, props: { services, service } });
+  mounted = mount(Card, { target: document.body, props: { services, service, tohead: () => {} } });
   flushSync();
 }
 
@@ -30,6 +30,7 @@ async function showReady() {
     target: document.body,
     props: {
       services,
+      tohead: () => {},
       get service() {
         const [service] = services.list.step === 'ready' ? services.list.services : [];
         return service ?? card();

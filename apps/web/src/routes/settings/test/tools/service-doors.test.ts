@@ -86,6 +86,27 @@ test('check() posts to the service without a body, with the launch token', async
   expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
 });
 
+test.each([
+  { name: 'the answer of the backend', answer: () => Response.json({ ok: true }) },
+  { name: 'an empty answer', answer: () => new Response(null, { status: 204 }) },
+])(
+  'remove() deletes the service without a body, with the launch token: $name',
+  async ({ answer }) => {
+    const calls = stubFetch(answer);
+
+    expect(await windowServiceDoors().remove(FIRST_ID)).toMatchObject({ status: 'ok' });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      url: `${LIST_URL}/${FIRST_ID}`,
+      method: 'DELETE',
+      body: null,
+      redirect: 'error',
+    });
+    expect(calls[0]?.headers.get(LAUNCH_TOKEN_HEADER)).toBe(TOKEN);
+  },
+);
+
 test.each(['https://models.example/v1', null])(
   'replaceKey() sends the key and the address %s to the backend alone, with the launch token',
   async (baseUrl) => {

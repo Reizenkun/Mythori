@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { request } from '../../../lib/tools/api/index.ts';
 import type { ServiceDoors } from '../types/services.ts';
 import { SERVICES_PATH, serviceCard, serviceCards } from './answers.ts';
@@ -17,5 +18,7 @@ export function windowServiceDoors(): ServiceDoors {
         body: update,
         answer: serviceCard,
       }),
+    remove: (id) =>
+      request({ method: 'DELETE', path: `${SERVICES_PATH}/${id}`, answer: z.unknown() }),
   };
 }
