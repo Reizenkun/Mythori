@@ -79,7 +79,6 @@ export function recordingHub(): {
     },
     page: readNothing,
     bounds: readNothing,
-    prune: readNothing,
   };
   const hub = new EventHub(store);
   hub.subscribe((event) => {

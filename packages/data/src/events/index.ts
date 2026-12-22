@@ -1,4 +1,5 @@
 export { eventsRoutes } from './routes.ts';
+export { createEventStore, EVENT_INSERT_LIMIT_MS } from './store/event-store.ts';
 export { EventHub } from './tools/hub.ts';
 export { streamEvents } from './tools/stream.ts';
 export type {

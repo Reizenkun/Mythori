@@ -47,12 +47,6 @@ export interface EventStore {
    * never makes it.
    */
   bounds(): Promise<EventBounds | null>;
-  /**
-   * Removes the rows below the first one younger than `keepDays` days; when every row is older,
-   * all but the newest. So it removes a run of the lowest ids and never empties the table. Gives
-   * how many rows it removed.
-   */
-  prune(keepDays: number): Promise<number>;
 }
 
 /** Where a stream starts: the stored events after `after` are replayed. */

@@ -53,7 +53,10 @@ export const eventsReset = z.object({ reason: eventsResetReason });
 
 export const pingData = z.number();
 
+// The database keeps no null character in a text and refuses a query that holds one.
+const channelText = z.string().refine((text) => !text.includes('\u0000'), 'holds a null character');
+
 // The server's query reader hands a comma list, an encoded comma and a repeated key over as a list.
 export const eventsQuery = z.object({
-  channels: z.union([z.string(), z.array(z.string())]).optional(),
+  channels: z.union([channelText, z.array(channelText)]).optional(),
 });
