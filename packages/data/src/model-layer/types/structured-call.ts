@@ -55,11 +55,11 @@ export type StructuredCallResult<T> =
    * stop's reason holds; the caller tells a stop by its own signal.
    *
    * `errorBody`: what the service told of a failure: the body of an error answer, or the first
-   * error event of the stream as the SDK read it, written anew as JSON; at most
-   * `ERROR_BODY_MAX_CHARACTERS`. It can come beside `raw`, when the failure came after some text.
-   * The service's key is taken out with `withoutKeyOf`: a piece of it under 8 characters can
-   * stay, also at the end of a cut body. For a request refused before it was sent, it is the
-   * refused value of the call's own options.
+   * error event of the stream: as the SDK read it, written anew as JSON, or its own text when it
+   * is no JSON; at most `ERROR_BODY_MAX_CHARACTERS`. It can come beside `raw`, when the failure
+   * came after some text. The service's key is taken out with `withoutKeyOf`: a piece of it under
+   * 8 characters can stay, also at the end of a cut body. For a request refused before it was
+   * sent, it is the refused value of the call's own options.
    *
    * Both are of the call's last request: a request asked again (a refusal over the rate, a
    * request option turned down) leaves nothing of the one before.
