@@ -59,9 +59,6 @@ const OLD_DATE = new Date('2020-01-01T00:00:00Z');
 // so five rounds of ten cannot all pass by luck.
 const CONCURRENT_CALLS = 10;
 const CONCURRENT_ROUNDS = 5;
-// The fifty calls, three manifests each, take about 240 ms alone, but every step is the disk's,
-// which the test does not control: beside a busy disk they ran past the runner's own 5 s.
-const CONCURRENT_CALLS_LIMIT_MS = 60_000;
 const OTHER_CALLER_LATER_MS = 5_000;
 
 let folder: string;
@@ -130,9 +127,7 @@ describe('ensureUtf8Manifests', () => {
     await expectNoDraftLeft();
   });
 
-  test('ten calls at once all put the same manifests in place and leave no draft', {
-    timeout: CONCURRENT_CALLS_LIMIT_MS,
-  }, async () => {
+  test('ten calls at once all put the same manifests in place and leave no draft', async () => {
     for (let round = 0; round < CONCURRENT_ROUNDS; round++) {
       const roundFolder = await mkdtemp(join(folder, 'round-'));
       const roundPrograms = await standInPrograms(roundFolder);

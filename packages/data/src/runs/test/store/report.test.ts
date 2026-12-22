@@ -30,8 +30,6 @@ const REASONS_KEPT = 50;
 const LOCK_NOT_AVAILABLE = '55P03';
 // Past the five seconds an end waits for a held row, and the ten a row is held at most.
 const HELD_TEST_TIMEOUT_MS = 15_000;
-// The time sixty jobs take to be made and closed one after another, with room.
-const MANY_JOBS_TIMEOUT_MS = 30_000;
 const NO_JOBS: RunReport = {
   jobs: 0,
   done: 0,
@@ -188,9 +186,7 @@ test('the counts agree with the jobs of the run, and left with the jobs of the w
   expect(report.left).toBe(workspaceCounts.queued + workspaceCounts.running);
 });
 
-test('sixty stale jobs with sixty reasons keep fifty of the reasons', {
-  timeout: MANY_JOBS_TIMEOUT_MS,
-}, async () => {
+test('sixty stale jobs with sixty reasons keep fifty of the reasons', async () => {
   const run = await startRun();
   const reasons = Array.from({ length: STALE_JOBS }, (_, index) => `reason ${index}`);
   for (const reason of reasons) {

@@ -23,13 +23,11 @@ const NODE_REPORT_END = 'Node.js v';
 // The entry journals a fault and ends within milliseconds; the limit gives a busy machine room
 // and ends a hung entry with what it said.
 const EXIT_LIMIT_MS = 10_000;
-// Node starting the entry from its sources takes a few seconds on a busy machine.
-const TEST_LIMIT_MS = 30_000;
 
 // Made once for the file, before the first test, with the file's own folders.
 let launchLine = '';
 
-describe('a fault nothing in the entry catches', { timeout: TEST_LIMIT_MS }, () => {
+describe('a fault nothing in the entry catches', () => {
   beforeAll(async () => {
     const folders = await entryFolders();
     const launch = { token: TOKEN, windowOrigin: 'http://tauri.localhost', masterKey: MASTER_KEY };
