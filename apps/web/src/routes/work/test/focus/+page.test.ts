@@ -5,17 +5,19 @@ import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shel
 import { ANSWER_DEADLINE_MS } from '../../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
-import { PING, pausedFrame } from '../fakes/backend.ts';
+import { PING, pausedFrame, releasedFrame } from '../fakes/backend.ts';
 import { pass } from '../fakes/clock.ts';
 import {
   alertLines,
   commandButton,
   commandsShown,
+  holdsShown,
+  jobsShown,
   probe,
   reasonsShown,
   words,
 } from '../fakes/on-screen.ts';
-import { snapshotOf } from '../fakes/snapshot.ts';
+import { holdOf, snapshotOf } from '../fakes/snapshot.ts';
 import { failing, heading, opened, press, retry, showing, takeAway } from '../fakes/work-page.ts';
 
 function summary(): HTMLElement | null {
@@ -284,6 +286,79 @@ describe('when a reading changes the reasons', () => {
     expect(held?.closest('li')?.textContent).toContain('did not answer in time');
     expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
     expect(document.activeElement).toBe(held);
+  });
+});
+
+describe('when a reading changes the models that wait and the jobs at work', () => {
+  const JUNIOR = holdOf('junior', 'timeout');
+  const STRONG = holdOf('strong', 'timeout');
+  const THIRD = { id: 3, kind: 'translate', scope: 'scene 1' };
+  const FIFTH = { id: 5, kind: 'translate', scope: 'scene 2' };
+
+  // The page on a live stream over these; the function it gives brings the next reading by an event.
+  async function over(more: Parameters<typeof snapshotOf>[3]) {
+    const { readings, good, send } = await showing('running');
+    const read = async (later: Parameters<typeof snapshotOf>[3]): Promise<void> => {
+      const next = readings.length;
+      await send(releasedFrame(next, 'junior'));
+      await good(next, snapshotOf('running', 0, {}, later));
+      await pass(REREAD_GAP_MS);
+    };
+    await read(more);
+    return read;
+  }
+
+  // The summary of the details in the row of a model or a job, which must be on the page.
+  function focusIn(row: string): HTMLElement {
+    const inRow = document.querySelector<HTMLElement>(`li[data-value="${row}"] summary`);
+    if (inRow === null) {
+      throw new Error(`The row ${row} has no details.`);
+    }
+    inRow.focus();
+    expect(document.activeElement).toBe(inRow);
+    return inRow;
+  }
+
+  function focusedRow(): string | undefined {
+    return document.activeElement?.closest<HTMLElement>('li')?.dataset.value;
+  }
+
+  test('the focus of the details of a model that stays is left on them', async () => {
+    const read = await over({ holds: [JUNIOR, STRONG] });
+    const held = focusIn('strong');
+
+    await read({ holds: [STRONG] });
+
+    expect(holdsShown()).toHaveLength(1);
+    expect(document.activeElement).toBe(held);
+    expect(focusedRow()).toBe('strong');
+  });
+
+  test('the focus of the link to the settings goes to the heading with the last model', async () => {
+    const read = await over({ holds: [STRONG] });
+    const link = probe('holds-settings');
+    link?.focus();
+    expect(document.activeElement).toBe(link);
+    expect(link?.tagName).toBe('A');
+
+    await read({ holds: [] });
+
+    expect(probe('holds-settings')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('the focus of the details of a job is left on them until the job leaves', async () => {
+    const read = await over({ jobsAtWork: [THIRD, FIFTH] });
+    const held = focusIn('5');
+
+    await read({ jobsAtWork: [FIFTH] });
+    expect(jobsShown()).toEqual(['Job 5']);
+    expect(document.activeElement).toBe(held);
+    expect(focusedRow()).toBe('5');
+
+    await read({ jobsAtWork: [] });
+    expect(jobsShown()).toEqual([]);
+    expect(document.activeElement).toBe(heading());
   });
 });
 

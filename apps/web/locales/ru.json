@@ -205,6 +205,11 @@
     "Other reasons": "Другие причины",
     "Why jobs were not done": "Почему задания не выполнены"
   },
+  "src/routes/work/components/jobs-at-work.svelte": {
+    "Job {id}": "Задание {id}",
+    "Jobs in progress": "Задания в работе",
+    "There may be more jobs than the list shows": "Заданий может быть больше, чем в списке"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "Поставить на паузу",
     "Resume": "Продолжить",
@@ -228,6 +233,11 @@
   },
   "src/routes/work/components/stream-note.svelte": {
     "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
+  },
+  "src/routes/work/components/waiting-roles.svelte": {
+    "Change the model, replace the key or check the service": "Измените модель, замените ключ или проверьте сервис",
+    "Open the settings": "Открыть настройки",
+    "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, one {# модель ждёт} few {# модели ждут} many {# моделей ждут} other {# модели ждут}}"
   },
   "src/routes/work/tools/work-text.ts": {
     "An error inside the program": "Ошибка внутри программы",

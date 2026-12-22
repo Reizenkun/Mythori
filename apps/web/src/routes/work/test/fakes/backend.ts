@@ -1,3 +1,5 @@
+import { eventKinds } from '@mythori/shared/schemas/events.ts';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { RunReport, RunSnapshot, RunStateAnswer } from '@mythori/shared/types/runs.ts';
 import { fakeStream, stubFetch } from '../../../../lib/test/fakes/fake-fetch.ts';
 import { pass } from './clock.ts';
@@ -25,6 +27,26 @@ export function pausedFrame(id: number | null): string {
 /** The frame that brings the counts of a run at its end. */
 export function reportFrame(id: number, report: RunReport): string {
   return workFrame(id, 'run.report', { runId: 1, report });
+}
+
+// The three below go through the schema of their event: the page reads its snapshot again on a
+// frame it cannot read too, so a wrong one would pass for a right one.
+
+/** The frame that tells of a model that began to wait, or whose wait was renewed. */
+export function holdFrame(id: number, field: ModelField, reason: string): string {
+  const { payload } = eventKinds['role.hold'];
+  return workFrame(id, 'role.hold', payload.parse({ field, reason }));
+}
+
+/** The frame that tells of a model that stopped waiting. */
+export function releasedFrame(id: number, field: ModelField): string {
+  const { payload } = eventKinds['role.released'];
+  return workFrame(id, 'role.released', payload.parse({ field }));
+}
+
+/** The frame of a job that started: its event is not stored and has no id. */
+export function startedFrame(job: RunSnapshot['jobsAtWork'][number]): string {
+  return workFrame(null, 'job.started', eventKinds['job.started'].payload.parse(job));
 }
 
 // Calls that stay out until the test answers them.

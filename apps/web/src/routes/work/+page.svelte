@@ -7,9 +7,11 @@
   import { PAGE_HEAD } from '../../lib/tools/focus/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
   import FailureReasons from './components/failure-reasons.svelte';
+  import JobsAtWork from './components/jobs-at-work.svelte';
   import RunControls from './components/run-controls.svelte';
   import RunCounts from './components/run-counts.svelte';
   import StreamNote from './components/stream-note.svelte';
+  import WaitingRoles from './components/waiting-roles.svelte';
   import { createWork } from './tools/work.svelte.ts';
   import { windowWorkDoors } from './tools/work-doors.ts';
   import { controlsOf, runStateText } from './tools/work-text.ts';
@@ -110,10 +112,16 @@
     {@render failedReading('snapshot-stale', t('What is shown may be out of date'), shown.stale)}
   {/if}
   <RunControls {work} {actions} />
+  <!-- In the page before the first reading and after a failed one too: the region in it must stand
+    there before its words come. -->
+  <WaitingRoles holds={shown.step === 'shown' ? shown.snapshot.holds : []} />
   <!-- In no status region: these numbers change with every reading, and would be read aloud without
     end. -->
   {#if shown.step === 'shown' && shown.snapshot.run !== null}
     <RunCounts run={shown.snapshot.run} />
     <FailureReasons report={shown.snapshot.run.report} />
+  {/if}
+  {#if shown.step === 'shown'}
+    <JobsAtWork jobs={shown.snapshot.jobsAtWork} />
   {/if}
 </main>

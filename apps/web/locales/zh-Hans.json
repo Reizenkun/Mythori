@@ -205,6 +205,11 @@
     "Other reasons": "其他原因",
     "Why jobs were not done": "任务未完成的原因"
   },
+  "src/routes/work/components/jobs-at-work.svelte": {
+    "Job {id}": "任务 {id}",
+    "Jobs in progress": "正在进行的任务",
+    "There may be more jobs than the list shows": "实际任务可能比列表中的多"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "暂停",
     "Resume": "继续",
@@ -228,6 +233,11 @@
   },
   "src/routes/work/components/stream-note.svelte": {
     "Progress is not updating. Reconnecting": "进度没有更新，正在重新连接"
+  },
+  "src/routes/work/components/waiting-roles.svelte": {
+    "Change the model, replace the key or check the service": "更改模型、更换密钥或检查服务",
+    "Open the settings": "打开设置",
+    "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, other {# 个模型正在等待}}"
   },
   "src/routes/work/tools/work-text.ts": {
     "An error inside the program": "程序内部错误",

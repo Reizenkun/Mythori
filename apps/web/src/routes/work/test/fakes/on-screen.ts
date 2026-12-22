@@ -46,3 +46,15 @@ export function reasonsShown(): (string | null)[][] {
     [...row.querySelectorAll(':scope > p')].map(words),
   );
 }
+
+/** The models that wait, in their order: the lines of each, without its technical details. */
+export function holdsShown(): (string | null)[][] {
+  return [...document.querySelectorAll('li[data-probe=hold]')].map((row) =>
+    [...row.querySelectorAll(':scope > p')].map(words),
+  );
+}
+
+/** The jobs at work, in their order: the words of each. */
+export function jobsShown(): (string | null)[] {
+  return [...document.querySelectorAll('li[data-probe=job-at-work] > p')].map(words);
+}

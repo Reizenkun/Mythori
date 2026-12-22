@@ -205,6 +205,11 @@
     "Other reasons": "그 밖의 이유",
     "Why jobs were not done": "작업 항목이 완료되지 않은 이유"
   },
+  "src/routes/work/components/jobs-at-work.svelte": {
+    "Job {id}": "작업 항목 {id}",
+    "Jobs in progress": "진행 중인 작업 항목",
+    "There may be more jobs than the list shows": "목록에 없는 작업 항목이 더 있을 수 있습니다"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "일시 중지",
     "Resume": "계속",
@@ -228,6 +233,11 @@
   },
   "src/routes/work/components/stream-note.svelte": {
     "Progress is not updating. Reconnecting": "진행 상황이 갱신되지 않습니다. 다시 연결하는 중입니다"
+  },
+  "src/routes/work/components/waiting-roles.svelte": {
+    "Change the model, replace the key or check the service": "모델을 변경하거나 키를 교체하거나 서비스를 점검하세요",
+    "Open the settings": "설정 열기",
+    "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, other {모델 #개가 대기 중입니다}}"
   },
   "src/routes/work/tools/work-text.ts": {
     "An error inside the program": "프로그램 내부 오류",

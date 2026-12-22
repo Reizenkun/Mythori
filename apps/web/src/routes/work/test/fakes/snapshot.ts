@@ -23,12 +23,13 @@ const NO_JOBS = {
 
 /**
  * A snapshot of a workspace whose newest run is in this state; null: it never had a run. A count
- * that is not given is zero.
+ * that is not given is zero, and so are the models that wait and the jobs at work.
  */
 export function snapshotOf(
   state: RunState | null,
   lastEventId = 0,
   counts: Partial<RunReport> = {},
+  more: { holds?: RoleHoldView[]; jobsAtWork?: RunSnapshot['jobsAtWork'] } = {},
 ): RunSnapshot {
   const run = {
     id: 1,
@@ -40,8 +41,8 @@ export function snapshotOf(
   return runSnapshot.parse({
     lastEventId,
     run: state === null ? null : run,
-    jobsAtWork: [],
-    holds: [],
+    jobsAtWork: more.jobsAtWork ?? [],
+    holds: more.holds ?? [],
   });
 }
 
