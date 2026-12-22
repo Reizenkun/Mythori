@@ -30,6 +30,10 @@ const REASONS_KEPT = 50;
 const LOCK_NOT_AVAILABLE = '55P03';
 // Past the five seconds an end waits for a held row, and the ten a row is held at most.
 const HELD_TEST_TIMEOUT_MS = 15_000;
+// Forty and about two hundred calls to the database, one after another: up to 2 s alone, and cut
+// off at 6 s and 33 s on a busy machine. Each call's lock wait throws after 5 s, so a slow run
+// ends late, never with other counts.
+const MANY_JOBS_TIMEOUT_MS = 240_000;
 const NO_JOBS: RunReport = {
   jobs: 0,
   done: 0,
@@ -118,7 +122,9 @@ test('an empty run ends with every count 0', async () => {
   expect((await runRow(run.id)).state).toBe('ended');
 });
 
-test('the counts agree with the jobs of the run, and left with the jobs of the workspace', async () => {
+test('the counts agree with the jobs of the run, and left with the jobs of the workspace', {
+  timeout: MANY_JOBS_TIMEOUT_MS,
+}, async () => {
   const earlier = await startRun();
   await queue.complete(await takenFor(earlier.id, 'earlier-run'), noWrite);
   await ended(earlier);
@@ -186,7 +192,9 @@ test('the counts agree with the jobs of the run, and left with the jobs of the w
   expect(report.left).toBe(workspaceCounts.queued + workspaceCounts.running);
 });
 
-test('sixty stale jobs with sixty reasons keep fifty of the reasons', async () => {
+test('sixty stale jobs with sixty reasons keep fifty of the reasons', {
+  timeout: MANY_JOBS_TIMEOUT_MS,
+}, async () => {
   const run = await startRun();
   const reasons = Array.from({ length: STALE_JOBS }, (_, index) => `reason ${index}`);
   for (const reason of reasons) {

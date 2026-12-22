@@ -19,6 +19,12 @@ const LISTENING = 'backend: listening on';
 // How long the entry must outlive the end of its standard input to count as staying up.
 const STAY_UP_MS = 1000;
 
+// One start of the entry from its sources was measured at about 54 s beside two busy loops for
+// each logical processor and six other test files; three of these tests ran past 30 s on a busier
+// machine. But for the pause above, nothing here waits on a clock: the child's exit ends every
+// wait.
+const START_TIMEOUT_MS = 240_000;
+
 // Made once for the file, before the first test; every launch line names them.
 let folders: { serviceFolder: string; programFolder: string };
 let launchLine = '';
@@ -27,7 +33,7 @@ function askHealth(port: number, headers: Record<string, string>): Promise<Respo
   return fetch(`http://127.0.0.1:${port}/api/health`, { headers });
 }
 
-describe('the backend entry', () => {
+describe('the backend entry', { timeout: START_TIMEOUT_MS }, () => {
   beforeAll(async () => {
     folders = await entryFolders();
     const launch = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, masterKey: MASTER_KEY, ...folders };

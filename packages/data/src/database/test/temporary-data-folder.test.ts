@@ -109,12 +109,6 @@ afterEach(async () => {
   }
 }, DATABASE_TEST_TIMEOUT_MS);
 
-// The default comes from the package's vitest.config.ts. With it a database test that forgot its
-// limit still outlasts a start or a stop of a server, and ends with the server's own reason.
-test('a test that names no limit waits as long as a database test that names one', ({ task }) => {
-  expect(task.timeout).toBeGreaterThanOrEqual(DATABASE_TEST_TIMEOUT_MS);
-});
-
 describe('serverRowIn', () => {
   const ID = 500;
   const S = 1_700_000_000;

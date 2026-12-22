@@ -211,11 +211,15 @@ test.each([
 
 // The proof that the measure sees a search that runs away, and counts in milliseconds. The
 // pattern lets a plain character of an attribute be a '<', so every tag of the line starts a
-// scan to the line's end: about 515 ms of processor time.
+// scan to the line's end: about 515 ms of processor time. By the clock of a busy machine that is
+// many times longer, past the runner's own limit for a test.
 const RUNAWAY_PATTERN = /<script\b(?:[^>"']|"[^"]*"|'[^']*')*>/;
 const RUNAWAY_REPETITIONS = 5_000;
+const RUNAWAY_TEST_TIMEOUT_MS = 120_000;
 
-test('a search that scans a line again from every tag is over the limit', () => {
+test('a search that scans a line again from every tag is over the limit', {
+  timeout: RUNAWAY_TEST_TIMEOUT_MS,
+}, () => {
   const line = '<script a b c '.repeat(RUNAWAY_REPETITIONS);
   const searchMs = processorMs(() => RUNAWAY_PATTERN.exec(line));
   expect(searchMs).toBeGreaterThan(SEARCH_LIMIT_MS);

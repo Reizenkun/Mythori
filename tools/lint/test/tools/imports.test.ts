@@ -138,6 +138,9 @@ test('a line of many line comments after a from is read at once', () => {
 // glob lists that never close 6 ms and about 3.3 s.
 const HOSTILE_REPETITIONS = 16_000;
 const HOSTILE_LIMIT_MS = 1000;
+// By the clock of a busy machine the 230 ms took 10 to 15 s, and the runner fails a test that
+// returns after its timeout.
+const HOSTILE_TEST_TIMEOUT_MS = 120_000;
 
 test.each([
   ['comment lines that each end in from', '// data comes from\n'.repeat(HOSTILE_REPETITIONS), 0],
@@ -148,7 +151,7 @@ test.each([
     `import.meta.glob([\n${"  // see [docs]\n  './a.ts',\n".repeat(HOSTILE_REPETITIONS)}]);`,
     HOSTILE_REPETITIONS,
   ],
-])('the reader reads %s at once', (_, text, count) => {
+])('the reader reads %s at once', { timeout: HOSTILE_TEST_TIMEOUT_MS }, (_, text, count) => {
   let specifiers: ImportSpecifier[] = [];
   const readingMs = processorMs(() => {
     specifiers = importSpecifiers(text);
