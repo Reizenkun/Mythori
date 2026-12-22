@@ -45,6 +45,8 @@ export interface NewHold extends Role {
   now: Date;
   /** The shortest wait, in whole milliseconds. */
   leastPauseMs: number;
+  /** The count of saves of the field's settings the call read before its model. */
+  generation: number;
   /** The trial this call took: the hold stands by it, and the call may write over it. */
   trialAt?: Date;
 }

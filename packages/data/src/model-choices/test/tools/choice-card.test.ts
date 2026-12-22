@@ -7,7 +7,8 @@ const SERVICE_ID = '0190a0f0-0000-7000-8000-000000000002';
 const EMPTY = { serviceId: null, modelId: null, params: {} };
 
 function rowOf(field: ChoiceRow['field'], modelId: string, params = {}): ChoiceRow {
-  return { workspaceId: WORKSPACE_ID, field, serviceId: SERVICE_ID, modelId, params };
+  const generation = 0;
+  return { workspaceId: WORKSPACE_ID, field, serviceId: SERVICE_ID, modelId, params, generation };
 }
 
 test('with no rows, the five fields show empty, in their order', () => {

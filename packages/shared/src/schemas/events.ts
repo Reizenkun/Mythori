@@ -33,6 +33,9 @@ export const eventKinds = {
   },
   'run.state': { isStored: true, payload: z.object({ runId: rowId, state: runState }) },
   'run.report': { isStored: true, payload: z.object({ runId: rowId, report: runReport }) },
+  // The two events of a role say only that its hold changed. A save of the role's settings removes
+  // a hold beside the calls that write one, so the two can come in either order: a client reads the
+  // run's snapshot again and takes the hold from there, never from the event.
   'role.hold': { isStored: true, payload: z.object({ field: modelField, reason: z.string() }) },
   'role.released': { isStored: true, payload: z.object({ field: modelField }) },
 } as const;
