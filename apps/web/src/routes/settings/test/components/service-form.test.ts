@@ -46,11 +46,14 @@ function showEndingWith(outcome: AddOutcome): void {
     list: { step: 'ready', services: [] },
     busy: {},
     notes: {},
-    isGone: false,
+    gone: [],
+    stale: null,
+    isReading: false,
     isAdding: false,
     load: async () => {},
     add: async () => outcome,
     check: async () => {},
+    reread: async () => {},
     stop: () => {},
   };
   mounted = mount(ServiceForm, { target: document.body, props: { services } });

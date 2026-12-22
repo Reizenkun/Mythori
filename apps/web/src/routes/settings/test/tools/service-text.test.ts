@@ -18,16 +18,24 @@ import { card } from '../fakes/service-cards.ts';
 
 const TRANSLATED = ['ru', 'zh-Hans', 'ko'] as const;
 
-const STATUSES: { found: Pick<ServiceCard, 'status' | 'statusDetail'>; text: string }[] = [
+const STATUSES: { found: Partial<ServiceCard>; text: string }[] = [
   { found: { status: 'unchecked', statusDetail: null }, text: 'Not checked yet' },
   { found: { status: 'ok', statusDetail: null }, text: 'The service works' },
   {
-    found: { status: 'error', statusDetail: 'unreachable' },
+    found: { status: 'error', statusDetail: 'unreachable', baseUrl: 'https://models.example/v1' },
     text: 'The service does not answer at this address',
   },
   {
-    found: { status: 'error', statusDetail: 'key_rejected' },
+    found: { status: 'error', statusDetail: 'unreachable', baseUrl: null },
+    text: 'The service does not answer',
+  },
+  {
+    found: { status: 'error', statusDetail: 'key_rejected', hasKey: true },
     text: 'The service did not accept the key',
+  },
+  {
+    found: { status: 'error', statusDetail: 'key_rejected', hasKey: false },
+    text: 'The service asks for a key',
   },
   {
     found: { status: 'error', statusDetail: 'billing' },
@@ -35,7 +43,7 @@ const STATUSES: { found: Pick<ServiceCard, 'status' | 'statusDetail'>; text: str
   },
   {
     found: { status: 'error', statusDetail: 'bad_response' },
-    text: 'The service gave an answer the program cannot read',
+    text: 'The service did not send its list of models',
   },
   {
     found: { status: 'error', statusDetail: 'key_unreadable' },
@@ -60,10 +68,15 @@ const FAULTS: { fault: DraftFault; text: string }[] = [
   { fault: 'other', text: 'Something typed here cannot be saved' },
 ];
 
-const REFUSED = refused(422, 'request.invalid');
+const ADD_REFUSED = refused(422, 'request.invalid');
 const TIMEOUT = failed({ kind: 'timeout' });
 
-const NOT_CHECKED: CardNote = {
+const REFUSED: CardNote = {
+  kind: 'trouble',
+  action: 'check',
+  trouble: refused(500, 'server.unexpected'),
+};
+const NO_RESULT: CardNote = {
   kind: 'trouble',
   action: 'check',
   trouble: TIMEOUT,
@@ -78,17 +91,17 @@ beforeEach(() => {
 });
 
 describe('statusText', () => {
-  test.each(STATUSES)('$found.status with the detail $found.statusDetail', ({ found, text }) => {
+  test.each(STATUSES)('$found.status, $found.statusDetail: $text', ({ found, text }) => {
     expect(statusText(card(found))).toBe(text);
   });
 
-  test.each(TRANSLATED)('in %s the eight states have eight texts of its script', (language) => {
+  test.each(TRANSLATED)('in %s the ten states have ten texts of its script', (language) => {
     const english = statusTexts();
     setLocale(language);
 
     const texts = statusTexts();
 
-    expect(new Set([...texts, ...english]).size).toBe(16);
+    expect(new Set([...texts, ...english]).size).toBe(20);
     for (const text of texts) {
       expect(isInScript(language, text)).toBe(true);
     }
@@ -125,18 +138,20 @@ describe('unprotectedText', () => {
 describe('a check', () => {
   test('is told while it runs, and by its end', () => {
     expect(busyText('check')).toBe('Checking the service');
-    expect(noteTitle(NOT_CHECKED)).toBe('The service could not be checked');
+    expect(noteTitle(REFUSED)).toBe('The service could not be checked');
+    expect(noteTitle(NO_RESULT)).toBe('The check gave no result. Check again');
     expect(noteTitle({ kind: 'changed' })).toBe(
       'The service changed during the check. Check it again',
     );
   });
 
-  test.each(TRANSLATED)('in %s its three texts differ and are of its script', (language) => {
+  test.each(TRANSLATED)('in %s its four texts differ and are of its script', (language) => {
     setLocale(language);
 
-    const texts = [busyText('check'), noteTitle(NOT_CHECKED), noteTitle({ kind: 'changed' })];
+    const notes: CardNote[] = [REFUSED, NO_RESULT, { kind: 'changed' }];
+    const texts = [busyText('check'), ...notes.map(noteTitle)];
 
-    expect(new Set(texts).size).toBe(3);
+    expect(new Set(texts).size).toBe(4);
     for (const text of texts) {
       expect(isInScript(language, text)).toBe(true);
     }
@@ -162,7 +177,7 @@ describe('faultText', () => {
 
 describe('addTitle', () => {
   test.each([
-    { name: 'a refusal', trouble: REFUSED, text: 'The service was not added' },
+    { name: 'a refusal', trouble: ADD_REFUSED, text: 'The service was not added' },
     {
       name: 'no answer',
       trouble: TIMEOUT,
@@ -175,7 +190,7 @@ describe('addTitle', () => {
   test.each(TRANSLATED)('in %s the two titles differ and are of its script', (language) => {
     setLocale(language);
 
-    const titles = [addTitle(REFUSED), addTitle(TIMEOUT)];
+    const titles = [addTitle(ADD_REFUSED), addTitle(TIMEOUT)];
 
     expect(new Set(titles).size).toBe(2);
     for (const title of titles) {
