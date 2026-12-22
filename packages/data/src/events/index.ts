@@ -4,6 +4,7 @@ export {
   EVENT_INSERT_LIMIT_MS,
   EVENT_READ_LIMIT_MS,
 } from './store/event-store.ts';
+export { removeOldEvents } from './store/old-events.ts';
 export { EventHub } from './tools/hub.ts';
 export { EventOutcomeUnknownError } from './tools/outcome-unknown.ts';
 export { streamEvents } from './tools/stream.ts';
