@@ -555,6 +555,13 @@ scope_processes() {
   done
 }
 
+# The processes of a scope that is still active, one a line. A list that could not be read gives
+# a line that says so: an empty answer would read as "none".
+left_processes() {
+  scope_processes "$1" ||
+    echo "processes of $SCOPE, still active, that could not be listed"
+}
+
 wait_for_inactive_scope() {
   local tenths=$1
   local waited=0
@@ -596,7 +603,7 @@ prove_no_processes() {
   echo "check-linux: processes left by the run: not proven" \
     "(systemctl said: $state for $SCOPE, $unit_state for $INSTALL_UNIT)"
   if [[ $state != inactive ]]; then
-    print_each 'processes still running after the kill' "$(scope_processes "$(scope_cgroup)")"
+    print_each 'processes still running after the kill' "$(left_processes "$(scope_cgroup)")"
   fi
   return 1
 }
@@ -620,7 +627,7 @@ clean_up() {
   wait_for_inactive_scope "$SETTLE_TENTHS"
   if [[ $(scope_state) != inactive ]]; then
     cgroup=$(scope_cgroup)
-    found=$(scope_processes "$cgroup") || found="processes of $SCOPE that could not be listed"
+    found=$(left_processes "$cgroup")
     print_each 'stopping a process left by the run' "$found"
     stop_scope "$cgroup"
   fi

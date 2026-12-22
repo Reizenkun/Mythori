@@ -639,6 +639,47 @@ expect_status 0
 expect_last_like "${row_said[0]-} *bash*"
 end_row
 
+# Runs a line of bash after the script's functions are defined and stand-ins for the scope and
+# the install step are put in their place; $row_scope is the state of the scope, under a name
+# that no function of the script has for a variable of its own. The cgroup does not exist, so
+# the list of its processes cannot be read. A real run may be going on this machine: a stand-in
+# that did not take the place of its function ends at the systemctl and sudo of the row, and
+# the run's folder must lie in the row's.
+run_with_scope_stand_ins() {
+  run_row bash -c 'source "$1"
+    systemctl() { echo "the row reached systemctl" >&2; exit 97; }
+    sudo() { echo "the row reached sudo" >&2; exit 97; }
+    [[ $WORK == "$2"/* ]] || exit 98
+    scope_state() { echo "$row_scope"; }
+    scope_cgroup() { echo /mythori-check-linux-test-no-such-cgroup; }
+    stop_scope() { row_scope=inactive; }
+    wait_for_inactive_scope() { :; }
+    install_unit_state() { echo inactive; }
+    '"$1" bash "$script" "$row_dir"
+}
+
+readonly unlisted='processes of mythori-check.scope, still active, that could not be listed'
+
+new_row 'the cleanup names a list of processes it could not read'
+run_with_scope_stand_ins 'row_scope=active; clean_up 0'
+expect_status 1
+expect_line "check-linux: processes left by the run: $unlisted"
+expect_last 'check-linux: result: failed'
+end_row
+
+new_row 'the cleanup of a run that left nothing'
+run_with_scope_stand_ins 'row_scope=inactive; clean_up 0'
+expect_status 0
+expect_line 'check-linux: processes left by the run: none'
+expect_last 'check-linux: result: passed'
+end_row
+
+new_row 'a list of processes that could not be read after the kill'
+run_with_scope_stand_ins 'row_scope=active; prove_no_processes ""'
+expect_status 1
+expect_last "check-linux: processes still running after the kill: $unlisted"
+end_row
+
 if ((failed_rows > 0)); then
   echo "check-linux test: FAILED ($failed_rows rows)"
   exit 1
