@@ -11,11 +11,11 @@ const SERVICE_KEY = 'sk-test-0123456789abcdefghijkl';
 
 const CHAT_TEXT = JSON.stringify({
   model: 'model-a',
-  messages: [{ role: 'user', content: 'Say hello.' }],
+  messages: [{ role: 'user', content: '1' }],
   stream: true,
 });
 
-const CONTENT = 'a part\nof an answer';
+const CONTENT = '1\n2';
 const CUT_BODY = '{"id":"stub","object":"chat.completion","choices":[{"mess';
 
 // The request's own limit ends first, so a stub that holds a connection instead of breaking it
