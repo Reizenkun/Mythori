@@ -111,8 +111,12 @@ interface SendOptions {
   body?: string;
   /** The body's type; JSON when left out. */
   type?: string;
-  /** The answer goes on until it is let go: only its first event is read. */
+  /** The answer goes on until it is let go: only its first event is read, or up to `until`. */
   stream?: boolean;
+  /** A text of the event a stream is read to, that event included. */
+  until?: string;
+  /** Asks a stream to replay the stored events after this id. */
+  lastEventId?: string;
 }
 
 interface Checked {
@@ -160,15 +164,19 @@ async function answerTo(
   options: SendOptions,
 ): Promise<Pick<Asked, 'status' | 'text' | 'body'>> {
   const { params = {}, body, type = 'application/json', stream = false } = options;
+  const { until = '', lastEventId } = options;
   const headers: Record<string, string> = { [LAUNCH_TOKEN_HEADER]: TOKEN };
   if (body !== undefined) {
     headers['content-type'] = type;
+  }
+  if (lastEventId !== undefined) {
+    headers['last-event-id'] = lastEventId;
   }
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_LIMIT_MS)]);
   const address = `${program.base}${filled(route, params)}`;
   const answer = await fetch(address, { method, headers, body, signal });
-  const read = stream ? await firstEvent(answer) : await answer.text();
+  const read = stream ? await eventsUntil(answer, until) : await answer.text();
   controller.abort();
   const head = [...answer.headers].map(([name, value]) => `${name}: ${value}`);
   const text = [`${answer.status} ${answer.statusText}`, ...head, '', read].join('\n');
@@ -183,17 +191,29 @@ function filled(route: string, params: Record<string, string>): string {
   return path;
 }
 
-/** The answer's body up to the blank line that ends its first event, or its end. */
-async function firstEvent(answer: Response): Promise<string> {
+/**
+ * The answer's body up to the blank line that ends the first event with the text, any event for an
+ * empty one. Throws when the body ends or the request's limit passes before it.
+ */
+async function eventsUntil(answer: Response, wanted: string): Promise<string> {
   const reader = answer.body?.getReader();
   const decoder = new TextDecoder();
   let text = '';
-  while (!text.includes('\n\n')) {
-    const piece = await reader?.read();
-    if (piece?.value === undefined) {
-      break;
+  const hasCome = (): boolean => {
+    const start = text.indexOf(wanted);
+    return start !== -1 && text.includes('\n\n', start);
+  };
+  try {
+    while (!hasCome()) {
+      const piece = await reader?.read();
+      if (piece?.value === undefined) {
+        throw new Error('the stream ended');
+      }
+      text += decoder.decode(piece.value, { stream: true });
     }
-    text += decoder.decode(piece.value, { stream: true });
+  } catch (error) {
+    const what = wanted === '' ? 'its first event' : `an event with "${wanted}"`;
+    throw new Error(`${what} did not come: ${String(error)}; it sent "${text}"`, { cause: error });
   }
   await reader?.cancel();
   return text;
@@ -328,8 +348,10 @@ async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
   }
   const run = await ask(200, 'GET', '/api/run');
   expect(runSnapshot.parse(JSON.parse(run.body)).run).not.toBeNull();
-  const events = await ask(200, 'GET', '/api/events', { stream: true });
-  expect(events.body).toContain('event: ping');
+  // Its first frame is a ping that holds only the time: it is read on to an event the control
+  // calls stored.
+  const replay = { stream: true, until: 'event: run.state', lastEventId: '0' };
+  await ask(200, 'GET', '/api/events', replay);
 }
 
 async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {
