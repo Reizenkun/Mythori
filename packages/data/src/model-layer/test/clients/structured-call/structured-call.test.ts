@@ -246,42 +246,47 @@ function listening(answer: (body: Record<string, unknown>) => Response) {
 
 const ONE_LINE = '{"items":[{"n":1,"text":"Привет"}]}';
 
-/** How long the service of the test below holds a request before it sets the clock back. */
+/** How long the service of the test below holds each request; with the first it sets the clock back. */
 const HELD_MS = 50;
-/** The limit of its call that ends by the limit: long enough for the request to be held first. */
-const SHORT_LIMIT_MS = 1_000;
 
-/** How the service ends a request it has held. */
+/** How the service ends a request it has held; `cut` ends the call from its own side. */
 type RequestEnd = (
   body: Record<string, unknown>,
   init: RequestInit,
-  stop: AbortController,
+  cut: { stop: () => void; endLimit: () => void },
 ) => unknown;
 
-/** The ends of a call, each of which reads the clock for itself: what the call's result holds, and how the service ends its request. */
-const CALL_ENDS: [label: string, expected: object, end: RequestEnd][] = [
-  ['an answer', { kind: 'ok' }, (body) => chatAnswer(body, ONE_LINE)],
+/** The ends of a call, each of which reads the clock for itself: how many requests are held, what a call of `ms` gives, and how the service ends a request. */
+const CALL_ENDS: [label: string, held: number, given: (ms: number) => object, RequestEnd][] = [
+  ['an answer', 1, () => ({ kind: 'ok' }), (body) => chatAnswer(body, ONE_LINE)],
   [
     'a connection that gives up',
-    { classified: { errorClass: 'timeout' } },
+    1,
+    (ms) => ({ classified: { errorClass: 'timeout', waitedMs: ms } }),
     () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
   ],
   [
     'the time limit',
-    { classified: { waitedMs: SHORT_LIMIT_MS } },
-    (_, init) => silent().fetch(provider.baseUrl, init),
+    1,
+    () => ({ classified: { waitedMs: STOP_CALL_LIMIT_MS } }),
+    (_, init, { endLimit }) => {
+      endLimit();
+      return silent().fetch(provider.baseUrl, init);
+    },
   ],
   [
     'a stop',
-    { classified: { detail: STOPPED_DETAIL } },
-    (_, init, stop) => {
-      stop.abort();
+    1,
+    () => ({ classified: { detail: STOPPED_DETAIL } }),
+    (_, init, { stop }) => {
+      stop();
       return silent().fetch(provider.baseUrl, init);
     },
   ],
   [
     'a refused option, then an answer without it',
-    { kind: 'ok' },
+    2,
+    () => ({ kind: 'ok' }),
     (body) =>
       body.service_tier === undefined
         ? chatAnswer(body, ONE_LINE)
@@ -293,17 +298,23 @@ const CALL_ENDS: [label: string, expected: object, end: RequestEnd][] = [
 // the log keeps a negative one, or one that is no whole number, as 0.
 test.each(CALL_ENDS)(
   'a wall clock set back during a call leaves the call its time: %s',
-  async (label, expected, end) => {
+  { timeout: STOP_TEST_TIMEOUT_MS },
+  async (label, held, given, end) => {
     const stop = new AbortController();
     const realNow = Date.now;
     const wallClock = vi.spyOn(Date, 'now');
+    const timers = vi.spyOn(globalThis, 'setTimeout');
     try {
-      let isSetBack = false;
+      // The call's limit starts before the request is made, and a slow machine could end it before
+      // the request is held: its timer is fired by hand.
+      const endLimit = () => timers.mock.calls.find(([, ms]) => ms === STOP_CALL_LIMIT_MS)?.[0]();
+      let requests = 0;
       const fetch = (async (_url: string | URL | Request, init: RequestInit = {}) => {
+        requests++;
         await sleep(HELD_MS);
         wallClock.mockImplementation(() => realNow() - 10_000);
-        isSetBack = true;
-        return end(JSON.parse(String(init.body)) as Record<string, unknown>, init, stop);
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return end(body, init, { stop: () => stop.abort(), endLimit });
       }) as typeof globalThis.fetch;
       // A service of its own, whose gate lets every request go: a gate keeps to moments of the wall
       // clock, and would hold the second request for the ten seconds.
@@ -314,19 +325,21 @@ test.each(CALL_ENDS)(
       const result = await structuredCall({
         model,
         system: 'Translate.',
-        user: '1. こんにちは',
+        user: '1. αβγ жзи 字',
         schema,
         structured: 'prompt',
         providerOptions: providerOptionsFor(provider, 'm', { serviceTier: 'flex' }),
-        timeoutMs: label === 'the time limit' ? SHORT_LIMIT_MS : STOP_CALL_LIMIT_MS,
+        timeoutMs: STOP_CALL_LIMIT_MS,
         signal: stop.signal,
       });
-      expect(isSetBack).toBe(true);
-      expect(result).toMatchObject(expected);
-      expect(result.usage.ms).toBeGreaterThanOrEqual(HELD_MS - EARLY_TIMER_MS);
-      expect(result.usage.ms).toBeLessThan(STOP_CALL_LIMIT_MS);
-      expect(result.usage.ms).toSatisfy(Number.isInteger);
+      const { ms } = result.usage;
+      expect(requests).toBe(held);
+      expect(ms).toBeGreaterThanOrEqual(held * HELD_MS - EARLY_TIMER_MS);
+      expect(ms).toBeLessThan(STOP_CALL_LIMIT_MS);
+      expect(ms).toSatisfy(Number.isInteger);
+      expect(result).toMatchObject(given(ms));
     } finally {
+      timers.mockRestore();
       wallClock.mockRestore();
     }
   },
