@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { events, roleHolds } from '@mythori/data/database/index.ts';
 import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '@mythori/data/test-database/index.ts';
+import { startServiceStub } from '@mythori/data/test-service/index.ts';
 import { RUN_PATH, runSnapshot } from '@mythori/shared/contract/run-api.ts';
 import { eventKinds, WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
@@ -10,12 +11,14 @@ import { and, desc, eq, gt } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { liveBackend } from './live-backend.ts';
 
-// A save of a role's settings over the program's own routes: the hold is gone from the run's
-// snapshot with the save's answer, and the event of it reaches the database after.
+// A save of a role's settings, or a check of its service that passes, over the program's own
+// routes: the hold is gone from the run's snapshot with the answer, and the event of it reaches
+// the database after.
 
 const SERVICES = '/api/model-services';
 const CHOICES = '/api/model-choices';
-// Nothing asks a service here: the addresses are only stored.
+// The rows of a save ask no service: these addresses are only stored. The row of the check asks a
+// stub of its own.
 const FIRST_ADDRESS = 'http://127.0.0.1:9/v1';
 const SECOND_ADDRESS = 'http://127.0.0.1:10/v1';
 // Shaped like a service's key.
@@ -24,6 +27,8 @@ const KEY = 'sk-test-0123456789abcdefghijkl';
 const HOUR_MS = 3_600_000;
 /** How long the requests of one test may take together: seconds each, on a loaded machine. */
 const REQUESTS_LIMIT_MS = 30_000;
+/** The check may ask the service for as long. */
+const CHECK_ASKS_LIMIT_MS = 20_000;
 /** How long an event may take to be stored after the answer to its save. */
 const EVENT_SHOWN_WAIT_MS = 30_000;
 const EVENT_POLL_MS = 20;
@@ -50,8 +55,8 @@ afterEach(() => {
 /** Asks the backend within the time one test's requests have left; any answer but 200 is an error. */
 type Ask = (method: string, path: string, body?: unknown) => Promise<unknown>;
 
-function asker(): Ask {
-  const deadline = performance.now() + REQUESTS_LIMIT_MS;
+function asker(limitMs = REQUESTS_LIMIT_MS): Ask {
+  const deadline = performance.now() + limitMs;
   return async (method, path, body) => {
     const left = Math.max(1, Math.ceil(deadline - performance.now()));
     const answer = await fetch(`${backend.baseUrl}${path}`, {
@@ -68,8 +73,8 @@ function asker(): Ask {
   };
 }
 
-async function aService(ask: Ask): Promise<string> {
-  const service = { name: 'service', kind: 'openai-compatible', baseUrl: FIRST_ADDRESS };
+async function aService(ask: Ask, baseUrl = FIRST_ADDRESS): Promise<string> {
+  const service = { name: 'service', kind: 'openai-compatible', baseUrl };
   return ((await ask('POST', SERVICES, { ...service, apiKey: KEY })) as ModelService).id;
 }
 
@@ -142,5 +147,25 @@ describe('a role that waits', { timeout: TEST_TIMEOUT_MS }, () => {
     await ask('PUT', `${CHOICES}/middle`, { serviceId, modelId: 'model-a', params: {} });
     expect(await waitingFields(ask)).toEqual([]);
     await untilReleased('middle', before);
+  });
+
+  test('waits no longer once a check of its service passes, and an event tells it', {
+    timeout: TEST_TIMEOUT_MS + CHECK_ASKS_LIMIT_MS,
+  }, async () => {
+    const stub = await startServiceStub({ apiKey: KEY, models: [{ id: 'model-a' }] });
+    try {
+      const ask = asker(REQUESTS_LIMIT_MS + CHECK_ASKS_LIMIT_MS);
+      const serviceId = await aService(ask, stub.baseUrl);
+      await ask('PUT', `${CHOICES}/junior`, { serviceId, modelId: 'model-a', params: {} });
+      await aHold('junior');
+      expect(await waitingFields(ask)).toEqual(['junior']);
+      const before = await newestEvent();
+      const checked = await ask('POST', `${SERVICES}/${serviceId}/check`);
+      expect(checked).toMatchObject({ status: 'ok' });
+      expect(await waitingFields(ask)).toEqual([]);
+      await untilReleased('junior', before);
+    } finally {
+      await stub.close();
+    }
   });
 });

@@ -101,6 +101,54 @@ function heldKind(held: ReturnType<typeof gate>): { kind: JobKind; entered: () =
   return { kind, entered: () => entered };
 }
 
+/** A kind of the junior role whose every work waits at the gate of its own job, then is done. */
+function turnsKind(): {
+  kind: JobKind;
+  /** The gate of a job, made at the first asking: the test may open it before the work comes. */
+  gateOf: (id: number) => ReturnType<typeof gate>;
+  /** The ids whose works have begun, in order. */
+  begun: number[];
+  /** The ids whose works are under way. */
+  atWork: Set<number>;
+  /** The most works under way at once. */
+  peak: () => number;
+  /** How often each job's write was made. */
+  written: Map<number, number>;
+} {
+  const gates = new Map<number, ReturnType<typeof gate>>();
+  const begun: number[] = [];
+  const atWork = new Set<number>();
+  const written = new Map<number, number>();
+  let peak = 0;
+  const gateOf = (id: number): ReturnType<typeof gate> => {
+    const made = gates.get(id) ?? gate();
+    gates.set(id, made);
+    return made;
+  };
+  const kind = kindOf(
+    KIND,
+    async (context) => {
+      const { id } = context.claimed.job;
+      begun.push(id);
+      atWork.add(id);
+      peak = Math.max(peak, atWork.size);
+      try {
+        await gateOf(id).pass();
+      } finally {
+        atWork.delete(id);
+      }
+      return {
+        kind: 'done',
+        write: async () => {
+          written.set(id, (written.get(id) ?? 0) + 1);
+        },
+      };
+    },
+    { role: 'junior' },
+  );
+  return { kind, gateOf, begun, atWork, peak: () => peak, written };
+}
+
 /** A job of the kind left running by a worker that is gone; the queue must hold no other job. */
 async function leftRunning(
   made: ReturnType<typeof loopBench>,
@@ -192,6 +240,52 @@ describe('the loop passes', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     for (const id of ids) {
       expect(written.get(id)).toBe(1);
     }
+  });
+
+  test('with two places and five jobs, each place a job leaves is taken by the next job while the other still works', async () => {
+    const { kind, gateOf, begun, atWork, peak, written } = turnsKind();
+    // The rest between passes is longer than every wait here and than the test: only a job's end
+    // can have asked for a pass after the first.
+    const made = benchOf([kind], {
+      timing: { lookAgainMs: ENDLESS_REST_MS },
+      limits: async () => ({ junior: 2 }),
+    });
+    let ids: number[] = [];
+    let run: Run;
+    try {
+      ids = await enqueueMany(made, 5);
+      run = await made.startRun(database.workspaceId);
+      made.start();
+      await until(() => begun.length === 2, 'the first two jobs to begin', PASS_WAIT_MS);
+      expect([...atWork]).toEqual(ids.slice(0, 2));
+
+      for (const [round, left] of ids.slice(0, 3).entries()) {
+        gateOf(left).open();
+        await until(
+          () => begun.length === 3 + round,
+          `the place job ${left} left to be taken`,
+          PASS_WAIT_MS,
+        );
+        expect(begun).toEqual(ids.slice(0, 3 + round));
+        expect([...atWork]).toEqual(ids.slice(round + 1, round + 3));
+        expect(peak()).toBe(2);
+        const rows = await Promise.all(ids.slice(round).map((id) => jobRow(db, id)));
+        const statuses = ['done', 'running', 'running', 'queued', 'queued'].slice(0, 5 - round);
+        expect(rows.map((row) => row.status)).toEqual(statuses);
+      }
+    } finally {
+      // Every job's gate, begun or not: a work that begins from here on passes at once.
+      for (const id of ids) {
+        gateOf(id).open();
+      }
+    }
+    await untilEnded(run);
+
+    for (const id of ids) {
+      expect(written.get(id)).toBe(1);
+    }
+    expect(made.faults).toEqual([]);
+    expect(peak()).toBe(2);
   });
 
   test('a job enqueued while the loop rests is claimed after a nudge', async () => {

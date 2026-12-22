@@ -39,6 +39,7 @@ async function openedData(): Promise<{ data: OpenData; setup: LoopSetup }> {
   const open = dataOpener({
     // Its close leaves the test database open: the file closes it.
     open: async () => ({ db, account: { userId, workspaceId }, close: async () => undefined }),
+    removeOldEvents: async () => undefined,
     startLoop: (setup) => {
       setups.push(setup);
       return {

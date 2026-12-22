@@ -62,6 +62,11 @@ const HAND_BACK_FALLBACK: Fallback = {
   keepsWorkerDeaths: true,
 };
 const SPLIT_FALLBACK: Fallback = { errorClass: TRUNCATED, reason: SPLIT_FAILED };
+const NOWHERE_FALLBACK: Fallback = {
+  errorClass: TRUNCATED,
+  reason: NOWHERE_TO_SPLIT,
+  retry: 'never',
+};
 
 /**
  * How the work ended: what it returned, copied, or what it threw, and whether it was aborted;
@@ -391,9 +396,11 @@ async function divided(attempt: Attempt, usage: AttemptUsage | undefined): Promi
     await fallBack(attempt, error, SPLIT_FALLBACK, usage);
     return;
   }
+  // A failure that cannot be recorded is tried once more as itself: tried again as a job, it would
+  // make its paid call once more only to be cut off again.
   if (scopes === null) {
     const options = { retry: false, reason: NOWHERE_TO_SPLIT, usage };
-    await guarded(attempt, () => failed(attempt, TRUNCATED, options), INTERNAL_FALLBACK, usage);
+    await guarded(attempt, () => failed(attempt, TRUNCATED, options), NOWHERE_FALLBACK, usage);
     return;
   }
   await guarded(
