@@ -5,6 +5,7 @@ import {
   gateModel,
   gateOf,
   namedPerMinute,
+  rateHeaders,
   resetGates,
 } from '../../tools/service-gate.ts';
 import { elapsedMs, HOSTILE_LIMIT_MS } from '../elapsed.ts';
@@ -75,12 +76,12 @@ describe('the gate of a service', () => {
     if (gate === null) throw new Error('the model has no gate');
     // Nine tenths of three, rounded down: two a minute.
     gate.refused(0, 3);
-    const start = Date.now();
+    const start = performance.now();
     const passedAfter: number[] = [];
     const passes = (async () => {
       for (let i = 0; i < 4; i++) {
         await gate.pass();
-        passedAfter.push(Date.now() - start);
+        passedAfter.push(performance.now() - start);
       }
     })();
     await vi.advanceTimersByTimeAsync(2 * 60_000);
@@ -95,11 +96,11 @@ describe('the gate of a service', () => {
     gateModel(model, 'service', 'model');
     const gate = gateOf(model);
     if (gate === null) throw new Error('the model has no gate');
-    const start = Date.now();
+    const start = performance.now();
     const passedAfter: number[] = [];
     const passAndCount = async () => {
       await gate.pass();
-      passedAfter.push(Date.now() - start);
+      passedAfter.push(performance.now() - start);
     };
     await passAndCount();
     gate.heard({ gapMs: 60_000 });
@@ -109,6 +110,96 @@ describe('the gate of a service', () => {
     gate.heard({ gapMs: 200 });
     await vi.advanceTimersByTimeAsync(700);
     expect(passedAfter).toEqual([0, 300]);
+  });
+
+  // A correction of the machine's time held the next request for as long as the clock was set back,
+  // with no sign, and one the other way cut a refusal's pause short.
+  describe('a wall clock that is moved', () => {
+    const HOUR_MS = 3_600_000;
+
+    beforeEach(() => {
+      vi.setSystemTime(86_400_000);
+    });
+
+    const moveWallClock = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    /** Starts a request at `gate`; `isThrough` turns true when the gate lets it go. */
+    const request = (gate: ReturnType<typeof gateFor>): { isThrough: boolean } => {
+      const asked = { isThrough: false };
+      void gate.pass().then(() => {
+        asked.isThrough = true;
+      });
+      return asked;
+    };
+
+    test('set back before the second request: it waits the gap and no longer', async () => {
+      const gate = gateFor('service', 'model');
+      await gate.pass();
+      moveWallClock(-HOUR_MS);
+      const second = request(gate);
+      await vi.advanceTimersByTimeAsync(199);
+      expect(second.isThrough).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(second.isThrough).toBe(true);
+    });
+
+    test('set back while a request sleeps: a pause heard meanwhile holds it, and no longer', async () => {
+      const gate = gateFor('service', 'model');
+      await gate.pass();
+      const second = request(gate);
+      await vi.advanceTimersByTimeAsync(100);
+      moveWallClock(-HOUR_MS);
+      gate.heard({ waitMs: 400 });
+      // The end of the gap it went to sleep for.
+      await vi.advanceTimersByTimeAsync(100);
+      expect(second.isThrough).toBe(false);
+      await vi.advanceTimersByTimeAsync(299);
+      expect(second.isThrough).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(second.isThrough).toBe(true);
+    });
+
+    test("set forward during a refusal's pause: the pause is waited out", async () => {
+      const gate = gateFor('service', 'model');
+      await gate.pass();
+      gate.refused(60_000, undefined);
+      moveWallClock(HOUR_MS);
+      const second = request(gate);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(second.isThrough).toBe(false);
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(second.isThrough).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(second.isThrough).toBe(true);
+    });
+
+    test("set forward during a spent count's wait: the wait is kept", async () => {
+      const gate = gateFor('service', 'model');
+      gate.heard({ waitMs: 700 });
+      moveWallClock(HOUR_MS);
+      const first = request(gate);
+      await vi.advanceTimersByTimeAsync(699);
+      expect(first.isThrough).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(first.isThrough).toBe(true);
+    });
+  });
+});
+
+// A service names such a moment by its own clock, and only the wall clock tells how far off it is.
+describe("an answer's headers that name a moment", () => {
+  const NOW = Date.UTC(2030, 0, 1);
+
+  test.each([
+    ['an HTTP date', { 'retry-after': new Date(NOW + 30_000).toUTCString() }, 30_000],
+    [
+      'Unix seconds',
+      { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(NOW / 1000 + 45) },
+      45_000,
+    ],
+  ])('%s: the wait lasts until then by the wall clock', (_, headers, waitMs) => {
+    vi.setSystemTime(NOW);
+    expect(rateHeaders(headers)).toEqual({ waitMs });
   });
 });
 
