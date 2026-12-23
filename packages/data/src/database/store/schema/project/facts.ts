@@ -98,10 +98,12 @@ export const terms = pgTable(
     source: text('source').notNull(),
     // What it names; empty while nobody has said it.
     termKind: word('term_kind', termKind.options),
+    humanFields: humanFields(),
   },
   (table) => [
     check('terms_kind_check', oneOf(table.kind, termFactKind.options)),
     check('terms_term_kind_check', oneOf(table.termKind, termKind.options)),
+    check('terms_human_fields_check', isJson(table.humanFields, 'array')),
     unique('terms_project_id_id_unique').on(table.projectId, table.id),
     foreignKey({
       name: 'terms_fact_fk',
@@ -225,7 +227,8 @@ export const addressTranslations = pgTable(
       .references(() => projects.id, { onDelete: 'cascade' }),
     addressId: uuid('address_id').notNull(),
     language: text('language').notNull(),
-    form: text('form').notNull(),
+    // Empty with a human's mark on it: he said that the voice keeps no fixed form.
+    form: text('form'),
     // The words the form was taken from.
     quote: text('quote'),
     humanFields: humanFields(),

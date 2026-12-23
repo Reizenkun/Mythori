@@ -31,6 +31,9 @@ interface Named {
 /** The fields of a card that say what the original tells; the others are a language's. */
 export const CARD_ORIGINAL_FIELDS = ['gender', 'description'] as const;
 export const CARD_LANGUAGE_FIELDS = ['name', 'manner', 'note'] as const;
+/** Those of a term, parted the same way. */
+export const TERM_ORIGINAL_FIELDS = ['termKind'] as const;
+export const TERM_LANGUAGE_FIELDS = ['target', 'forbidden', 'note'] as const;
 
 const SECOND_ID = 'A fact has this id already.';
 const SECOND_CARD = 'A character of this name has a card already.';
@@ -65,7 +68,7 @@ const newFacts = z.strictObject({
       target: factText.nullable(),
       forbidden: z.array(factText).max(FACT_LIST_LIMIT),
       note: factText.nullable(),
-      humanFields: z.array(z.enum(['target', 'forbidden', 'note'])),
+      humanFields: z.array(z.enum([...TERM_ORIGINAL_FIELDS, ...TERM_LANGUAGE_FIELDS])),
     }),
   ),
   addresses: z.array(

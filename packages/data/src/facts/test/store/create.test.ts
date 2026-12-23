@@ -140,7 +140,16 @@ describe('facts made', () => {
           humanFields: ['gender'],
         },
       ],
-      terms: [{ id: term?.id, projectId, kind: 'term', source: '港', termKind: 'place' }],
+      terms: [
+        {
+          id: term?.id,
+          projectId,
+          kind: 'term',
+          source: '港',
+          termKind: 'place',
+          humanFields: ['termKind'],
+        },
+      ],
       addresses: byId([
         { id: ofSpeaker?.id, projectId, kind: 'address', speakerId: card?.id, lineKind: null },
         { id: ofKind?.id, projectId, kind: 'address', speakerId: null, lineKind: 'narration' },
@@ -162,7 +171,7 @@ describe('facts made', () => {
           target: '항구',
           forbidden: ['항만', '부두'],
           note: 'the old one',
-          humanFields: ['note', 'target'],
+          humanFields: ['target', 'note'],
         },
       ],
       addressTranslations: byId([
@@ -181,11 +190,12 @@ describe('facts made', () => {
   test('keep the mark of a human on an empty field, each in the row of its field', async () => {
     const projectId = await newProject(database);
     const card = newCharacter({ humanFields: ['note', 'description', 'gender'] });
-    const term = newTerm({ humanFields: ['target'] });
+    const term = newTerm({ humanFields: ['target', 'termKind'] });
     await create(newFacts(projectId, { characters: [card], terms: [term] }));
     expect(await rowsOf(projectId)).toMatchObject({
       characters: [{ gender: null, description: null, humanFields: ['gender', 'description'] }],
       characterTranslations: [{ characterId: card.id, note: null, humanFields: ['note'] }],
+      terms: [{ termKind: null, humanFields: ['termKind'] }],
       termTranslations: [{ termId: term.id, target: null, humanFields: ['target'] }],
     });
   });
@@ -194,7 +204,7 @@ describe('facts made', () => {
     const projectId = await newProject(database);
     const unsaid = [
       newCharacter({ sourceName: 'unsaid', gender: 'other', humanFields: ['gender'] }),
-      newTerm({ source: 'unsaid', termKind: 'other' }),
+      newTerm({ source: 'unsaid', termKind: 'other', humanFields: ['termKind'] }),
     ] as const;
     const named = [
       newCharacter({ sourceName: 'name', name: '이름' }),
