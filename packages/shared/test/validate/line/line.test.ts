@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import type { ChunkLine, ValidateOptions } from '../../src/types/validate/chunk.ts';
-import { isPunctuationOnly, validateLine, withoutKindEcho } from '../../src/validate/line.ts';
+import type { ChunkLine, ValidateOptions } from '../../../src/types/validate/chunk.ts';
+import { isPunctuationOnly, validateLine, withoutKindEcho } from '../../../src/validate/line.ts';
 
 const line = (source: string, n = 1): ChunkLine => ({ n, source, kind: 'dialogue' });
 // Most lines here are Japanese, translated into Russian; each check is given both languages.

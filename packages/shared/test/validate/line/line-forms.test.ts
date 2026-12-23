@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import type { ChunkLine } from '../../src/types/validate/chunk.ts';
-import { validateLine } from '../../src/validate/line.ts';
+import type { ChunkLine } from '../../../src/types/validate/chunk.ts';
+import { validateLine } from '../../../src/validate/line.ts';
 
 const line = (source: string, n = 1): ChunkLine => ({ n, source, kind: 'dialogue' });
 const EN_RU = { target: 'ru', source: 'en' };
