@@ -21,6 +21,8 @@ import {
   FACTS_PATH,
   factParams,
   factsQuery,
+  NARRATOR_PATH,
+  narratorEdit,
   TERM_PATH,
   termEdit,
 } from '@mythori/shared/contract/facts-api.ts';
@@ -28,6 +30,8 @@ import {
   linesQuery,
   PROJECT_NOT_FOUND,
   projectParams,
+  SCENE_NOT_FOUND,
+  sceneParams,
 } from '@mythori/shared/contract/projects-api.ts';
 import { LANGUAGE_QUESTIONS } from '@mythori/shared/schemas/project/decisions.ts';
 import type {
@@ -84,9 +88,7 @@ interface AskedChangeLines extends AskedChange {
 }
 
 /** An edit of one fact of the project the path names. */
-interface AskedEdit {
-  projectId: string;
-  language: string;
+interface AskedEdit extends Asked {
   write: FactWrite;
 }
 
@@ -171,12 +173,15 @@ function answerChangeLines(access: ProjectsAccess, asked: AskedChangeLines) {
   });
 }
 
-function answerRefused(reason: Refusal) {
+function answerRefused(reason: Refusal, fact?: FactWrite['fact']) {
   switch (reason) {
     case 'project_not_found':
       return projectNotFound();
     case 'not_found':
-      return status(404, { error: { code: FACT_NOT_FOUND } });
+      // Who narrates is asked for by the scene, not by a fact.
+      return status(404, {
+        error: { code: fact === 'narrator' ? SCENE_NOT_FOUND : FACT_NOT_FOUND },
+      });
     case 'no_facts':
       return status(409, { error: { code: FACTS_NONE } });
     case 'facts_changed':
@@ -192,11 +197,15 @@ function answerRefused(reason: Refusal) {
   }
 }
 
-async function answerEdit(access: ProjectsAccess, { projectId, language, write }: AskedEdit) {
+async function answerEdit(access: ProjectsAccess, { projectId, write, ...asked }: AskedEdit) {
   const { db, workspaceId, userId } = access;
   const project = await readProject(db, workspaceId, projectId);
   if (project === null) {
     return projectNotFound();
+  }
+  const { language = project.targetLanguages[0] } = asked;
+  if (language === undefined) {
+    return answerRefused('language_not_in_project');
   }
   const outcome = await changeFact(db, {
     projectId: project.id,
@@ -206,7 +215,7 @@ async function answerEdit(access: ProjectsAccess, { projectId, language, write }
     write,
   });
   if (outcome.kind === 'refused') {
-    return answerRefused(outcome.reason);
+    return answerRefused(outcome.reason, write.fact);
   }
   const answer: FactEditAnswer =
     outcome.kind === 'changed'
@@ -257,6 +266,35 @@ function answerDecisionRows(access: ProjectsAccess, asked: AskedRows) {
   });
 }
 
+/** A human's edits of the facts, each of one fact. */
+function editsRoutes(access: (request: Request) => ProjectsAccess) {
+  return new Elysia()
+    .put(
+      CHARACTER_PATH,
+      ({ request, params: { projectId, factId: id }, body: { language, set } }) =>
+        answerEdit(access(request), { projectId, language, write: { fact: 'character', id, set } }),
+      { params: factParams, body: characterEdit },
+    )
+    .put(
+      TERM_PATH,
+      ({ request, params: { projectId, factId: id }, body: { language, set } }) =>
+        answerEdit(access(request), { projectId, language, write: { fact: 'term', id, set } }),
+      { params: factParams, body: termEdit },
+    )
+    .put(
+      ADDRESS_PATH,
+      ({ request, params: { projectId, factId: id }, body: { language, set } }) =>
+        answerEdit(access(request), { projectId, language, write: { fact: 'address', id, set } }),
+      { params: factParams, body: addressEdit },
+    )
+    .put(
+      NARRATOR_PATH,
+      ({ request, params: { projectId, sceneId }, body: { set } }) =>
+        answerEdit(access(request), { projectId, write: { fact: 'narrator', sceneId, set } }),
+      { params: sceneParams, body: narratorEdit },
+    );
+}
+
 /** What the facts of a project lack, as its open decisions tell it. */
 function decisionsRoutes(access: (request: Request) => ProjectsAccess) {
   return new Elysia()
@@ -299,24 +337,7 @@ export function factsRoutes(access: (request: Request) => ProjectsAccess) {
       ({ request, params, query }) => answerChangeLines(access(request), { ...params, ...query }),
       { params: changeParams, query: linesQuery },
     )
-    .put(
-      CHARACTER_PATH,
-      ({ request, params: { projectId, factId: id }, body: { language, set } }) =>
-        answerEdit(access(request), { projectId, language, write: { fact: 'character', id, set } }),
-      { params: factParams, body: characterEdit },
-    )
-    .put(
-      TERM_PATH,
-      ({ request, params: { projectId, factId: id }, body: { language, set } }) =>
-        answerEdit(access(request), { projectId, language, write: { fact: 'term', id, set } }),
-      { params: factParams, body: termEdit },
-    )
-    .put(
-      ADDRESS_PATH,
-      ({ request, params: { projectId, factId: id }, body: { language, set } }) =>
-        answerEdit(access(request), { projectId, language, write: { fact: 'address', id, set } }),
-      { params: factParams, body: addressEdit },
-    )
+    .use(editsRoutes(access))
     .post(
       FACTS_CHECK_PATH,
       ({ request, params }) => answerCheck(access(request), params.projectId),

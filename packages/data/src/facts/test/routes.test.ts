@@ -191,6 +191,13 @@ describe('PUT an edit of a fact', () => {
     },
     { name: 'a term', list: 'terms', id: 'termId', set: { target: '부두' }, marks: ['target'] },
     {
+      name: 'a term that names a person, with its form for a woman',
+      list: 'terms',
+      id: 'termId',
+      set: { termKind: 'person', forms: { female: '여선장' } },
+      marks: ['termKind', 'forms.female'],
+    },
+    {
       name: 'a form of address',
       list: 'addresses',
       id: 'addressId',
@@ -225,6 +232,18 @@ describe('PUT an edit of a fact', () => {
         authorId: userId,
       });
     }
+  });
+
+  test('names whom a term is said of', async () => {
+    const { projectId, cardId, termId } = await projectWithFacts(database);
+    const edit = { language: LANGUAGE, set: { bearers: [{ characterId: cardId }] } };
+
+    const answer = await put(projectId, `terms/${termId}`, edit);
+
+    expect(answer).toEqual({ status: 200, body: { version: 2, lines: 0 } });
+    const everywhere = { firstSceneId: null, lastSceneId: null };
+    const bearers = [{ characterId: cardId, sourceName: '灯台守', ...everywhere }];
+    expect((await get(projectId)).body).toMatchObject({ terms: [{ bearers }] });
   });
 
   test("that names a value already a human's changes nothing, and gives no version", async () => {
@@ -281,6 +300,9 @@ describe('PUT an edit of a fact', () => {
       // The card keeps its gender, which a role has not.
       [`characters/${cardId}`, { isRole: true }, 'set'],
       [`terms/${termId}`, { note: '\u0000' }, 'set.note'],
+      [`terms/${termId}`, { forms: { female: ' ' } }, 'set.forms.female'],
+      // A term is said of a card, and this is none.
+      [`terms/${termId}`, { bearers: [{ characterId: termId }] }, 'set'],
       [`addresses/${addressId}`, { form: '' }, 'set.form'],
       [`terms/${termId}`, {}, 'set'],
     ];
