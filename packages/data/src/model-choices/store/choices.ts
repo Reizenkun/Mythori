@@ -11,7 +11,7 @@ import type { ChoiceRow, SetChoiceOutcome } from '../types/model-choices.ts';
  * transaction that holds the row and never ends would hold the request for ever, with nothing on
  * the screen.
  */
-export const CHOICE_LOCK_WAIT_LIMIT_MS = 5000;
+const CHOICE_LOCK_WAIT_LIMIT_MS = 5000;
 
 /** The reason of the hold of a field with no model to call. */
 const NO_MODEL_REASON: HoldReason = 'no_model';
