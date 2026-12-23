@@ -1,5 +1,5 @@
+import { holdsName, renameIn } from '@mythori/shared/validate/name-forms.ts';
 import type { CardName, GlossaryTerm } from '../../types/card-names.ts';
-import { holdsName, renameIn } from './name-forms.ts';
 
 // The glossary as a translator's prompt gets it. A character's name is the
 // card's, which a person edits: a term for the bare name gives way to the
