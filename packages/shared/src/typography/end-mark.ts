@@ -7,7 +7,7 @@ import { isOneQuotation, quoteRoles } from './quote-marks.ts';
 // of the line and the signs at the end of its original: no language is
 // assumed. A question, a call and a label get nothing.
 
-const ROUND_BRACKETS: [string, string][] = [
+export const ROUND_BRACKETS: [string, string][] = [
   ['(', ')'],
   ['（', '）'],
 ];

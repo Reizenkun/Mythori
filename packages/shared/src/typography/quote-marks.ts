@@ -25,6 +25,10 @@ const NO_BREAK_SPACE = /[\u00a0\u202f]/u;
 const OPENERS = new Map<string, string[]>();
 for (const [open, close] of QUOTE_PAIRS) OPENERS.set(close, [...(OPENERS.get(close) ?? []), open]);
 
+/** Single quotes double as apostrophes («don’t», «sailors’»): never taken for half of a pair. */
+export const isApostropheLike = (pair: readonly [string, string]) =>
+  pair.some((ch) => ["'", '‘', '’', '‚'].includes(ch));
+
 /** Whether the mark stands inside a word («don’t», «L’uomo»). A writing without spaces has no such mark: there it is a quote. */
 export function isApostrophe(text: string, at: number): boolean {
   if (!APOSTROPHE.test(text[at] ?? '')) return false;
@@ -61,10 +65,14 @@ function standsAfterText(text: string, at: number): boolean {
   return before !== '…' || STRAIGHT_QUOTE.test(mark);
 }
 
-/** What each quote of the line does, by its place; an apostrophe has no role. The line is read once, from its start. */
-export function quoteRoles(text: string): Map<number, QuoteRole> {
+/**
+ * What each quote of the line does, by its place; an apostrophe has no role.
+ * The line is read once, from its start. `opened` is the quote a line before
+ * this one left open.
+ */
+export function quoteRoles(text: string, opened = ''): Map<number, QuoteRole> {
   const roles = new Map<number, QuoteRole>();
-  const open = new Map<string, number>();
+  const open = new Map([[opened, 1]]);
   for (let at = 0; at < text.length; at++) {
     const mark = text[at] ?? '';
     if (!QUOTE.test(mark) || isApostrophe(text, at)) continue;
@@ -83,6 +91,51 @@ export function quoteRoles(text: string): Map<number, QuoteRole> {
     if (!isClosing) open.set(mark, (open.get(mark) ?? 0) + 1);
   }
   return roles;
+}
+
+/** The places of the marks a line leaves without their partner, in order, and whether it holds a pair whole. */
+interface UnpairedMarks {
+  opening: Set<number>;
+  closing: Set<number>;
+  hasPair: boolean;
+}
+
+/**
+ * Which marks of these pairs the line leaves without their partner. What a
+ * quote does quoteRoles tells; a bracket tells it by its shape.
+ */
+export function unpairedMarks(
+  text: string,
+  pairs: readonly [string, string][],
+  opened = '',
+): UnpairedMarks {
+  const roles = quoteRoles(text, opened);
+  const waiting = new Map<string, number[]>();
+  for (const [open] of pairs) waiting.set(open, []);
+  const opening = new Set<number>();
+  const closing = new Set<number>();
+  let hasPair = false;
+  for (let at = 0; at < text.length; at++) {
+    const mark = text[at] ?? '';
+    const role = roles.get(at);
+    const isOpening = role === undefined ? waiting.has(mark) : role === 'opens';
+    if (isOpening) {
+      if (waiting.has(mark)) opening.add(at);
+      waiting.get(mark)?.push(at);
+      continue;
+    }
+    const partners = pairs.filter(([, close]) => close === mark);
+    if (partners.length === 0) continue;
+    const places = partners.map(([open]) => waiting.get(open) ?? []);
+    const partner = places.find((of) => of.length > 0)?.pop();
+    if (partner === undefined) {
+      closing.add(at);
+      continue;
+    }
+    opening.delete(partner);
+    hasPair = true;
+  }
+  return { opening, closing, hasPair };
 }
 
 /** Whether the line is one quotation from its first character to its last, in the quotes of any language. */

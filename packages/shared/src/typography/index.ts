@@ -2,6 +2,7 @@ import type { TypographyChange, TypographyOptions } from '../types/typography/ty
 import type { Writing } from '../types/writing/writing.ts';
 import { isCjk, writingOf } from '../writing/index.ts';
 import { withEndMark } from './end-mark.ts';
+import { isApostropheLike } from './quote-marks.ts';
 import { withoutSourceMarks } from './source-marks.ts';
 
 // Deterministic typography for the literary translation, by the rules of
@@ -162,9 +163,6 @@ const SOURCE_QUOTES = /[「」『』«»„“”"〝〞〟‘`《》〈〉‹�
  */
 const SINGLE_QUOTED = /^\s*['‘]|['’][.,;:!?…]*\s*$/u;
 const hasQuotes = (source: string) => SOURCE_QUOTES.test(source) || SINGLE_QUOTED.test(source);
-
-/** Single quotes double as apostrophes («don’t», «sailors’»): never taken for half of a pair. */
-const isApostropheLike = (pair: Pair) => pair.some((ch) => ["'", '‘', '’', '‚'].includes(ch));
 
 /** The quotes a line's ends may hold: the common ones and the language's own, apostrophes left out. */
 function quotePairs(opts: TypographyOptions, writing: Writing): Pair[] {
