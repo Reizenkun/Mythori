@@ -12,6 +12,7 @@ import type {
 } from '@mythori/shared/types/model-services.ts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { askProject } from './ask-project.ts';
 import { callingJob } from './calling-job.ts';
 import { startEchoService } from './echo-service.ts';
 import {
@@ -170,7 +171,8 @@ async function answerTo(
   route: string,
   options: SendOptions,
 ): Promise<Pick<Asked, 'status' | 'text' | 'body'>> {
-  const { params = {}, body, type = 'application/json', stream = false } = options;
+  const { params = {}, query = '', body } = options;
+  const { type = 'application/json', stream = false } = options;
   const { until = '', lastEventId, limitMs = REQUEST_LIMIT_MS } = options;
   const headers: Record<string, string> = { [LAUNCH_TOKEN_HEADER]: TOKEN };
   if (body !== undefined) {
@@ -181,7 +183,7 @@ async function answerTo(
   }
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(limitMs)]);
-  const address = `${program.base}${filled(route, params)}`;
+  const address = `${program.base}${filled(route, params)}${query}`;
   const answer = await fetch(address, { method, headers, body, signal });
   const read = stream ? await eventsUntil(answer, until) : await answer.text();
   controller.abort();
@@ -446,6 +448,7 @@ async function journey(): Promise<void> {
     await passCheck(ids);
     await probeRedirect();
     await chooseAndRemove(ids);
+    await askProject(ask, program);
     run = await workJob({ ask, echo, program, job });
     const events = await ask(200, 'GET', '/machine/events', { stream: true });
     expect(events.body.includes(MACHINE_PING_EVENT), 'the first event is a ping').toBe(true);

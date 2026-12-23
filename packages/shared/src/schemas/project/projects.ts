@@ -22,6 +22,14 @@ export const KEY_MAX_CHARACTERS = 500;
 /** A text that names a thing in its project and stands in an index: a key, a place, a speaker. */
 export const keyText = storableText.min(1).max(KEY_MAX_CHARACTERS);
 
+/** The longest translation of a line. */
+export const TRANSLATION_MAX_CHARACTERS = 100_000;
+
+/** A translation of a line as the program keeps it, whoever wrote it. */
+export const translationText = storableText
+  .max(TRANSLATION_MAX_CHARACTERS)
+  .refine((text) => text.trim() !== '', { error: 'A translation is not blank.' });
+
 /** Where a project's text comes from: a game unpacked by an adapter, or files its developer gave. */
 export const projectKind = z.enum(['game_extraction', 'developer_files']);
 

@@ -10,8 +10,10 @@ export interface Asked {
 }
 
 export interface SendOptions {
-  /** Fill `:id`, `:field` and `:action` of the route. */
+  /** Fill the route's parameters, such as `:id`, `:field` and `:action`. */
   params?: Record<string, string>;
+  /** The query with its question mark: the route is kept without it. */
+  query?: string;
   body?: string;
   /** The body's type; JSON when left out. */
   type?: string;

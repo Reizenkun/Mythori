@@ -36,6 +36,7 @@ const PAYLOADS: { [T in EventType]: EventPayload<T> } = {
   },
   'role.hold': { field: 'middle', reason: 'the service refused the key' },
   'role.released': { field: 'middle' },
+  'lines.changed': { projectId: 'project-1', sceneId: 'scene-1', language: 'pt-BR' },
 };
 
 // The messages the parser reads from a stream's text, as the client gets them.

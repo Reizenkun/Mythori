@@ -1,6 +1,7 @@
 import { node } from '@elysiajs/node';
 import { type EventsAccess, eventsRoutes } from '@mythori/data/events/index.ts';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
+import { linesRoutes } from '@mythori/data/lines/index.ts';
 import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
 import { tellReleased } from '@mythori/data/model-calls/index.ts';
 import { type ModelChoicesAccess, modelChoicesRoutes } from '@mythori/data/model-choices/index.ts';
@@ -8,6 +9,7 @@ import {
   type ModelServicesAccess,
   modelServicesRoutes,
 } from '@mythori/data/model-services/index.ts';
+import { type ProjectsAccess, projectsRoutes } from '@mythori/data/projects/index.ts';
 import { type RunsAccess, runsRoutes } from '@mythori/data/runs/index.ts';
 import {
   type JournalWrite,
@@ -67,7 +69,9 @@ export function buildApp(
     .use(modelServicesRoutes(access))
     .use(modelChoicesRoutes(access))
     .use(eventsRoutes(() => eventsAccessOf(backing)))
-    .use(runsRoutes(() => runsAccessOf(backing)));
+    .use(runsRoutes(() => runsAccessOf(backing)))
+    .use(projectsRoutes(() => projectsAccessOf(backing)))
+    .use(linesRoutes(() => projectsAccessOf(backing)));
 }
 
 // Read on each request: the database opens after the app is built, and close() takes it away. The
@@ -102,6 +106,11 @@ function eventsAccessOf(backing: AppBacking): EventsAccess {
 function runsAccessOf(backing: AppBacking): RunsAccess {
   const { db, control, hub, account } = openDataOf(backing);
   return { db, control, hub, workspaceId: account.workspaceId, userId: account.userId };
+}
+
+function projectsAccessOf(backing: AppBacking): ProjectsAccess {
+  const { db, account } = openDataOf(backing);
+  return { db, workspaceId: account.workspaceId, userId: account.userId };
 }
 
 /** The answer to an error that escaped the app, with the window's CORS headers. */
