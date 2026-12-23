@@ -2,12 +2,18 @@ import { randomUUIDv7 } from 'node:crypto';
 import { createFactsIn } from '@mythori/data/facts/index.ts';
 import { buildTestProject } from '@mythori/data/test-project/index.ts';
 import {
+  DECISION_ROWS_PATH,
+  DECISIONS_PATH,
+  FACTS_CHECK_PATH,
+} from '@mythori/shared/contract/decisions-api.ts';
+import {
   ADDRESS_PATH,
   CHARACTER_PATH,
   FACT_CHANGE_LINES_PATH,
   FACT_CHANGE_PATH,
   FACT_CHANGES_PATH,
   FACTS_PATH,
+  NARRATOR_PATH,
   TERM_PATH,
 } from '@mythori/shared/contract/facts-api.ts';
 import {
@@ -45,6 +51,7 @@ export async function askProject(ask: Ask, program: RealProgram): Promise<AskedP
   await ask(200, 'GET', SCENES_PATH, { params: { projectId } });
   await askFacts(ask, program, { projectId, language });
   const params = { projectId, sceneId };
+  await askNarratorAndDecisions(ask, params);
   await ask(200, 'GET', SCENE_LINES_PATH, { params, query: '?from=0&to=2' });
   await ask(200, 'PUT', LINE_TRANSLATION_PATH, {
     params: { projectId, lineId: scene?.lineIds[0] ?? '' },
@@ -91,6 +98,24 @@ async function askFacts(
   const params = { projectId, version: '2' };
   await ask(200, 'GET', FACT_CHANGE_PATH, { params });
   await ask(200, 'GET', FACT_CHANGE_LINES_PATH, { params, query: '?from=0&to=2' });
+}
+
+/**
+ * Says who narrates the scene, then checks the facts and asks for the decisions that opened. The
+ * check is over when it answers. It opens one about the project's character, who has no gender.
+ */
+async function askNarratorAndDecisions(
+  ask: Ask,
+  { projectId, sceneId }: Pick<AskedProject, 'projectId' | 'sceneId'>,
+): Promise<void> {
+  const params = { projectId, sceneId };
+  const body = JSON.stringify({ set: { person: 'third' } });
+  await ask(200, 'PUT', NARRATOR_PATH, { params, body });
+  await ask(200, 'GET', NARRATOR_PATH, { params });
+  await ask(200, 'POST', FACTS_CHECK_PATH, { params: { projectId } });
+  await ask(200, 'GET', DECISIONS_PATH, { params: { projectId } });
+  const query = '?question=character_gender&from=0&to=2';
+  await ask(200, 'GET', DECISION_ROWS_PATH, { params: { projectId }, query });
 }
 
 /** Whom the translation is asked of, and through what. */
