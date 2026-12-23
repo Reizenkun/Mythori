@@ -133,5 +133,8 @@ export const addressEdit = z.strictObject({
   set: z.strictObject({ form: factText.nullable() }),
 });
 
-/** The version the edit gave the facts; null when every field held its value already. */
+/**
+ * The version the edit gave the facts; null when every field sent held its value already and was a
+ * human's. A model's value that is sent as it stands becomes the human's: that is a version too.
+ */
 export const factEditAnswer = z.object({ version: z.number().int().positive().nullable() });

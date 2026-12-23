@@ -204,17 +204,32 @@ describe('PUT an edit of a fact', () => {
     }
   });
 
-  test('that names a value the fact holds already changes nothing, and gives no version', async () => {
-    const { projectId, termId } = await projectWithFacts(database);
+  test("that names a value already a human's changes nothing, and gives no version", async () => {
+    const { projectId, cardId } = await projectWithFacts(database);
     const before = await factRows(database.db, projectId);
+
+    const answer = await put(projectId, `characters/${cardId}`, {
+      language: LANGUAGE,
+      set: { name: '등대지기' },
+    });
+
+    expect(answer).toEqual({ status: 200, body: { version: null } });
+    expect(await factRows(database.db, projectId)).toEqual(before);
+  });
+
+  test("that names the value a model gave makes it the user's, and gives a version", async () => {
+    const { projectId, termId } = await projectWithFacts(database);
 
     const answer = await put(projectId, `terms/${termId}`, {
       language: LANGUAGE,
       set: { target: '항구' },
     });
 
-    expect(answer).toEqual({ status: 200, body: { version: null } });
-    expect(await factRows(database.db, projectId)).toEqual(before);
+    expect(answer).toEqual({ status: 200, body: { version: 2 } });
+    const { body } = await get(projectId, `?language=${LANGUAGE}`);
+    const term = factsAnswer.parse(body).terms.find(({ id }) => id === termId);
+    expect(term?.target).toBe('항구');
+    expect(term?.humanFields.toSorted()).toEqual(['forbidden', 'target']);
   });
 
   test('finds no fact that is not there, is of another kind or of another project', async () => {

@@ -246,17 +246,20 @@ describe('"Save"', () => {
     expect(formFields(CARD)).toHaveLength(5);
   });
 
-  test('of a value the fact has got meanwhile says that nothing was changed', async () => {
+  test.each([
+    { by: 'a human', humanFields: ['target'], told: 'Nothing was changed' },
+    { by: 'a model', humanFields: [], told: 'Saved' },
+  ])('of a value $by gave the fact meanwhile says "$told"', async ({ humanFields, told }) => {
     const { held } = await served();
     await press(TERM, 'Edit');
-    held.answer = { ...held.answer, terms: [termOf(2, { target: 'the same' })] };
+    held.answer = { ...held.answer, terms: [termOf(2, { target: 'the same', humanFields })] };
     await type(TERM, 'target', 'the same');
 
     await press(TERM, 'Save');
 
     expect(formFields(TERM)).toEqual([]);
-    expect(wordsOf('editor-status', rowOf(TERM))).toBe('Nothing was changed');
-    expect(valuesOf('term')).toEqual(['Translation: the same: From a model']);
+    expect(wordsOf('editor-status', rowOf(TERM))).toBe(told);
+    expect(valuesOf('term')).toEqual(['Translation: the same: Set by a human']);
   });
 
   test('says that it saves, and takes nothing until the answer', async () => {

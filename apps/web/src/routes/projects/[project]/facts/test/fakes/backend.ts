@@ -19,8 +19,8 @@ const KINDS = [
   { list: 'addresses', edit: addressEdit },
 ] as const;
 
-// Writes a human's edit into the facts as the backend does: the fields of the edit alone, and only
-// those that hold another value, become his.
+// Writes a human's edit into the facts as the backend does: the fields of the edit alone become
+// his, and nothing is changed when each holds its value and is a human's already.
 function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
   const { answer } = held;
   for (const { list, edit } of KINDS) {
@@ -30,12 +30,15 @@ function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
     }
     const { set } = edit.parse(JSON.parse(call.body ?? ''));
     const stored: Record<string, unknown> = { ...fact };
-    const changed = Object.entries(set).filter(([field, value]) => value !== stored[field]);
+    const marks: readonly string[] = fact.humanFields;
+    const changed = Object.entries(set).filter(
+      ([field, value]) => value !== stored[field] || !marks.includes(field),
+    );
     if (changed.length === 0) {
       const unchanged: FactEditAnswer = { version: null };
       return Response.json(unchanged);
     }
-    const humanFields = [...new Set([...fact.humanFields, ...changed.map(([field]) => field)])];
+    const humanFields = [...new Set([...marks, ...changed.map(([field]) => field)])];
     const renewed = { ...stored, ...Object.fromEntries(changed), humanFields };
     const facts = answer[list].map((other) => (other === fact ? renewed : other));
     held.answer = { ...answer, version: answer.version + 1, [list]: facts };
