@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { bareName, holdsName, isFormOf, renameIn } from '../../../tools/names/name-forms.ts';
+import { bareName, holdsName, isFormOf, renameIn } from '../../src/validate/name-forms.ts';
 
 // Names as translations decline them, with invented texts, and the same rule in
 // languages of other endings and of none.
