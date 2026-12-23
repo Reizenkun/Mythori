@@ -60,6 +60,13 @@ describe('checkedChange', () => {
     expect(checked).toEqual(asked);
   });
 
+  test('gives the ids of a scene and its narrator as the database does', () => {
+    const set = { person: 'first', characterId: ID } as const;
+    const write: FactWrite = { fact: 'narrator', sceneId: ID, set };
+    const capitals = { sceneId: ID.toUpperCase(), set: { ...set, characterId: ID.toUpperCase() } };
+    expect(checkedChange(humanChange({ ...write, ...capitals }))?.write).toEqual(write);
+  });
+
   test("copies a term's bearers and forms, which the caller may change meanwhile", () => {
     const [characterId, sceneId] = [randomUUIDv7(), randomUUIDv7()];
     const bearers = [{ characterId, firstSceneId: sceneId, lastSceneId: sceneId }];
@@ -120,6 +127,7 @@ describe('checkedChange', () => {
       },
     },
     { fact: 'address', id: ID, set: { form: null } },
+    { fact: 'narrator', sceneId: ID, set: { person: null, characterId: null } },
   ])('takes every field emptied: $fact', (write) => {
     expect(checkedChange(humanChange(write))?.write).toEqual(write);
   });
@@ -169,6 +177,11 @@ describe('checkedChange', () => {
         set: { bearers: [{ characterId: ID }, { characterId: ID.toUpperCase() }] },
       }),
     ],
+    [
+      'a narrator in a person outside its list',
+      humanChange({ fact: 'narrator', sceneId: ID, set: { person: 'fourth' as never } }),
+    ],
+    ['a scene whose id is none', humanChange({ fact: 'narrator', sceneId: 'scene', set: {} })],
     ['a fact of no kind', humanChange({ ...TERM, fact: 'scene' as never })],
     ['an id that is none', humanChange({ ...TERM, id: 'harbour' })],
     ['a project whose id is none', humanChange(TERM, { projectId: 'project' })],

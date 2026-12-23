@@ -8,6 +8,7 @@ import {
   factChanges,
   facts,
   projects,
+  sceneNarrators,
   termBearers,
   terms,
   termTranslations,
@@ -61,6 +62,11 @@ export async function factRows(db: Database, projectId: string) {
       .from(addresses)
       .where(eq(addresses.projectId, projectId))
       .orderBy(asc(addresses.id)),
+    narrators: await db
+      .select()
+      .from(sceneNarrators)
+      .where(eq(sceneNarrators.projectId, projectId))
+      .orderBy(asc(sceneNarrators.id)),
     characterTranslations: await db
       .select()
       .from(cardRows)

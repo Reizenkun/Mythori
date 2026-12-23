@@ -20,6 +20,8 @@ export const ADDRESS_PATH = `${FACTS_PATH}/addresses/:factId` as const;
 export const FACT_NOT_FOUND = 'fact.not_found';
 /** 409: another write held the project's facts for longer than the edit waits. */
 export const FACTS_BUSY = 'facts.busy';
+/** 409: the project has never had a fact, and what is asked for needs one. */
+export const FACTS_NONE = 'facts.none';
 
 export const factParams = projectParams.extend({ factId: z.uuid() });
 

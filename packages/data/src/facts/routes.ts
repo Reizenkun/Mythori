@@ -5,6 +5,7 @@ import {
   characterEdit,
   FACT_NOT_FOUND,
   FACTS_BUSY,
+  FACTS_NONE,
   FACTS_PATH,
   factParams,
   factsQuery,
@@ -72,6 +73,8 @@ function answerRefused(reason: Refusal) {
       return projectNotFound();
     case 'not_found':
       return status(404, { error: { code: FACT_NOT_FOUND } });
+    case 'no_facts':
+      return status(409, { error: { code: FACTS_NONE } });
     case 'language_not_in_project':
       return invalid('body', 'language', LANGUAGE_MESSAGE);
     case 'value_refused':

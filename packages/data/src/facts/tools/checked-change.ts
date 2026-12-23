@@ -4,6 +4,7 @@ import {
   factName,
   factText,
   gender,
+  narratorPerson,
   termForms,
   termKind,
 } from '@mythori/shared/schemas/project/facts.ts';
@@ -14,7 +15,7 @@ import type { FactChange } from '../types/facts.ts';
 import { isBearerTwice } from './bearers.ts';
 
 // In small letters, as the database gives an id back: the change tells the fact by it.
-const factId = z.guid().toLowerCase();
+const rowId = z.guid().toLowerCase();
 
 const bearers = z
   .array(bearer)
@@ -30,7 +31,7 @@ const factChange = z.strictObject({
   write: z.discriminatedUnion('fact', [
     z.strictObject({
       fact: z.literal('character'),
-      id: factId,
+      id: rowId,
       set: z.strictObject({
         isRole: z.boolean().optional(),
         gender: gender.nullable().optional(),
@@ -42,7 +43,7 @@ const factChange = z.strictObject({
     }),
     z.strictObject({
       fact: z.literal('term'),
-      id: factId,
+      id: rowId,
       set: z.strictObject({
         termKind: termKind.nullable().optional(),
         bearers: bearers.optional(),
@@ -53,8 +54,16 @@ const factChange = z.strictObject({
     }),
     z.strictObject({
       fact: z.literal('address'),
-      id: factId,
+      id: rowId,
       set: z.strictObject({ form: factText.nullable().optional() }),
+    }),
+    z.strictObject({
+      fact: z.literal('narrator'),
+      sceneId: rowId,
+      set: z.strictObject({
+        person: narratorPerson.nullable().optional(),
+        characterId: rowId.nullable().optional(),
+      }),
     }),
   ]),
 }) satisfies z.ZodType<FactChange>;

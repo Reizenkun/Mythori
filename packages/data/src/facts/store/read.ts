@@ -6,11 +6,18 @@ import {
   characters,
   characterTranslations,
   projects,
+  sceneNarrators,
   speakers,
   terms,
   termTranslations,
 } from '../../database/index.ts';
-import type { AddressView, CharacterView, FactsView, TermView } from '../types/facts.ts';
+import type {
+  AddressView,
+  CharacterView,
+  FactsView,
+  NarratorView,
+  TermView,
+} from '../types/facts.ts';
 import { readBearers } from './bearers.ts';
 
 /**
@@ -36,6 +43,20 @@ export function readFacts(db: Database, projectId: string, language: string): Pr
     // under the number of another.
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   );
+}
+
+/** Who narrates the scene; null while nobody has said anything of it, or it is not the project's. */
+export async function readNarrator(
+  db: Database,
+  projectId: string,
+  sceneId: string,
+): Promise<NarratorView | null> {
+  const { person, characterId, humanFields } = sceneNarrators;
+  const [narrator] = await db
+    .select({ person, characterId, humanFields })
+    .from(sceneNarrators)
+    .where(and(eq(sceneNarrators.projectId, projectId), eq(sceneNarrators.sceneId, sceneId)));
+  return narrator ?? null;
 }
 
 async function readCharacters(

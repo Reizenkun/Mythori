@@ -129,6 +129,7 @@ describe('facts made', () => {
         { id: ofKind?.id, form: '당신', quote: 'あなた', humanFields: [] },
       ]).map(({ id: addressId, ...form }) => ({ ...ofLanguage, addressId, ...form })),
       termBearers: [],
+      narrators: [],
       changes: [],
     });
   });

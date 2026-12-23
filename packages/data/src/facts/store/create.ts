@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { PgInsertValue, PgTable } from 'drizzle-orm/pg-core';
 import type { Transaction } from '../../database/index.ts';
 import {
@@ -95,6 +95,19 @@ export async function hasLanguage(
     .from(projectLanguages)
     .where(and(eq(projectLanguages.projectId, projectId), eq(projectLanguages.language, language)));
   return found.length > 0;
+}
+
+/** Whether every id is that of a card of the project. */
+export async function hasCards(
+  transaction: Transaction,
+  projectId: string,
+  ids: readonly string[],
+): Promise<boolean> {
+  const cards = await transaction
+    .select({ id: characters.id })
+    .from(characters)
+    .where(and(eq(characters.projectId, projectId), inArray(characters.id, [...ids])));
+  return cards.length === new Set(ids).size;
 }
 
 /** What the new facts may not repeat, and the cards a voice of theirs may name. */

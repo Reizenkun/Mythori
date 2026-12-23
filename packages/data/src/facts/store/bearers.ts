@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { characters, scenes, termBearers } from '../../database/index.ts';
 import type { TermBearer, TermView } from '../types/facts.ts';
+import { hasCards } from './create.ts';
 
 type BearerOfTerm = TermView['bearers'][number] & { termId: string };
 
@@ -48,12 +49,8 @@ export async function areOfProject(
   projectId: string,
   bearers: readonly TermBearer[],
 ): Promise<boolean> {
-  const cardIds = new Set(bearers.map(({ characterId }) => characterId));
-  const cards = await transaction
-    .select({ id: characters.id })
-    .from(characters)
-    .where(and(eq(characters.projectId, projectId), inArray(characters.id, [...cardIds])));
-  if (cards.length < cardIds.size) {
+  const cardIds = bearers.map(({ characterId }) => characterId);
+  if (!(await hasCards(transaction, projectId, cardIds))) {
     return false;
   }
   const ends = bearers.flatMap(({ firstSceneId, lastSceneId }) =>

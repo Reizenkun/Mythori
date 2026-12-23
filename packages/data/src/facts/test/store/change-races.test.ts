@@ -1,4 +1,5 @@
-import { eq } from 'drizzle-orm';
+import { setTimeout as delay } from 'node:timers/promises';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { projects } from '../../../database/index.ts';
@@ -11,12 +12,18 @@ import {
   untilWaiting,
 } from '../../../test-database/index.ts';
 import { changeFact, changeFactIn } from '../../store/change.ts';
-import type { FactChange } from '../../types/facts.ts';
+import { FACTS_LOCK_WAIT_LIMIT_MS } from '../../store/create.ts';
+import type { FactChange, FactWrite } from '../../types/facts.ts';
 import { factRows } from '../fact-rows.ts';
 import { humanChange, projectWithFacts } from '../human-changes.ts';
 import { LANGUAGE, OTHER_LANGUAGE } from '../new-facts.ts';
+import { titledProject } from '../titled-project.ts';
 
 type Card = Extract<FactChange['write'], { fact: 'character' }>['set'];
+
+const WAITERS_POLL_MS = 10;
+// The holder of the project, the two that meet at it, and the look for their wait.
+const MEETING_CONNECTIONS = 4;
 
 let database: TestDatabase;
 let db: Database;
@@ -117,23 +124,130 @@ describe('two changes of the facts of one project at once', {
   });
 });
 
-// The hold outlasts the limit: a change with no limit would get the project and be made.
-test('a change that cannot have the project within its limit is told it is busy, and writes nothing', {
-  timeout: HELD_TEST_TIMEOUT_MS,
-}, async () => {
-  const { projectId, changeOf } = await cardToChange(LANGUAGE);
-  const before = await factRows(db, projectId);
+/** How many sessions wait for the holder, or for one that waits for it: a row's waiters queue up. */
+async function waitersOf(holder: number): Promise<number> {
+  const result = await db.execute<{ waiters: number }>(sql`
+    with recursive queue(pid) as (
+      select ${holder}::int
+      union
+      select waiting.pid
+        from pg_locks as waiting
+        join queue on queue.pid = any(pg_blocking_pids(waiting.pid))
+       where not waiting.granted
+    )
+    select count(*)::int - 1 as waiters from queue`);
+  return result.rows[0]?.waiters ?? 0;
+}
+
+/** Resolves once two sessions wait for the holder, within the limit after which the first gives up. */
+async function untilTwoWait(holder: number): Promise<void> {
+  const deadline = performance.now() + FACTS_LOCK_WAIT_LIMIT_MS;
+  while (performance.now() < deadline) {
+    if ((await waitersOf(holder)) === 2) {
+      return;
+    }
+    await delay(WAITERS_POLL_MS);
+  }
+  throw new Error(`two changes did not come to wait within ${FACTS_LOCK_WAIT_LIMIT_MS} ms`);
+}
+
+/** What became of the two changes, both waiting for the project at one moment. */
+async function changedAtOnce(projectId: string, changes: [FactChange, FactChange]) {
+  // Opened first: on a loaded machine a connection takes seconds, which would run out the first
+  // change's limit while the second is still on its way.
+  await Promise.all(Array.from({ length: MEETING_CONNECTIONS }, () => db.execute(sql`select 1`)));
   const held = heldLock(db, async (transaction) => {
-    const isTheProject = eq(projects.id, projectId);
-    await transaction.select().from(projects).where(isTheProject).for('no key update');
+    const [row] = await transaction
+      .select({ session: sql<number>`pg_backend_pid()` })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .for('no key update');
+    return row?.session ?? 0;
   });
+  let changing: ReturnType<typeof changeFact>[] = [];
   try {
-    await held.locked;
-    const outcome = await changeFact(db, changeOf({ gender: null, name: null }));
-    expect(outcome).toEqual({ kind: 'refused', reason: 'project_busy' });
-  } finally {
+    const holder = await held.locked;
+    changing = changes.map((change) => changeFact(db, change));
+    const oneEnded = Promise.race(changing).then((): never => {
+      throw new Error('a change ended before both were seen to wait');
+    });
+    await Promise.race([untilTwoWait(holder), oneEnded]);
     held.release();
     await held.done;
+    return await Promise.all(changing);
+  } finally {
+    held.release();
+    await Promise.allSettled([held.done, ...changing]);
   }
-  expect(await factRows(db, projectId)).toEqual(before);
+}
+
+test('two first words about the narrator of one scene make one fact, by two versions', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const {
+    projectId,
+    first: sceneId,
+    cardId: characterId,
+    changeOf,
+  } = await titledProject(database);
+  const sent = [
+    { person: 'first', characterId } as const,
+    { person: 'third', characterId: null } as const,
+  ];
+  const [byOne, byOther] = sent.map((set) => changeOf({ fact: 'narrator', sceneId, set }));
+  if (byOne === undefined || byOther === undefined) {
+    throw new Error('the test makes two changes');
+  }
+  const outcomes = await changedAtOnce(projectId, [byOne, byOther]);
+  // Whichever came first, the one with the later version is the one that stands.
+  const versions = outcomes.map((outcome) => (outcome.kind === 'changed' ? outcome.version : 0));
+  expect(versions.toSorted()).toEqual([3, 4]);
+  const [earlier, later] = versions[0] === 3 ? sent : sent.toReversed();
+  const { narrators, heads, changes, projects: held } = await factRows(db, projectId);
+  expect(held).toEqual([{ version: 4 }]);
+  expect(narrators).toMatchObject([{ sceneId, ...later }]);
+  expect(heads.filter(({ kind }) => kind === 'narrator')).toHaveLength(1);
+  const factId = narrators[0]?.id;
+  expect(changes).toMatchObject([
+    { version: 3, factId, before: null, after: earlier },
+    { version: 4, factId, before: earlier, after: later },
+  ]);
 });
+
+// The hold outlasts the limit: a change with no limit would get the project and be made.
+test.each<{
+  name: string;
+  write: (project: Awaited<ReturnType<typeof titledProject>>) => FactWrite;
+}>([
+  {
+    name: 'a change',
+    write: ({ cardId: id }) => ({ fact: 'character', id, set: { gender: null, name: null } }),
+  },
+  {
+    name: 'the first word about a narrator',
+    write: ({ first: sceneId }) => ({ fact: 'narrator', sceneId, set: { person: 'third' } }),
+  },
+])(
+  '$name that cannot have the project within its limit is told it is busy, and writes nothing',
+  {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  },
+  async ({ write }) => {
+    const project = await titledProject(database);
+    const { projectId, changeOf } = project;
+    const before = await factRows(db, projectId);
+    const held = heldLock(db, async (transaction) => {
+      const isTheProject = eq(projects.id, projectId);
+      await transaction.select().from(projects).where(isTheProject).for('no key update');
+    });
+    try {
+      await held.locked;
+      const outcome = await changeFact(db, changeOf(write(project)));
+      expect(outcome).toEqual({ kind: 'refused', reason: 'project_busy' });
+    } finally {
+      held.release();
+      await held.done;
+    }
+    expect(await factRows(db, projectId)).toEqual(before);
+  },
+);

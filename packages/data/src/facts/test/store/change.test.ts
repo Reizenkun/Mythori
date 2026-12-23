@@ -51,12 +51,17 @@ function changeOf(
   return humanChange(write, { projectId, source, ...values });
 }
 
+/** The id of the fact the change names: every one here does, a narrator's alone names a scene. */
+function idOf({ write }: FactChange): string {
+  return 'id' in write ? write.id : '';
+}
+
 /** What the outcome tells of each row, and the row kept for it. */
 function changesOf(change: FactChange, version: number, rows: readonly RowChanged[]) {
   const { projectId, reason, source, write } = change;
   const told = rows.map(({ table, before, after }) => ({
     changeId: expect.any(String),
-    factId: write.id,
+    factId: idOf(change),
     fact: write.fact,
     language: table === 'characters' ? null : change.language,
     before,
@@ -87,7 +92,7 @@ async function changed(change: FactChange, rows: readonly RowChanged[]): Promise
     const isChanged = (row: object) => {
       const values = Object.values(row);
       return (
-        values.includes(change.write.id) &&
+        values.includes(idOf(change)) &&
         (table === 'characters' || values.includes(change.language))
       );
     };

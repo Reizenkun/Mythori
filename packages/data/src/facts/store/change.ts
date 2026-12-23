@@ -8,6 +8,10 @@ import {
   characters,
   characterTranslations,
   factChanges,
+  facts,
+  projects,
+  sceneNarrators,
+  scenes,
   terms,
   termTranslations,
 } from '../../database/index.ts';
@@ -17,7 +21,13 @@ import { checkedChange } from '../tools/checked-change.ts';
 import { formFields, formsAfter } from '../tools/term-forms.ts';
 import type { AppliedChange, FactChange, FactChanged, FactWrite } from '../types/facts.ts';
 import { areOfProject, readBearers, replaceBearers } from './bearers.ts';
-import { FACTS_LOCK_WAIT_LIMIT_MS, hasLanguage, lockProject, raiseVersion } from './create.ts';
+import {
+  FACTS_LOCK_WAIT_LIMIT_MS,
+  hasCards,
+  hasLanguage,
+  lockProject,
+  raiseVersion,
+} from './create.ts';
 
 type Refusal = Extract<FactChanged, { kind: 'refused' }>['reason'];
 type WriteOf<Fact extends FactWrite['fact']> = Extract<FactWrite, { fact: Fact }>;
@@ -26,7 +36,7 @@ type WriteOf<Fact extends FactWrite['fact']> = Extract<FactWrite, { fact: Fact }
 type StoredRow = Record<string, unknown> & { humanFields: string[] };
 
 /** What a change does to one row of its fact: never made for a row it leaves as it is. */
-interface RowChange extends Pick<AppliedChange, 'language' | 'before' | 'after'> {
+interface RowChange extends Pick<AppliedChange, 'factId' | 'language' | 'before' | 'after'> {
   write: () => PromiseLike<unknown>;
 }
 
@@ -115,6 +125,8 @@ function rowChanges(transaction: Transaction, asked: FactChange): Promise<RowCha
       return termChanges(transaction, asked, write);
     case 'address':
       return addressChanges(transaction, asked, write);
+    case 'narrator':
+      return narratorChanges(transaction, asked, write);
     default:
       return write satisfies never;
   }
@@ -141,10 +153,13 @@ async function cardChanges(
   if ((isRole ?? wasRole) && leftGender !== null) {
     return 'value_refused';
   }
-  const original = rowChange(null, card.original, { isRole, gender, description }, (values) =>
-    transaction.update(characters).set(values).where(eq(characters.id, id)),
+  const original = rowChange(
+    { factId: id, language: null },
+    card.original,
+    { isRole, gender, description },
+    (values) => transaction.update(characters).set(values).where(eq(characters.id, id)),
   );
-  const ofLanguage = rowChange(language, card.ofLanguage, translated, (values) =>
+  const ofLanguage = rowChange({ factId: id, language }, card.ofLanguage, translated, (values) =>
     transaction
       .insert(table)
       .values({ projectId, characterId: id, language, ...values })
@@ -174,7 +189,7 @@ async function termChanges(
   }
   const held = bearerList(await readBearers(transaction, { projectId, termId: id }));
   const original = rowChange(
-    null,
+    { factId: id, language: null },
     { ...term.original, bearers: held },
     { termKind, bearers },
     async ({ bearers: after, ...values }) => {
@@ -187,7 +202,7 @@ async function termChanges(
   const { ofLanguage: row } = term;
   const forms = formsAfter(row?.forms, sent);
   const ofLanguage = rowChange(
-    language,
+    { factId: id, language },
     row === null ? null : { ...row, ...formFields(row.forms) },
     { ...translated, ...formFields(sent) },
     ({ target, note, humanFields }) => {
@@ -215,12 +230,53 @@ async function addressChanges(
   if (address === undefined) {
     return 'not_found';
   }
-  return rowChange(language, address.ofLanguage, set, (values) =>
+  return rowChange({ factId: id, language }, address.ofLanguage, set, (values) =>
     transaction
       .insert(table)
       .values({ projectId, addressId: id, language, ...values })
       .onConflictDoUpdate({ target: [table.addressId, table.language], set: values }),
   );
+}
+
+/** The first word about a scene makes the fact, once every refusal is decided. */
+async function narratorChanges(
+  transaction: Transaction,
+  { projectId }: FactChange,
+  { sceneId, set }: WriteOf<'narrator'>,
+): Promise<RowChange[] | Refusal> {
+  const [scene] = await transaction
+    .select({ factsVersion: projects.factsVersion, narrator: sceneNarrators })
+    .from(scenes)
+    .innerJoin(projects, eq(projects.id, scenes.projectId))
+    .leftJoin(sceneNarrators, eq(sceneNarrators.sceneId, scenes.id))
+    .where(and(eq(scenes.projectId, projectId), eq(scenes.id, sceneId)));
+  if (scene === undefined) {
+    return 'not_found';
+  }
+  const { factsVersion, narrator } = scene;
+  if (factsVersion === 0) {
+    return 'no_facts';
+  }
+  // Of the narrator as the change leaves him: the change may name one of the two alone.
+  const { person = narrator?.person, characterId = narrator?.characterId } = set;
+  const canStand =
+    characterId === undefined ||
+    characterId === null ||
+    (person === 'first' && (await hasCards(transaction, projectId, [characterId])));
+  if (!canStand) {
+    return 'value_refused';
+  }
+  const factId = narrator?.id ?? randomUUIDv7();
+  return rowChange({ factId, language: null }, narrator, set, async (values) => {
+    if (narrator === null) {
+      await transaction.insert(facts).values({ id: factId, projectId, kind: 'narrator' });
+      await transaction
+        .insert(sceneNarrators)
+        .values({ id: factId, projectId, sceneId, ...values });
+    } else {
+      await transaction.update(sceneNarrators).set(values).where(eq(sceneNarrators.id, factId));
+    }
+  });
 }
 
 /**
@@ -230,7 +286,7 @@ async function addressChanges(
  * row from then on. A row that is not there yet, null, holds nothing and has no mark.
  */
 function rowChange<Fields extends object>(
-  language: string | null,
+  ofRow: Pick<RowChange, 'factId' | 'language'>,
   row: StoredRow | null,
   set: Fields,
   write: (values: Fields & { humanFields: string[] }) => PromiseLike<unknown>,
@@ -249,21 +305,21 @@ function rowChange<Fields extends object>(
   const after = Object.fromEntries(changed);
   const humanFields = [...new Set([...marks, ...fields])];
   const values = { ...after, humanFields } as Fields & { humanFields: string[] };
-  return [{ language, before, after, write: () => write(values) }];
+  return [{ ...ofRow, before, after, write: () => write(values) }];
 }
 
 /** Keeps what the change did to each row, under the version it made. */
 async function keepChanges(
   transaction: Transaction,
-  { projectId, reason, source, write: { fact, id: factId } }: FactChange,
+  { projectId, reason, source, write: { fact } }: FactChange,
   version: number,
   rows: readonly RowChange[],
 ): Promise<AppliedChange[]> {
-  const changes = rows.map(({ language, before, after }) => {
+  const changes = rows.map(({ factId, language, before, after }) => {
     return { changeId: randomUUIDv7(), factId, fact, language, before, after };
   });
   await transaction.insert(factChanges).values(
-    changes.map(({ changeId: id, language, before, after }) => {
+    changes.map(({ changeId: id, factId, language, before, after }) => {
       return { id, projectId, version, factId, language, before, after, reason, ...source };
     }),
   );
