@@ -1,5 +1,5 @@
 import type { LineKind } from '@mythori/shared/schemas/project/normalized.ts';
-import type { FactKind, Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
+import type { Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
 
 /**
  * A character's card to make, with what one language says of the character. In every new fact
@@ -149,7 +149,7 @@ export type FactWrite =
 export interface AppliedChange {
   changeId: string;
   factId: string;
-  fact: FactKind;
+  fact: FactWrite['fact'];
   /** Null for what the original says of the fact. */
   language: string | null;
   /** Null when the language said nothing of the fact yet. */
@@ -158,13 +158,14 @@ export interface AppliedChange {
 }
 
 /**
- * What became of a change. `changed` gives the version the project's facts have since, and a
- * change for each row, the original's first. `unchanged`: every field sent holds the value and is
- * the human's already, so nothing is written. `not_found`: the project has no such fact of the
- * kind. Nothing is written with a refusal.
+ * What became of a change. `changed` gives the version the project's facts have since, a change
+ * for each row, the original's first, and how many lines are kept with them: a line counts once
+ * for each change and each language whose translation it touches. `unchanged`: every field sent
+ * holds the value and is the human's already, so nothing is written. `not_found`: the project has
+ * no such fact of the kind. Nothing is written with a refusal.
  */
 export type FactChanged =
-  | { kind: 'changed'; version: number; changes: AppliedChange[] }
+  | { kind: 'changed'; version: number; changes: AppliedChange[]; lines: number }
   | { kind: 'unchanged' }
   | {
       kind: 'refused';
