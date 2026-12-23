@@ -1,0 +1,53 @@
+import type { DecisionQuestion } from '@mythori/shared/types/project/decisions.ts';
+import type {
+  FormGender,
+  Gender,
+  NarratorPerson,
+  TermKind,
+} from '@mythori/shared/types/project/facts.ts';
+
+/** What a question is asked about. */
+export type Subject = { factId: string } | { sceneId: string } | { speakerId: string };
+
+/** A question the facts leave open. */
+export interface Standing {
+  question: DecisionQuestion;
+  subject: Subject;
+  /** Null for a question about the original, which is one for every language. */
+  language: string | null;
+}
+
+/** A question a check found, with the lines it is about. */
+export interface Found extends Standing {
+  lineIds: string[];
+}
+
+/**
+ * What the questions are decided by: the project's facts in all its languages, and the scenes and
+ * speakers of its files. A language that says nothing of a fact is not among the fact's own.
+ */
+export interface CheckFacts {
+  languages: string[];
+  /** In the project's order. */
+  scenes: string[];
+  speakers: { id: string; designation: string }[];
+  characters: {
+    id: string;
+    sourceName: string;
+    aliases: string[];
+    gender: Gender | null;
+    /** Different people stand behind the card: it has no gender, and none is asked. */
+    isRole: boolean;
+    names: Record<string, string | null>;
+  }[];
+  terms: {
+    id: string;
+    source: string;
+    termKind: TermKind | null;
+    /** Both scenes are null for a bearer of the whole game. */
+    bearers: { characterId: string; firstSceneId: string | null; lastSceneId: string | null }[];
+    targets: Record<string, string | null>;
+    forms: Record<string, Partial<Record<FormGender, string>>>;
+  }[];
+  narrators: { sceneId: string; person: NarratorPerson | null }[];
+}
