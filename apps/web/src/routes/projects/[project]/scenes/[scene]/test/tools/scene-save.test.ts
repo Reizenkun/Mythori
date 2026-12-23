@@ -14,8 +14,8 @@ const LINE = lineOf(1);
 const TIMEOUT: Trouble = { status: 'failed', failure: { kind: 'timeout' } };
 const SAVED = { text: 'typed', seq: 2, lastChangedBy: 'human' } as const;
 
-function refused(code: string): Trouble {
-  return { status: 'refused', refusal: { httpStatus: 409, code, details: {} } };
+function refused(code: string, details: Record<string, unknown> = {}): Trouble {
+  return { status: 'refused', refusal: { httpStatus: 409, code, details } };
 }
 
 // The scene with one line, which is open with a text of the user's; nothing is out.
@@ -174,6 +174,47 @@ test('a save refused because the line is closed shows the line closed', async ()
 
   expect(shownLine()?.isClosed).toBe(true);
   expect(draft()).toMatchObject({ text: 'typed', isSaving: false, note: { kind: 'closed' } });
+});
+
+describe('a save the checks refused', () => {
+  const letter = { code: 'line.source_left', found: 'ア' } as const;
+  const mark = { code: 'line.request_mark', found: '(speaker: Aki)' } as const;
+
+  test('names what they found, and the next save goes with the checks it is given', async () => {
+    const { scene, saves, lines, draft } = await editing();
+    scene.save(LINE.id);
+    await saves.give(0, refused('line.refused', { checks: [letter] }));
+    expect(draft()).toMatchObject({
+      text: 'typed',
+      isSaving: false,
+      note: { kind: 'refused_by_checks', checks: [letter] },
+    });
+    expect(lines.calls).toHaveLength(1);
+
+    scene.save(LINE.id, ['line.source_left']);
+    expect(saves.calls[1]?.given.edit.keptAgainst).toEqual(['line.source_left']);
+    await saves.give(1, refused('line.refused', { checks: [mark] }));
+
+    expect(draft()?.note).toEqual({ kind: 'refused_by_checks', checks: [letter, mark] });
+  });
+
+  test.each([
+    { name: 'none are named', details: {} },
+    { name: 'the list is empty', details: { checks: [] } },
+    {
+      name: 'one of them is unknown',
+      details: { checks: [letter, { code: 'line.unknown', found: 'a' }] },
+    },
+  ])('is told as any other refusal when $name', async ({ details }) => {
+    const { scene, saves, draft } = await editing();
+    const trouble = refused('line.refused', details);
+    scene.save(LINE.id);
+
+    await saves.give(0, trouble);
+
+    expect(draft()).toMatchObject({ text: 'typed', isSaving: false });
+    expect(draft()?.note).toEqual({ kind: 'trouble', trouble });
+  });
 });
 
 test.each([

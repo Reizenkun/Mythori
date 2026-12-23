@@ -1,7 +1,10 @@
 import { TRANSLATE_SCENE_KIND } from '@mythori/shared/contract/projects-api.ts';
 import type { TranslationChunkOutput } from '@mythori/shared/schemas/translation.ts';
+import { asc, inArray } from 'drizzle-orm';
+import { lineTranslations, lineTranslationVersions } from '../../database/index.ts';
 import type { HubEvent } from '../../events/index.ts';
 import { createEventStore, EventHub } from '../../events/index.ts';
+import type { VersionSource } from '../../line-write/index.ts';
 import { writeTranslation } from '../../line-write/index.ts';
 import { readSceneLines } from '../../lines/index.ts';
 import type { ModelCalls, RoleCallResult } from '../../model-calls/index.ts';
@@ -95,6 +98,20 @@ export async function sceneWork(database: TestDatabase, lines: readonly TestLine
     },
   });
 
+  const save = async (position: number, text: string, source: VersionSource): Promise<void> => {
+    const end = await writeTranslation(db, {
+      projectId,
+      lineId: scene.lineIds[position] ?? '',
+      language,
+      text,
+      expected: { seq: null, sourceRevision: 1 },
+      source,
+    });
+    if (end.kind !== 'written') {
+      throw new Error(`the text was refused: ${end.reason}`);
+    }
+  };
+
   return {
     projectId,
     sceneId: scene.id,
@@ -140,20 +157,34 @@ export async function sceneWork(database: TestDatabase, lines: readonly TestLine
         from: 0,
         to: lines.length,
       }),
+    /**
+     * The facts version of each line's translation, in the scene's order, as each table keeps it:
+     * the latest one of several.
+     */
+    factsVersions: async (): Promise<(number | null | undefined)[][]> => {
+      const kept: (number | null | undefined)[][] = [];
+      for (const table of [lineTranslations, lineTranslationVersions]) {
+        const rows = await db
+          .select({ lineId: table.lineId, factsVersion: table.factsVersion })
+          .from(table)
+          .where(inArray(table.lineId, scene.lineIds))
+          .orderBy(asc(table.factsVersion));
+        const versions = new Map(rows.map(({ lineId, factsVersion }) => [lineId, factsVersion]));
+        kept.push(scene.lineIds.map((lineId) => versions.get(lineId)));
+      }
+      return kept;
+    },
     progress: async () => progressOf((await queue.standing(key))?.checkpoint ?? null),
     /** A human's save of the line at the position, which had no translation. */
-    saveAsHuman: async (position: number, text: string): Promise<void> => {
-      const end = await writeTranslation(db, {
-        projectId,
-        lineId: scene.lineIds[position] ?? '',
-        language,
-        text,
-        expected: { seq: null, sourceRevision: 1 },
-        source: { changedBy: 'human', authorId: userId },
-      });
-      if (end.kind !== 'written') {
-        throw new Error(`the human's text was refused: ${end.reason}`);
-      }
-    },
+    saveAsHuman: (position: number, text: string): Promise<void> =>
+      save(position, text, { changedBy: 'human', authorId: userId }),
+    /** Another model's write of the line at the position, which had no translation. */
+    saveAsModel: (position: number, text: string): Promise<void> =>
+      save(position, text, {
+        changedBy: 'model',
+        modelId: 'another-model',
+        jobId,
+        factsVersion: 0,
+      }),
   };
 }

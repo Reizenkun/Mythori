@@ -264,6 +264,7 @@
   "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
     "Cancel": "취소",
     "Save": "저장",
+    "Save as it is": "그대로 저장",
     "Saving": "저장하는 중입니다",
     "Translation": "번역문"
   },
@@ -302,6 +303,9 @@
     "Changed by a human": "사람이 바꿈",
     "Changed by a model": "모델이 바꿈",
     "Changed on a human's word": "사람의 지시로 바꿈",
+    "It holds a letter of the original: {found}": "원문 글자가 들어 있습니다: {found}",
+    "It opens with a mark of the request: {found}": "요청 표시로 시작합니다: {found}",
+    "The checks did not take this text": "이 텍스트는 검사를 통과하지 못했습니다",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "편집하는 동안 줄이 바뀌었습니다. 새 텍스트는 위에 표시되어 있습니다. 바꾸려면 다시 저장하세요.",
     "The line changed while you were editing. Read the lines again.": "편집하는 동안 줄이 바뀌었습니다. 줄을 다시 불러오세요.",
     "The original of this line changed. Read the lines again.": "이 줄의 원문이 바뀌었습니다. 줄을 다시 불러오세요.",
@@ -314,8 +318,11 @@
   "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
     "In the queue": "대기열에 있습니다",
     "Lines not written: {numbers}": "저장하지 못한 줄 번호: {numbers}",
+    "Not written, a mark of the request was left in the text: {count}": "텍스트에 요청 표시가 남아 있어 저장하지 못한 줄: {count}",
+    "Not written, letters of the original were left in the text: {count}": "텍스트에 원문 글자가 남아 있어 저장하지 못한 줄: {count}",
     "Not written, the answer could not be read: {count}": "응답을 읽을 수 없어 저장하지 못한 줄: {count}",
     "Not written, the answer was cut off: {count}": "응답이 중간에 끊겨 저장하지 못한 줄: {count}",
+    "Not written, the line changed while it was being translated: {count}": "번역하는 동안 바뀌어 저장하지 못한 줄: {count}",
     "Not written, the model gave no text: {count}": "모델이 텍스트를 주지 않아 저장하지 못한 줄: {count}",
     "Not written, the model refused these lines: {count}": "모델이 처리를 거부하여 저장하지 못한 줄: {count}",
     "Reading the state of the translation": "번역 상태를 불러오는 중입니다",

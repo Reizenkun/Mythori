@@ -1,3 +1,5 @@
+import { lineKind } from '@mythori/shared/schemas/project/normalized.ts';
+import { requestMark } from '@mythori/shared/validate/request-mark.ts';
 import { describe, expect, test } from 'vitest';
 import { translatorSystemPrompt, translatorUserPrompt } from '../../tools/translator-prompt.ts';
 
@@ -128,5 +130,23 @@ After 2`);
       following: [],
     });
     expect(prompt).toBe('# Chunk to translate\n1. [narration] Source 1');
+  });
+
+  test('writes before a line only what is found when a model copies it into the text', () => {
+    const source = 'Source';
+    const chunk = lineKind.options
+      .flatMap((kind) => [null, 'Old Guard'].map((speaker) => ({ kind, speaker, source })))
+      .map((line, index) => ({ ...line, n: index + 1 }));
+    const nothing = { characters: [], glossary: [], previous: [], following: [] };
+    const [, ...rows] = translatorUserPrompt({ ...nothing, chunk }).split('\n');
+    expect(rows).toHaveLength(chunk.length);
+    for (const row of rows) {
+      const before = row.slice(0, -source.length);
+      // A model copies all of it, or from the kind or the speaker on.
+      const starts = [0, before.indexOf('['), before.indexOf('(')].filter((start) => start >= 0);
+      for (const copied of starts.map((start) => before.slice(start))) {
+        expect(requestMark(source, `${copied}Текст`)).toBe(copied.trim());
+      }
+    }
   });
 });

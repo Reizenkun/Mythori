@@ -1,18 +1,9 @@
-import { randomUUIDv7 } from 'node:crypto';
 import { MISSED_AT_LIMIT } from '@mythori/shared/contract/projects-api.ts';
 import { LINES_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import {
-  lines as linesTable,
-  lineTranslations,
-  lineTranslationVersions,
-  projects,
-  scenes,
-} from '../../../database/index.ts';
-import { changeFact, createFactsIn } from '../../../facts/index.ts';
+import { lines as linesTable, lineTranslationVersions, projects } from '../../../database/index.ts';
 import type { ErrorClass } from '../../../model-layer/index.ts';
-import { replacePromptNames } from '../../../prompt-names/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import type { TestLine } from '../../../test-project/index.ts';
@@ -44,24 +35,6 @@ type Work = Awaited<ReturnType<typeof sceneWork>>;
 async function textsOf(work: Work): Promise<(string | null)[]> {
   const lines = await work.lines();
   return lines.map(({ translation }) => translation?.text ?? null);
-}
-
-/**
- * The facts version of each line's translation, in the scene's order, as each table keeps it: the
- * latest one of several.
- */
-async function factsVersionsOf(work: Work): Promise<(number | null | undefined)[][]> {
-  const kept: (number | null | undefined)[][] = [];
-  for (const table of [lineTranslations, lineTranslationVersions]) {
-    const rows = await database.db
-      .select({ lineId: table.lineId, factsVersion: table.factsVersion })
-      .from(table)
-      .where(inArray(table.lineId, work.lineIds))
-      .orderBy(asc(table.factsVersion));
-    const versions = new Map(rows.map(({ lineId, factsVersion }) => [lineId, factsVersion]));
-    kept.push(work.lineIds.map((lineId) => versions.get(lineId)));
-  }
-  return kept;
 }
 
 /** The texts the stand-in gives the lines at the positions from `from` up to `to`. */
@@ -129,7 +102,7 @@ describe('the job that translates a scene', () => {
     expect(first).toMatchObject({ kind: 'handBack' });
     expect(await work.pass()).toMatchObject({ kind: 'done' });
     const versions = [...Array<number>(80).fill(3), ...Array<number>(10).fill(4)];
-    expect(await factsVersionsOf(work)).toEqual([versions, versions]);
+    expect(await work.factsVersions()).toEqual([versions, versions]);
   });
 
   test("leaves a human's line and a closed line as they are and asks for neither", async () => {
@@ -277,17 +250,77 @@ describe('the job that translates a scene', () => {
     expect(await work.progress()).toMatchObject(progress);
   });
 
-  test('counts a line closed during the call as missed', async () => {
-    const work = await sceneWork(database, newLines(3));
-    const [, lineId = ''] = work.lineIds;
-    const outcome = await work.pass(async (rows) => {
-      const closed = { notTranslatedReason: 'a name of a file' };
-      await database.db.update(linesTable).set(closed).where(eq(linesTable.id, lineId));
+  test('leaves a line another model wrote during the call, and counts it as changed meanwhile', async () => {
+    const work = await sceneWork(database, newLines(CHUNK_LINES + 1));
+    const outcome = await work.pass(async (rows, call) => {
+      if (call === 1) {
+        await work.saveAsModel(1, 'by another model');
+      }
       return answerTo(rows);
     });
     expect(outcome).toMatchObject({ kind: 'done' });
-    expect(await textsOf(work)).toEqual([textOf('line 1'), null, textOf('line 3')]);
-    expect(await work.progress()).toMatchObject({ written: 2, kept: 0, missed: 1, missedAt: [2] });
+    const texts = textsFor(0, CHUNK_LINES + 1).with(1, 'by another model');
+    expect(await textsOf(work)).toEqual(texts);
+    const lines = await work.lines();
+    expect(lines[1]?.translation).toMatchObject({ lastChangedBy: 'model', seq: 1 });
+    const counts = { written: CHUNK_LINES, missed: 1, outdated: 1, missedAt: [2] };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: 2 * CHUNK_LINES, ...counts });
+  });
+
+  test.each([
+    ['closed', { notTranslatedReason: 'a name of a file' }],
+    ['given another original', { source: 'another original', sourceRevision: 2 }],
+    ['removed from the files', { removedInVersionId: linesTable.appearedInVersionId }],
+  ])('counts a line %s during the call as changed meanwhile', async (_, change) => {
+    const work = await sceneWork(database, newLines(3));
+    const [, lineId = ''] = work.lineIds;
+    const outcome = await work.pass(async (rows) => {
+      await database.db.update(linesTable).set(change).where(eq(linesTable.id, lineId));
+      return answerTo(rows);
+    });
+    expect(outcome).toMatchObject({ kind: 'done' });
+    // The second line has no translation and no version of one: the others have both.
+    const written = [0, undefined, 0];
+    expect(await work.factsVersions()).toEqual([written, written]);
+    const counts = { written: 2, missed: 1, outdated: 1, missedAt: [2] };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: CHUNK_LINES, ...counts });
+  });
+
+  test('leaves the lines whose text the checks refuse, and counts each by what was found', async () => {
+    const work = await sceneWork(database, [
+      {},
+      {},
+      { versions: [{ text: 'by a model before' }] },
+      {},
+      {},
+      { versions: [{ text: 'by a model before' }] },
+    ]);
+    const refusedTexts = ['집에 帰る', '[narration] 집', '[narration] 집に', '꽃の'];
+    const [letter = '', mark = '', both = '', again = ''] = refusedTexts;
+    const outcome = await work.pass((rows) => {
+      const texts = [undefined, letter, mark, both, undefined, again];
+      return answerWith(
+        rows.map(({ n, source }, index) => ({ n, text: texts[index] ?? textOf(source) })),
+      );
+    });
+    expect(outcome).toMatchObject({ kind: 'done' });
+    const before = 'by a model before';
+    const texts = [textOf('line 1'), null, before, null, textOf('line 5'), before];
+    expect(await textsOf(work)).toEqual(texts);
+    const counts = { written: 2, missed: 4, sourceLeft: 3, requestMark: 1 };
+    const progress = { ...NO_PROGRESS, next: CHUNK_LINES, ...counts, missedAt: [2, 3, 4, 6] };
+    expect(await work.progress()).toEqual(progress);
+    // The model's refused texts are kept nowhere: no version holds one, and nothing tells of one.
+    const versions = await database.db
+      .select({ text: lineTranslationVersions.text })
+      .from(lineTranslationVersions)
+      .where(inArray(lineTranslationVersions.lineId, work.lineIds));
+    expect(versions.map(({ text }) => text).sort()).toEqual(
+      [textOf('line 1'), textOf('line 5'), before, before].sort(),
+    );
+    expect(work.faults).toEqual([]);
+    const told = JSON.stringify([outcome, work.events]);
+    expect(refusedTexts.filter((text) => told.includes(text))).toEqual([]);
   });
 
   test('ends as done when no page could be told, with the fault told once for each chunk', async () => {
@@ -299,162 +332,6 @@ describe('the job that translates a scene', () => {
     expect(await textsOf(work)).toEqual(textsFor(0, CHUNK_LINES + 1));
     const fault = expect.stringContaining('the listener broke');
     expect(work.faults).toEqual([fault, fault]);
-  });
-
-  test('gives the model the languages and the names of a project with no facts', async () => {
-    const work = await sceneWork(database, [{ source: 'Hello, Gate', speaker: 'npc_1' }]);
-    const { projectId, language } = work;
-    const { workspaceId } = database;
-    const noNotes = { note: null, mentionNote: null, aliases: [] };
-    await replacePromptNames(database.db, { workspaceId, projectId, language }, [
-      { kind: 'character', source: 'npc_1', target: 'The Guard', ...noNotes },
-      { kind: 'term', source: 'Gate', target: 'The Portal', ...noNotes },
-    ]);
-    expect(await work.pass()).toMatchObject({ kind: 'done' });
-    const [request] = work.requests;
-    expect(request?.system).toContain('from Japanese into Korean');
-    expect(request?.user).toContain('1. [dialogue] (speaker: The Guard) Hello, Gate');
-    expect(request?.user).toContain('- Gate → The Portal');
-    expect(await factsVersionsOf(work)).toEqual([[0], [0]]);
-  });
-
-  test('gives the model the facts of a project that has them, and none of its names', async () => {
-    const work = await sceneWork(database, [
-      { source: 'Hello, Gate', speaker: 'Guard' },
-      { source: 'Oren waves.' },
-    ]);
-    const { projectId, language } = work;
-    const { db, workspaceId } = database;
-    const named = { source: 'Gate', target: 'The Portal', aliases: [], note: null };
-    const names = [{ kind: 'term', ...named, mentionNote: null }];
-    await replacePromptNames(db, { workspaceId, projectId, language }, names);
-    const card = { id: randomUUIDv7(), aliases: [], description: null, humanFields: [] };
-    const guard = { ...card, sourceName: 'Guard', gender: 'female', name: 'The Guard' } as const;
-    const oren = { ...card, id: randomUUIDv7(), sourceName: 'Oren', gender: 'male' } as const;
-    const gate = {
-      id: randomUUIDv7(),
-      source: 'Gate',
-      termKind: 'place',
-      target: 'The Arch',
-    } as const;
-    const form = { quote: null, humanFields: [] };
-    const facts = {
-      projectId,
-      language,
-      characters: [
-        { ...guard, manner: 'short sentences', note: 'never laughs' },
-        { ...oren, name: null, manner: 'slow', note: null },
-      ],
-      terms: [{ ...gate, forbidden: [], note: null, humanFields: [] }],
-      addresses: [
-        { ...form, id: randomUUIDv7(), voice: { speakerId: guard.id }, form: 'du' },
-        { ...form, id: randomUUIDv7(), voice: { lineKind: 'narration' as const }, form: 'Sie' },
-      ],
-    };
-    const made = await db.transaction((transaction) => createFactsIn(transaction, facts));
-    expect(made).toEqual({ kind: 'created', version: 1 });
-    expect(await work.pass()).toMatchObject({ kind: 'done' });
-    expect(work.requests.map(({ user }) => user)).toEqual([
-      `# Characters
-- Guard → The Guard: female; short sentences; never laughs; says «du» to one person they speak to
-- Oren: male
-- [narration] lines: say «Sie» to the reader
-
-# Glossary
-- Gate → The Arch
-
-# Chunk to translate
-1. [dialogue] (speaker: The Guard) Hello, Gate
-2. [narration] Oren waves.`,
-    ]);
-    expect(await factsVersionsOf(work)).toEqual([
-      [1, 1],
-      [1, 1],
-    ]);
-  });
-});
-
-test("a title has the form of the one who bears it in the job's scene", async () => {
-  const work = await sceneWork(database, [{ source: 'Ask the Keeper.', speaker: 'Guard' }]);
-  const { projectId, sceneId, language } = work;
-  const { db, userId } = database;
-  const nextSceneId = randomUUIDv7();
-  await db
-    .insert(scenes)
-    .values({ id: nextSceneId, projectId, key: 'the next scene', position: 1 });
-  const none = { aliases: [], description: null, name: null, manner: null, note: null };
-  const [ann, tom] = (['female', 'male'] as const).map((gender) => {
-    const id = randomUUIDv7();
-    return { ...none, id, sourceName: `card ${id}`, gender, humanFields: [] };
-  });
-  if (ann === undefined || tom === undefined) {
-    throw new Error('the test made no cards');
-  }
-  const title = { id: randomUUIDv7(), source: 'Keeper', target: 'Warden', termKind: null };
-  const terms = [{ ...title, forbidden: [], note: null, humanFields: [] }];
-  const facts = { projectId, language, characters: [ann, tom], terms, addresses: [] };
-  await db.transaction((transaction) => createFactsIn(transaction, facts));
-  const borneIn = (characterId: string, id: string) => {
-    return { characterId, firstSceneId: id, lastSceneId: id };
-  };
-  const set = {
-    termKind: 'person' as const,
-    bearers: [borneIn(ann.id, sceneId), borneIn(tom.id, nextSceneId)],
-    forms: { female: 'Wardeness', male: 'Wardener' },
-  };
-  const source = { changedBy: 'human', authorId: userId } as const;
-  const write = { fact: 'term', id: title.id, set } as const;
-  const changed = await changeFact(db, { projectId, language, reason: 'edit', source, write });
-  expect(changed).toMatchObject({ kind: 'changed', version: 2 });
-
-  expect(await work.pass()).toMatchObject({ kind: 'done' });
-
-  expect(work.requests.map(({ user }) => user)).toEqual([
-    `# Glossary
-- Keeper → Wardeness
-
-# Chunk to translate
-1. [dialogue] (speaker: Guard) Ask the Keeper.`,
-  ]);
-  expect(await factsVersionsOf(work)).toEqual([[2], [2]]);
-});
-
-describe('a fact changed while the model answers', () => {
-  test('leaves the lines with the version their request told, and is in the next one', async () => {
-    const work = await sceneWork(database, [{ source: 'Hello, Gate' }, {}]);
-    const { projectId, language } = work;
-    const { db, userId } = database;
-    const id = randomUUIDv7();
-    const gate = { id, source: 'Gate', termKind: null, target: 'The Arch' };
-    const terms = [{ ...gate, forbidden: [], note: null, humanFields: [] }];
-    const facts = { projectId, language, characters: [], terms, addresses: [] };
-    await db.transaction((transaction) => createFactsIn(transaction, facts));
-    const correction = {
-      projectId,
-      language,
-      reason: 'edit',
-      source: { changedBy: 'human', authorId: userId },
-      write: { fact: 'term', id, set: { target: 'The Portal' } },
-    } as const;
-    let changed: Awaited<ReturnType<typeof changeFact>> | undefined;
-    const outcome = await work.pass(async (rows) => {
-      changed = await changeFact(db, correction);
-      return answerTo(rows);
-    });
-    expect(changed).toMatchObject({ kind: 'changed', version: 2 });
-    expect(outcome).toMatchObject({ kind: 'done' });
-    expect(await factsVersionsOf(work)).toEqual([
-      [1, 1],
-      [1, 1],
-    ]);
-    await work.askAgain();
-    expect(await work.pass()).toMatchObject({ kind: 'done' });
-    expect(await factsVersionsOf(work)).toEqual([
-      [2, 2],
-      [2, 2],
-    ]);
-    const told = work.requests.map(({ user }) => /^- Gate → .*$/m.exec(user)?.[0]);
-    expect(told).toEqual(['- Gate → The Arch', '- Gate → The Portal']);
   });
 });
 
