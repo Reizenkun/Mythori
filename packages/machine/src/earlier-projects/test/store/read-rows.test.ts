@@ -176,8 +176,22 @@ describe('readRows', () => {
       },
     ]);
     expect(glossary).toEqual([
-      { id: 1, source: 'lighthouse', target: 'Leuchtturm', note: 'one word', locked: 1 },
-      { id: 3, source: 'harbour', target: 'Hafen', note: 'where ships are', locked: 0 },
+      {
+        id: 1,
+        source: 'lighthouse',
+        target: 'Leuchtturm',
+        forbidden: '[]',
+        note: 'one word',
+        locked: 1,
+      },
+      {
+        id: 3,
+        source: 'harbour',
+        target: 'Hafen',
+        forbidden: '["Port"]',
+        note: 'where ships are',
+        locked: 0,
+      },
     ]);
   });
 
