@@ -1,8 +1,8 @@
 import { promptNames } from '@mythori/shared/schemas/project/prompt-names.ts';
 import { describe, expect, test } from 'vitest';
-import { promptNamesOf } from '../../tools/prompt-names.ts';
-import type { EarlierCharacter, EarlierRows, EarlierTerm } from '../../types/earlier.ts';
-import { characterRow, projectRows, refusalFrom, termRow } from '../project-rows.ts';
+import { promptNamesOf } from '../../../tools/names/prompt-names.ts';
+import type { EarlierCharacter, EarlierRows, EarlierTerm } from '../../../types/earlier.ts';
+import { characterRow, projectRows, refusalFrom, termRow } from '../../project-rows.ts';
 
 const NEVER_SHOWN = 'the game never shows their gender: word every line so that no form shows one';
 
@@ -31,7 +31,8 @@ test('the characters come first, then the terms, each in the order of the file',
     ['term', '港'],
     ['term', '朝'],
   ]);
-  expect(mapped).toEqual({ characters: 2, terms: 2, termsWithoutSource: 0 });
+  const leftOut = { termsWithoutSource: 0, termsWithOtherName: 0 };
+  expect(mapped).toEqual({ characters: 2, terms: 2, ...leftOut });
 });
 
 /** What a person wrote on a character's card. */
@@ -175,6 +176,46 @@ describe('a term', () => {
     const glossary = [termRow({ source: '' }), termRow(), termRow({ source: ' ' })];
     const { names, mapped } = mappedFrom({ glossary });
     expect(names).toHaveLength(1);
-    expect(mapped).toEqual({ characters: 0, terms: 1, termsWithoutSource: 2 });
+    const leftOut = { termsWithoutSource: 2, termsWithOtherName: 0 };
+    expect(mapped).toEqual({ characters: 0, terms: 1, ...leftOut });
+  });
+
+  // The one term for the bare name forbids «Маша», which is no form of either name.
+  const GLOSSARY = [
+    termRow({ source: 'Mary', target: 'Мария', forbidden: '["Маша"]' }),
+    termRow({ source: 'friends of Mary', target: 'друзья Марии' }),
+    termRow({ source: 'letter to Mary', target: 'письмо Маше' }),
+    termRow({ source: 'boat', target: 'лодка' }),
+  ];
+
+  test("writes a character's name as the card does, and is left out and counted where it cannot", () => {
+    const characters = [characterRow({ id: 'Mary', nameTarget: 'Мэри' })];
+    const { names, mapped } = mappedFrom({ characters, glossary: GLOSSARY });
+    expect(names.map(({ source, target }) => [source, target])).toEqual([
+      ['Mary', 'Мэри'],
+      ['Mary', 'Мэри'],
+      ['boat', 'лодка'],
+    ]);
+    const leftOut = { termsWithoutSource: 0, termsWithOtherName: 2 };
+    expect(mapped).toEqual({ characters: 1, terms: 2, ...leftOut });
+  });
+
+  test("stays as stored beside the player's card, which other names of it tell", () => {
+    const player = { id: 'Mary', nameTarget: 'Мэри', aliases: '["???","{0}"]' };
+    const { names, mapped } = mappedFrom({
+      characters: [characterRow(player)],
+      glossary: GLOSSARY,
+    });
+    expect(names.slice(1).map(({ target }) => target)).toEqual(GLOSSARY.map((row) => row.target));
+    expect(mapped.termsWithOtherName).toBe(0);
+  });
+
+  test('is refused by its number when its forbidden forms are no list of texts', () => {
+    const glossary = [termRow({ id: 23, source: 'тайна', forbidden: '{"тайна":1}' })];
+    const { reason, message } = refusalFrom(() => promptNamesOf(projectRows({ glossary })));
+    expect(reason).toBe('not_this_format');
+    expect(message).toContain('the column forbidden of the table app_glossary');
+    expect(message).toMatch(/in the row 23$/);
+    expect(message).not.toContain('тайна');
   });
 });

@@ -94,7 +94,8 @@ export function characterRow(change: Partial<EarlierCharacter> = {}): EarlierCha
 
 /** A term a model added. */
 export function termRow(change: Partial<EarlierTerm> = {}): EarlierTerm {
-  return { id: 1, source: '港', target: 'порт', note: null, locked: 0, ...change };
+  const texts = { source: '港', target: 'порт', forbidden: '[]', note: null };
+  return { id: 1, ...texts, locked: 0, ...change };
 }
 
 /** A project with one scene, one line and no translation. */

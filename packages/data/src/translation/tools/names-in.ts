@@ -1,43 +1,79 @@
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
-import type { NamesInChunk, RequestLine } from '../types/translation.ts';
+import type {
+  ListedCharacter,
+  ListedTerm,
+  NamesInChunk,
+  RequestLine,
+} from '../types/translation.ts';
+import { names as isNamedIn, namesOf, termsIn } from './name-matching.ts';
 
 type NamedLine = Pick<RequestLine, 'source' | 'speaker' | 'speakerDisplay'>;
 
 /**
  * The names the lines hold, in the order given. A character is found as the speaker of a line, or
- * by any of its names in a line's text. One who is only named gets the shorter note: how a
- * character speaks shows in no line that only names it. A term is found by its text in a line or
- * in the name a speaker is shown under. A name is found wherever its characters stand, inside a
- * longer word too: not every language parts its words. A term without an agreed translation is
- * left out: it tells nothing.
+ * by any of its names in a line's text; a term, in a line or in the name a speaker is shown under.
  */
 export function namesIn(names: readonly PromptName[], lines: readonly NamedLine[]): NamesInChunk {
-  const speakers = new Set(lines.map(({ speaker }) => speaker));
-  const texts = lines.map(({ source }) => source);
-  const textsAndSpeakers = [...texts, ...lines.map(({ speakerDisplay }) => speakerDisplay ?? '')];
-  const found: NamesInChunk = { characters: [], glossary: [] };
-  for (const { kind, source, aliases, target, note, mentionNote } of names) {
-    // A row of the prompt begins with the name: one without it would name nobody.
-    if (isBlank(source)) {
-      continue;
-    }
-    if (kind === 'term') {
-      if (target !== null && isInAny(textsAndSpeakers, source)) {
-        found.glossary.push({ source, target, note });
-      }
-      continue;
-    }
-    if (speakers.has(source)) {
-      found.characters.push({ source, target, note });
-    } else if ([source, ...aliases].some((name) => isInAny(texts, name))) {
-      found.characters.push({ source, target, note: mentionNote });
-    }
-  }
-  return found;
+  // A row of the prompt begins with the name: one without it would name nobody.
+  const written = names.filter(({ source }) => source.trim() !== '');
+  return {
+    characters: charactersIn(
+      written.filter(({ kind }) => kind === 'character'),
+      lines,
+    ),
+    glossary: glossaryIn(
+      written.filter(({ kind }) => kind === 'term'),
+      lines,
+    ),
+  };
 }
 
-/** Whether one of the texts holds the name. A blank name is in none, or it would be in nearly all. */
-const isInAny = (texts: readonly string[], name: string) =>
-  !isBlank(name) && texts.some((text) => text.includes(name));
+/**
+ * One who is only named gets the shorter note: how a character speaks shows in no line that only
+ * names it. With neither a translation nor that note there is nothing to tell of him.
+ */
+function charactersIn(
+  characters: readonly PromptName[],
+  lines: readonly NamedLine[],
+): ListedCharacter[] {
+  const speakers = new Set(lines.map(({ speaker }) => speaker));
+  const texts = lines.map(({ source }) => source);
+  const named = characters.map((character) => ({ character, ownNames: namesOf(character) }));
+  return named.flatMap(({ character, ownNames }) => {
+    const { source, target, note, mentionNote } = character;
+    if (speakers.has(source)) {
+      return [{ source, target, note }];
+    }
+    const otherNames = () =>
+      named.flatMap((other) => (other.character === character ? [] : other.ownNames));
+    const isKnown = target !== null || mentionNote !== null;
+    return isKnown && isMentioned(ownNames, texts, otherNames)
+      ? [{ source, target, note: mentionNote }]
+      : [];
+  });
+}
 
-const isBlank = (name: string) => name.trim() === '';
+/**
+ * Whether one of the texts names a character by one of its names. The names of all the others are
+ * asked for only when a name stands in a text: few do.
+ */
+function isMentioned(
+  ownNames: readonly string[],
+  texts: readonly string[],
+  otherNames: () => readonly string[],
+): boolean {
+  const standing = ownNames.filter((name) => texts.some((text) => text.includes(name)));
+  if (standing.length === 0) {
+    return false;
+  }
+  const others = otherNames();
+  return standing.some((name) => texts.some((text) => isNamedIn(text, name, others)));
+}
+
+/** A term without an agreed translation is left out: it tells nothing. */
+function glossaryIn(terms: readonly PromptName[], lines: readonly NamedLine[]): ListedTerm[] {
+  const texts = lines.flatMap(({ source, speakerDisplay }) => [source, speakerDisplay ?? '']);
+  return termsIn(texts.join('\n'), terms).flatMap(({ source, target, note }) =>
+    target === null ? [] : [{ source, target, note }],
+  );
+}

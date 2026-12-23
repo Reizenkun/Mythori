@@ -4,7 +4,7 @@ import { openEarlier } from '../store/earlier-database.ts';
 import { countRows, readRows } from '../store/read-rows.ts';
 import type { EarlierReadRefusal, ReaderAnswer } from '../types/earlier-read.ts';
 import { linesBundleOf } from './lines-bundle.ts';
-import { promptNamesOf } from './prompt-names.ts';
+import { promptNamesOf } from './names/prompt-names.ts';
 import { causeOf, cut, EarlierRefusal, listed } from './refusal.ts';
 
 const FIELD_CHARACTERS = 60;

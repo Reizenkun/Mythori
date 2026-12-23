@@ -9,7 +9,7 @@ function aCharacter(source: string, fields: Partial<PromptName> = {}): PromptNam
     kind: 'character',
     source,
     aliases: [],
-    target: null,
+    target: `${source}-target`,
     note: null,
     mentionNote: null,
     ...fields,
@@ -82,12 +82,30 @@ describe('namesIn', () => {
     ]);
   });
 
-  test('finds a name in a text that is written without spaces', () => {
-    const lines = [aLine('昨日塔で澪を見た。')];
-    expect(found([aCharacter('澪'), aTerm('塔')], lines)).toEqual({
-      characters: ['澪'],
-      glossary: ['塔'],
-    });
+  test('finds a name as a whole word, and a term of several words in any letter case', () => {
+    const names = [aCharacter('Ann'), aCharacter('Tom'), aTerm('ore'), aTerm('lantern oil')];
+    const lines = [aLine('Anna wants more Lantern Oil.'), aLine("That is Tom's.")];
+    expect(found(names, lines)).toEqual({ characters: ['Tom'], glossary: ['lantern oil'] });
+  });
+
+  test('finds a name in a text that is written without spaces, and none inside a longer name', () => {
+    const names = [aCharacter('ミナ'), aCharacter('ミナト'), aCharacter('葵'), aTerm('塔')];
+    const lines = [aLine('昨日塔でミナトと葵を見た。')];
+    expect(found(names, lines)).toEqual({ characters: ['ミナト', '葵'], glossary: ['塔'] });
+  });
+
+  test('lists a character with neither a translation nor a note only as a speaker', () => {
+    const names = [aCharacter('Mira', { target: null }), aCharacter('Oren', { target: null })];
+    const lines = [aLine('Is Oren here?', { speaker: 'Mira' })];
+    expect(found(names, lines).characters).toEqual(['Mira']);
+    const told = names.map((name) => ({ ...name, mentionNote: 'male' }));
+    expect(found(told, lines).characters).toEqual(['Mira', 'Oren']);
+  });
+
+  test('a name without a letter is a speaker only: it names nobody in a text', () => {
+    const names = [aCharacter('???')];
+    expect(found(names, [aLine('What???')]).characters).toEqual([]);
+    expect(found(names, [aLine('Hello.', { speaker: '???' })]).characters).toEqual(['???']);
   });
 
   test('leaves out a term without an agreed translation', () => {
