@@ -3,6 +3,9 @@ import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
 
+/** The facts this page lists and edits: who narrates a scene is not among them. */
+export type ListedKind = Exclude<FactKind, 'narrator'>;
+
 /** A value of a fact by the name of its field; null for an empty one. */
 type FieldValues = Readonly<Record<string, string | null>>;
 
@@ -17,7 +20,7 @@ export interface FactsDoors {
   /** In the first language the project is translated into; the answer names it. */
   read(signal: AbortSignal): Promise<ApiAnswer<FactsAnswer>>;
   /** Takes no signal: an edit the user saves is sent to its end also when the page is left. */
-  save(kind: FactKind, id: string, edit: FactEdit): Promise<ApiAnswer<FactEditAnswer>>;
+  save(kind: ListedKind, id: string, edit: FactEdit): Promise<ApiAnswer<FactEditAnswer>>;
 }
 
 /**
@@ -55,7 +58,7 @@ export type FormNote =
 
 /** A fact while the user edits it. An empty text stands for an empty field. */
 export interface FactForm {
-  kind: FactKind;
+  kind: ListedKind;
   id: string;
   language: string;
   /** The fields as they were when the form opened: only those that differ now are sent. */
@@ -81,7 +84,7 @@ export interface Facts {
    * Opens the form of a fact. A form that is open closes, unless it is being saved or holds
    * changes: then it stays, says so, and the answer is false.
    */
-  open(kind: FactKind, id: string, fields: readonly FactField[]): boolean;
+  open(kind: ListedKind, id: string, fields: readonly FactField[]): boolean;
   /** Takes what the user typed or chose; nothing is taken while the form is being saved. */
   type(field: string, text: string): void;
   /** Closes the form and drops its changes, unless it is being saved. */

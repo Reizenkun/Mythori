@@ -1,5 +1,4 @@
 import { FACT_NOT_FOUND, FACTS_BUSY } from '@mythori/shared/contract/facts-api.ts';
-import type { FactKind } from '@mythori/shared/types/project/facts.ts';
 import type { FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import type { ApiAnswer, Refusal } from '../../../../../lib/types/api.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
@@ -11,6 +10,7 @@ import type {
   FactsDoors,
   FactsState,
   FormNote,
+  ListedKind,
 } from '../types/facts.ts';
 
 // Where the backend's refusal of an edit names one of its fields.
@@ -88,7 +88,7 @@ class PageFacts implements Facts {
     }
   }
 
-  open(kind: FactKind, id: string, fields: readonly FactField[]): boolean {
+  open(kind: ListedKind, id: string, fields: readonly FactField[]): boolean {
     const { state, form } = this;
     if (state.step !== 'shown' || form?.isSaving) {
       return false;

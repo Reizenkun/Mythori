@@ -1,12 +1,11 @@
 <script lang="ts">
-  import type { FactKind } from '@mythori/shared/types/project/facts.ts';
   import { t } from 'yapyak';
-  import type { FactField, Facts } from '../types/facts.ts';
+  import type { FactField, Facts, ListedKind } from '../types/facts.ts';
   import FactForm from './fact-form.svelte';
 
   interface Props {
     facts: Facts;
-    kind: FactKind;
+    kind: ListedKind;
     id: string;
     /** The id of the element that names the fact. */
     sourceid: string;

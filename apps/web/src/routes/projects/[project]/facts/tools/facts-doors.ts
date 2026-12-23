@@ -6,11 +6,10 @@ import {
   factsAnswer,
   TERM_PATH,
 } from '@mythori/shared/contract/facts-api.ts';
-import type { FactKind } from '@mythori/shared/types/project/facts.ts';
 import { request } from '../../../../../lib/tools/api/index.ts';
-import type { FactsDoors } from '../types/facts.ts';
+import type { FactsDoors, ListedKind } from '../types/facts.ts';
 
-const EDIT_PATHS: Record<FactKind, string> = {
+const EDIT_PATHS: Record<ListedKind, string> = {
   character: CHARACTER_PATH,
   term: TERM_PATH,
   address: ADDRESS_PATH,
