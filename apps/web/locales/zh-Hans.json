@@ -169,6 +169,7 @@
     "The service does not answer at this address": "服务在此地址没有响应",
     "The service may have been added. See the list": "服务可能已添加，请查看列表",
     "The service may not have been deleted. See the list": "服务可能未删除，请查看列表",
+    "The service sent the program to another address. The key was not sent there": "服务把程序转到了另一个地址，密钥没有发送到那里",
     "The service was not added": "服务未添加",
     "The service was not deleted": "服务未删除",
     "The service works": "服务可用"

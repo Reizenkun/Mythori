@@ -16,6 +16,8 @@ const CHAT_PATH = '/v1/chat/completions';
 /** The tokens the stub counts for every text answer it streams. */
 export const STUB_TOKENS = { input: 5, output: 7 } as const;
 
+const CHUNK_HEAD = { id: 'stub', object: 'chat.completion.chunk', created: 0, model: 'stub' };
+
 interface StubAnswer {
   status: number;
   body: unknown;
@@ -176,30 +178,50 @@ function play(response: ServerResponse, answer: StubChatAnswer): void {
     case 'silent':
       // Nothing is written: the request is held until the client gives up or the stub closes.
       return;
+    case 'broken':
+      breakConnection(response, answer);
+      return;
   }
+}
+
+function breakConnection(
+  response: ServerResponse,
+  answer: Extract<StubChatAnswer, { kind: 'broken' }>,
+): void {
+  if (answer.at === 'start') {
+    response.destroy();
+    return;
+  }
+  const isStream = answer.at === 'stream';
+  const contentType = isStream ? 'text/event-stream' : 'application/json';
+  const part = isStream ? contentEvent(answer.content) : answer.body;
+  response.writeHead(200, { 'content-type': contentType });
+  // Destroyed before the write is over, the connection may take the part with it.
+  response.write(part, () => response.destroy());
 }
 
 /** A stream as an OpenAI-compatible service sends it: the content in one piece, then the finish. */
 function writeStream(response: ServerResponse, content: string, finish: StubFinish): void {
-  const head = { id: 'stub', object: 'chat.completion.chunk', created: 0, model: 'stub' };
   const usage = {
     prompt_tokens: STUB_TOKENS.input,
     completion_tokens: STUB_TOKENS.output,
     total_tokens: STUB_TOKENS.input + STUB_TOKENS.output,
   };
-  const events = [
-    {
-      ...head,
-      choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }],
-    },
-    { ...head, choices: [{ index: 0, delta: {}, finish_reason: finish }], usage },
-  ];
+  const choices = [{ index: 0, delta: {}, finish_reason: finish }];
   response.writeHead(200, { 'content-type': 'text/event-stream' });
-  for (const event of events) {
-    // JSON writes a line break of the content as an escape, so an event stays on its one line.
-    response.write(`data: ${JSON.stringify(event)}\n\n`);
-  }
+  response.write(contentEvent(content));
+  response.write(eventOf({ ...CHUNK_HEAD, choices, usage }));
   response.end('data: [DONE]\n\n');
+}
+
+function contentEvent(content: string): string {
+  const choices = [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }];
+  return eventOf({ ...CHUNK_HEAD, choices });
+}
+
+function eventOf(chunk: object): string {
+  // JSON writes a line break of the content as an escape, so an event stays on its one line.
+  return `data: ${JSON.stringify(chunk)}\n\n`;
 }
 
 // The first close is shared: a second call gets its result instead of failing on a stopped server.

@@ -49,7 +49,8 @@ export interface JobRun {
 export interface JobRunEnd {
   /**
    * Resolves when a work that was given up has ended, however it ended, and never rejects; null
-   * when the work was heard to its end or never begun.
+   * when the work was heard to its end or never begun. It stays pending for as long as the work
+   * runs, for ever when the work never ends.
    */
   unheard: Promise<void> | null;
 }
@@ -62,16 +63,31 @@ export interface DispatcherTiming {
   lookAgainMs: number;
   /** How long the loop rests before it tries again to take the lead. */
   leadRetryMs: number;
-  /** Given to every job's run as its abort limit; 0 is allowed. */
+  /** Given to every job's run as its abort limit; 0 is allowed. Shorter than the drain limit. */
   abortLimitMs: number;
-  /** How long a pass waits for the limits of one workspace. */
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
-  /** How long a stop waits for the jobs in hand to end; longer than the abort limit. */
+  /**
+   * How long a call of the pass to the database may take before it is told as a fault; the pass
+   * waits on. Counted from the call, not from a stop: with the defaults it is longer than the
+   * drain limit, so a call held at a stop can be told after the stop has resolved.
+   */
+  callLimitMs: number;
+  /**
+   * How long a stop waits for the jobs in hand to end; longer than the abort limit, and at most
+   * 2,147,473,647 ms: the stop waits for it and STOP_MARGIN_MS more, and no timer waits longer.
+   */
   drainLimitMs: number;
 }
 
 /** The calls at once each role may make in a workspace; a role left out has the default. */
 export type RoleLimits = Partial<Record<ModelField, number>>;
+
+/** The model fields of a workspace whose jobs wait now. */
+export type WaitingRoles = (workspaceId: string) => Promise<readonly ModelField[]>;
 
 /**
  * The places of the jobs in hand. A place is counted per workspace and per role; a kind with no
@@ -90,6 +106,8 @@ export interface Slots {
   jobsOf(runId: number): number[];
   /** How many jobs are in hand in all. */
   size(): number;
+  /** Whether a job that must run alone is in hand. */
+  hasAlone(): boolean;
 }
 
 /** One term of leading: its places, its abort, the runs as last read, the jobs in hand. */
@@ -114,8 +132,20 @@ export interface PassSetup {
   runner: JobRunner;
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
-  /** How long a pass waits for the limits of one workspace. */
+  /**
+   * The model fields of the workspace that wait now. The pass asks before each look for a job that
+   * must run alone and before each ordinary claim, and leaves the kinds of those fields out. A job
+   * the look found is claimed on the look's answer. When no kind in question has a role it does not
+   * ask.
+   */
+  waiting: WaitingRoles;
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
+  /** How long a call of the pass may take before it is told as a fault. */
+  callLimitMs: number;
   /** The worker the jobs are claimed for. */
   worker: string;
   /** Every job this process still has a work for: a claim leaves them out. */
@@ -124,4 +154,56 @@ export interface PassSetup {
   isLeading(): boolean;
   /** Asks the loop for another pass. */
   nudge(): void;
+}
+
+/** What the loop that leads the queue works with. */
+export interface LoopSetup {
+  queue: Queue;
+  control: RunControl;
+  registry: KindRegistry;
+  hub: EventHub;
+  /** The calls at once each role may make in the workspace. */
+  limits: (workspaceId: string) => Promise<RoleLimits>;
+  /**
+   * The model fields of the workspace that wait now. The loop asks before each look for a job that
+   * must run alone and before each ordinary claim, and claims no job of their kinds on that answer.
+   * A job the look found is claimed on the look's answer. When no kind in question has a role it
+   * does not ask.
+   */
+  waiting: WaitingRoles;
+  /** The worker the jobs are claimed for: one name for one start of the program. */
+  worker: string;
+  /**
+   * It may be called after `stop()` has resolved: for a call of a pass, a job's run or a release
+   * of the lead that is still out then.
+   */
+  onFault: FaultSink;
+  timing?: Partial<DispatcherTiming>;
+}
+
+/** The loop that leads the queue for this program. */
+export interface Loop {
+  /**
+   * True while this program holds the lead, has returned the jobs left running, and its term is
+   * not aborted.
+   */
+  isLeading(): boolean;
+  /**
+   * Asks for another pass without waiting for the rest between passes to end. It does not shorten
+   * a wait for the lead.
+   */
+  nudge(): void;
+  /**
+   * Asks the loop to stop and waits for its end. The current term is aborted, so its jobs in hand
+   * hand themselves back; the term waits for them no longer than the drain limit, counted from
+   * when it sees the abort, and gives the lead up. If its cycle throws before it has begun to give
+   * the lead up, which takes a fault in the program itself, the term waits for its jobs anew, no
+   * longer than the drain limit counted from the failure, and then gives the lead up. The stop
+   * itself waits no longer than the drain limit and STOP_MARGIN_MS for the loop's end, whatever
+   * the term does. Past that it writes a 'stop' fault and gives the lead up itself when nobody
+   * has, waiting for that no longer than STOP_MARGIN_MS more, and resolves, though the loop may
+   * still be running. It does not wait for the jobs of an earlier term that did not drain, nor for
+   * a work that was given up. Never rejects; a second call returns the first call's promise.
+   */
+  stop(): Promise<void>;
 }

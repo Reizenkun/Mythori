@@ -70,3 +70,15 @@ export interface RunControl {
   /** The workspace's run that has not ended; null when it has none. */
   liveOf(workspaceId: string): Promise<Run | null>;
 }
+
+/**
+ * What the runs' routes serve a request from: the workspace whose run it is about, the user who
+ * asks, and the hub the control announces on.
+ */
+export interface RunsAccess {
+  db: Database;
+  control: RunControl;
+  hub: EventHub;
+  workspaceId: string;
+  userId: string;
+}
