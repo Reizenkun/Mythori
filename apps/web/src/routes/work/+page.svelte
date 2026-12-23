@@ -1,12 +1,17 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { t } from 'yapyak';
   import PageLinks from '../../lib/components/page-links.svelte';
   import StreamNote from '../../lib/components/stream-note.svelte';
   import TechnicalDetails from '../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
+  import { handOverFocus, PAGE_HEAD } from '../../lib/tools/focus/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
+  import FailureReasons from './components/failure-reasons.svelte';
+  import JobsAtWork from './components/jobs-at-work.svelte';
   import RunControls from './components/run-controls.svelte';
+  import RunCounts from './components/run-counts.svelte';
+  import WaitingRoles from './components/waiting-roles.svelte';
   import { createWork } from './tools/work.svelte.ts';
   import { windowWorkDoors } from './tools/work-doors.ts';
   import { controlsOf, runStateText } from './tools/work-text.ts';
@@ -28,22 +33,11 @@
     }
   });
 
-  // Takes the focus when the control that had it leaves the page.
-  let head = $state<HTMLHeadingElement>();
-
-  // A reading, the stream or a command can take a control off the page while it has the focus: the
-  // heading takes it then. Read before the page changes, while that control is still known. A focus
-  // that something else took meanwhile, or that was on nothing before, is left where it is.
-  $effect.pre(() => {
+  // A reading, the stream or a command can take a control off the page while it has the focus.
+  handOverFocus(() => {
     void work.snapshot;
     void work.stream;
     void work.note;
-    const held = document.activeElement;
-    void tick().then(() => {
-      if (held?.isConnected === false && document.activeElement === document.body) {
-        head?.focus();
-      }
-    });
   });
 
   onMount(() => {
@@ -77,9 +71,9 @@
   </button>
 {/snippet}
 
-<main>
+<main data-focus-to={PAGE_HEAD}>
   <PageLinks current="work" />
-  <h1 tabindex="-1" bind:this={head}>{t('Work progress')}</h1>
+  <h1 id={PAGE_HEAD} tabindex="-1">{t('Work progress')}</h1>
   <!-- One region for the page's whole life: a screen reader tells what changes inside it, not a
     region that comes with its words. -->
   <div role="status" data-probe="work-status">
@@ -100,4 +94,16 @@
     {@render failedReading('snapshot-stale', t('What is shown may be out of date'), shown.stale)}
   {/if}
   <RunControls {work} {actions} />
+  <!-- In the page before the first reading and after a failed one too: the region in it must stand
+    there before its words come. -->
+  <WaitingRoles holds={shown.step === 'shown' ? shown.snapshot.holds : []} />
+  <!-- In no status region: these numbers change with every reading, and would be read aloud without
+    end. -->
+  {#if shown.step === 'shown' && shown.snapshot.run !== null}
+    <RunCounts run={shown.snapshot.run} />
+    <FailureReasons report={shown.snapshot.run.report} />
+  {/if}
+  {#if shown.step === 'shown'}
+    <JobsAtWork jobs={shown.snapshot.jobsAtWork} />
+  {/if}
 </main>

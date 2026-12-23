@@ -57,6 +57,16 @@
     "Strong model": "고급 모델",
     "Uncensored model": "무검열 모델"
   },
+  "src/lib/tools/role-holds/hold-text.ts": {
+    "Not chosen": "선택하지 않음",
+    "The request to the service failed": "서비스 요청이 실패했습니다",
+    "The saved key cannot be read": "저장된 키를 읽을 수 없습니다",
+    "The service asked to slow down": "서비스가 속도를 늦추라고 요청했습니다",
+    "The service did not accept the request": "서비스가 요청을 받아들이지 않았습니다",
+    "The service did not answer in time": "서비스가 제때 응답하지 않았습니다",
+    "Unknown reason": "알 수 없는 이유",
+    "Waiting since {time}": "{time}부터 대기 중입니다"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "다시 확인",
     "Checking the data folder": "데이터 폴더를 확인하고 있습니다",
@@ -204,6 +214,15 @@
     "Work progress": "작업 진행",
     "Work progress in Mythori": "Mythori 작업 진행"
   },
+  "src/routes/work/components/failure-reasons.svelte": {
+    "Other reasons": "그 밖의 이유",
+    "Why jobs were not done": "작업 항목이 완료되지 않은 이유"
+  },
+  "src/routes/work/components/jobs-at-work.svelte": {
+    "Job {id}": "작업 항목 {id}",
+    "Jobs in progress": "진행 중인 작업 항목",
+    "There may be more jobs than the list shows": "목록에 없는 작업 항목이 더 있을 수 있습니다"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "일시 중지",
     "Resume": "계속",
@@ -213,7 +232,35 @@
     "The command was received": "명령이 전달되었습니다",
     "The work has already ended": "작업이 이미 끝났습니다"
   },
+  "src/routes/work/components/run-counts.svelte": {
+    "Cancelled": "취소됨",
+    "Closed as out of date": "오래되어 닫힘",
+    "Counted when the run ended": "실행이 끝났을 때 집계한 수치",
+    "Done": "완료",
+    "Failed": "실패",
+    "In progress": "진행 중",
+    "Jobs in this run": "이번 실행의 작업 항목",
+    "Other jobs waiting or in progress": "그 밖에 대기 중이거나 진행 중인 작업 항목",
+    "Split into parts": "여러 부분으로 나뉨",
+    "Waiting in the queue": "대기열에 있음"
+  },
+  "src/routes/work/components/waiting-roles.svelte": {
+    "Change the model, replace the key or check the service": "모델을 변경하거나 키를 교체하거나 서비스를 점검하세요",
+    "Open the settings": "설정 열기",
+    "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, other {모델 #개가 대기 중입니다}}"
+  },
   "src/routes/work/tools/work-text.ts": {
+    "An error inside the program": "프로그램 내부 오류",
+    "The job was interrupted several times": "작업 항목이 여러 번 중단되었습니다",
+    "The job was out of date when it finished": "작업 항목이 끝났을 때 이미 오래된 상태였습니다",
+    "The model gave an answer that could not be read": "모델의 응답을 읽을 수 없었습니다",
+    "The model refused to work with this text": "모델이 이 텍스트 처리를 거부했습니다",
+    "The request to the service failed": "서비스 요청이 실패했습니다",
+    "The service asked to slow down": "서비스가 속도를 늦추라고 요청했습니다",
+    "The service did not accept the request": "서비스가 요청을 받아들이지 않았습니다",
+    "The service did not answer in time": "서비스가 제때 응답하지 않았습니다",
+    "The text or the answer was too long": "텍스트 또는 응답이 너무 깁니다",
+    "Unknown reason": "알 수 없는 이유",
     "Work has ended": "작업이 끝났습니다",
     "Work has not started": "작업이 시작되지 않았습니다",
     "Work is paused": "작업이 일시 중지되었습니다",

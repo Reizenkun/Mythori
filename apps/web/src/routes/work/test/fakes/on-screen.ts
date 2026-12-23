@@ -30,3 +30,31 @@ export function commandButton(action: string): HTMLButtonElement {
   }
   return button;
 }
+
+/** The counts of the run in their order: the field, its label and the number shown. */
+export function countsShown(): (string | null | undefined)[][] {
+  return [...document.querySelectorAll<HTMLElement>('dl > dd[data-probe=count]')].map((number) => [
+    number.dataset.value,
+    words(number.previousElementSibling),
+    words(number),
+  ]);
+}
+
+/** The rows of the reasons in their order, the unlisted one too: the words and the number. */
+export function reasonsShown(): (string | null)[][] {
+  return [...document.querySelectorAll('li[data-probe^=reason]')].map((row) =>
+    [...row.querySelectorAll(':scope > p')].map(words),
+  );
+}
+
+/** The models that wait, in their order: the lines of each, without its technical details. */
+export function holdsShown(): (string | null)[][] {
+  return [...document.querySelectorAll('li[data-probe=hold]')].map((row) =>
+    [...row.querySelectorAll(':scope > p')].map(words),
+  );
+}
+
+/** The jobs at work, in their order: the words of each. */
+export function jobsShown(): (string | null)[] {
+  return [...document.querySelectorAll('li[data-probe=job-at-work] > p')].map(words);
+}

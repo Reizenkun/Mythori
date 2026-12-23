@@ -57,6 +57,16 @@
     "Strong model": "Сильная модель",
     "Uncensored model": "Модель без цензуры"
   },
+  "src/lib/tools/role-holds/hold-text.ts": {
+    "Not chosen": "Не выбрана",
+    "The request to the service failed": "Запрос к сервису не удался",
+    "The saved key cannot be read": "Сохранённый ключ не читается",
+    "The service asked to slow down": "Сервис попросил снизить темп",
+    "The service did not accept the request": "Сервис не принял запрос",
+    "The service did not answer in time": "Сервис не ответил вовремя",
+    "Unknown reason": "Неизвестная причина",
+    "Waiting since {time}": "Ждёт с {time}"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "Проверить снова",
     "Checking the data folder": "Проверяем папку данных",
@@ -204,6 +214,15 @@
     "Work progress": "Ход работы",
     "Work progress in Mythori": "Ход работы в Mythori"
   },
+  "src/routes/work/components/failure-reasons.svelte": {
+    "Other reasons": "Другие причины",
+    "Why jobs were not done": "Почему задания не выполнены"
+  },
+  "src/routes/work/components/jobs-at-work.svelte": {
+    "Job {id}": "Задание {id}",
+    "Jobs in progress": "Задания в работе",
+    "There may be more jobs than the list shows": "Заданий может быть больше, чем в списке"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "Поставить на паузу",
     "Resume": "Продолжить",
@@ -213,7 +232,35 @@
     "The command was received": "Команда принята",
     "The work has already ended": "Работа уже закончилась"
   },
+  "src/routes/work/components/run-counts.svelte": {
+    "Cancelled": "Отменено",
+    "Closed as out of date": "Устарели и закрыты",
+    "Counted when the run ended": "Подсчитано в конце запуска",
+    "Done": "Выполнено",
+    "Failed": "С ошибкой",
+    "In progress": "В работе",
+    "Jobs in this run": "Заданий в этом запуске",
+    "Other jobs waiting or in progress": "Другие задания, которые ждут или в работе",
+    "Split into parts": "Разделено на части",
+    "Waiting in the queue": "Ждут в очереди"
+  },
+  "src/routes/work/components/waiting-roles.svelte": {
+    "Change the model, replace the key or check the service": "Измените модель, замените ключ или проверьте сервис",
+    "Open the settings": "Открыть настройки",
+    "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, one {# модель ждёт} few {# модели ждут} many {# моделей ждут} other {# модели ждут}}"
+  },
   "src/routes/work/tools/work-text.ts": {
+    "An error inside the program": "Ошибка внутри программы",
+    "The job was interrupted several times": "Задание несколько раз прерывалось",
+    "The job was out of date when it finished": "Задание устарело, пока выполнялось",
+    "The model gave an answer that could not be read": "Модель дала ответ, который не удалось прочитать",
+    "The model refused to work with this text": "Модель отказалась работать с этим текстом",
+    "The request to the service failed": "Запрос к сервису не удался",
+    "The service asked to slow down": "Сервис попросил снизить темп",
+    "The service did not accept the request": "Сервис не принял запрос",
+    "The service did not answer in time": "Сервис не ответил вовремя",
+    "The text or the answer was too long": "Текст или ответ оказался слишком длинным",
+    "Unknown reason": "Неизвестная причина",
     "Work has ended": "Работа закончена",
     "Work has not started": "Работа не начата",
     "Work is paused": "Работа на паузе",

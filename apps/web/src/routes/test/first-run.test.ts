@@ -494,7 +494,6 @@ describe('the keyboard focus', () => {
   });
 
   test('a page that has no such heading: the focus is on nothing', async () => {
-    // The page the window opens at is such a page today: the focus is lost there.
     inProgram(json(200, NEEDED), json(409, NOT_ASKED), json(200, READY));
     show();
     await settle();

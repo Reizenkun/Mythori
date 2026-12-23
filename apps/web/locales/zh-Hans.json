@@ -57,6 +57,16 @@
     "Strong model": "高级模型",
     "Uncensored model": "无审查模型"
   },
+  "src/lib/tools/role-holds/hold-text.ts": {
+    "Not chosen": "未选择",
+    "The request to the service failed": "对服务的请求失败",
+    "The saved key cannot be read": "无法读取已保存的密钥",
+    "The service asked to slow down": "服务要求放慢请求速度",
+    "The service did not accept the request": "服务未接受请求",
+    "The service did not answer in time": "服务未及时响应",
+    "Unknown reason": "未知原因",
+    "Waiting since {time}": "自 {time} 起等待"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "再次检查",
     "Checking the data folder": "正在检查数据文件夹",
@@ -204,6 +214,15 @@
     "Work progress": "工作进度",
     "Work progress in Mythori": "Mythori 工作进度"
   },
+  "src/routes/work/components/failure-reasons.svelte": {
+    "Other reasons": "其他原因",
+    "Why jobs were not done": "任务未完成的原因"
+  },
+  "src/routes/work/components/jobs-at-work.svelte": {
+    "Job {id}": "任务 {id}",
+    "Jobs in progress": "正在进行的任务",
+    "There may be more jobs than the list shows": "实际任务可能比列表中的多"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "暂停",
     "Resume": "继续",
@@ -213,7 +232,35 @@
     "The command was received": "操作已提交",
     "The work has already ended": "工作已经结束"
   },
+  "src/routes/work/components/run-counts.svelte": {
+    "Cancelled": "已取消",
+    "Closed as out of date": "因过时而关闭",
+    "Counted when the run ended": "运行结束时的统计",
+    "Done": "已完成",
+    "Failed": "失败",
+    "In progress": "进行中",
+    "Jobs in this run": "本次运行的任务",
+    "Other jobs waiting or in progress": "其他等待中或进行中的任务",
+    "Split into parts": "已拆分为多个部分",
+    "Waiting in the queue": "在队列中等待"
+  },
+  "src/routes/work/components/waiting-roles.svelte": {
+    "Change the model, replace the key or check the service": "更改模型、更换密钥或检查服务",
+    "Open the settings": "打开设置",
+    "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, other {# 个模型正在等待}}"
+  },
   "src/routes/work/tools/work-text.ts": {
+    "An error inside the program": "程序内部错误",
+    "The job was interrupted several times": "任务多次被中断",
+    "The job was out of date when it finished": "任务完成时已过时",
+    "The model gave an answer that could not be read": "模型的响应无法读取",
+    "The model refused to work with this text": "模型拒绝处理这段文本",
+    "The request to the service failed": "对服务的请求失败",
+    "The service asked to slow down": "服务要求放慢请求速度",
+    "The service did not accept the request": "服务未接受请求",
+    "The service did not answer in time": "服务未及时响应",
+    "The text or the answer was too long": "文本或响应过长",
+    "Unknown reason": "未知原因",
     "Work has ended": "工作已结束",
     "Work has not started": "工作尚未开始",
     "Work is paused": "工作已暂停",

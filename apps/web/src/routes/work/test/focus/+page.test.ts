@@ -2,12 +2,22 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
+import { holdOf } from '../../../../lib/test/fakes/role-holds.ts';
 import { ANSWER_DEADLINE_MS } from '../../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
-import { PING, pausedFrame } from '../fakes/backend.ts';
+import { endedFrame, PING, pausedFrame, releasedFrame } from '../fakes/backend.ts';
 import { pass } from '../fakes/clock.ts';
-import { alertLines, commandButton, commandsShown, probe, words } from '../fakes/on-screen.ts';
+import {
+  alertLines,
+  commandButton,
+  commandsShown,
+  holdsShown,
+  jobsShown,
+  probe,
+  reasonsShown,
+  words,
+} from '../fakes/on-screen.ts';
 import { snapshotOf } from '../fakes/snapshot.ts';
 import { failing, heading, opened, press, retry, showing, takeAway } from '../fakes/work-page.ts';
 
@@ -225,6 +235,157 @@ describe('when the stream is live again', () => {
     await send(PING);
 
     expect(summary()).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('when a reading changes the reasons', () => {
+  const LATE = { of: 'failed', errorClass: 'timeout', reason: null } as const;
+  const REFUSED = { of: 'failed', errorClass: 'refusal', reason: null } as const;
+
+  // The page over these two reasons, with the focus on the details of the first.
+  async function onReason() {
+    const served = await opened();
+    const reasons = [
+      { ...LATE, count: 3 },
+      { ...REFUSED, count: 2 },
+    ];
+    await served.good(0, snapshotOf('running', 0, { failed: 5, reasons }));
+    await pass(REREAD_GAP_MS);
+    summary()?.focus();
+    expect(document.activeElement?.closest('li')?.textContent).toContain('did not answer in time');
+    return served;
+  }
+
+  test('the focus of the details of one that leaves goes to the heading', async () => {
+    const { good, send } = await onReason();
+
+    await send(PING);
+    await good(1, snapshotOf('running', 0, { failed: 2, reasons: [{ ...REFUSED, count: 2 }] }));
+
+    expect(reasonsShown()).toEqual([['The model refused to work with this text', '2']]);
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('the focus of the details of one that changes its place is given back once, with no scroll', async () => {
+    const { good, send } = await onReason();
+    const held = summary();
+    expect(held).not.toBeNull();
+    const focus = vi.spyOn(held as HTMLElement, 'focus');
+
+    await send(PING);
+    const reasons = [
+      { ...REFUSED, count: 4 },
+      { ...LATE, count: 3 },
+    ];
+    await good(1, snapshotOf('running', 0, { failed: 7, reasons }));
+
+    expect(reasonsShown()).toEqual([
+      ['The model refused to work with this text', '4'],
+      ['The service did not answer in time', '3'],
+    ]);
+    expect(held?.closest('li')?.textContent).toContain('did not answer in time');
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    expect(document.activeElement).toBe(held);
+  });
+});
+
+describe('when a reading changes the models that wait and the jobs at work', () => {
+  const JUNIOR = holdOf('junior', 'timeout');
+  const STRONG = holdOf('strong', 'timeout');
+  const THIRD = { id: 3, kind: 'translate', scope: 'scene 1' };
+  const FIFTH = { id: 5, kind: 'translate', scope: 'scene 2' };
+
+  // The page on a live stream over these; the function it gives brings the next reading by an event.
+  async function over(more: Parameters<typeof snapshotOf>[3]) {
+    const { readings, good, send } = await showing('running');
+    const read = async (
+      later: Parameters<typeof snapshotOf>[3],
+      frame = releasedFrame(readings.length, 'junior'),
+    ): Promise<void> => {
+      const next = readings.length;
+      await send(frame);
+      await good(next, snapshotOf('running', 0, {}, later));
+      await pass(REREAD_GAP_MS);
+    };
+    await read(more);
+    return read;
+  }
+
+  // The summary of the details in the row of a model or a job, which must be on the page.
+  function focusIn(row: string): HTMLElement {
+    const inRow = document.querySelector<HTMLElement>(`li[data-value="${row}"] summary`);
+    if (inRow === null) {
+      throw new Error(`The row ${row} has no details.`);
+    }
+    inRow.focus();
+    expect(document.activeElement).toBe(inRow);
+    return inRow;
+  }
+
+  function focusedRow(): string | undefined {
+    return document.activeElement?.closest<HTMLElement>('li')?.dataset.value;
+  }
+
+  test('the focus of the details of a model that stays is left on them', async () => {
+    const read = await over({ holds: [JUNIOR, STRONG] });
+    const held = focusIn('strong');
+
+    await read({ holds: [STRONG] });
+
+    expect(holdsShown()).toHaveLength(1);
+    expect(document.activeElement).toBe(held);
+    expect(focusedRow()).toBe('strong');
+  });
+
+  test('the focus of the link to the settings goes to the heading with the last model', async () => {
+    const read = await over({ holds: [STRONG] });
+    const link = probe('holds-settings');
+    link?.focus();
+    expect(document.activeElement).toBe(link);
+    expect(link?.tagName).toBe('A');
+
+    await read({ holds: [] });
+
+    expect(probe('holds-settings')).toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test("the focus of the details of a model that leaves goes to the page's heading [catches: it is lost where a block names no home of its own]", async () => {
+    const read = await over({ holds: [JUNIOR, STRONG] });
+    focusIn('junior');
+
+    await read({ holds: [STRONG] });
+
+    expect(holdsShown().map(([name]) => name)).toEqual(['Strong model']);
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test("the focus of the details of a job that ends goes to the list's heading, and with the last job to the page's [catches: the user is taken to the top at the end of every job]", async () => {
+    const read = await over({ jobsAtWork: [THIRD, FIFTH] });
+    focusIn('3');
+
+    await read({ jobsAtWork: [FIFTH] }, endedFrame(THIRD));
+    expect(jobsShown()).toEqual(['Job 5']);
+    expect(document.activeElement?.tagName).toBe('H2');
+    expect(words(document.activeElement)).toBe('Jobs in progress');
+
+    await read({ jobsAtWork: [] }, endedFrame(FIFTH));
+    expect(jobsShown()).toEqual([]);
+    expect(document.activeElement).toBe(heading());
+  });
+
+  test('the focus of the details of a job is left on them until the job leaves', async () => {
+    const read = await over({ jobsAtWork: [THIRD, FIFTH] });
+    const held = focusIn('5');
+
+    await read({ jobsAtWork: [FIFTH] });
+    expect(jobsShown()).toEqual(['Job 5']);
+    expect(document.activeElement).toBe(held);
+    expect(focusedRow()).toBe('5');
+
+    await read({ jobsAtWork: [] });
+    expect(jobsShown()).toEqual([]);
     expect(document.activeElement).toBe(heading());
   });
 });

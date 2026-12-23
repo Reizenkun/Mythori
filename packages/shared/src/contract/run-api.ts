@@ -46,8 +46,9 @@ export const roleHoldView = z.object({
  * The run as the database holds it: the workspace's newest run, its counts, the jobs at work and
  * the model roles that wait.
  * The page reads it again at each event of the work channel and at the first frame of each
- * connection of the stream, and does no arithmetic on its counts. An event only says "read
- * again": events can come in any order, and one can come with nothing changed.
+ * connection of the stream, and takes every number from one snapshot: nothing is counted from the
+ * events. An event only says "read again": events can come in any order, and one can come with
+ * nothing changed.
  * An event comes when a run starts, changes its state or ends, when a job starts, leaves work,
  * fails or is split, and when a model role begins to wait, has its hold renewed or stops waiting.
  * These changes send none: a job enqueued, requeued or cancelled; a hold's `retryAt` and `since`,
