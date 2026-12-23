@@ -31,10 +31,13 @@
   },
   "src/lib/tools/fact-edits/form-note.ts": {
     "Another change of the facts is being written. Try again.": "Сейчас записывается другая правка фактов игры. Повторите попытку.",
+    "One of these characters is no longer in the project, or there are too many of them": "Кого-то из этих персонажей больше нет в проекте, или их слишком много",
     "The change may not have been saved": "Возможно, правка не сохранена",
     "The change was not saved": "Правка не сохранена",
+    "This character is no longer in the project": "Этого персонажа в проекте больше нет",
     "This fact is no longer in the project": "Этого факта в проекте больше нет",
-    "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их."
+    "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их.",
+    "This text is too long or holds a character Mythori cannot keep": "Текст слишком длинный, или в нём есть знак, который Mythori не может сохранить"
   },
   "src/lib/tools/fact-text/fact-text.ts": {
     "A role, not one person": "Роль, а не один человек",
@@ -283,6 +286,16 @@
     "No fixed form": "Постоянного обращения нет",
     "Not set yet": "Пока не задано"
   },
+  "src/routes/projects/[project]/facts/components/bearers/bearer-name.svelte": {
+    "from its first scene": "с первой сцены",
+    "to its last scene": "по последнюю сцену"
+  },
+  "src/routes/projects/[project]/facts/components/bearers/bearers-field.svelte": {
+    "Add another": "Добавить ещё одного",
+    "Character": "Персонаж",
+    "Choose a character": "Выберите персонажа",
+    "Remove": "Убрать"
+  },
   "src/routes/projects/[project]/facts/components/character-row.svelte": {
     "Description": "Описание",
     "Gender": "Пол",
@@ -310,8 +323,8 @@
   "src/routes/projects/[project]/facts/components/fact-form.svelte": {
     "Cancel": "Отменить",
     "Not known": "Неизвестен",
-    "Save": "Сохранить",
-    "This text is too long or holds a character Mythori cannot keep": "Текст слишком длинный, или в нём есть знак, который Mythori не может сохранить"
+    "Not said": "Не указано",
+    "Save": "Сохранить"
   },
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "От модели",
@@ -321,6 +334,7 @@
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
     "No translation yet": "Перевода пока нет",
+    "Not said yet": "Пока не указано",
     "Note to the translator": "Заметка переводчику",
     "Translation": "Перевод"
   },

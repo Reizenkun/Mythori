@@ -1,8 +1,12 @@
 import { addressEdit, characterEdit, termEdit } from '@mythori/shared/contract/facts-api.ts';
+import { formGender } from '@mythori/shared/schemas/project/facts.ts';
+import type { TermForms } from '@mythori/shared/types/project/facts.ts';
 import type {
   ChangeView,
   FactEditAnswer,
   FactsAnswer,
+  TermEdit,
+  TermView,
 } from '@mythori/shared/types/project/facts-api.ts';
 import { stubFetch } from '../../../../../../lib/test/fakes/fake-fetch.ts';
 import { changesOf, PROJECT_ID } from './facts.ts';
@@ -24,6 +28,39 @@ const KINDS = [
   { list: 'addresses', edit: addressEdit },
 ] as const;
 
+// A fact by the fields a human changes: each form of a term is one.
+function fieldsOf(fact: object): Record<string, unknown> {
+  const { forms, ...fields }: { forms?: TermForms } = fact;
+  const ofGenders = formGender.options.map((gender) => [`forms.${gender}`, forms?.[gender]]);
+  const given = Object.fromEntries(ofGenders.filter(([, form]) => form !== undefined));
+  return { ...fields, ...given };
+}
+
+// The fact of these fields: a form that was taken away is not told.
+function renewedFact(fields: Record<string, unknown>): Record<string, unknown> {
+  const entries = Object.entries(fields);
+  const forms = entries
+    .filter(([field, form]) => field.startsWith('forms.') && form !== null)
+    .map(([field, form]) => [field.slice('forms.'.length), form]);
+  const others = entries.filter(([field]) => !field.startsWith('forms.'));
+  const isTerm = 'termKind' in fields;
+  return { ...Object.fromEntries(others), ...(isTerm && { forms: Object.fromEntries(forms) }) };
+}
+
+// The edit's bearers as the facts tell them; undefined when it names somebody who has no card.
+function bearersOf(
+  bearers: NonNullable<TermEdit['set']['bearers']>,
+  { characters }: FactsAnswer,
+): TermView['bearers'] | undefined {
+  const views = bearers.flatMap(({ characterId, firstSceneId = null, lastSceneId = null }) => {
+    const card = characters.find(({ id }) => id === characterId);
+    return card === undefined
+      ? []
+      : [{ characterId, sourceName: card.sourceName, firstSceneId, lastSceneId }];
+  });
+  return views.length === bearers.length ? views : undefined;
+}
+
 // Writes a human's edit into the facts as the backend does: the fields of the edit alone become
 // his, and nothing is changed when each holds its value and is a human's already.
 function written(held: { answer: FactsAnswer; lines: number }, call: FetchCall): Response {
@@ -34,17 +71,24 @@ function written(held: { answer: FactsAnswer; lines: number }, call: FetchCall):
       continue;
     }
     const { set } = edit.parse(JSON.parse(call.body ?? ''));
-    const stored: Record<string, unknown> = { ...fact };
+    const bearers = 'bearers' in set && set.bearers ? bearersOf(set.bearers, answer) : [];
+    if (bearers === undefined) {
+      const issues = [{ path: 'set', message: 'The program does not keep this value.' }];
+      return refusal(422, 'request.invalid', { on: 'body', issues });
+    }
+    const stored = fieldsOf(fact);
     const marks: readonly string[] = fact.humanFields;
-    const changed = Object.entries(set).filter(
-      ([field, value]) => value !== stored[field] || !marks.includes(field),
+    const given = 'bearers' in set ? { ...set, bearers } : set;
+    const changed = Object.entries(fieldsOf(given)).filter(
+      ([field, value]) =>
+        JSON.stringify(value) !== JSON.stringify(stored[field]) || !marks.includes(field),
     );
     if (changed.length === 0) {
       const unchanged: FactEditAnswer = { version: null, lines: 0 };
       return Response.json(unchanged);
     }
     const humanFields = [...new Set([...marks, ...changed.map(([field]) => field)])];
-    const renewed = { ...stored, ...Object.fromEntries(changed), humanFields };
+    const renewed = renewedFact({ ...stored, ...Object.fromEntries(changed), humanFields });
     const facts = answer[list].map((other) => (other === fact ? renewed : other));
     held.answer = { ...answer, version: answer.version + 1, [list]: facts };
     const saved: FactEditAnswer = { version: held.answer.version, lines };

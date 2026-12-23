@@ -1,8 +1,10 @@
 import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import { formNoteOf } from '../../../../../lib/tools/fact-edits/index.ts';
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
-import type { FactEdit, ListedKind } from '../../../../../lib/types/fact-edits.ts';
+import type { FormNote, ListedKind } from '../../../../../lib/types/fact-edits.ts';
+import type { Trouble } from '../../../../../lib/types/trouble.ts';
 import type {
+  Changes,
   Confirmation,
   FactField,
   FactForm,
@@ -11,21 +13,12 @@ import type {
   FactsState,
   FieldValue,
 } from '../types/facts.ts';
-import { changedIn } from './form-values.ts';
+import { changedIn, editOf } from './form-values.ts';
+import { withSaved } from './saved-facts.ts';
 
-// The facts with an edit of one of them in its place. An id is of one fact, whatever its kind.
-function withSaved(answer: FactsAnswer, id: string, set: FactEdit['set']): FactsAnswer {
-  const renewed = <Fact extends { id: string; humanFields: string[] }>(facts: Fact[]): Fact[] =>
-    facts.map((fact) => {
-      const humanFields = [...new Set([...fact.humanFields, ...Object.keys(set)])];
-      return fact.id === id ? { ...fact, ...set, humanFields } : fact;
-    });
-  return {
-    ...answer,
-    characters: renewed(answer.characters),
-    terms: renewed(answer.terms),
-    addresses: renewed(answer.addresses),
-  };
+// A refusal of the whole edit is about whom a term is said of: only that can be gone by now.
+function noteOf(trouble: Trouble, changes: Changes): FormNote {
+  return formNoteOf(trouble, 'bearers' in changes ? 'bearers' : undefined);
 }
 
 class PageFacts implements Facts {
@@ -86,24 +79,24 @@ class PageFacts implements Facts {
     if (form === null) {
       return;
     }
-    const set = changedIn(form);
-    if (Object.keys(set).length === 0) {
+    const changes = changedIn(form);
+    if (Object.keys(changes).length === 0) {
       this.form = { ...form, note: { kind: 'unchanged' } };
       return;
     }
     // Nothing takes the form's place until the answer: it is being saved.
     this.form = { ...form, isSaving: true, note: null };
     const { kind, id, language } = form;
-    const answer = await this.#doors.save(kind, id, { language, set });
+    const answer = await this.#doors.save(kind, id, { language, set: editOf(changes) });
     if (this.#isStopped) {
       return;
     }
     if (answer.status !== 'ok') {
-      this.form = { ...form, note: formNoteOf(answer) };
+      this.form = { ...form, note: noteOf(answer, changes) };
       return;
     }
     this.form = null;
-    await this.#keep(id, set, answer.value);
+    await this.#keep(id, changes, answer.value);
   }
 
   async confirm(kind: ListedKind, id: string, field: string, value: FieldValue): Promise<void> {
@@ -113,17 +106,18 @@ class PageFacts implements Facts {
     }
     this.saved = null;
     this.confirmation = { id, field, note: null };
-    const set = { [field]: value };
-    const answer = await this.#doors.save(kind, id, { language: state.answer.language, set });
+    const changes = { [field]: value };
+    const { language } = state.answer;
+    const answer = await this.#doors.save(kind, id, { language, set: editOf(changes) });
     if (this.#isStopped) {
       return;
     }
     if (answer.status !== 'ok') {
-      this.confirmation = { id, field, note: formNoteOf(answer) };
+      this.confirmation = { id, field, note: noteOf(answer, changes) };
       return;
     }
     this.confirmation = null;
-    await this.#keep(id, set, answer.value);
+    await this.#keep(id, changes, answer.value);
   }
 
   stop(): void {
@@ -141,10 +135,10 @@ class PageFacts implements Facts {
   }
 
   // Shows what the backend has taken, and reads the facts again.
-  async #keep(id: string, set: FactEdit['set'], answer: FactEditAnswer): Promise<void> {
+  async #keep(id: string, changes: Changes, answer: FactEditAnswer): Promise<void> {
     if (answer.version !== null && this.state.step === 'shown') {
       // Told at once: the reading below may fail, and the row would show the value from before.
-      this.state = { ...this.state, answer: withSaved(this.state.answer, id, set) };
+      this.state = { ...this.state, answer: withSaved(this.state.answer, id, changes) };
     }
     this.saved = { id, ...answer };
     await this.#read();

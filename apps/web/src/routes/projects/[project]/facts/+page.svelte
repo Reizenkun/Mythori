@@ -111,7 +111,7 @@
       <h2 id="terms" tabindex="-1">{termsHead}</h2>
       <ul>
         {#each terms as term (term.id)}
-          <TermRow {facts} {term} {sourceLanguage} {language} />
+          <TermRow {facts} {term} projectId={data.projectId} {sourceLanguage} {language} />
         {/each}
       </ul>
       <h2 id="addresses" tabindex="-1">{addressesHead}</h2>

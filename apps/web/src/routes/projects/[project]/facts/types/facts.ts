@@ -1,3 +1,4 @@
+import type { Bearer } from '@mythori/shared/types/project/facts.ts';
 import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
 import type { FactEdit, FormNote, ListedKind } from '../../../../../lib/types/fact-edits.ts';
@@ -21,15 +22,21 @@ export type FactsState =
   | { step: 'failed'; trouble: Trouble }
   | { step: 'shown'; answer: FactsAnswer; stale: Trouble | null };
 
-/** What a field of a form holds: a text, empty for an empty field, or whether a mark stands. */
-export type FieldValue = string | boolean;
+/**
+ * What a field of a form holds: a text, empty for an empty field, whether a mark stands, or the
+ * characters a term is said of.
+ */
+export type FieldValue = string | boolean | readonly Bearer[];
+
+/** New values of a fact by the names of its fields; null for an emptied one. */
+export type Changes = Readonly<Record<string, FieldValue | null>>;
 
 /** A field of a fact that its form changes. */
 export interface FactField {
   name: string;
   label: string;
   value: FieldValue | null;
-  input: 'line' | 'text' | 'gender' | 'role';
+  input: 'line' | 'text' | 'gender' | 'role' | 'kind' | 'bearers';
   /** The language of the value, when it is a text of the translation. */
   language?: string;
 }

@@ -31,10 +31,13 @@
   },
   "src/lib/tools/fact-edits/form-note.ts": {
     "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
+    "One of these characters is no longer in the project, or there are too many of them": "其中有角色已不在项目中，或角色过多",
     "The change may not have been saved": "更改可能未保存",
     "The change was not saved": "更改未保存",
+    "This character is no longer in the project": "此角色已不在项目中",
     "This fact is no longer in the project": "此条目已不在项目中",
-    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。"
+    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。",
+    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
   },
   "src/lib/tools/fact-text/fact-text.ts": {
     "A role, not one person": "泛指某种身份，不是某一个人",
@@ -283,6 +286,16 @@
     "No fixed form": "无固定称呼",
     "Not set yet": "尚未设定"
   },
+  "src/routes/projects/[project]/facts/components/bearers/bearer-name.svelte": {
+    "from its first scene": "从第一个场景",
+    "to its last scene": "到最后一个场景"
+  },
+  "src/routes/projects/[project]/facts/components/bearers/bearers-field.svelte": {
+    "Add another": "再添加一个",
+    "Character": "角色",
+    "Choose a character": "请选择角色",
+    "Remove": "移除"
+  },
   "src/routes/projects/[project]/facts/components/character-row.svelte": {
     "Description": "描述",
     "Gender": "性别",
@@ -310,8 +323,8 @@
   "src/routes/projects/[project]/facts/components/fact-form.svelte": {
     "Cancel": "取消",
     "Not known": "未知",
-    "Save": "保存",
-    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
+    "Not said": "未说明",
+    "Save": "保存"
   },
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "由模型给出",
@@ -321,6 +334,7 @@
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
     "No translation yet": "尚无译文",
+    "Not said yet": "尚未说明",
     "Note to the translator": "给译者的备注",
     "Translation": "译文"
   },

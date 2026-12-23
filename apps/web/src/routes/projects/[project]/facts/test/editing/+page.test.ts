@@ -103,7 +103,8 @@ describe('"Edit"', () => {
       labels.map((label) => [label.childNodes[0]?.textContent?.trim(), label.control]),
     ).toEqual([
       ['Translation', formFields(TERM)[0]],
-      ['Note to the translator', formFields(TERM)[1]],
+      ['What it names', formFields(TERM)[1]],
+      ['Note to the translator', formFields(TERM)[2]],
     ]);
   });
 
@@ -114,7 +115,7 @@ describe('"Edit"', () => {
     await press(TERM, 'Edit');
 
     expect(formFields(CARD)).toEqual([]);
-    expect(formFields(TERM)).toHaveLength(2);
+    expect(formFields(TERM)).toHaveLength(3);
     expect(document.activeElement).toBe(formFields(TERM)[0]);
   });
 
