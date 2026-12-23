@@ -15,6 +15,9 @@
     "Settings": "Настройки",
     "Work progress": "Ход работы"
   },
+  "src/lib/components/stream-note.svelte": {
+    "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
+  },
   "src/lib/components/technical-details.svelte": {
     "Technical details": "Технические подробности"
   },
@@ -209,9 +212,6 @@
     "The command may not have gone through": "Команда могла не пройти",
     "The command was received": "Команда принята",
     "The work has already ended": "Работа уже закончилась"
-  },
-  "src/routes/work/components/stream-note.svelte": {
-    "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
   },
   "src/routes/work/tools/work-text.ts": {
     "Work has ended": "Работа закончена",

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { t } from 'yapyak';
-  import TechnicalDetails from '../../../lib/components/technical-details.svelte';
-  import type { StreamState } from '../../../lib/types/events.ts';
-  import { breakDetail } from '../tools/work-text.ts';
+  import { breakDetail } from '../tools/failure-text/index.ts';
+  import type { StreamState } from '../types/events.ts';
+  import TechnicalDetails from './technical-details.svelte';
 
   let { stream }: { stream: StreamState } = $props();
 </script>

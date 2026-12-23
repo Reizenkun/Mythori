@@ -2,11 +2,11 @@
   import { onMount, tick } from 'svelte';
   import { t } from 'yapyak';
   import PageLinks from '../../lib/components/page-links.svelte';
+  import StreamNote from '../../lib/components/stream-note.svelte';
   import TechnicalDetails from '../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
   import RunControls from './components/run-controls.svelte';
-  import StreamNote from './components/stream-note.svelte';
   import { createWork } from './tools/work.svelte.ts';
   import { windowWorkDoors } from './tools/work-doors.ts';
   import { controlsOf, runStateText } from './tools/work-text.ts';
