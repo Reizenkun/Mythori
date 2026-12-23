@@ -13,7 +13,7 @@ import {
 } from '../../../../test-database/index.ts';
 import { changeFact, changeFactIn } from '../../../store/change.ts';
 import { FACTS_LOCK_WAIT_LIMIT_MS } from '../../../store/create.ts';
-import { openDecisionsIn } from '../../../store/decisions.ts';
+import { openDecisionsIn } from '../../../store/decisions/decisions.ts';
 import type { FactChange, FactWrite } from '../../../types/facts.ts';
 import { factRows } from '../../fact-rows.ts';
 import { humanChange, projectWithFacts } from '../../human-changes.ts';

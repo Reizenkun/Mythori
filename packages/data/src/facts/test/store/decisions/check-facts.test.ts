@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Database } from '../../../database/index.ts';
+import type { Database } from '../../../../database/index.ts';
 import {
   characters,
   characterTranslations,
@@ -11,11 +11,11 @@ import {
   speakers,
   termBearers,
   termTranslations,
-} from '../../../database/index.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { readCheckFactsIn } from '../../store/check-facts.ts';
-import { createFactsIn } from '../../store/create.ts';
+} from '../../../../database/index.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { createFactsIn } from '../../../store/create.ts';
+import { readCheckFactsIn } from '../../../store/decisions/check-facts.ts';
 import {
   LANGUAGE,
   newCharacter,
@@ -23,7 +23,7 @@ import {
   newProject,
   newTerm,
   OTHER_LANGUAGE,
-} from '../new-facts.ts';
+} from '../../new-facts.ts';
 
 let database: TestDatabase;
 let db: Database;

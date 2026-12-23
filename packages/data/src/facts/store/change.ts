@@ -28,7 +28,7 @@ import {
   lockProject,
   raiseVersion,
 } from './create.ts';
-import { settleDecisionsIn } from './decisions.ts';
+import { settleDecisionsIn } from './decisions/decisions.ts';
 import { recordTouchedIn } from './touched-lines.ts';
 
 type Refusal = Extract<FactChanged, { kind: 'refused' }>['reason'];

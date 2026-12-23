@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { Database } from '../../../database/index.ts';
+import type { Database } from '../../../../database/index.ts';
 import {
   characters,
   decisionLines,
@@ -9,18 +9,18 @@ import {
   factChangeLines,
   projectLanguages,
   speakers,
-} from '../../../database/index.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { buildTestProject } from '../../../test-project/index.ts';
-import { changeFact } from '../../store/change.ts';
-import { createFactsIn } from '../../store/create.ts';
-import { openDecisionsIn } from '../../store/decisions.ts';
-import type { Found } from '../../types/decisions.ts';
-import type { FactChange, FactWrite } from '../../types/facts.ts';
-import { factRows } from '../fact-rows.ts';
-import { humanChange } from '../human-changes.ts';
-import { LANGUAGE, newCharacter, newFacts, newTerm, OTHER_LANGUAGE } from '../new-facts.ts';
+} from '../../../../database/index.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { buildTestProject } from '../../../../test-project/index.ts';
+import { changeFact } from '../../../store/change.ts';
+import { createFactsIn } from '../../../store/create.ts';
+import { openDecisionsIn } from '../../../store/decisions/decisions.ts';
+import type { Found } from '../../../types/decisions.ts';
+import type { FactChange, FactWrite } from '../../../types/facts.ts';
+import { factRows } from '../../fact-rows.ts';
+import { humanChange } from '../../human-changes.ts';
+import { LANGUAGE, newCharacter, newFacts, newTerm, OTHER_LANGUAGE } from '../../new-facts.ts';
 
 type Card = Extract<FactWrite, { fact: 'character' }>['set'];
 type Asked = Awaited<ReturnType<typeof newAsked>>;

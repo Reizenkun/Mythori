@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import type { Database, Transaction } from '../../database/index.ts';
+import type { Database, Transaction } from '../../../database/index.ts';
 import {
   characters,
   characterTranslations,
@@ -10,8 +10,8 @@ import {
   termBearers,
   terms,
   termTranslations,
-} from '../../database/index.ts';
-import type { CheckFacts } from '../types/decisions.ts';
+} from '../../../database/index.ts';
+import type { CheckFacts } from '../../types/decisions.ts';
 
 type Querier = Database | Transaction;
 

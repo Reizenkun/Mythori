@@ -1,11 +1,11 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { and, eq, ne, sql } from 'drizzle-orm';
-import type { Transaction } from '../../database/index.ts';
-import { decisionLines, decisions } from '../../database/index.ts';
-import { decisionKey, standing, standingKey } from '../tools/standing.ts';
-import type { Found } from '../types/decisions.ts';
+import type { Transaction } from '../../../database/index.ts';
+import { decisionLines, decisions } from '../../../database/index.ts';
+import { decisionKey, standing, standingKey } from '../../tools/standing.ts';
+import type { Found } from '../../types/decisions.ts';
+import { insertRows } from '../create.ts';
 import { readCheckFactsIn } from './check-facts.ts';
-import { insertRows } from './create.ts';
 
 // The caller of each function here holds the project's lock, as every write of its facts and of its
 // decisions does: nothing changes between what a function reads and what it writes.
