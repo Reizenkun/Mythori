@@ -86,6 +86,27 @@ describe('an added service', () => {
   });
 });
 
+describe('an added service beside a list that may be old', () => {
+  test.each([
+    { name: 'is refused', answer: BROKEN },
+    { name: 'is never sent', answer: NOT_SENT },
+  ])('has it read again, also when the check of the service $name', async ({ answer }) => {
+    const { adds, checks, lists, services } = await ready();
+    services.reread();
+    await lists.give(1, TIMEOUT);
+    services.add(typed());
+    await adds.give(0, ok(ADDED));
+
+    await checks.give(0, answer);
+    expect(services.stale).toEqual(TIMEOUT);
+    expect(lists.count).toBe(3);
+    await lists.give(2, ok([FIRST, ADDED]));
+
+    expect(services.stale).toBeNull();
+    expect(lists.count).toBe(3);
+  });
+});
+
 describe('the names of the gone', () => {
   test('stay when the check of the added service starts by itself', async () => {
     const { adds, checks, lists, services } = await ready();

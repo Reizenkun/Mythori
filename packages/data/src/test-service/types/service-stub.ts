@@ -7,12 +7,17 @@ export type StubFinish = 'stop' | 'length' | 'content_filter';
 /**
  * What the stub plays to one chat request: `text` streams the content in one piece and then the
  * finish with the stub's token count; `error` answers the status with the message in JSON and the
- * given headers; `silent` writes nothing, until the client gives up or the stub closes.
+ * given headers; `silent` writes nothing, until the client gives up or the stub closes; `broken`
+ * destroys the connection: at the `start`, before any byte; in a `stream`, after its first event
+ * with the content; in the `body` of an answer that is no stream, after the part of it given.
  */
 export type StubChatAnswer =
   | { kind: 'text'; content: string; finish?: StubFinish }
   | { kind: 'error'; status: number; message: string; headers?: Record<string, string> }
-  | { kind: 'silent' };
+  | { kind: 'silent' }
+  | { kind: 'broken'; at: 'start' }
+  | { kind: 'broken'; at: 'stream'; content: string }
+  | { kind: 'broken'; at: 'body'; body: string };
 
 export interface ServiceStubSetup {
   /** The key the stub asks for; null when it asks for none. */

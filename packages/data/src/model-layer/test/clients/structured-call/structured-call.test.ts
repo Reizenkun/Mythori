@@ -1,8 +1,8 @@
-import { expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { createLanguageModel } from '../../../clients/provider-factory.ts';
-import { callTimeLimit, structuredCall } from '../../../clients/structured-call.ts';
-import { sleep } from '../../../tools/service-gate.ts';
+import { callTimeLimit, STOPPED_DETAIL, structuredCall } from '../../../clients/structured-call.ts';
+import { resetGates, sleep } from '../../../tools/service-gate.ts';
 import type { ScriptedReply } from '../../../types/mock.ts';
 import { EARLY_TIMER_MS } from '../../elapsed.ts';
 import { mockModel, scriptedModel } from '../../mock.ts';
@@ -20,12 +20,21 @@ const provider = {
   apiKey: 'k',
 };
 
-/** A fetch that never answers; it notes that the request went out, and when it is aborted. */
+// The limit of a call that a test stops: it ends first, so a stop that is not heard fails by its class.
+const STOP_CALL_LIMIT_MS = 30_000;
+const STOP_TEST_TIMEOUT_MS = 60_000;
+
+// By when the call after a stopped one has reached the service: far below the 120 s its gate would hold it.
+const UNHELD_LIMIT_MS = 20_000;
+
+/** A fetch that never answers; it notes that the request went out (`asked` ends then), and when it is aborted. */
 function silent() {
   const seen = { sent: false, aborted: false };
+  const asked = Promise.withResolvers<void>();
   const fetch = ((_url: string | URL | Request, init?: RequestInit) =>
     new Promise<Response>((_, reject) => {
       seen.sent = true;
+      asked.resolve();
       const signal = init?.signal;
       const abort = () => {
         seen.aborted = true;
@@ -35,7 +44,7 @@ function silent() {
       if (signal?.aborted) abort();
       else signal?.addEventListener('abort', abort);
     })) as typeof globalThis.fetch;
-  return { fetch, seen };
+  return { fetch, seen, asked: asked.promise };
 }
 
 const call = (fetch: typeof globalThis.fetch, extra: { timeoutMs: number; signal?: AbortSignal }) =>
@@ -88,6 +97,140 @@ test('stopping the run ends the call at once, and is no timeout', async () => {
   expect(result.kind).toBe('failed');
   expect(result.kind === 'failed' && result.classified.errorClass).not.toBe('timeout');
   expect(Date.now() - started).toBeLessThan(5000);
+});
+
+const throwing = (): never => {
+  throw new Error('not to be read');
+};
+
+/** An error with words and fields a service's failure may have; the caller made it, and no service. */
+const reasonOf = (message: string, fields: object): Error =>
+  Object.assign(new Error(message), { responseBody: 'not the service', ...fields });
+
+/** What a caller may give as the reason of its stop. Made anew for each test, and named by the label alone: some cannot be printed. */
+const STOP_REASONS: [label: string, make: () => unknown][] = [
+  ['an error with words of a content policy', () => reasonOf('the content_filter refused it', {})],
+  [
+    'an error with a status and words of a context limit',
+    () => reasonOf('maximum context length exceeded', { statusCode: 400 }),
+  ],
+  ['an error with the status of a rejected key', () => reasonOf('no', { statusCode: 401 })],
+  ['a time limit of its own', () => new DOMException('late', 'TimeoutError')],
+  [
+    'an error with the code of a lost connection',
+    () => Object.assign(new Error('the content_filter refused it'), { code: 'ECONNRESET' }),
+  ],
+  ['a string', () => 'content_filter'],
+  ['a number', () => 429],
+  ['NaN', () => Number.NaN],
+  ['a symbol', () => Symbol('content_filter')],
+  ['null', () => null],
+  ['a function', () => () => 'content_filter'],
+  ['a plain object', () => ({ statusCode: 400, message: 'content_filter' })],
+  ['an object without a prototype', () => Object.create(null)],
+  [
+    'an object that lets nothing of it be read',
+    () => new Proxy({}, new Proxy({}, { get: () => throwing })),
+  ],
+  [
+    'an object whose message cannot be read',
+    () => Object.defineProperty({}, 'message', { get: throwing, enumerable: true }),
+  ],
+  [
+    'an error whose message is a number',
+    () => Object.defineProperty(new Error('no'), 'message', { value: 42 }),
+  ],
+];
+
+/** A clock that moves a millisecond at every reading: a call that reads it twice reports at least one. */
+function steppingClock(): { restore(): void } {
+  const from = Date.now();
+  let readings = 0;
+  const now = vi.spyOn(Date, 'now').mockImplementation(() => {
+    readings++;
+    return from + readings;
+  });
+  return { restore: () => now.mockRestore() };
+}
+
+// What a caller stops its call with is the caller's own value. Read as a service's failure it was a
+// refusal, a context too long or a key turned down, by the words it happened to hold.
+describe('a stop is told by the signal, whatever its reason holds', {
+  timeout: STOP_TEST_TIMEOUT_MS,
+}, () => {
+  beforeEach(resetGates);
+
+  const stopped = { errorClass: 'transient', detail: STOPPED_DETAIL };
+
+  test.each(STOP_REASONS)('%s, while the request is out', async (_, make) => {
+    const { fetch, asked } = silent();
+    const stop = new AbortController();
+    const pending = call(fetch, { timeoutMs: STOP_CALL_LIMIT_MS, signal: stop.signal });
+    await asked;
+    stop.abort(make());
+    const result = await pending;
+    expect(result).toEqual({
+      kind: 'failed',
+      classified: stopped,
+      usage: { ms: expect.any(Number) },
+    });
+    expect(result).not.toHaveProperty('errorBody');
+  });
+
+  test.each(STOP_REASONS)('%s, before the call', async (_, make) => {
+    const { fetch, seen } = silent();
+    const signal = AbortSignal.abort(make());
+    const clock = steppingClock();
+    try {
+      const result = await call(fetch, { timeoutMs: STOP_CALL_LIMIT_MS, signal });
+      // The clock steps at every reading, so 0 says the call ended before it read the clock, at
+      // its first line.
+      expect(result).toEqual({ kind: 'failed', classified: stopped, usage: { ms: 0 } });
+      expect(result).not.toHaveProperty('errorBody');
+      expect(seen.sent).toBe(false);
+    } finally {
+      clock.restore();
+    }
+  });
+
+  // Read as the service's, such a reason held every later call to the model for the two minutes it names.
+  test.each([
+    ['a refusal over the rate', 429, 'slow down'],
+    ['an overloaded service', 503, 'busy'],
+  ])(
+    'a reason that reads like %s holds no later call at the gate',
+    async (_, statusCode, words) => {
+      const first = silent();
+      let sent = 0;
+      const fetch: typeof globalThis.fetch = async (url, init) => {
+        sent++;
+        if (sent === 1) return first.fetch(url, init);
+        return chatAnswer(JSON.parse(String(init?.body)) as Record<string, unknown>, ONE_LINE);
+      };
+      // A service of its own: a gate held by a fault here holds no other test.
+      const model = createLanguageModel(`stopped-${statusCode}`, provider, 'm', fetch);
+      const ask = (signal?: AbortSignal) =>
+        structuredCall({
+          model,
+          system: 'Translate.',
+          user: '1. こんにちは',
+          schema,
+          structured: 'prompt',
+          timeoutMs: STOP_CALL_LIMIT_MS,
+          signal,
+        });
+      const stop = new AbortController();
+      const pending = ask(stop.signal);
+      await first.asked;
+      const responseHeaders = { 'retry-after': '120' };
+      stop.abort(Object.assign(new Error(words), { statusCode, responseHeaders }));
+      const result = await pending;
+      const second = ask();
+      await vi.waitFor(() => expect(sent).toBe(2), { timeout: UNHELD_LIMIT_MS });
+      expect((await second).kind).toBe('ok');
+      expect(result).toMatchObject({ kind: 'failed', classified: stopped });
+    },
+  );
 });
 
 /** A service that answers one line and keeps the bodies of the requests it got. */
