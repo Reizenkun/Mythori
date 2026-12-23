@@ -1,4 +1,4 @@
-import { count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import {
   lines,
@@ -17,8 +17,10 @@ export async function countProject(
   querier: Database | Transaction,
   projectId: string,
 ): Promise<ProjectCounts> {
+  const isClosed = isNotNull(lines.notTranslatedReason);
   return {
     lines: await querier.$count(lines, eq(lines.projectId, projectId)),
+    closedLines: await querier.$count(lines, and(eq(lines.projectId, projectId), isClosed)),
     scenes: await querier.$count(scenes, eq(scenes.projectId, projectId)),
     edges: await querier.$count(sceneEdges, eq(sceneEdges.projectId, projectId)),
     speakers: await querier.$count(speakers, eq(speakers.projectId, projectId)),

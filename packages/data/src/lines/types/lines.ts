@@ -120,6 +120,8 @@ export interface LineRow
 /** A project's rows counted. */
 export interface ProjectCounts {
   lines: number;
+  /** The lines that are not translated, for a reason of their own. */
+  closedLines: number;
   scenes: number;
   edges: number;
   speakers: number;
