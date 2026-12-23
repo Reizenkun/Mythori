@@ -5,6 +5,9 @@ import { runReport, runState } from './runs.ts';
 /** The one channel of the jobs, runs and roles of a workspace. */
 export const WORK_CHANNEL = 'work';
 
+/** The channel of the lines of a workspace's projects. */
+export const LINES_CHANNEL = 'lines';
+
 const rowId = z.number().int().positive();
 
 export const jobIdentity = z.object({ id: rowId, kind: z.string(), scope: z.string() });
@@ -39,6 +42,12 @@ export const eventKinds = {
   // never from the event.
   'role.hold': { isStored: true, payload: z.object({ field: modelField, reason: z.string() }) },
   'role.released': { isStored: true, payload: z.object({ field: modelField }) },
+  // The translation of some lines of the scene changed: a job wrote a part of the scene, or a human
+  // saved a line. It does not say which, so a page that shows the scene reads its lines again.
+  'lines.changed': {
+    isStored: false,
+    payload: z.object({ projectId: z.string(), sceneId: z.string(), language: z.string() }),
+  },
 } as const;
 
 /**
