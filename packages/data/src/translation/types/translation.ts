@@ -1,3 +1,4 @@
+import type { TranslationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { LineView } from '@mythori/shared/types/project/projects-api.ts';
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 
@@ -89,4 +90,19 @@ export interface SceneRequest {
   kept: number;
   /** Null when the chunk has nothing to ask for. */
   prompt: TranslatePromptInput | null;
+}
+
+/** One line of the model's answer. */
+export type TranslatedItem = TranslationChunkOutput['items'][number];
+
+/** The model's answer set against the lines it was asked for: each is in one of the two. */
+export interface AnsweredLines {
+  texts: AnsweredLine[];
+  /** The lines the answer has no text for that the program can keep. */
+  missed: AskedLine[];
+}
+
+export interface AnsweredLine {
+  line: AskedLine;
+  text: string;
 }
