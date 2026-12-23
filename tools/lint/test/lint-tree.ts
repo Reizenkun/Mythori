@@ -16,12 +16,29 @@ type BiomeDiagnostic = {
 type BiomeReport = { diagnostics: BiomeDiagnostic[] };
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const BIOME_SCRIPT = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
+// The native program, found as Biome's launcher finds it, from Biome's own package. The launcher
+// is a script that starts the program: a limit on it would end the script and leave the program
+// running. Its case of Linux with musl is left out: the repository runs on Windows and on Linux
+// with glibc.
+const BIOME_LAUNCHER = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
+const BIOME_FILE = process.platform === 'win32' ? 'biome.exe' : 'biome';
+const BIOME_PROGRAM = createRequire(BIOME_LAUNCHER).resolve(
+  `@biomejs/cli-${process.platform}-${process.arch}/${BIOME_FILE}`,
+);
 const CONFIG_FILE = 'biome.jsonc';
 const PLUGINS_FOLDER = 'tools/lint/plugins';
 
 // Biome exits 1 when a diagnostic is an error; any other code means the run itself failed.
 const EXIT_CODES_OF_A_FINISHED_RUN = [0, 1];
+
+// How long Biome may run over a small tree before it is ended by force. Measured on a machine in
+// use at 0.6 to 1.6 s; a busy one has stretched other readings about 100 times.
+const BIOME_LIMIT_MS = 300_000;
+// Above Biome's own limit, so a run that hangs ends with Biome's reason. For the hooks and tests
+// that call lintTree: the runner fails one that returned past its limit.
+export const LINT_TREE_TIMEOUT_MS = BIOME_LIMIT_MS + 60_000;
+// How much Biome may print before it is ended; the reports of these trees are far below it.
+const BIOME_OUTPUT_LIMIT_BYTES = 1024 * 1024;
 
 // The globs of a plugin entry hold only below the folder of the config, so the tree gets a copy
 // of the repository's config and plugins and Biome runs inside it; a plugin missing from that
@@ -56,21 +73,37 @@ function copyLintConfig(tree: string): void {
 
 function runBiome(tree: string): BiomeReport {
   const biomeArguments = [
-    BIOME_SCRIPT,
     'lint',
     '--reporter=json',
     '--max-diagnostics=none',
     '--vcs-enabled=false',
     '.',
   ];
-  const result = spawnSync(process.execPath, biomeArguments, { cwd: tree, encoding: 'utf8' });
+  const result = spawnSync(BIOME_PROGRAM, biomeArguments, {
+    cwd: tree,
+    encoding: 'utf8',
+    timeout: BIOME_LIMIT_MS,
+    killSignal: 'SIGKILL',
+    maxBuffer: BIOME_OUTPUT_LIMIT_BYTES,
+  });
+  const errorCode =
+    result.error !== undefined && 'code' in result.error ? result.error.code : undefined;
+  if (errorCode === 'ETIMEDOUT') {
+    const printed = result.stderr === '' ? '' : `:\n${result.stderr}`;
+    const message = `Biome did not end within ${BIOME_LIMIT_MS} ms and was cut off${printed}`;
+    throw new Error(message, { cause: result.error });
+  }
+  if (errorCode === 'ENOBUFS') {
+    const message = `Biome printed more than ${BIOME_OUTPUT_LIMIT_BYTES} bytes and was ended`;
+    throw new Error(message, { cause: result.error });
+  }
   if (result.error !== undefined) {
     throw new Error(`Biome did not start: ${result.error.message}`);
   }
   const hasFinished =
     result.status !== null && EXIT_CODES_OF_A_FINISHED_RUN.includes(result.status);
   if (!hasFinished) {
-    throw new Error(`Biome exited with ${result.status}:\n${result.stderr}`);
+    throw new Error(`Biome exited with ${result.status ?? result.signal}:\n${result.stderr}`);
   }
   try {
     return JSON.parse(result.stdout);

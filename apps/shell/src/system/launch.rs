@@ -16,6 +16,7 @@ use crate::tools::failure::{FailureCode, LaunchFailure};
 use crate::tools::program::BackendProgram;
 use crate::tools::token::launch_token;
 
+pub const PROCESS_NOTE: &str = "the backend runs as process ";
 pub const LISTENS_NOTE: &str = "the backend listens on port ";
 pub const PORT_DEADLINE: Duration = Duration::from_secs(30);
 // Keeps Windows from opening a console window for the backend beside the program's own window.
@@ -116,6 +117,7 @@ fn start(plan: &LaunchPlan<'_>, child: &mut Child, token: &str) -> Result<(u16, 
         let detail = format!("the job did not take the backend: {error}");
         return Err(Halt::Failed(launch_failure(FailureCode::Job, detail)));
     }
+    plan.journal.note(&format!("{PROCESS_NOTE}{}", child.id()));
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let failure = launch_failure(FailureCode::Start, MISSING_PIPES.to_owned());
         return Err(Halt::Failed(failure));
