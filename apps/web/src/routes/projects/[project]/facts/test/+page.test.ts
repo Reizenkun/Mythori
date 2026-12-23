@@ -250,13 +250,13 @@ test('hundreds of facts are shown whole, with links to where each kind begins', 
   expect(rows('character')).toHaveLength(392);
   expect(rows('term')).toHaveLength(487);
   expect(rows('term').at(-1)?.head).toEqual(['original term 1486']);
-  const counts = ['Characters: 392', 'Terms: 487', 'Forms of address: 0'];
-  expect(headings()).toEqual(counts);
+  const heads = ['Characters: 392', 'Terms: 487', 'Forms of address: 0', 'Corrections'];
+  expect(headings()).toEqual(heads);
   const links = [...document.querySelectorAll('[data-probe=facts-contents] a')];
-  expect(links.map(words)).toEqual(counts);
+  expect(links.map(words)).toEqual(heads);
   expect(
     links.map((link) => words(document.querySelector(link.getAttribute('href') ?? ''))),
-  ).toEqual(counts);
+  ).toEqual(heads);
 });
 
 test('a project without facts says so', async () => {

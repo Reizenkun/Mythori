@@ -187,7 +187,6 @@ async function insertTranslations(transaction: Transaction, asked: NewFacts): Pr
   await insertRows(transaction, addressTranslations, forms);
 }
 
-/** Inserts the rows, as many statements as they need; no row, no statement. */
 export async function insertRows<Table extends PgTable>(
   transaction: Transaction,
   table: Table,
@@ -198,7 +197,6 @@ export async function insertRows<Table extends PgTable>(
   }
 }
 
-/** Raises the version of the project's facts by one: what it is since. */
 export async function raiseVersion(
   transaction: Transaction,
   { projectId }: Pick<NewFacts, 'projectId'>,

@@ -19,20 +19,26 @@ export interface TouchLine {
 
 type CardNames = Pick<PromptName, 'source' | 'aliases'>;
 
+/** A term, and what else the originals name: every name of a character and every other term. */
+interface TermWords {
+  source: string;
+  others: readonly string[];
+}
+
 /** What the lines say or name of a changed fact, as the original writes it. */
 export type ChangedFact =
   /**
-   * A character's card, those of all the other characters, the sources of its titles (the terms
-   * that name a person and are said of it), and the ids of the scenes it narrates.
+   * A character's card, those of all the other characters, its titles (the terms that name a
+   * person and are said of it), and the ids of the scenes it narrates.
    */
   | {
       fact: 'character';
       card: CardNames;
       others: readonly CardNames[];
-      titles: readonly string[];
+      titles: readonly TermWords[];
       narrated: readonly string[];
     }
-  | { fact: 'term'; source: string }
+  | ({ fact: 'term' } & TermWords)
   | { fact: 'address'; voice: AddressView['voice'] }
   | { fact: 'narrator'; sceneId: string };
 
@@ -50,8 +56,11 @@ export type Touch =
       ownNames: readonly string[];
       otherNames: readonly string[];
     }
-  /** Those that hold a term, in the text or in the name the speaker is shown under. */
-  | { by: 'term'; source: string }
+  /**
+   * Those that hold a term outside a longer name or term of `others`, in the text or in the name
+   * the speaker is shown under.
+   */
+  | { by: 'term'; source: string; others: readonly string[] }
   /** Those of the kind that nobody speaks. A line whose speaker the files do not name is none. */
   | { by: 'unspoken'; lineKind: LineKind }
   /** Those of the scenes' narration that nobody speaks. */

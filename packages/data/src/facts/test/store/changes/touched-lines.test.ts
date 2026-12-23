@@ -2,15 +2,15 @@ import { randomUUIDv7 } from 'node:crypto';
 import type { NarratorPerson } from '@mythori/shared/types/project/facts.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { lines, scenes } from '../../../database/index.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { changeFact } from '../../store/change.ts';
-import type { FactWrite } from '../../types/facts.ts';
-import { factRows } from '../fact-rows.ts';
-import { idOf } from '../human-changes.ts';
-import { LANGUAGE, OTHER_LANGUAGE } from '../new-facts.ts';
-import { projectWithLines } from '../project-with-lines.ts';
+import { lines, scenes } from '../../../../database/index.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { changeFact } from '../../../store/change.ts';
+import type { FactWrite } from '../../../types/facts.ts';
+import { factRows } from '../../fact-rows.ts';
+import { idOf } from '../../human-changes.ts';
+import { LANGUAGE, OTHER_LANGUAGE } from '../../new-facts.ts';
+import { projectWithLines } from '../../projects/project-with-lines.ts';
 
 type Project = Awaited<ReturnType<typeof projectWithLines>>;
 type Ids = Project['ids'];
@@ -28,7 +28,8 @@ afterAll(async () => {
   await database?.close();
 }, TEST_DATABASE_TIMEOUT_MS);
 
-// No list has a line that is closed, removed, or said by one the files do not name.
+// No list has a line that is closed, removed, or said by one the files do not name, nor one that
+// holds the term only inside a longer name or term.
 const SAID: LineName[] = ['said by her', 'said by her, translated', 'narration said by her'];
 const NAMED: LineName[] = ['names her', 'names her otherwise'];
 const SAID_OR_NAMED: LineName[] = [...SAID, ...NAMED];
@@ -87,7 +88,11 @@ describe('the lines kept with a change', () => {
     ["a card's name", card({ name: '미나코' }), { 'ko in ko': SAID_OR_NAMED }],
     ["a card's note", card({ note: 'laughs once' }), { 'ko in ko': SAID_OR_NAMED }],
     ["a card's manner: only said by her", card({ manner: 'slow' }), { 'ko in ko': SAID }],
-    ["a term's translation", term({ target: '포구' }), { 'ko in ko': WITH_TERM }],
+    [
+      "a term's translation: not what holds it only in a longer name or term",
+      term({ target: '포구' }),
+      { 'ko in ko': WITH_TERM },
+    ],
     ["a term's note", term({ note: 'a small one' }), { 'ko in ko': WITH_TERM }],
     ['what a term names', term({ termKind: 'person' }), inEveryLanguage(WITH_TERM)],
     [

@@ -9,7 +9,7 @@ import { readFacts } from '../store/read.ts';
 import type { FactChange } from '../types/facts.ts';
 import { factRows } from './fact-rows.ts';
 import { LANGUAGE, OTHER_LANGUAGE } from './new-facts.ts';
-import { projectWithLines } from './project-with-lines.ts';
+import { projectWithLines } from './projects/project-with-lines.ts';
 
 let database: TestDatabase;
 
@@ -68,7 +68,9 @@ describe('a second language of a project of developer files', () => {
     expect(await readFacts(db, projectId, LANGUAGE)).toEqual({ version: 4, ...first });
     const other = await readFacts(db, projectId, OTHER_LANGUAGE);
     expect(other.characters).toContainEqual(expect.objectContaining({ id: ids.card, ...set }));
-    expect(other.terms).toMatchObject([{ id: ids.term, target: 'le port' }]);
+    expect(other.terms).toContainEqual(
+      expect.objectContaining({ id: ids.term, target: 'le port' }),
+    );
     expect(other.addresses).toContainEqual(
       expect.objectContaining({ id: ids.ofMina, form: 'tu', humanFields: ['form'] }),
     );

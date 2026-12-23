@@ -11,6 +11,7 @@ import type { ChangedFact, TouchLine } from '../../types/touched.ts';
 interface Facts {
   card: CharacterView;
   term: TermView;
+  unspacedTerm: TermView;
   ofCard: AddressView;
   ofNarration: AddressView;
 }
@@ -23,11 +24,21 @@ const OF_NOBODY = {
   note: null,
   humanFields: [],
 };
-const OTHERS = ['Mirabel', 'Oren'].map((sourceName) => {
+const OTHERS = ['Mirabel', 'Oren', '港川'].map((sourceName) => {
   return { ...OF_NOBODY, id: sourceName, sourceName, aliases: [], isSpeaker: true, name: null };
 });
 const MIRA = { source: 'Mira', aliases: ['Captain'] };
 const VOICE = { speakerId: 'card', sourceName: MIRA.source };
+const TERM = {
+  termKind: null,
+  bearers: [],
+  target: 'T',
+  forms: {},
+  note: 'n',
+  humanFields: [],
+};
+/** A term that holds another; nobody has translated it yet. */
+const LONGER_TERM: TermView = { ...TERM, id: 'longer term', source: '港町', target: null };
 const FACTS: Facts = {
   card: {
     id: 'card',
@@ -42,16 +53,8 @@ const FACTS: Facts = {
     note: 'n',
     humanFields: [],
   },
-  term: {
-    id: 'term',
-    source: 'Tower',
-    termKind: null,
-    bearers: [],
-    target: 'T',
-    forms: {},
-    note: 'n',
-    humanFields: [],
-  },
+  term: { ...TERM, id: 'term', source: 'Tower' },
+  unspacedTerm: { ...TERM, id: 'unspaced term', source: '港' },
   ofCard: { id: 'of card', voice: VOICE, form: 'du', humanFields: [] },
   ofNarration: { id: 'of kind', voice: { lineKind: 'narration' }, form: 'Sie', humanFields: [] },
 };
@@ -63,7 +66,8 @@ const CHANGED: Record<keyof Facts, ChangedFact> = {
     titles: [],
     narrated: [],
   },
-  term: { fact: 'term', source: 'Tower' },
+  term: { fact: 'term', source: 'Tower', others: [] },
+  unspacedTerm: { fact: 'term', source: '港', others: ['港川', LONGER_TERM.source] },
   ofCard: { fact: 'address', voice: VOICE },
   ofNarration: { fact: 'address', voice: { lineKind: 'narration' } },
 };
@@ -79,6 +83,10 @@ const LINES: (RequestLine & TouchLine)[] = [
   { id: "holds her name in another's", source: 'Where is Mirabel?' },
   { id: 'holds the term', source: 'To the Tower.' },
   { id: 'shows the term as its speaker', speakerDisplay: 'Tower' },
+  { id: 'holds the term without spaces', source: '港へ行こう。' },
+  { id: 'holds it only in a name', source: '港川が来た。' },
+  { id: 'holds it only in a longer term', source: '港町へ行こう。' },
+  { id: 'shows a name that holds it as its speaker', speakerDisplay: '港川' },
   { id: 'narration nobody speaks', ...UNSPOKEN },
   { id: 'narration naming her', ...UNSPOKEN, source: 'Mira left.' },
   { id: 'system text', ...UNSPOKEN, kind: 'system' as const },
@@ -97,10 +105,12 @@ const LINES: (RequestLine & TouchLine)[] = [
 }));
 
 /** The request for the line alone. */
-function requestFor(line: RequestLine, { card, term, ofCard, ofNarration }: Facts): string {
+function requestFor(line: RequestLine, facts: Facts): string {
+  const { card, term, unspacedTerm, ofCard, ofNarration } = facts;
   const characters = [card, ...OTHERS];
+  const terms = [term, unspacedTerm, LONGER_TERM];
   const addresses = [ofCard, ofNarration];
-  const { names, unspoken } = promptFacts({ version: 1, characters, terms: [term], addresses });
+  const { names, unspoken } = promptFacts({ version: 1, characters, terms, addresses });
   const { prompt } = sceneRequest([line], { from: 0, until: 1 }, names, unspoken);
   return prompt === null ? '' : translatorUserPrompt(prompt);
 }
@@ -115,6 +125,8 @@ describe('the lines a change touches are those whose request tells the fact othe
     ['card', 'note', NOTES],
     ['term', 'target', [null, 'T', 'U']],
     ['term', 'note', NOTES],
+    ['unspacedTerm', 'target', [null, 'T', 'U']],
+    ['unspacedTerm', 'note', NOTES],
     ['ofCard', 'form', [null, 'du', 'Sie']],
     ['ofNarration', 'form', [null, 'du', 'Sie']],
   ])('%s: %s', (fact, field, values) => {

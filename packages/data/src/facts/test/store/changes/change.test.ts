@@ -1,16 +1,16 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { Database, Transaction } from '../../../database/index.ts';
-import { addressTranslations, characters } from '../../../database/index.ts';
-import { FOREIGN_KEY_VIOLATION, sqlState } from '../../../database/test/sql-state.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { changeFact, changeFactIn } from '../../store/change.ts';
-import type { FactChange, FactWrite } from '../../types/facts.ts';
-import { factRows } from '../fact-rows.ts';
-import { humanChange, idOf, projectWithFacts } from '../human-changes.ts';
-import { LANGUAGE, newProject, OTHER_LANGUAGE } from '../new-facts.ts';
+import type { Database, Transaction } from '../../../../database/index.ts';
+import { addressTranslations, characters } from '../../../../database/index.ts';
+import { FOREIGN_KEY_VIOLATION, sqlState } from '../../../../database/test/sql-state.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { changeFact, changeFactIn } from '../../../store/change.ts';
+import type { FactChange, FactWrite } from '../../../types/facts.ts';
+import { factRows } from '../../fact-rows.ts';
+import { humanChange, idOf, projectWithFacts } from '../../human-changes.ts';
+import { LANGUAGE, newProject, OTHER_LANGUAGE } from '../../new-facts.ts';
 
 type Facts = Awaited<ReturnType<typeof projectWithFacts>>;
 type Rows = Awaited<ReturnType<typeof factRows>>;

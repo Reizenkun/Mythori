@@ -1,24 +1,24 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { Database } from '../../../database/index.ts';
-import { characters, decisions, projects } from '../../../database/index.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
+import type { Database } from '../../../../database/index.ts';
+import { characters, decisions, projects } from '../../../../database/index.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
 import {
   HELD_TEST_TIMEOUT_MS,
   heldLock,
   openTestDatabase,
   TEST_DATABASE_TIMEOUT_MS,
   untilWaiting,
-} from '../../../test-database/index.ts';
-import { changeFact, changeFactIn } from '../../store/change.ts';
-import { FACTS_LOCK_WAIT_LIMIT_MS } from '../../store/create.ts';
-import { openDecisionsIn } from '../../store/decisions.ts';
-import type { FactChange, FactWrite } from '../../types/facts.ts';
-import { factRows } from '../fact-rows.ts';
-import { humanChange, projectWithFacts } from '../human-changes.ts';
-import { LANGUAGE, OTHER_LANGUAGE } from '../new-facts.ts';
-import { titledProject } from '../titled-project.ts';
+} from '../../../../test-database/index.ts';
+import { changeFact, changeFactIn } from '../../../store/change.ts';
+import { FACTS_LOCK_WAIT_LIMIT_MS } from '../../../store/create.ts';
+import { openDecisionsIn } from '../../../store/decisions.ts';
+import type { FactChange, FactWrite } from '../../../types/facts.ts';
+import { factRows } from '../../fact-rows.ts';
+import { humanChange, projectWithFacts } from '../../human-changes.ts';
+import { LANGUAGE, OTHER_LANGUAGE } from '../../new-facts.ts';
+import { titledProject } from '../../projects/titled-project.ts';
 
 type Card = Extract<FactChange['write'], { fact: 'character' }>['set'];
 

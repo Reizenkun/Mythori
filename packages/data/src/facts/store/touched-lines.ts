@@ -11,6 +11,7 @@ import {
   termBearers,
   terms,
 } from '../../database/index.ts';
+import { namesOf } from '../../name-matching/index.ts';
 import { isTouched, touchesOf } from '../tools/touched.ts';
 import type { AppliedChange } from '../types/facts.ts';
 import type { ChangedFact, TouchLine } from '../types/touched.ts';
@@ -81,6 +82,32 @@ async function readLanguages(transaction: Transaction, projectId: string): Promi
   return rows.map(({ language }) => language);
 }
 
+/** The project's characters by the names the original has for them. */
+async function readCards(transaction: Transaction, projectId: string) {
+  return await transaction
+    .select({ id: characters.id, source: characters.sourceName, aliases: characters.aliases })
+    .from(characters)
+    .where(eq(characters.projectId, projectId));
+}
+
+async function readWords(transaction: Transaction, projectId: string) {
+  return await transaction
+    .select({ id: terms.id, source: terms.source })
+    .from(terms)
+    .where(eq(terms.projectId, projectId));
+}
+
+/** The term, with the names of all the characters and all the other terms beside it. */
+function termWords(
+  id: string,
+  words: Awaited<ReturnType<typeof readWords>>,
+  cards: Awaited<ReturnType<typeof readCards>>,
+) {
+  const { source } = present(words.find((word) => word.id === id));
+  const otherWords = words.filter((word) => word.id !== id).map((word) => word.source);
+  return { source, others: [...cards.flatMap((card) => namesOf(card)), ...otherWords] };
+}
+
 /** What the lines say or name of the changed fact, as the original writes it. */
 async function readChangedFact(
   transaction: Transaction,
@@ -89,22 +116,18 @@ async function readChangedFact(
 ): Promise<ChangedFact> {
   switch (fact) {
     case 'character': {
-      const cards = await transaction
-        .select({ id: characters.id, source: characters.sourceName, aliases: characters.aliases })
-        .from(characters)
-        .where(eq(characters.projectId, projectId));
+      const cards = await readCards(transaction, projectId);
       const others = cards.filter(({ id }) => id !== factId);
       const card = present(cards.find(({ id }) => id === factId));
-      const titles = await readTitles(transaction, projectId, factId);
+      const titleIds = await readTitles(transaction, projectId, factId);
+      const words = titleIds.length > 0 ? await readWords(transaction, projectId) : [];
+      const titles = titleIds.map((id) => termWords(id, words, cards));
       const narrated = await readNarrated(transaction, projectId, factId);
       return { fact, card, others, titles, narrated };
     }
     case 'term': {
-      const [term] = await transaction
-        .select({ source: terms.source })
-        .from(terms)
-        .where(and(eq(terms.projectId, projectId), eq(terms.id, factId)));
-      return { fact, ...present(term) };
+      const cards = await readCards(transaction, projectId);
+      return { fact, ...termWords(factId, await readWords(transaction, projectId), cards) };
     }
     case 'address': {
       const [address] = await transaction
@@ -130,14 +153,14 @@ async function readChangedFact(
   }
 }
 
-/** The terms that name a person and are said of the card, in any scene, as the original writes them. */
+/** The ids of the terms that name a person and are said of the card, in any scene. */
 async function readTitles(
   transaction: Transaction,
   projectId: string,
   characterId: string,
 ): Promise<string[]> {
   const titles = await transaction
-    .selectDistinct({ source: terms.source })
+    .selectDistinct({ id: terms.id })
     .from(termBearers)
     .innerJoin(terms, eq(terms.id, termBearers.termId))
     .where(
@@ -147,7 +170,7 @@ async function readTitles(
         eq(terms.termKind, 'person'),
       ),
     );
-  return titles.map(({ source }) => source);
+  return titles.map(({ id }) => id);
 }
 
 /** The scenes whose narrator is the card. */

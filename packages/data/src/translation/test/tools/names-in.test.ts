@@ -94,6 +94,18 @@ describe('namesIn', () => {
     expect(found(names, lines)).toEqual({ characters: ['ミナト', '葵'], glossary: ['塔'] });
   });
 
+  test('finds no term that a text without spaces holds only inside a name of a character', () => {
+    const names = [aCharacter('星野', { aliases: ['星ちゃん'] }), aTerm('星')];
+    expect(found(names, [aLine('星野が来た。'), aLine('星ちゃん！')]).glossary).toEqual([]);
+    expect(found(names, [aLine('やあ。', { speakerDisplay: '星野' })]).glossary).toEqual([]);
+    expect(found(names, [aLine('星野が星を見た。')]).glossary).toEqual(['星']);
+  });
+
+  test('finds no term inside a longer one, though the longer has no translation', () => {
+    const names = [aTerm('灯'), aTerm('灯台', { target: null })];
+    expect(found(names, [aLine('灯台へ行く。')]).glossary).toEqual([]);
+  });
+
   test('lists a character with neither a translation nor a note only as a speaker', () => {
     const names = [aCharacter('Mira', { target: null }), aCharacter('Oren', { target: null })];
     const lines = [aLine('Is Oren here?', { speaker: 'Mira' })];

@@ -114,6 +114,58 @@ describe('a command', () => {
     },
   );
 
+  test.each(['queued', 'running'] as const)(
+    'to cancel is sent once for a %s job',
+    async (status) => {
+      const { translation, cancels, giveReading } = await shown(jobOf(status));
+
+      void translation.cancel();
+      void translation.cancel();
+      expect(cancels.calls).toHaveLength(1);
+      expect(translation.sending).toBe('cancel');
+      await cancels.give(0, { status: 'ok', value: { job: jobOf('cancelled') } });
+      await giveReading(1, jobOf('cancelled'));
+
+      expect(cancels.calls).toHaveLength(1);
+      expect(translation.sending).toBeNull();
+      expect(translation.note).toBeNull();
+      expect(translation.state).toMatchObject({ job: jobOf('cancelled') });
+    },
+  );
+
+  test.each([null, 'done', 'failed', 'cancelled', 'superseded'] as const)(
+    'to cancel is not sent when the job is over or there is none (%s)',
+    async (status) => {
+      const { translation, cancels } = await shown(status === null ? null : jobOf(status));
+
+      await translation.cancel();
+
+      expect(cancels.calls).toHaveLength(0);
+      expect(translation.sending).toBeNull();
+    },
+  );
+
+  test('to cancel that got no answer is told until the job is seen to be over', async () => {
+    const { translation, cancels, jobs, runs, giveReading } = await shown(jobOf('running'));
+    const note = { kind: 'trouble', command: 'cancel', trouble: TIMEOUT };
+
+    void translation.cancel();
+    await cancels.give(0, TIMEOUT);
+    await giveReading(1, jobOf('running'));
+    expect(translation.note).toEqual(note);
+    await pass(REREAD_GAP_MS);
+
+    void translation.reread();
+    await jobs.give(2, { status: 'ok', value: { job: jobOf('cancelled') } });
+    await runs.give(2, TIMEOUT);
+    expect(translation.note).toEqual(note);
+    await pass(REREAD_GAP_MS);
+
+    void translation.reread();
+    await giveReading(3, jobOf('cancelled'));
+    expect(translation.note).toBeNull();
+  });
+
   test('that got no answer says nothing when the scene is seen in the queue', async () => {
     const { translation, translates, giveReading } = await shown(null);
 

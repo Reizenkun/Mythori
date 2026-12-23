@@ -3,7 +3,14 @@ import {
   ADDRESS_PATH,
   addressEdit,
   CHARACTER_PATH,
+  changeAnswer,
+  changeLinesAnswer,
+  changeParams,
+  changesAnswer,
   characterEdit,
+  FACT_CHANGE_LINES_PATH,
+  FACT_CHANGE_PATH,
+  FACT_CHANGES_PATH,
   FACTS_PATH,
   factEditAnswer,
   factParams,
@@ -16,6 +23,8 @@ import { FACT_TEXT_MAX_CHARACTERS } from '../../src/schemas/project/facts.ts';
 import { KEY_MAX_CHARACTERS } from '../../src/schemas/project/projects.ts';
 import type {
   AddressView,
+  ChangeLine,
+  ChangeView,
   CharacterView,
   FactsAnswer,
   TermView,
@@ -105,6 +114,22 @@ test('the paths of the routes', () => {
     '/api/projects/:projectId/facts/terms/:factId',
     '/api/projects/:projectId/facts/addresses/:factId',
   ]);
+});
+
+test('the paths of the changes and of the lines they touch', () => {
+  expect([FACT_CHANGES_PATH, FACT_CHANGE_PATH, FACT_CHANGE_LINES_PATH]).toEqual([
+    '/api/projects/:projectId/facts/changes',
+    '/api/projects/:projectId/facts/changes/:version',
+    '/api/projects/:projectId/facts/changes/:version/lines',
+  ]);
+});
+
+test('the version in the path of a change is a number of its own', () => {
+  const projectId = answer.project.id;
+  expect(changeParams.parse({ projectId, version: '12' })).toEqual({ projectId, version: 12 });
+  for (const version of ['0', '-1', '1.5', 'new', '2147483648']) {
+    expect(changeParams.safeParse({ projectId, version }).success, version).toBe(false);
+  }
 });
 
 test('the parts of the path of a fact are ids, and one that is none is refused', () => {
@@ -233,9 +258,75 @@ describe('an edit', () => {
     expect(issues.map((issue) => issue.path)).toEqual([['set', path]]);
   });
 
-  test('answers with the version it gave the facts, or none when nothing was changed', () => {
-    expect(factEditAnswer.parse({ version: 4 })).toEqual({ version: 4 });
-    expect(factEditAnswer.parse({ version: null })).toEqual({ version: null });
-    expect(factEditAnswer.safeParse({}).success).toBe(false);
+  test('answers with the version it gave the facts and its lines, or none when nothing was changed', () => {
+    for (const answered of [
+      { version: 4, lines: 12 },
+      { version: null, lines: 0 },
+    ]) {
+      expect(factEditAnswer.parse(answered)).toEqual(answered);
+    }
+    expect(factEditAnswer.safeParse({ version: 4 }).success).toBe(false);
+    expect(factEditAnswer.safeParse({ lines: 12 }).success).toBe(false);
+  });
+});
+
+describe('the answer with the changes', () => {
+  const { project, language } = answer;
+  const change: ChangeView = {
+    version: 4,
+    at: 1_764_000_000_000,
+    changedBy: 'human',
+    rows: [
+      {
+        changeId: '019a4d6e-2f00-7000-8000-000000000041',
+        factId: character.id,
+        fact: 'character',
+        label: character.sourceName,
+        language: null,
+        before: { gender: null },
+        after: { gender: 'female' },
+      },
+      {
+        changeId: '019a4d6e-2f00-7000-8000-000000000042',
+        factId: unspoken.id,
+        fact: 'address',
+        label: { lineKind: 'narration' },
+        language,
+        before: null,
+        after: { form: 'você' },
+      },
+    ],
+    lines: 3,
+    waiting: 2,
+    waitingKept: 1,
+  };
+  const line: ChangeLine = {
+    lineId: '019a4d6e-2f00-7000-8000-000000000051',
+    sceneId: '019a4d6e-2f00-7000-8000-000000000061',
+    sceneKey: 'scene_1',
+    sceneTitle: 'The beginning',
+    position: 0,
+    speaker: 'アキ',
+    source: '鍵だ。',
+    text: 'É a chave.',
+    lastChangedBy: 'model',
+    isWaiting: true,
+  };
+
+  test('holds each with what it changed and its lines counted', () => {
+    const changes = { project, language, changes: [change] };
+    expect(changesAnswer.parse(changes)).toEqual(changes);
+    expect(changeAnswer.parse({ project, language, change })).toEqual({
+      project,
+      language,
+      change,
+    });
+  });
+
+  test('holds the lines of one, one without a scene and a translation among them', () => {
+    const scene = { sceneId: null, sceneKey: null, sceneTitle: null };
+    const bare = { ...line, ...scene, speaker: null, text: null, lastChangedBy: null };
+    const lines = { language, lines: [line, { ...bare, isWaiting: false }] };
+    expect(changeLinesAnswer.parse(lines)).toEqual(lines);
   });
 });

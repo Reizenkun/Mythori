@@ -25,7 +25,7 @@ import {
   newTerm,
   OTHER_LANGUAGE,
 } from '../new-facts.ts';
-import { OTHER_CARD_NAME, titledProject } from '../titled-project.ts';
+import { OTHER_CARD_NAME, titledProject } from '../projects/titled-project.ts';
 
 const NO_FACTS: FactsView = { version: 0, characters: [], terms: [], addresses: [] };
 

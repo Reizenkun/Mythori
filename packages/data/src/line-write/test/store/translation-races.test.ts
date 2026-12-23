@@ -114,13 +114,14 @@ test("a human's write that waited for its line keeps the facts version of after 
   const before = await rowsOf(db, lineId);
   const held = heldLock(db, async (transaction) => {
     await transaction.select().from(lines).where(eq(lines.id, lineId)).for('update');
+    // Raised before the write comes: its wait for the line has a limit of its own.
+    await setFactsVersion(transaction, own.projectId, FACTS_VERSION + 1);
   });
   let waiting: ReturnType<typeof writeTranslation> | undefined;
   try {
     await held.locked;
     waiting = writeTranslation(db, write);
     await untilWaiting(held, waiting);
-    await setFactsVersion(db, own.projectId, FACTS_VERSION + 1);
     held.release();
     expect(await waiting).toMatchObject({ kind: 'written', seq: 1 });
     expectWritten(before, await rowsOf(db, lineId), write, 1, FACTS_VERSION + 1);

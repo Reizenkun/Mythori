@@ -183,6 +183,7 @@ describe('readRows', () => {
         forbidden: '[]',
         note: 'one word',
         locked: 1,
+        kind: null,
       },
       {
         id: 3,
@@ -191,7 +192,17 @@ describe('readRows', () => {
         forbidden: '["Port"]',
         note: 'where ships are',
         locked: 0,
+        kind: 'place',
       },
+    ]);
+  });
+
+  test('gives the forms of address by who speaks, then by whom they are towards', async () => {
+    const { addresses } = readRows(await openedFile(), FIRST_PROJECT);
+    expect(addresses).toEqual([
+      { speaker: 'Ann', toward: '', form: 'du', origin: 'model', quote: 'Hello{n}there' },
+      { speaker: 'Ann', toward: 'Bea', form: 'Sie', origin: 'user', quote: null },
+      { speaker: 'kind:choice', toward: '', form: 'du', origin: 'translation', quote: null },
     ]);
   });
 
@@ -213,6 +224,7 @@ describe('readRows', () => {
       attempts: [],
       characters: [],
       glossary: [],
+      addresses: [],
     });
   });
 
@@ -251,6 +263,8 @@ describe('countRows', () => {
     windows: 0,
     characters: 0,
     terms: 0,
+    addressForms: 0,
+    addressFormsByHuman: 0,
     lastChangeByOrigin: [],
     notCarried: {
       jobs: 0,
@@ -263,8 +277,6 @@ describe('countRows', () => {
       mergedLines: 0,
       mergeGroups: 0,
       measuredWindows: 0,
-      addressForms: 0,
-      addressFormsByHuman: 0,
       styleGuides: 0,
       linesOutOfDate: 0,
       linesNeedingAttention: 0,
@@ -286,6 +298,8 @@ describe('countRows', () => {
       windows: 2,
       characters: 2,
       terms: 2,
+      addressForms: 3,
+      addressFormsByHuman: 1,
       // By the largest id of each line: by the time, the second line's would be the bulk change.
       lastChangeByOrigin: [
         { origin: 'translator', hasJob: 1, lines: 1 },
@@ -302,8 +316,6 @@ describe('countRows', () => {
         mergedLines: 1,
         mergeGroups: 2,
         measuredWindows: 1,
-        addressForms: 3,
-        addressFormsByHuman: 1,
         styleGuides: 1,
         linesOutOfDate: 0,
         linesNeedingAttention: 0,

@@ -1,11 +1,20 @@
 import { z } from 'zod';
-import { factName, factText, formGender, gender, termKind } from '../schemas/project/facts.ts';
+import {
+  factKind,
+  factName,
+  factText,
+  formGender,
+  gender,
+  termKind,
+} from '../schemas/project/facts.ts';
 import { languageTag } from '../schemas/project/languages.ts';
 import { lineKind } from '../schemas/project/normalized.ts';
+import { changedBy } from '../schemas/project/projects.ts';
 import { PROJECTS_PATH, projectParams, projectSummary } from './projects-api.ts';
 
 // What the page of a game's facts and the data module agree on: the characters, the terms and the
-// forms of address a translation keeps to, which of their fields a human set, and his edits of them.
+// forms of address a translation keeps to, which of their fields a human set, his edits of them, and
+// the lines a change of a fact touches.
 
 /** GET: the facts of a project, with what one language of its translation says of them. */
 export const FACTS_PATH = `${PROJECTS_PATH}/:projectId/facts` as const;
@@ -15,6 +24,12 @@ export const CHARACTER_PATH = `${FACTS_PATH}/characters/:factId` as const;
 export const TERM_PATH = `${FACTS_PATH}/terms/:factId` as const;
 /** PUT: a human's edit of a form of address. */
 export const ADDRESS_PATH = `${FACTS_PATH}/addresses/:factId` as const;
+/** GET: the changes of a project's facts that touch lines of one language of its translation. */
+export const FACT_CHANGES_PATH = `${FACTS_PATH}/changes` as const;
+/** GET: one of them, by the version it gave the facts. */
+export const FACT_CHANGE_PATH = `${FACT_CHANGES_PATH}/:version` as const;
+/** GET: a window of the lines it touches. */
+export const FACT_CHANGE_LINES_PATH = `${FACT_CHANGE_PATH}/lines` as const;
 
 /** 404: the project has no such fact of the kind the path names. */
 export const FACT_NOT_FOUND = 'fact.not_found';
@@ -22,8 +37,18 @@ export const FACT_NOT_FOUND = 'fact.not_found';
 export const FACTS_BUSY = 'facts.busy';
 /** 409: the project has never had a fact, and what is asked for needs one. */
 export const FACTS_NONE = 'facts.none';
+/** 404: no change of what the project's facts say in the language made this version. */
+export const FACT_CHANGE_NOT_FOUND = 'fact_change.not_found';
+
+// The largest number an integer column of PostgreSQL holds: a query with a larger one fails.
+const VERSION_MAX = 2_147_483_647;
+
+const count = z.number().int().nonnegative();
 
 export const factParams = projectParams.extend({ factId: z.uuid() });
+export const changeParams = projectParams.extend({
+  version: z.coerce.number().int().positive().max(VERSION_MAX),
+});
 
 /** A language left out is the first the project is translated into; the answer names it. */
 export const factsQuery = z.object({ language: languageTag.optional() });
@@ -160,4 +185,90 @@ export const addressEdit = z.strictObject({
  * The version the edit gave the facts; null when every field sent held its value already and was a
  * human's. A model's value that is sent as it stands becomes the human's: that is a version too.
  */
-export const factEditAnswer = z.object({ version: z.number().int().positive().nullable() });
+export const factEditAnswer = z.object({
+  version: z.number().int().positive().nullable(),
+  /** How many different lines say or name the changed fact; 0 when nothing was changed. */
+  lines: count,
+});
+
+/** The changed fields of a fact by their names. */
+const values = z.record(z.string(), z.unknown());
+
+/** What a change did to what the original says of a fact, or to what a language does. */
+export const changedRow = z.object({
+  changeId: z.string(),
+  factId: z.string(),
+  fact: factKind,
+  /**
+   * What the fact is of, as the original writes it: a character's name, that of the speaker of a
+   * form of address, or a term. The kind of lines for a form of address nobody speaks. For who
+   * narrates a scene, the scene's title, or its key when it has none.
+   */
+  label: z.union([z.string(), z.object({ lineKind })]),
+  /** Null for what the original says of the fact. */
+  language: z.string().nullable(),
+  /** As they were; null when the language said nothing of the fact yet. */
+  before: values.nullable(),
+  /** The same fields as they are since. */
+  after: values,
+});
+
+/** A change of a project's facts, with the lines it touches counted in one language. */
+export const changeView = z.object({
+  /** The version it gave the facts. */
+  version: z.number().int().positive(),
+  /** In ms. */
+  at: z.number(),
+  changedBy,
+  /** What the original says of the fact first. */
+  rows: z.array(changedRow),
+  /** The lines that say or name the fact. */
+  lines: count,
+  /** Of them, those whose translation was made by the facts from before the change. */
+  waiting: count,
+  /**
+   * Of the waiting ones, those a human changed last, or the program on his word: a new translation
+   * keeps them.
+   */
+  waitingKept: count,
+});
+
+export const changesAnswer = z.object({
+  project: projectSummary,
+  language: z.string(),
+  /** The newest first. One that touches no line is left out. */
+  changes: z.array(changeView),
+});
+
+export const changeAnswer = z.object({
+  project: projectSummary,
+  language: z.string(),
+  change: changeView,
+});
+
+/** A line a change touches, with its translation. */
+export const changeLine = z.object({
+  lineId: z.string(),
+  /** Null for a line of a project whose files have no scenes, as the two fields after it are. */
+  sceneId: z.string().nullable(),
+  sceneKey: z.string().nullable(),
+  /** Null too for a scene without a name of its own: its key names it. */
+  sceneTitle: z.string().nullable(),
+  /** Its place in the scene, from 0. */
+  position: count,
+  /** The speaker's name as the player sees it, else as the files name him; null for none. */
+  speaker: z.string().nullable(),
+  source: z.string(),
+  /** Null for a line that has no translation, or a cleared one. */
+  text: z.string().nullable(),
+  /** Null for a line that never had one. */
+  lastChangedBy: changedBy.nullable(),
+  /** Whether its translation was made by the facts from before the change. */
+  isWaiting: z.boolean(),
+});
+
+export const changeLinesAnswer = z.object({
+  language: z.string(),
+  /** By the order of the scenes and of the lines in each: the window's places count in it, from 0. */
+  lines: z.array(changeLine),
+});

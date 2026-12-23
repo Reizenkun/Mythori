@@ -3,6 +3,7 @@ import {
   lineEditAnswer,
   linesAnswer,
   SCENE_LINES_PATH,
+  SCENE_TRANSLATION_CANCEL_PATH,
   SCENE_TRANSLATION_PATH,
   sceneTranslationAnswer,
   translateAnswer,
@@ -52,6 +53,12 @@ export function windowSceneDoors(projectId: string, sceneId: string): SceneDoors
         answer: translateAnswer,
       }),
     startRun: () => request({ method: 'POST', path: `${RUN_PATH}/start`, answer: runStateAnswer }),
+    cancel: () =>
+      request({
+        method: 'POST',
+        path: ofScene(SCENE_TRANSLATION_CANCEL_PATH),
+        answer: sceneTranslationAnswer,
+      }),
     follow: followEvents,
   };
 }

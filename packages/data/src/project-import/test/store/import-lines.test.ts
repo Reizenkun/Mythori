@@ -77,7 +77,8 @@ describe('a bundle imported', () => {
     const mark = 'whole';
     const outcome = await imported(smallBundle(mark));
     const projectId = idIn(mark, 'project', mark);
-    expect(outcome).toEqual({ kind: 'imported', projectId, counts: COUNTS });
+    const digest = bundleDigest(smallBundle(mark));
+    expect(outcome).toEqual({ kind: 'imported', projectId, counts: COUNTS, digest });
 
     const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
     expect(project).toMatchObject({
@@ -101,7 +102,6 @@ describe('a bundle imported', () => {
       .select()
       .from(projectImportParts)
       .where(eq(projectImportParts.projectId, projectId));
-    const digest = bundleDigest(smallBundle(mark));
     expect(parts).toMatchObject([
       { part: 'lines', format: 1, digest, baseDigest: null, counts: COUNTS },
     ]);
@@ -280,14 +280,16 @@ describe('a bundle whose project is there', () => {
     const mark = 'twice';
     const first = await imported(smallBundle(mark));
     const projectId = idIn(mark, 'project', mark);
-    const standing = { projectId, counts: COUNTS };
+    const standing = { projectId, counts: COUNTS, digest: bundleDigest(smallBundle(mark)) };
     expect(first).toEqual({ kind: 'imported', ...standing });
     expect(await imported(smallBundle(mark))).toEqual({ kind: 'already_imported', ...standing });
 
     const changed = smallBundle(mark);
     const source = 'another original';
     changed.lines = changed.lines.map((line) => (line.key === 'l1' ? { ...line, source } : line));
-    expect(await imported(changed)).toEqual({ kind: 'already_differs', ...standing });
+    const digest = bundleDigest(changed);
+    expect(digest).not.toBe(standing.digest);
+    expect(await imported(changed)).toEqual({ kind: 'already_differs', ...standing, digest });
     const found = await db.$count(lines, eq(lines.source, source));
     expect(found).toBe(0);
   });

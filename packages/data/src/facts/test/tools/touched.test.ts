@@ -46,11 +46,22 @@ describe('the lines a change of a fact touches', () => {
   });
 
   test('are those that hold the term, in the text or in the name the speaker is shown under', () => {
-    const touches: Touch[] = [{ by: 'term', source: 'harbour master' }];
+    const touches: Touch[] = [{ by: 'term', source: 'harbour master', others: [] }];
     expect(isTouched(aLine({ source: 'Ask the Harbour Master.' }), touches)).toBe(true);
     const shown = saidBy('npc_1', { speakerDisplay: 'Harbour Master' });
     expect(isTouched(shown, touches)).toBe(true);
     expect(isTouched(aLine({ source: 'Ask at the harbour.' }), touches)).toBe(false);
+  });
+
+  test('are not those that hold the term only inside a longer name or term', () => {
+    const touches: Touch[] = [{ by: 'term', source: '港', others: ['港川', '港町'] }];
+    const shownAs = (speakerDisplay: string) => saidBy('npc_1', { speakerDisplay });
+    for (const longer of ['港川', '港町']) {
+      expect(isTouched(aLine({ source: `${longer}が見える。` }), touches)).toBe(false);
+      expect(isTouched(shownAs(longer), touches)).toBe(false);
+    }
+    expect(isTouched(aLine({ source: '港町の港が見える。' }), touches)).toBe(true);
+    expect(isTouched(shownAs('港の人'), touches)).toBe(true);
   });
 
   test('are those of the kind that nobody speaks', () => {
@@ -96,7 +107,7 @@ describe('a card that is a role, its titles and the scenes it narrates', () => {
     fact: 'character',
     card: { source: 'Guard', aliases: [] },
     others: [],
-    titles: ['Watchman', 'Old One'],
+    titles: ['Watchman', 'Old One'].map((source) => ({ source, others: [] })),
     narrated: ['scene-1', 'scene-2'],
   };
   const LINES = [
@@ -125,7 +136,7 @@ describe('a card that is a role, its titles and the scenes it narrates', () => {
 
 test('whom a term is said of touches no line when the list says the same', () => {
   const list = () => [{ characterId: 'card-1', firstSceneId: null, lastSceneId: null }];
-  const changed: ChangedFact = { fact: 'term', source: 'Tower' };
+  const changed: ChangedFact = { fact: 'term', source: 'Tower', others: [] };
   const change = { before: { bearers: list() }, after: { bearers: list() }, humanBefore: [] };
   expect(touchesOf(change, changed)).toEqual([]);
   expect(touchesOf({ ...change, after: { bearers: [] } }, changed)).toHaveLength(1);
@@ -186,7 +197,8 @@ describe('a changed note', () => {
   ])(
     'of a term, %j (of a human: %s) to %j: touches what holds it: %s',
     (before, isHumans, after, holds) => {
-      const touches = touchesOfNote([before, isHumans, after], { fact: 'term', source: 'Tower' });
+      const tower: ChangedFact = { fact: 'term', source: 'Tower', others: [] };
+      const touches = touchesOfNote([before, isHumans, after], tower);
       expect(isTouched(aLine({ source: 'To the Tower.' }), touches)).toBe(holds);
     },
   );

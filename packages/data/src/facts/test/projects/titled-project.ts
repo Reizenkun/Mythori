@@ -1,10 +1,10 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { expect } from 'vitest';
-import { scenes } from '../../database/index.ts';
-import type { TestDatabase } from '../../test-database/index.ts';
-import { createFactsIn } from '../store/create.ts';
-import { humanChange, projectWithFacts } from './human-changes.ts';
-import { newCharacter, newFacts } from './new-facts.ts';
+import { scenes } from '../../../database/index.ts';
+import type { TestDatabase } from '../../../test-database/index.ts';
+import { createFactsIn } from '../../store/create.ts';
+import { humanChange, projectWithFacts } from '../human-changes.ts';
+import { newCharacter, newFacts } from '../new-facts.ts';
 
 /** The card made beside the one of the facts: its name stands before that one's. */
 export const OTHER_CARD_NAME = 'アキ';

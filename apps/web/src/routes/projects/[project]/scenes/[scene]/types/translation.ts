@@ -23,8 +23,11 @@ export type TranslationState =
   | { step: 'failed'; trouble: Trouble }
   | { step: 'shown'; job: SceneJob | null; run: RunSnapshot; stale: Trouble | null };
 
-/** What the user can ask for here: the translation of the scene, and a run when none is going. */
-export type TranslationCommand = 'translate' | 'start_run';
+/**
+ * What the user can ask for here: the translation of the scene, a run when none is going, and the
+ * cancel of the translation.
+ */
+export type TranslationCommand = 'translate' | 'start_run' | 'cancel';
 
 /** What there is to tell of the last command, beside the state it led to. */
 export type TranslationNote =
@@ -40,9 +43,10 @@ export type Standstill =
 export interface TranslationDoors {
   translation(signal: AbortSignal): Promise<ApiAnswer<SceneTranslationAnswer>>;
   run(signal: AbortSignal): Promise<ApiAnswer<RunSnapshot>>;
-  /** Takes no signal, and neither does startRun(): a command is sent to its end. */
+  /** Takes no signal, and neither do startRun() and cancel(): a command is sent to its end. */
   translate(language: string): Promise<ApiAnswer<TranslateAnswer>>;
   startRun(): Promise<ApiAnswer<RunStateAnswer>>;
+  cancel(): Promise<ApiAnswer<SceneTranslationAnswer>>;
 }
 
 export interface Translation {
@@ -59,6 +63,11 @@ export interface Translation {
   translate(language: string): Promise<void>;
   /** Starts a run of the work. Does nothing while a command is out. */
   startRun(): Promise<void>;
+  /**
+   * Cancels the translation of the scene. Does nothing while a command is out, and unless the scene
+   * is in the queue or being translated.
+   */
+  cancel(): Promise<void>;
   /** Reads the state again. Resolves when a reading sent after the call has ended. */
   reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
