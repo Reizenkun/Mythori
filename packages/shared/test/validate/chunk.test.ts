@@ -1,13 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import type { ChunkLine, ValidateOptions } from '../../src/types/validate/chunk.ts';
-import {
-  isPunctuationOnly,
-  isWholesaleRefusal,
-  validateChunk,
-  validateLine,
-  withoutKindEcho,
-} from '../../src/validate/chunk.ts';
+import { isWholesaleRefusal, validateChunk } from '../../src/validate/chunk.ts';
 import { isIdentifier } from '../../src/validate/identifier.ts';
+import { isPunctuationOnly, validateLine, withoutKindEcho } from '../../src/validate/line.ts';
 import { lostTags } from '../../src/validate/tags.ts';
 
 const line = (source: string, n = 1): ChunkLine => ({ n, source, kind: 'dialogue' });
