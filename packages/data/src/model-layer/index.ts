@@ -18,4 +18,4 @@ export { gateKeys, gateOf, resetGates } from './tools/service-gate.ts';
 export type { Classified, ErrorClass } from './types/classify-error.ts';
 export type { ModelInfo } from './types/model-list.ts';
 export type { ProviderConfig, ProviderOptions } from './types/provider-factory.ts';
-export type { CallUsage, StructuredCallResult } from './types/structured-call.ts';
+export type { CallUsage, RequestOption, StructuredCallResult } from './types/structured-call.ts';

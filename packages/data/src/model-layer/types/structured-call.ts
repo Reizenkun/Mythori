@@ -40,8 +40,16 @@ export interface CallUsage {
   ms: number;
 }
 
+/** An option of a request that a service can turn down while it answers the same call without it. */
+export type RequestOption = 'tier' | 'reasoning';
+
+/**
+ * `leftOut`, of either result: the options its request went without because the service turned them
+ * down, in this call or in an earlier one of the same model. Each is named once, the tier first.
+ * The key is absent when every option the call was given was sent.
+ */
 export type StructuredCallResult<T> =
-  | { kind: 'ok'; data: T; usage: CallUsage }
+  | { kind: 'ok'; data: T; usage: CallUsage; leftOut?: RequestOption[] }
   /**
    * `raw`: the model's own text as far as this program read it, when the call failed: an answer
    * that is not JSON, has another shape, was cut by its length or was refused; a stream that
@@ -85,4 +93,5 @@ export type StructuredCallResult<T> =
       usage: CallUsage;
       raw?: string;
       errorBody?: string;
+      leftOut?: RequestOption[];
     };
