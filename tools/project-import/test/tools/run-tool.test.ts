@@ -119,6 +119,9 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
         "1 left out: they write a character's name otherwise than its card",
       );
       expect(ofFirst).toContain('proposals nobody accepted 2');
+      expect(ofFirst).toContain('forms of address 3, of them set by a human 1');
+      expect(ofFirst).toContain('Lines a human approved and a model changed last: 1.');
+      expect(ofFirst).toContain('The model services and their keys stay in the file');
       expect(ofSecond).toMatch(/^imported\./);
       // The second project has no adapter, so no window shows its line.
       expect(ofSecond).toMatch(row('Places that show text', 0, 1));

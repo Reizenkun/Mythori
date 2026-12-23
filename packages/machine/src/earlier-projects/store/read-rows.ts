@@ -102,7 +102,17 @@ const NOT_CARRIED = `
     (select count(*) from app_lines
       where project_id = p.id and phase = 'merged') as mergedLines,
     (select count(*) from app_merge_groups where project_id = p.id) as mergeGroups,
-    (select count(*) from app_window_profiles where project_id = p.id) as measuredWindows
+    (select count(*) from app_window_profiles where project_id = p.id) as measuredWindows,
+    (select count(*) from app_address where project_id = p.id) as addressForms,
+    (select count(*) from app_address
+      where project_id = p.id and origin = 'user') as addressFormsByHuman,
+    (select count(*) from app_projects
+      where id = p.id and trim(coalesce(json_extract(settings, '$.styleGuide'), ''),
+        char(9, 10, 13, 32)) <> '') as styleGuides,
+    (select count(*) from app_lines where project_id = p.id
+      and exists (select 1 from json_each(stale) where value <> 'source')) as linesOutOfDate,
+    (select count(*) from app_lines
+      where project_id = p.id and phase = 'needs_attention') as linesNeedingAttention
   from (select (select id from app_projects where id = :project) as id) p`;
 
 /** Every query of this file: a database that can be asked each of them has its tables. */

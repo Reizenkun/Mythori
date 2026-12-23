@@ -120,6 +120,8 @@ describe('a project read', () => {
       undoneToModel: 1,
       undoneToHuman: 1,
       approvedWithModelMark: 1,
+      // A replacement a model wrote over, and the assistant's edit that was undone.
+      modelAfterHuman: 2,
       placesFromWindows: 2,
       placesFromLineKind: 0,
       linesWithoutWindow: 0,

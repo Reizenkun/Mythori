@@ -263,6 +263,11 @@ describe('countRows', () => {
       mergedLines: 0,
       mergeGroups: 0,
       measuredWindows: 0,
+      addressForms: 0,
+      addressFormsByHuman: 0,
+      styleGuides: 0,
+      linesOutOfDate: 0,
+      linesNeedingAttention: 0,
     },
   };
 
@@ -297,6 +302,11 @@ describe('countRows', () => {
         mergedLines: 1,
         mergeGroups: 2,
         measuredWindows: 1,
+        addressForms: 3,
+        addressFormsByHuman: 1,
+        styleGuides: 1,
+        linesOutOfDate: 0,
+        linesNeedingAttention: 0,
       },
     });
   });
@@ -310,6 +320,23 @@ describe('countRows', () => {
       { origin: 'bulk', hasJob: 0, lines: 2 },
       { origin: 'bulk', hasJob: 1, lines: 1 },
     ]);
+  });
+
+  test('counts the lines marked as out of date but by a changed original, and those left for a human', async () => {
+    const database = await openedFile(
+      `update app_lines set stale = '["analysis"]' where uid in ('l1', 'x1');
+       update app_lines set stale = '["source","character"]' where uid = 'l3';
+       update app_lines set phase = 'needs_attention' where uid in ('l2', 'x1');`,
+    );
+    const { notCarried } = countRows(database, FIRST_PROJECT);
+    expect(notCarried).toMatchObject({ linesOutOfDate: 2, linesNeedingAttention: 1 });
+  });
+
+  const NO_STYLE_GUIDE = ['{}', '{"styleGuide":null}', '{"styleGuide":" \\n\\t"}'];
+
+  test.each(NO_STYLE_GUIDE)('counts no style guide in the settings %s', async (settings) => {
+    const database = await openedFile(`update app_projects set settings = '${settings}'`);
+    expect(countRows(database, FIRST_PROJECT).notCarried.styleGuides).toBe(0);
   });
 
   test('counts no window for a project that uses no adapter', async () => {
