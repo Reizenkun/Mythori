@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // No folder of this name may be left in the system's temporary folder after a run.
-const TEMPORARY_PREFIX = 'mythori-data-folder-test-';
+const TEMPORARY_PREFIX = 'mythori-machine-test-';
 
 const roots: string[] = [];
 

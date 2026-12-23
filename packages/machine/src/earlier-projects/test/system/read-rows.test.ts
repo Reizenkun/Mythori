@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { removeTemporaryFolders, temporaryFolder } from '../../../test-temporary-folder/index.ts';
 import { readGuarded } from '../../system/guarded-file.ts';
 import { countRows, formatProblem, listProjects, readRows } from '../../system/read-rows.ts';
 import {
@@ -13,7 +14,6 @@ import {
   SERVICE_MARKER,
   SERVICES_TABLE,
 } from '../earlier-file.ts';
-import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 

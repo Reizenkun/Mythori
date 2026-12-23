@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { removeTemporaryFolders, temporaryFolder } from '../../../test-temporary-folder/index.ts';
 import { CHOICE_FILE, readRecord, recordChoice } from '../../system/choice.ts';
-import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 

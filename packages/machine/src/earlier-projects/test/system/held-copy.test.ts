@@ -2,6 +2,7 @@ import { type FileHandle, mkdir, open, readdir, readFile, stat, writeFile } from
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { removeTemporaryFolders, temporaryFolder } from '../../../test-temporary-folder/index.ts';
 import { COPY_LIMIT_MS, copyHeld } from '../../system/held-copy.ts';
 import { listProjects } from '../../system/read-rows.ts';
 import type { HeldCopy, HeldCopyRefusal } from '../../types/earlier.ts';
@@ -12,7 +13,6 @@ import {
   SERVICE_MARKER,
   SERVICES_TABLE,
 } from '../earlier-file.ts';
-import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 
