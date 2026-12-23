@@ -85,6 +85,7 @@
     "The service did not send its list of models": "서비스가 모델 목록을 보내지 않았습니다",
     "The service does not answer": "서비스가 응답하지 않습니다",
     "The service does not answer at this address": "이 주소에서 서비스가 응답하지 않습니다",
+    "The service sent the program to another address. The key was not sent there": "서비스가 프로그램을 다른 주소로 안내했습니다. 키는 그곳으로 보내지 않았습니다",
     "The service works": "서비스가 작동합니다"
   },
   "src/routes/tools/setup-text.ts": {

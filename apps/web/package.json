@@ -7,7 +7,7 @@
     "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "svelte-kit sync && vitest run",
     "dev": "vite dev",
-    "build": "node scripts/check-translations.ts && svelte-kit sync && vite build"
+    "build": "node scripts/run-translation-check.ts && svelte-kit sync && vite build"
   },
   "dependencies": {
     "@mythori/shared": "0.0.0",

@@ -1,14 +1,14 @@
 import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database } from '../../../../database/index.ts';
-import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
-import { createQueue } from '../../../store/queue.ts';
-import { MAX_ATTEMPTS, MAX_WORKER_DEATHS, runJob } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault } from '../../../types/dispatcher.ts';
-import type { JobKind } from '../../../types/kinds.ts';
-import type { Claimed, Queue } from '../../../types/queue.ts';
-import type { QueueDatabase } from '../../../types/queue-database.ts';
+import type { Database } from '../../../../../database/index.ts';
+import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import { createQueue } from '../../../../store/queue.ts';
+import { MAX_ATTEMPTS, MAX_WORKER_DEATHS, runJob } from '../../../../tools/dispatcher/run-job.ts';
+import type { Fault } from '../../../../types/dispatcher.ts';
+import type { JobKind } from '../../../../types/kinds.ts';
+import type { Claimed, Queue } from '../../../../types/queue.ts';
+import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import {
   attemptOf,
   claimOne,
@@ -17,7 +17,7 @@ import {
   jobRow,
   openQueueDatabase,
   returnedByLead,
-} from '../../queue-database.ts';
+} from '../../../queue-database.ts';
 import {
   callsOf,
   faultList,
@@ -27,9 +27,15 @@ import {
   runOf,
   standInClaimed,
   standInQueue,
-} from './work-bench.ts';
+} from '../work-bench.ts';
 
 const WORKER_DIED = 'worker_died';
+
+// Each test on the database makes a job, lets its worker die up to five times through a claim and
+// the lead's return, and reads the rows: dozens of calls to the database, one after another. One
+// ran past 5 s on a busy machine. Each call ends by itself with an error, so a slow run ends late,
+// never with other rows.
+const ON_DATABASE_TIMEOUT_MS = 240_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -212,7 +218,7 @@ test('a job at the limit stopped before it began, whose hand-back throws at its 
   expect(faults).toEqual([{ where: 'job', message, cause: handBackError, jobId: claimed.job.id }]);
 });
 
-describe('on the database', () => {
+describe('on the database', { timeout: ON_DATABASE_TIMEOUT_MS }, () => {
   let queue: Queue;
 
   beforeEach(async () => {

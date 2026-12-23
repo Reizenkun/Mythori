@@ -26,5 +26,10 @@ export function snapshotOf(state: RunState | null, lastEventId = 0): RunSnapshot
     endedAt: state === 'ended' ? STARTED_AT + 2_000 : null,
     report: NO_JOBS,
   };
-  return runSnapshot.parse({ lastEventId, run: state === null ? null : run, jobsAtWork: [] });
+  return runSnapshot.parse({
+    lastEventId,
+    run: state === null ? null : run,
+    jobsAtWork: [],
+    holds: [],
+  });
 }

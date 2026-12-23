@@ -208,7 +208,16 @@ export async function* streamEvents(
   request: StreamRequest,
 ): AsyncGenerator<StreamFrame> {
   const { signal } = request;
+  if (signal.aborted) {
+    return;
+  }
   const inbox = new Inbox(hub, request.scope);
+  // At the abort itself: a read of the store can take seconds, and the stream sees the abort only
+  // after it.
+  const leave = (): void => {
+    inbox.close();
+  };
+  signal.addEventListener('abort', leave, { once: true });
   try {
     // Elysia builds the response only at the first frame, so a store that cannot be read here
     // becomes an error answer instead of an event stream that closes at once.
@@ -235,6 +244,7 @@ export async function* streamEvents(
     }
     yield* live(inbox, signal, replayedId);
   } finally {
+    signal.removeEventListener('abort', leave);
     inbox.close();
   }
 }

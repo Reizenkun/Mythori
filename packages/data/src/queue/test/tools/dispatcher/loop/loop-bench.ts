@@ -129,7 +129,11 @@ function breakable(
 export function loopBench(
   database: QueueDatabase,
   kinds: readonly JobKind[],
-  more: { timing?: Partial<DispatcherTiming>; limits?: LoopSetup['limits'] } = {},
+  more: {
+    timing?: Partial<DispatcherTiming>;
+    limits?: LoopSetup['limits'];
+    waiting?: LoopSetup['waiting'];
+  } = {},
 ) {
   const { db } = database;
   const queue = createQueue(db);
@@ -284,6 +288,7 @@ export function loopBench(
         registry,
         hub,
         limits: more.limits ?? (async () => ({})),
+        waiting: more.waiting ?? (async () => []),
         worker: `loop-${loops.length + 1}`,
         onFault,
         timing: { ...BENCH_TIMING, ...more.timing },

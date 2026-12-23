@@ -142,6 +142,7 @@ function worldOf(held: readonly CallName[] = [], handBackFails = false) {
     registry,
     runner: runner(queue, recordingHub().hub, onFault),
     limits: async () => ({}),
+    waiting: async () => [],
     limitsWaitMs: DEFAULT_TIMING.limitsWaitMs,
     callLimitMs: CALL_LIMIT_MS,
     worker: 'loop',

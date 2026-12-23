@@ -1,7 +1,7 @@
 import type { LocalDatabase } from '@mythori/data/database/index.ts';
 import { EventHub } from '@mythori/data/events/index.ts';
 import { expect, test, vi } from 'vitest';
-import { dataOpener } from '../../src/tools/open-data.ts';
+import { dataOpener } from '../../../src/tools/open-data/open-data.ts';
 
 const SETUP = { dataFolder: 'data', onLog: () => undefined };
 

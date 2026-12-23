@@ -1,3 +1,4 @@
+pub mod backend;
 pub mod dpapi;
 pub mod job;
 pub mod journal;
