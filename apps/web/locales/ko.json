@@ -128,6 +128,7 @@
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "프로젝트로 돌아가기",
+    "Open for editing on other lines: {numbers}": "편집 중인 다른 줄: {numbers}",
     "Reading the lines": "줄을 불러오는 중입니다",
     "Scene": "장면",
     "Scene in Mythori": "Mythori 장면",
@@ -135,8 +136,15 @@
     "This scene has no lines": "이 장면에는 줄이 없습니다",
     "What is shown may be out of date": "표시된 내용이 최신이 아닐 수 있습니다"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
+    "Cancel": "취소",
+    "Save": "저장",
+    "Saving": "저장하는 중입니다",
+    "Translation": "번역문"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/line-row.svelte": {
     "Closed for translation": "번역할 수 없게 닫힌 줄입니다",
+    "Edit": "편집",
     "No translation yet": "아직 번역이 없습니다"
   },
   "src/routes/projects/[project]/scenes/[scene]/components/lines-pager.svelte": {
@@ -148,9 +156,18 @@
     "The lines did not load": "줄을 불러오지 못했습니다"
   },
   "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
+    "Another change of this line is being written. Try again.": "이 줄의 다른 변경 사항을 기록하고 있습니다. 다시 시도하세요.",
     "Changed by a human": "사람이 바꿈",
     "Changed by a model": "모델이 바꿈",
-    "Changed on a human's word": "사람의 지시로 바꿈"
+    "Changed on a human's word": "사람의 지시로 바꿈",
+    "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "편집하는 동안 줄이 바뀌었습니다. 새 텍스트는 위에 표시되어 있습니다. 바꾸려면 다시 저장하세요.",
+    "The line changed while you were editing. Read the lines again.": "편집하는 동안 줄이 바뀌었습니다. 줄을 다시 불러오세요.",
+    "The original of this line changed. Read the lines again.": "이 줄의 원문이 바뀌었습니다. 줄을 다시 불러오세요.",
+    "The original of this line changed. The new one is shown above. Save again if your text still fits it.": "이 줄의 원문이 바뀌었습니다. 새 원문은 위에 표시되어 있습니다. 입력한 텍스트가 여전히 맞으면 다시 저장하세요.",
+    "The text is empty": "텍스트가 비어 있습니다",
+    "The text may not have been saved": "텍스트가 저장되지 않았을 수 있습니다",
+    "The text was not saved": "텍스트가 저장되지 않았습니다",
+    "This line is closed and takes no translation": "이 줄은 닫혀 있어 번역을 받지 않습니다"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Mythori 설정",

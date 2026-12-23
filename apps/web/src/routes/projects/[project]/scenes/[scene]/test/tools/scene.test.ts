@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { REREAD_GAP_MS } from '../../../../../../../lib/tools/events/index.ts';
 import type { ApiAnswer } from '../../../../../../../lib/types/api.ts';
 import type { Trouble } from '../../../../../../../lib/types/trouble.ts';
+import { createDrafts } from '../../tools/drafts.svelte.ts';
 import { createScene } from '../../tools/scene.svelte.ts';
 import { pass } from '../fakes/clock.ts';
 import { linesChanged } from '../fakes/events.ts';
@@ -21,7 +22,7 @@ function fresh() {
     status: 'ok',
     value: answerOf(sceneId, lines, window),
   });
-  return { ...held, sceneId, good, scene: createScene(sceneId, held.doors) };
+  return { ...held, sceneId, good, scene: createScene(sceneId, held.doors, createDrafts()) };
 }
 
 // The scene with its first window shown, and with the gap over: a next ask is served at once.

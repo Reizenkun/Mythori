@@ -1,4 +1,8 @@
-import type { LinesAnswer } from '@mythori/shared/types/project/projects-api.ts';
+import type {
+  LineEdit,
+  LineEditAnswer,
+  LinesAnswer,
+} from '@mythori/shared/types/project/projects-api.ts';
 import { vi } from 'vitest';
 import type { ApiAnswer } from '../../../../../../../lib/types/api.ts';
 import type { EventsHandlers } from '../../../../../../../lib/types/events.ts';
@@ -30,6 +34,7 @@ function heldCalls<Given, T>() {
 /** Stand-in doors: the test answers each call, and tells the page what the stream brings. */
 export function heldDoors() {
   const lines = { ...heldCalls<LinesWindow, LinesAnswer>(), signals: [] as AbortSignal[] };
+  const saves = heldCalls<{ lineId: string; edit: LineEdit }, LineEditAnswer>();
   const followed: EventsHandlers[] = [];
   const stop = vi.fn();
   const doors: SceneDoors = {
@@ -37,6 +42,7 @@ export function heldDoors() {
       lines.signals.push(signal);
       return lines.ask(window);
     },
+    save: (lineId, edit) => saves.ask({ lineId, edit }),
     follow: (handlers) => {
       followed.push(handlers);
       return {
@@ -52,6 +58,7 @@ export function heldDoors() {
   return {
     doors,
     lines,
+    saves,
     stop,
     followed,
     /** What the page does with the stream it follows. */

@@ -280,7 +280,10 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     const more = await opened(450);
     texts.push(words(probe('shown-lines')), words(document.querySelector('label')));
     texts.push(...[...(probe('pager')?.querySelectorAll('button') ?? [])].map(words));
-    more.lines[0] = lineOf(1, { translation: null, isClosed: true });
+    more.lines[0] = lineOf(1, {
+      translation: { text: null, seq: 2, lastChangedBy: 'human' },
+      isClosed: true,
+    });
     more.lines[1] = lineOf(2, { translation: { text: 'a', seq: 2, lastChangedBy: 'human' } });
     more.lines[2] = lineOf(3, {
       translation: { text: 'a', seq: 2, lastChangedBy: 'on_human_word' },

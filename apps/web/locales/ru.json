@@ -128,6 +128,7 @@
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "К проекту",
+    "Open for editing on other lines: {numbers}": "Открыта правка в других строках: {numbers}",
     "Reading the lines": "Загружаем строки",
     "Scene": "Сцена",
     "Scene in Mythori": "Сцена в Mythori",
@@ -135,8 +136,15 @@
     "This scene has no lines": "В этой сцене нет строк",
     "What is shown may be out of date": "Данные на экране могли устареть"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
+    "Cancel": "Отменить",
+    "Save": "Сохранить",
+    "Saving": "Сохраняем",
+    "Translation": "Перевод"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/line-row.svelte": {
     "Closed for translation": "Закрыта для перевода",
+    "Edit": "Править",
     "No translation yet": "Перевода пока нет"
   },
   "src/routes/projects/[project]/scenes/[scene]/components/lines-pager.svelte": {
@@ -148,9 +156,18 @@
     "The lines did not load": "Не получилось загрузить строки"
   },
   "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
+    "Another change of this line is being written. Try again.": "Сейчас записывается другая правка этой строки. Повторите попытку.",
     "Changed by a human": "Изменено человеком",
     "Changed by a model": "Изменено моделью",
-    "Changed on a human's word": "Изменено по слову человека"
+    "Changed on a human's word": "Изменено по слову человека",
+    "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "Строка изменилась, пока вы её правили. Её новый текст показан выше. Сохраните ещё раз, чтобы заменить его.",
+    "The line changed while you were editing. Read the lines again.": "Строка изменилась, пока вы её правили. Загрузите строки заново.",
+    "The original of this line changed. Read the lines again.": "Оригинал этой строки изменился. Загрузите строки заново.",
+    "The original of this line changed. The new one is shown above. Save again if your text still fits it.": "Оригинал этой строки изменился. Новый показан выше. Если ваш текст ему подходит, сохраните ещё раз.",
+    "The text is empty": "Текст пустой",
+    "The text may not have been saved": "Возможно, текст не сохранён",
+    "The text was not saved": "Текст не сохранён",
+    "This line is closed and takes no translation": "Эта строка закрыта и не принимает перевод"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Настройки Mythori",

@@ -1,5 +1,6 @@
 import type { SceneHead, TranslationView } from '@mythori/shared/types/project/projects-api.ts';
 import { t } from 'yapyak';
+import type { DraftNote } from '../types/drafts.ts';
 
 /** The scene's name: its key when it has no title, or a blank one. */
 export function sceneName({ title, key }: SceneHead): string {
@@ -17,6 +18,36 @@ export function changedByText(changedBy: TranslationView['lastChangedBy']): stri
       return t("Changed on a human's word");
     default:
       return changedBy satisfies never;
+  }
+}
+
+/** Why the text of a line was not saved. */
+export function draftNoteText(note: DraftNote): string {
+  switch (note.kind) {
+    case 'empty':
+      return t('The text is empty');
+    case 'changed':
+      return note.isShown
+        ? t(
+            'The line changed while you were editing. Its new text is shown above. Save again to replace it.',
+          )
+        : t('The line changed while you were editing. Read the lines again.');
+    case 'original_changed':
+      return note.isShown
+        ? t(
+            'The original of this line changed. The new one is shown above. Save again if your text still fits it.',
+          )
+        : t('The original of this line changed. Read the lines again.');
+    case 'closed':
+      return t('This line is closed and takes no translation');
+    case 'busy':
+      return t('Another change of this line is being written. Try again.');
+    case 'trouble':
+      return note.trouble.status === 'refused'
+        ? t('The text was not saved')
+        : t('The text may not have been saved');
+    default:
+      return note satisfies never;
   }
 }
 

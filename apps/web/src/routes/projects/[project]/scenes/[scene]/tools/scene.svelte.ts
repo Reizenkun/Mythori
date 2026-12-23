@@ -1,4 +1,14 @@
-import type { LinesAnswer } from '@mythori/shared/types/project/projects-api.ts';
+import {
+  LINE_BUSY,
+  LINE_CHANGED,
+  LINE_CLOSED,
+  LINE_ORIGINAL_CHANGED,
+} from '@mythori/shared/contract/projects-api.ts';
+import type {
+  LinesAnswer,
+  LineView,
+  TranslationView,
+} from '@mythori/shared/types/project/projects-api.ts';
 import { createRereader } from '../../../../../../lib/tools/events/index.ts';
 import type { ApiAnswer } from '../../../../../../lib/types/api.ts';
 import type {
@@ -8,6 +18,7 @@ import type {
   StreamState,
 } from '../../../../../../lib/types/events.ts';
 import type { Trouble } from '../../../../../../lib/types/trouble.ts';
+import type { DraftNote, Drafts } from '../types/drafts.ts';
 import type { LinesState, Scene, SceneDoors } from '../types/scene.ts';
 
 /** How many lines the page shows at a time. */
@@ -18,10 +29,43 @@ function windowStart(position: number): number {
   return Math.floor(position / LINES_SHOWN) * LINES_SHOWN;
 }
 
+// The line with the later of the two translations: a reading that left before a save can come after
+// it, and would show the text from before it.
+function withLater(line: LineView, translation: TranslationView | null): LineView {
+  const isLater = (translation?.seq ?? 0) > (line.translation?.seq ?? 0);
+  return isLater ? { ...line, translation } : line;
+}
+
+function withLaterOf(shown: LineView[], read: LineView[]): LineView[] {
+  const byId = new Map(shown.map((line) => [line.id, line.translation]));
+  return read.map((line) => withLater(line, byId.get(line.id) ?? null));
+}
+
+function noteOf(trouble: Trouble): DraftNote {
+  switch (trouble.status === 'refused' ? trouble.refusal.code : null) {
+    case LINE_CHANGED:
+      return { kind: 'changed', isShown: false };
+    case LINE_ORIGINAL_CHANGED:
+      return { kind: 'original_changed', isShown: false };
+    case LINE_CLOSED:
+      return { kind: 'closed' };
+    case LINE_BUSY:
+      return { kind: 'busy' };
+    default:
+      return { kind: 'trouble', trouble };
+  }
+}
+
+// The refusal tells that the line is not what the page shows.
+function isLineOld({ kind }: DraftNote): boolean {
+  return kind === 'changed' || kind === 'original_changed' || kind === 'closed';
+}
+
 class SceneState implements Scene {
   lines = $state.raw<LinesState>({ step: 'loading' });
   stream = $state.raw<StreamState>({ status: 'connecting' });
   isReading = $state.raw(false);
+  readonly drafts: Drafts;
   // Where the window that was asked for begins; null while the page does not move.
   #movingTo = $state.raw<number | null>(null);
   // Why the last move did not come through.
@@ -34,9 +78,10 @@ class SceneState implements Scene {
   readonly #stopped = new AbortController();
   #follower: EventsFollower | null = null;
 
-  constructor(sceneId: string, doors: SceneDoors) {
+  constructor(sceneId: string, doors: SceneDoors, drafts: Drafts) {
     this.#sceneId = sceneId;
     this.#doors = doors;
+    this.drafts = drafts;
     this.#linesReader = createRereader(() => this.#readLines());
   }
 
@@ -74,6 +119,28 @@ class SceneState implements Scene {
     return this.#moveTrouble;
   }
 
+  async save(lineId: string): Promise<void> {
+    const edit = this.drafts.send(lineId);
+    if (edit === null) {
+      return;
+    }
+    const answer = await this.#doors.save(lineId, edit);
+    // The draft outlives the page: it is told also when the page was left. The readings below are
+    // not asked then, for the rereader is stopped.
+    if (answer.status === 'ok') {
+      this.drafts.saved(lineId);
+      this.#showTranslation(lineId, answer.value.translation);
+      void this.#linesReader.ask();
+      return;
+    }
+    const note = noteOf(answer);
+    if (isLineOld(note)) {
+      // Told together with the line as it is now.
+      await this.#linesReader.ask();
+    }
+    this.drafts.refused(lineId, note, this.#shownLines());
+  }
+
   async reread(): Promise<void> {
     if (this.#follower !== null) {
       await this.#linesReader.ask();
@@ -94,6 +161,21 @@ class SceneState implements Scene {
     if (event.type === 'lines.changed' && event.payload.sceneId === this.#sceneId) {
       void this.#linesReader.ask();
     }
+  }
+
+  #shownLines(): LineView[] {
+    return this.lines.step === 'shown' ? this.lines.answer.lines : [];
+  }
+
+  #showTranslation(lineId: string, translation: TranslationView): void {
+    if (this.lines.step !== 'shown' || this.#stopped.signal.aborted) {
+      return;
+    }
+    const { answer } = this.lines;
+    const lines = answer.lines.map((line) =>
+      line.id === lineId ? withLater(line, translation) : line,
+    );
+    this.lines = { ...this.lines, answer: { ...answer, lines } };
   }
 
   // The window to read: the one asked for, else the one that is shown.
@@ -118,7 +200,9 @@ class SceneState implements Scene {
   // A failed reading leaves the last good one on the screen.
   #takeLines(from: number, answer: ApiAnswer<LinesAnswer>): void {
     if (answer.status === 'ok') {
-      this.lines = { step: 'shown', from, answer: answer.value, stale: null };
+      const lines = withLaterOf(this.#shownLines(), answer.value.lines);
+      this.lines = { step: 'shown', from, answer: { ...answer.value, lines }, stale: null };
+      this.drafts.seen(lines);
     } else if (this.isMoving) {
       this.#moveTrouble = answer;
     } else if (this.lines.step === 'shown') {
@@ -131,6 +215,6 @@ class SceneState implements Scene {
 }
 
 /** One scene of a project as its page shows it. Nothing is asked before start(). */
-export function createScene(sceneId: string, doors: SceneDoors): Scene {
-  return new SceneState(sceneId, doors);
+export function createScene(sceneId: string, doors: SceneDoors, drafts: Drafts): Scene {
+  return new SceneState(sceneId, doors, drafts);
 }

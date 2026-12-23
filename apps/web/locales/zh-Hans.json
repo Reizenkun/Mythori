@@ -128,6 +128,7 @@
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "返回项目",
+    "Open for editing on other lines: {numbers}": "其他正在编辑的行：{numbers}",
     "Reading the lines": "正在加载文本行",
     "Scene": "场景",
     "Scene in Mythori": "Mythori 场景",
@@ -135,8 +136,15 @@
     "This scene has no lines": "此场景没有文本行",
     "What is shown may be out of date": "显示的内容可能已过时"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
+    "Cancel": "取消",
+    "Save": "保存",
+    "Saving": "正在保存",
+    "Translation": "译文"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/line-row.svelte": {
     "Closed for translation": "已关闭，不可翻译",
+    "Edit": "编辑",
     "No translation yet": "尚无译文"
   },
   "src/routes/projects/[project]/scenes/[scene]/components/lines-pager.svelte": {
@@ -148,9 +156,18 @@
     "The lines did not load": "无法加载文本行"
   },
   "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
+    "Another change of this line is being written. Try again.": "正在写入对这一行的另一处更改。请重试。",
     "Changed by a human": "由人修改",
     "Changed by a model": "由模型修改",
-    "Changed on a human's word": "按人的要求修改"
+    "Changed on a human's word": "按人的要求修改",
+    "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "您编辑期间，这一行已被更改。新文本显示在上方。再次保存即可替换它。",
+    "The line changed while you were editing. Read the lines again.": "您编辑期间，这一行已被更改。请重新加载文本行。",
+    "The original of this line changed. Read the lines again.": "这一行的原文已更改。请重新加载文本行。",
+    "The original of this line changed. The new one is shown above. Save again if your text still fits it.": "这一行的原文已更改。新原文显示在上方。如果您的文本仍然适用，请再次保存。",
+    "The text is empty": "文本为空",
+    "The text may not have been saved": "文本可能未保存",
+    "The text was not saved": "文本未保存",
+    "This line is closed and takes no translation": "这一行已关闭，不接受译文"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Mythori 设置",

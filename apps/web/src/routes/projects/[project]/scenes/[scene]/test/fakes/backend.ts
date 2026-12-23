@@ -1,4 +1,10 @@
-import type { LineView } from '@mythori/shared/types/project/projects-api.ts';
+import {
+  LINE_CHANGED,
+  LINE_CLOSED,
+  LINE_ORIGINAL_CHANGED,
+  lineEdit,
+} from '@mythori/shared/contract/projects-api.ts';
+import type { LineEditAnswer, LineView } from '@mythori/shared/types/project/projects-api.ts';
 import { fakeStream, stubFetch } from '../../../../../../../lib/test/fakes/fake-fetch.ts';
 import type { ServerEvent } from '../../../../../../../lib/types/events.ts';
 import { pass } from './clock.ts';
@@ -12,6 +18,30 @@ type Route = (call: FetchCall) => Response | Promise<Response>;
 
 export function refusal(httpStatus: number, code: string): Response {
   return Response.json({ error: { code } }, { status: httpStatus });
+}
+
+// Writes a human's edit into the lines, or refuses it as the backend does.
+function written(lines: LineView[], call: FetchCall): Response {
+  const edit = lineEdit.parse(JSON.parse(call.body ?? ''));
+  const index = lines.findIndex(({ id }) => call.url.endsWith(`/lines/${id}/translation`));
+  const line = lines[index];
+  if (line === undefined) {
+    return refusal(404, 'line.not_found');
+  }
+  if (line.isClosed) {
+    return refusal(409, LINE_CLOSED);
+  }
+  if (line.sourceRevision !== edit.sourceRevision) {
+    return refusal(409, LINE_ORIGINAL_CHANGED);
+  }
+  const seq = line.translation?.seq ?? null;
+  if (seq !== edit.expectedSeq) {
+    return refusal(409, LINE_CHANGED);
+  }
+  const translation = { text: edit.text, seq: (seq ?? 0) + 1, lastChangedBy: 'human' } as const;
+  lines[index] = { ...line, translation };
+  const answer: LineEditAnswer = { translation };
+  return Response.json(answer);
 }
 
 /**
@@ -29,7 +59,8 @@ export function backend(lineCount: number) {
     const window = { from: Number(query.get('from')), to: Number(query.get('to')) };
     return Response.json(answerOf(sceneId, lines, window));
   };
-  const routes = { lines: ownLines };
+  const ownSave: Route = (call) => written(lines, call);
+  const routes = { lines: ownLines, save: ownSave };
 
   const calls = stubFetch((call) => {
     if (call.url === `${ORIGIN}/api/events`) {
@@ -40,6 +71,12 @@ export function backend(lineCount: number) {
     if (call.method === 'GET' && call.url.startsWith(`${scenePath}/lines?`)) {
       return routes.lines(call);
     }
+    if (
+      call.method === 'PUT' &&
+      call.url.startsWith(`${ORIGIN}/api/projects/${PROJECT_ID}/lines/`)
+    ) {
+      return routes.save(call);
+    }
     throw new Error(`This backend has no route ${call.method} ${call.url}`);
   });
 
@@ -48,6 +85,7 @@ export function backend(lineCount: number) {
     lines,
     routes,
     ownLines,
+    ownSave,
     streams,
     calls,
     /** The calls to a path of the scene so far, by what follows its own path. */

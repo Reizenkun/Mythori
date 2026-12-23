@@ -1,4 +1,8 @@
-import type { LinesAnswer } from '@mythori/shared/types/project/projects-api.ts';
+import type {
+  LineEdit,
+  LineEditAnswer,
+  LinesAnswer,
+} from '@mythori/shared/types/project/projects-api.ts';
 import type { ApiAnswer } from '../../../../../../lib/types/api.ts';
 import type {
   EventsFollower,
@@ -6,6 +10,7 @@ import type {
   StreamState,
 } from '../../../../../../lib/types/events.ts';
 import type { Trouble } from '../../../../../../lib/types/trouble.ts';
+import type { Drafts } from './drafts.ts';
 
 /** The lines from the position `from` up to `to`, which is not among them. */
 export interface LinesWindow {
@@ -27,6 +32,11 @@ export type LinesState =
 export interface SceneDoors {
   /** In the first language the project is translated into; the answer names it. */
   lines(window: LinesWindow, signal: AbortSignal): Promise<ApiAnswer<LinesAnswer>>;
+  /**
+   * Takes no signal: a text the user saves is sent to its end also when the page is left, and its
+   * draft learns how that ended.
+   */
+  save(lineId: string, edit: LineEdit): Promise<ApiAnswer<LineEditAnswer>>;
   follow(handlers: EventsHandlers): EventsFollower;
 }
 
@@ -37,6 +47,8 @@ export interface Scene {
   readonly isReading: boolean;
   /** Another window was asked for and is not there yet: the lines are those of the one before. */
   readonly isMoving: boolean;
+  /** The lines that are open for editing. No reading and no event changes what the user typed. */
+  readonly drafts: Drafts;
   /** Follows the stream and reads the scene's first lines. Only the first call does. */
   start(): void;
   /**
@@ -45,6 +57,11 @@ export interface Scene {
    * asked: before the first lines came, while the page moves already, and after stop().
    */
   show(position: number): Promise<Trouble | null>;
+  /**
+   * Saves the text of a line that is open. The line shows it and closes when it was saved, else the
+   * draft says why it was not.
+   */
+  save(lineId: string): Promise<void>;
   /** Reads the shown lines again. Resolves when a reading sent after the call has ended. */
   reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */

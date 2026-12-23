@@ -8,6 +8,7 @@
   import type { PageProps } from './$types';
   import LineRow from './components/line-row.svelte';
   import LinesPager from './components/lines-pager.svelte';
+  import { keptDrafts } from './tools/drafts.svelte.ts';
   import { createScene } from './tools/scene.svelte.ts';
   import { windowSceneDoors } from './tools/scene-doors.ts';
   import { sceneName } from './tools/scene-text.ts';
@@ -16,12 +17,25 @@
 
   // One scene's page can turn into another's without leaving the window: each scene has a state of
   // its own.
-  const scene = $derived(createScene(data.sceneId, windowSceneDoors(data.projectId, data.sceneId)));
+  const scene = $derived(
+    createScene(
+      data.sceneId,
+      windowSceneDoors(data.projectId, data.sceneId),
+      keptDrafts(data.sceneId),
+    ),
+  );
   const shown = $derived(scene.lines);
   // Only what the user waits for is told: a reading behind the lines that are shown is not.
   const isWaited = $derived(
     shown.step === 'loading' || (shown.step === 'failed' && scene.isReading) || scene.isMoving,
   );
+
+  // The lines that are open for editing and not on the page: their texts wait for the user.
+  const openElsewhere = $derived.by(() => {
+    const ids = new Set(shown.step === 'shown' ? shown.answer.lines.map(({ id }) => id) : []);
+    const drafts = Object.values(scene.drafts.byLine).filter(({ lineId }) => !ids.has(lineId));
+    return drafts.map(({ number }) => number).sort((a, b) => a - b);
+  });
 
   // A reading and the stream can take a control off the page while it has the focus.
   handOverFocus(() => {
@@ -87,11 +101,16 @@
         onretry={readAgain}
       />
     {/if}
+    {#if openElsewhere.length > 0}
+      <p data-probe="open-elsewhere">
+        {t('Open for editing on other lines: {numbers}', { numbers: openElsewhere.join(', ') })}
+      </p>
+    {/if}
     {#if shown.answer.lines.length > 0}
       {@render pager()}
       <ol>
         {#each shown.answer.lines as line (line.id)}
-          <LineRow {line} language={shown.answer.language} />
+          <LineRow {scene} {line} language={shown.answer.language} />
         {/each}
       </ol>
       {@render pager()}
