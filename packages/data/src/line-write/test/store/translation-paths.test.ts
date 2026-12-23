@@ -273,6 +273,19 @@ test.each([...MODELS_PATHS, ...WORDS_PATHS])(
   },
 );
 
+test.each(WORDS_PATHS)(
+  "%s with his consent leaves the human's line where the checks refuse the text",
+  async (_, sourceOf) => {
+    const [{ left: text, found }] = PAIRS;
+    const issues: LineIssue[] = [{ code: 'line.source_left', found }];
+    for (const changedBy of HUMANS_CHANGES) {
+      const lineId = await lineLastChangedBy(changedBy);
+      const write = writeBy(withConsent(sourceOf), lineId, 2, { text });
+      await refused(write, 'checks_refused', issues);
+    }
+  },
+);
+
 test("the languages are the project's own: what one original leaves is a clean text in another", async () => {
   const [japanese, russian] = PAIRS;
   for (const [{ sourceLanguage }, { left: text }] of [
