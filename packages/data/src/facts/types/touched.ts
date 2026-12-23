@@ -30,8 +30,16 @@ export type ChangedFact =
 export type Touch =
   /** Those of a speaker. */
   | { by: 'speaker'; designation: string }
-  /** Those whose text names a character; `otherNames` are the names of all the other characters. */
-  | { by: 'names'; ownNames: readonly string[]; otherNames: readonly string[] }
+  /**
+   * Those whose text names a character and that the character does not say itself; `otherNames`
+   * are the names of all the other characters.
+   */
+  | {
+      by: 'names';
+      designation: string;
+      ownNames: readonly string[];
+      otherNames: readonly string[];
+    }
   /** Those that hold a term, in the text or in the name the speaker is shown under. */
   | { by: 'term'; source: string }
   /** Those of the kind that nobody speaks. A line whose speaker the files do not name is none. */

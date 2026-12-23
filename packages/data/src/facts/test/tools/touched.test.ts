@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { isTouched } from '../../tools/touched.ts';
-import type { Touch, TouchLine } from '../../types/touched.ts';
+import { isTouched, touchesOf } from '../../tools/touched.ts';
+import type { ChangedFact, Touch, TouchLine } from '../../types/touched.ts';
 
 /** A line of the narration that says nothing of a fact, but for the fields given. */
 function aLine(fields: Partial<TouchLine> = {}): TouchLine {
@@ -31,14 +31,16 @@ describe('the lines a change of a fact touches', () => {
   });
 
   test('are those whose text names the character, by any of its names', () => {
-    const touches: Touch[] = [{ by: 'names', ownNames: ['Tom', 'Old Guard'], otherNames: [] }];
+    const names = { designation: 'guard_1', ownNames: ['Tom', 'Old Guard'], otherNames: [] };
+    const touches: Touch[] = [{ by: 'names', ...names }];
     expect(isTouched(saidBy('oren', { source: 'Where is Tom?' }), touches)).toBe(true);
     expect(isTouched(aLine({ source: 'The Old Guard sleeps.' }), touches)).toBe(true);
     expect(isTouched(aLine({ source: 'Tomorrow, then.' }), touches)).toBe(false);
   });
 
   test("are not those that hold the name only inside another character's longer one", () => {
-    const touches: Touch[] = [{ by: 'names', ownNames: ['ミナ'], otherNames: ['ミナト'] }];
+    const names = { designation: 'ミナ', ownNames: ['ミナ'], otherNames: ['ミナト'] };
+    const touches: Touch[] = [{ by: 'names', ...names }];
     expect(isTouched(aLine({ source: 'ミナトが来た。' }), touches)).toBe(false);
     expect(isTouched(aLine({ source: 'ミナとミナトが来た。' }), touches)).toBe(true);
   });
@@ -68,11 +70,70 @@ describe('the lines a change of a fact touches', () => {
   test('are those of any one of several touches, and none without a touch', () => {
     const touches: Touch[] = [
       { by: 'speaker', designation: 'mira' },
-      { by: 'names', ownNames: ['Mira'], otherNames: [] },
+      { by: 'names', designation: 'mira', ownNames: ['Mira'], otherNames: [] },
     ];
     expect(isTouched(saidBy('mira'), touches)).toBe(true);
     expect(isTouched(aLine({ source: 'Mira is late.' }), touches)).toBe(true);
     expect(isTouched(saidBy('oren'), touches)).toBe(false);
     expect(isTouched(saidBy('mira'), [])).toBe(false);
   });
+});
+
+describe('a changed note', () => {
+  type Row = [before: string | null | undefined, isHumans: boolean, after: string | null];
+
+  /** The touches of the note's change; the row was not there when it held undefined. */
+  const touchesOfNote = ([before, isHumans, after]: Row, changed: ChangedFact) => {
+    const humanBefore = isHumans ? ['note'] : [];
+    const held = before === undefined ? null : { note: before };
+    return touchesOf({ before: held, after: { note: after }, humanBefore }, changed);
+  };
+
+  const card: ChangedFact = {
+    fact: 'character',
+    card: { source: 'Mira', aliases: [] },
+    others: [],
+  };
+  const CONFIRMED: Row = ['x', false, 'x'];
+  const EMPTIED: Row = ['x', false, null];
+
+  test.each<[...Row, says: boolean, names: boolean]>([
+    [...CONFIRMED, false, true],
+    [...EMPTIED, true, false],
+    ['x', false, 'y', true, true],
+    ['x', true, 'y', true, true],
+    ['x', true, null, true, true],
+    [undefined, false, 'x', true, true],
+    [null, false, null, false, false],
+    [' ', false, null, false, false],
+  ])(
+    'of a character, %j (of a human: %s) to %j: touches what it says: %s, what only names it: %s',
+    (before, isHumans, after, says, names) => {
+      const touches = touchesOfNote([before, isHumans, after], card);
+      expect(isTouched(saidBy('Mira'), touches)).toBe(says);
+      expect(isTouched(aLine({ source: 'Mira waves.' }), touches)).toBe(names);
+    },
+  );
+
+  test('goes for a line that the character says and that names it as for the others it says', () => {
+    const line = saidBy('Mira', { source: 'I am Mira.' });
+    expect(isTouched(line, touchesOfNote(CONFIRMED, card))).toBe(false);
+    expect(isTouched(line, touchesOfNote(EMPTIED, card))).toBe(true);
+  });
+
+  test.each<[...Row, holds: boolean]>([
+    [...CONFIRMED, true],
+    [...EMPTIED, false],
+    ['x', false, 'y', true],
+    ['x', true, 'y', true],
+    ['x', true, null, true],
+    [undefined, false, 'x', true],
+    [null, false, null, false],
+  ])(
+    'of a term, %j (of a human: %s) to %j: touches what holds it: %s',
+    (before, isHumans, after, holds) => {
+      const touches = touchesOfNote([before, isHumans, after], { fact: 'term', source: 'Tower' });
+      expect(isTouched(aLine({ source: 'To the Tower.' }), touches)).toBe(holds);
+    },
+  );
 });

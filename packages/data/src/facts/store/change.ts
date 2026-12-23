@@ -23,7 +23,7 @@ type WriteOf<Fact extends FactWrite['fact']> = Extract<FactWrite, { fact: Fact }
 type StoredRow = Record<string, unknown> & { humanFields: string[] };
 
 /** What a change does to one row of its fact: never made for a row it leaves as it is. */
-interface RowChange extends Pick<AppliedChange, 'language' | 'before' | 'after'> {
+interface RowChange extends Pick<AppliedChange, 'language' | 'before' | 'after' | 'humanBefore'> {
   write: () => PromiseLike<unknown>;
 }
 
@@ -211,7 +211,7 @@ function rowChange<Fields extends object>(
   const after = Object.fromEntries(changed);
   const humanFields = [...new Set([...marks, ...fields])];
   const values = { ...after, humanFields } as Fields & { humanFields: string[] };
-  return [{ language, before, after, write: () => write(values) }];
+  return [{ language, before, after, humanBefore: marks, write: () => write(values) }];
 }
 
 /** Keeps what the change did to each row, under the version it made. */
@@ -221,8 +221,8 @@ async function keepChanges(
   version: number,
   rows: readonly RowChange[],
 ): Promise<AppliedChange[]> {
-  const changes = rows.map(({ language, before, after }) => {
-    return { changeId: randomUUIDv7(), factId, fact, language, before, after };
+  const changes = rows.map(({ language, before, after, humanBefore }) => {
+    return { changeId: randomUUIDv7(), factId, fact, language, before, after, humanBefore };
   });
   await transaction.insert(factChanges).values(
     changes.map(({ changeId: id, language, before, after }) => {

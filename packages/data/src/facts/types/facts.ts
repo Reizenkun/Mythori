@@ -155,6 +155,8 @@ export interface AppliedChange {
   /** Null when the language said nothing of the fact yet. */
   before: Record<string, unknown> | null;
   after: Record<string, unknown>;
+  /** The fields of the row a human had set before this change; none when the row was not there. */
+  humanBefore: readonly string[];
 }
 
 /**
