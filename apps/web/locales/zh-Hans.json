@@ -137,10 +137,12 @@
     "Terms: {count}": "术语：{count}",
     "The facts did not load": "无法加载游戏资料",
     "This project has no facts yet": "此项目还没有游戏资料",
-    "This project is not in the database": "数据库中没有此项目"
+    "This project is not in the database": "数据库中没有此项目",
+    "What is shown may be out of date": "显示的内容可能已过时"
   },
   "src/routes/projects/[project]/facts/components/address-row.svelte": {
     "Form of address": "称呼",
+    "No fixed form": "无固定称呼",
     "Not set yet": "尚未设定"
   },
   "src/routes/projects/[project]/facts/components/character-row.svelte": {
@@ -153,6 +155,18 @@
     "Note to the translator": "给译者的备注",
     "Other names in the original: {names}": "原文中的其他名字：{names}",
     "Speaks no line": "没有台词"
+  },
+  "src/routes/projects/[project]/facts/components/fact-editor.svelte": {
+    "Edit": "编辑",
+    "Nothing was changed": "没有更改",
+    "Saved": "已保存",
+    "Saving": "正在保存"
+  },
+  "src/routes/projects/[project]/facts/components/fact-form.svelte": {
+    "Cancel": "取消",
+    "Not known": "未知",
+    "Save": "保存",
+    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
   },
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "由模型给出",
@@ -167,6 +181,7 @@
   },
   "src/routes/projects/[project]/facts/tools/fact-text.ts": {
     "Ability": "能力",
+    "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
     "Choices": "选项",
     "Dialogue without a speaker": "没有说话人的对白",
     "Female": "女",
@@ -180,7 +195,11 @@
     "Place": "地点",
     "Something else": "其他",
     "System text": "系统文本",
-    "The game does not show it": "游戏中没有表明"
+    "The change may not have been saved": "更改可能未保存",
+    "The change was not saved": "更改未保存",
+    "The game does not show it": "游戏中没有表明",
+    "This fact is no longer in the project": "此条目已不在项目中",
+    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。"
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "返回项目",

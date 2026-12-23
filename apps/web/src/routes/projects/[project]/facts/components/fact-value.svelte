@@ -9,13 +9,15 @@
     isHuman: boolean;
     /** What stands for a value nobody has given; without it the value is then left out. */
     missing?: string;
+    /** What stands for a value a human left empty. */
+    emptied?: string;
     /** The language of the value, when it is a text of the translation. */
     language?: string;
   }
 
-  let { label, value, isHuman, missing, language }: Props = $props();
+  let { label, value, isHuman, missing, emptied, language }: Props = $props();
 
-  const shown = $derived(value ?? (isHuman ? t('Left empty') : missing));
+  const shown = $derived(value ?? (isHuman ? (emptied ?? t('Left empty')) : missing));
 </script>
 
 {#if shown !== undefined}

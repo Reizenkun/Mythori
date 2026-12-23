@@ -199,12 +199,12 @@ describe('a form of address', () => {
     ]);
   });
 
-  test('that a human said is not fixed is told as left empty by him', async () => {
+  test('that a human left empty is told as one the voice does not keep', async () => {
     const none = addressOf(1, { lineKind: 'system' }, { form: null, humanFields: ['form'] });
 
     await openedWith(answerOf({ addresses: [none] }));
 
-    expect(rows('address')[0]?.values).toEqual(['Form of address: Left empty: Set by a human']);
+    expect(rows('address')[0]?.values).toEqual(['Form of address: No fixed form: Set by a human']);
   });
 
   test('of lines nobody speaks is told by their kind', async () => {

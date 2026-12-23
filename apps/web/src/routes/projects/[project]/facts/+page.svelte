@@ -6,21 +6,18 @@
   import PageLinks from '../../../../lib/components/page-links.svelte';
   import ReadingFailure from '../../../../lib/components/reading-failure.svelte';
   import { handOverFocus, PAGE_HEAD } from '../../../../lib/tools/focus/index.ts';
-  import { createReading } from '../../../../lib/tools/reading/index.ts';
   import type { PageProps } from './$types';
   import AddressRow from './components/address-row.svelte';
   import CharacterRow from './components/character-row.svelte';
   import TermRow from './components/term-row.svelte';
-  import { readFacts } from './tools/facts-doors.ts';
+  import { createFacts } from './tools/facts.svelte.ts';
+  import { windowFactsDoors } from './tools/facts-doors.ts';
 
   let { data }: PageProps = $props();
 
   // One project's page can turn into another's without leaving the window: each project has a
-  // reading of its own.
-  const facts = $derived.by(() => {
-    const { projectId } = data;
-    return createReading((signal) => readFacts(projectId, signal));
-  });
+  // state of its own.
+  const facts = $derived(createFacts(windowFactsDoors(data.projectId)));
   const shown = $derived(facts.state);
   const isUnknown = $derived(
     shown.step === 'failed' &&
@@ -28,11 +25,17 @@
       shown.trouble.refusal.code === PROJECT_NOT_FOUND,
   );
   const translatedNames = $derived(
-    new Map(shown.step === 'shown' ? shown.value.characters.map(({ id, name }) => [id, name]) : []),
+    new Map(
+      shown.step === 'shown' ? shown.answer.characters.map(({ id, name }) => [id, name]) : [],
+    ),
   );
 
-  // A good reading takes "Try again" off the page.
-  handOverFocus(() => void facts.state);
+  // A good reading takes "Try again" off the page. "Edit" gives its place to the form, and takes it
+  // back.
+  handOverFocus(() => {
+    void facts.state;
+    void facts.openId;
+  });
 
   $effect(() => {
     const opened = facts;
@@ -54,7 +57,7 @@
   <!-- One region for the page's whole life: a screen reader tells what changes inside it, not a
     region that comes with its words. -->
   <div role="status" data-probe="facts-status">
-    {#if facts.isOut}
+    {#if facts.isReading && shown.step !== 'shown'}
       <p>{t('Reading the facts')}</p>
     {/if}
   </div>
@@ -62,13 +65,21 @@
     <ReadingFailure
       words={isUnknown ? t('This project is not in the database') : t('The facts did not load')}
       trouble={isUnknown ? null : shown.trouble}
-      isOut={facts.isOut}
+      isOut={facts.isReading}
       onretry={() => void facts.load()}
     />
   {:else if shown.step === 'shown'}
-    {@const { project, language, characters, terms, addresses } = shown.value}
+    {@const { project, language, characters, terms, addresses } = shown.answer}
     {@const { sourceLanguage } = project}
     <p data-probe="project-name">{project.name}</p>
+    {#if shown.stale !== null}
+      <ReadingFailure
+        words={t('What is shown may be out of date')}
+        trouble={shown.stale}
+        isOut={facts.isReading}
+        onretry={() => void facts.load()}
+      />
+    {/if}
     {#if characters.length + terms.length + addresses.length === 0}
       <p data-probe="facts-none">{t('This project has no facts yet')}</p>
     {:else}
@@ -84,19 +95,25 @@
       <h2 id="characters" tabindex="-1">{charactersHead}</h2>
       <ul>
         {#each characters as character (character.id)}
-          <CharacterRow {character} {sourceLanguage} {language} />
+          <CharacterRow {facts} {character} {sourceLanguage} {language} />
         {/each}
       </ul>
       <h2 id="terms" tabindex="-1">{termsHead}</h2>
       <ul>
         {#each terms as term (term.id)}
-          <TermRow {term} {sourceLanguage} {language} />
+          <TermRow {facts} {term} {sourceLanguage} {language} />
         {/each}
       </ul>
       <h2 id="addresses" tabindex="-1">{addressesHead}</h2>
       <ul>
         {#each addresses as address (address.id)}
-          <AddressRow {address} speakerName={speakerNameOf(address)} {sourceLanguage} {language} />
+          <AddressRow
+            {facts}
+            {address}
+            speakerName={speakerNameOf(address)}
+            {sourceLanguage}
+            {language}
+          />
         {/each}
       </ul>
     {/if}

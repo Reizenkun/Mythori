@@ -1,25 +1,45 @@
 <script lang="ts">
   import type { CharacterView } from '@mythori/shared/types/project/facts-api.ts';
   import { t } from 'yapyak';
-  import { genderText } from '../tools/fact-text.ts';
+  import { factRowId, genderText } from '../tools/fact-text.ts';
+  import type { FactField, Facts } from '../types/facts.ts';
+  import FactEditor from './fact-editor.svelte';
   import FactValue from './fact-value.svelte';
 
   interface Props {
+    facts: Facts;
     character: CharacterView;
     sourceLanguage: string;
     /** The language of the translation. */
     language: string;
   }
 
-  let { character, sourceLanguage, language }: Props = $props();
+  let { facts, character, sourceLanguage, language }: Props = $props();
+
+  const uid = $props.id();
 
   function isHuman(field: keyof CharacterView): boolean {
     return character.humanFields.includes(field);
   }
+
+  function fields(): FactField[] {
+    const { name, gender, manner, note, description } = character;
+    return [
+      { name: 'name', label: t('Name'), value: name, input: 'line', language },
+      { name: 'gender', label: t('Gender'), value: gender, input: 'gender' },
+      { name: 'manner', label: t('Manner of speech'), value: manner, input: 'text' },
+      { name: 'note', label: t('Note to the translator'), value: note, input: 'text' },
+      { name: 'description', label: t('Description'), value: description, input: 'text' },
+    ];
+  }
 </script>
 
-<li data-probe="character" class="border-t border-(--text-dimmed) py-2">
-  <p lang={sourceLanguage} data-probe="fact-source">{character.sourceName}</p>
+<li
+  id={factRowId(character.id)}
+  data-probe="character"
+  class="border-t border-(--text-dimmed) py-2"
+>
+  <p id="{uid}-source" lang={sourceLanguage} data-probe="fact-source">{character.sourceName}</p>
   {#if character.aliases.length > 0}
     <p data-probe="character-aliases">
       {t('Other names in the original: {names}', { names: character.aliases.join(', ') })}
@@ -54,4 +74,5 @@
       isHuman={isHuman('description')}
     />
   </dl>
+  <FactEditor {facts} kind="character" id={character.id} sourceid="{uid}-source" {fields} />
 </li>

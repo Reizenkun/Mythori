@@ -1,0 +1,82 @@
+import { addressEdit, characterEdit, termEdit } from '@mythori/shared/contract/facts-api.ts';
+import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
+import { stubFetch } from '../../../../../../lib/test/fakes/fake-fetch.ts';
+import { PROJECT_ID } from './facts.ts';
+
+const FACTS_URL = `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/facts`;
+
+type FetchCall = Parameters<Parameters<typeof stubFetch>[0]>[0];
+type Route = (call: FetchCall) => Response | Promise<Response>;
+
+export function refusal(httpStatus: number, code: string, more: object = {}): Response {
+  return Response.json({ error: { code, ...more } }, { status: httpStatus });
+}
+
+// Every kind of facts: its list in the answer, the part of its path, and its edits.
+const KINDS = [
+  { list: 'characters', edit: characterEdit },
+  { list: 'terms', edit: termEdit },
+  { list: 'addresses', edit: addressEdit },
+] as const;
+
+// Writes a human's edit into the facts as the backend does: the fields of the edit alone, and only
+// those that hold another value, become his.
+function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
+  const { answer } = held;
+  for (const { list, edit } of KINDS) {
+    const fact = answer[list].find(({ id }) => call.url === `${FACTS_URL}/${list}/${id}`);
+    if (fact === undefined) {
+      continue;
+    }
+    const { set } = edit.parse(JSON.parse(call.body ?? ''));
+    const stored: Record<string, unknown> = { ...fact };
+    const changed = Object.entries(set).filter(([field, value]) => value !== stored[field]);
+    if (changed.length === 0) {
+      const unchanged: FactEditAnswer = { version: null };
+      return Response.json(unchanged);
+    }
+    const humanFields = [...new Set([...fact.humanFields, ...changed.map(([field]) => field)])];
+    const renewed = { ...stored, ...Object.fromEntries(changed), humanFields };
+    const facts = answer[list].map((other) => (other === fact ? renewed : other));
+    held.answer = { ...answer, version: answer.version + 1, [list]: facts };
+    const saved: FactEditAnswer = { version: held.answer.version };
+    return Response.json(saved);
+  }
+  return refusal(404, 'fact.not_found');
+}
+
+/**
+ * The backend behind the page, with the facts of one project. It answers at once from `held`, which
+ * a test may change, and a test may put another answer in place of a route's own.
+ */
+export function backend(answer: FactsAnswer) {
+  const held = { answer };
+  const ownRead: Route = () => Response.json(held.answer);
+  const ownSave: Route = (call) => written(held, call);
+  const routes = { read: ownRead, save: ownSave };
+  const calls = stubFetch((call) => {
+    if (call.method === 'GET' && call.url === FACTS_URL) {
+      return routes.read(call);
+    }
+    if (call.method === 'PUT' && call.url.startsWith(`${FACTS_URL}/`)) {
+      return routes.save(call);
+    }
+    throw new Error(`This backend has no route ${call.method} ${call.url}`);
+  });
+  return {
+    held,
+    routes,
+    ownRead,
+    ownSave,
+    /** The readings so far. */
+    readings: (): number => calls.filter(({ method }) => method === 'GET').length,
+    /** The edits sent so far: the path after that of the facts, and what was sent. */
+    edits: () =>
+      calls
+        .filter(({ method }) => method === 'PUT')
+        .map(({ url, body }) => ({
+          path: url.slice(FACTS_URL.length),
+          body: JSON.parse(body ?? '') as unknown,
+        })),
+  };
+}

@@ -25,9 +25,17 @@ export async function settle(): Promise<void> {
 }
 
 /**
- * The page of the project over a backend whose answers the test gives, the first request being out.
- * A change of `props` reaches the page, as SvelteKit's do when the address changes.
+ * Puts the page of the project into the document. A change of the props it gives reaches the page, as
+ * SvelteKit's do when the address changes.
  */
+export async function show() {
+  const props = $state({ params: { project: PROJECT_ID }, data: { projectId: PROJECT_ID } });
+  mounted = mount(Page, { target: document.body, props });
+  await settle();
+  return props;
+}
+
+/** The page over a backend whose answers the test gives, the first request being out. */
 export async function opened() {
   const answers: PromiseWithResolvers<Response>[] = [];
   const calls = stubFetch(() => {
@@ -35,9 +43,7 @@ export async function opened() {
     answers.push(answer);
     return answer.promise;
   });
-  const props = $state({ params: { project: PROJECT_ID }, data: { projectId: PROJECT_ID } });
-  mounted = mount(Page, { target: document.body, props });
-  await settle();
+  const props = await show();
   const respond = async (index: number, response: Response): Promise<void> => {
     answers[index]?.resolve(response);
     await settle();

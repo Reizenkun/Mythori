@@ -1,6 +1,7 @@
 import type { Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
 import type { AddressView } from '@mythori/shared/types/project/facts-api.ts';
 import { t } from 'yapyak';
+import type { FormNote } from '../types/facts.ts';
 
 type LineKind = Extract<AddressView['voice'], { lineKind: unknown }>['lineKind'];
 
@@ -56,4 +57,27 @@ export function voiceText(kind: LineKind): string {
     default:
       return kind satisfies never;
   }
+}
+
+/** Why the edit in a form was not saved. A form tells of a refused field beside the field. */
+export function formNoteText(note: Exclude<FormNote, { kind: 'unchanged' | 'refused' }>): string {
+  switch (note.kind) {
+    case 'unsaved':
+      return t('This form has changes. Save or cancel them first.');
+    case 'gone':
+      return t('This fact is no longer in the project');
+    case 'busy':
+      return t('Another change of the facts is being written. Try again.');
+    case 'trouble':
+      return note.trouble.status === 'refused'
+        ? t('The change was not saved')
+        : t('The change may not have been saved');
+    default:
+      return note satisfies never;
+  }
+}
+
+/** The id of a fact's row: a link to the fact leads there. */
+export function factRowId(id: string): string {
+  return `fact-${id}`;
 }
