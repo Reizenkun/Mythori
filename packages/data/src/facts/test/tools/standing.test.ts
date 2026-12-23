@@ -115,6 +115,7 @@ function askedOfTerm(values: Partial<Term>): Standing[] {
     bearers: [bearer('her')],
     targets: {},
     forms: { fr: every, ko: every },
+    humanFields: [],
   };
   const asked = standing(factsOf({ characters, terms: [{ ...title, ...values }] }));
   return asked.filter(({ question }) => question !== 'character_gender');
@@ -130,6 +131,13 @@ describe('who bears a title', () => {
   test('is not asked when one does, in a stretch of scenes too', () => {
     expect(askedOfTerm({})).toEqual([]);
     expect(askedOfTerm({ bearers: [bearer('her', 'scene')] })).toEqual([]);
+  });
+
+  test('is not asked again once a human said it, and that none of the characters does too', () => {
+    const humanFields = ['termKind', 'bearers'];
+    expect(askedOfTerm({ bearers: [], humanFields })).toEqual([]);
+    expect(askedOfTerm({ humanFields })).toEqual([]);
+    expect(askedOfTerm({ bearers: [], humanFields: ['termKind'] })).toHaveLength(1);
   });
 
   test.each(['place', null] as const)('is not asked of a term whose kind is %s', (kind) => {
@@ -214,8 +222,8 @@ test('every question is asked of a thing of its own kind, whatever else the proj
   ];
   const title = { source: '船長', termKind: 'person', targets: {}, forms: {} } as const;
   const terms = [
-    { id: 'unborne', ...title, bearers: [] },
-    { id: 'borne', ...title, bearers: [bearer('her')] },
+    { id: 'unborne', ...title, bearers: [], humanFields: [] },
+    { id: 'borne', ...title, bearers: [bearer('her')], humanFields: [] },
   ];
   const full = { scenes: ['scene'], speakers, characters, terms };
   const asked = standing(factsOf(full));

@@ -17,6 +17,7 @@ import { changeFact } from '../store/change.ts';
 import { checkFacts } from '../store/decisions/check.ts';
 import { LANGUAGE, OTHER_LANGUAGE } from './new-facts.ts';
 import { askedProject } from './projects/asked-project.ts';
+import { projectWithLines } from './projects/project-with-lines.ts';
 
 interface Answer {
   status: number;
@@ -147,6 +148,24 @@ describe('GET the decisions of a question', () => {
       rows: [{ speaker: { designation: '客' } }],
       total: 1,
     });
+  });
+
+  test('answers with a title no more once a human said that no character bears it', async () => {
+    const { projectId, ids, changeOf } = await projectWithLines(database);
+    const asTitle = changeOf({ fact: 'term', id: ids.term, set: { termKind: 'person' } });
+    await changeFact(database.db, asTitle);
+    await checkFacts(database.db, projectId);
+    const asked = { rows: [{ term: { id: ids.term } }], total: 1 };
+    expect(await rowsOf(projectId, 'term_bearer')).toMatchObject(asked);
+
+    const url = `http://localhost${PROJECTS_PATH}/${projectId}/facts/terms/${ids.term}`;
+    const headers = { 'content-type': 'application/json' };
+    const body = JSON.stringify({ language: LANGUAGE, set: { bearers: [] } });
+    const response = await app.handle(new Request(url, { method: 'PUT', headers, body }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ version: 3, lines: 0 });
+    expect(await rowsOf(projectId, 'term_bearer')).toEqual({ rows: [], total: 0 });
   });
 
   test('answers with the window alone', async () => {

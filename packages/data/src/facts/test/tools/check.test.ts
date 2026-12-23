@@ -33,7 +33,8 @@ function term(id: string, source: string, values: Partial<Term> & { of?: string 
   const { of, ...fields } = values;
   const bearers =
     of === undefined ? [] : [{ characterId: of, firstSceneId: null, lastSceneId: null }];
-  return { id, source, termKind: 'person', bearers, targets: {}, forms: {}, ...fields };
+  const unsaid = { targets: {}, forms: {}, humanFields: [] };
+  return { id, source, termKind: 'person', bearers, ...unsaid, ...fields };
 }
 
 /** The facts of a project into one language: the card of ミナ, and one whose name holds hers. */

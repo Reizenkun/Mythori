@@ -105,7 +105,10 @@ export const termView = z.object({
   source: z.string(),
   /** Null while nobody has said it. */
   termKind: termKind.nullable(),
-  /** Whom it is said of, by their names in the original; none while nobody has said it. */
+  /**
+   * Whom it is said of, by their names in the original. None while nobody has said it, and when a
+   * human said that it is none of the characters: `humanFields` names `bearers` then.
+   */
   bearers: z.array(bearerView),
   /** Null when no translation is agreed. */
   target: z.string().nullable(),
@@ -197,7 +200,10 @@ export const termEdit = z.strictObject({
   set: z
     .strictObject({
       termKind: termKind.nullable().optional(),
-      /** All it is said of from now on: whoever is left out is said of no more. */
+      /**
+       * All it is said of from now on: whoever is left out is said of no more. An empty list says
+       * that it is none of the characters.
+       */
       bearers: z.array(bearer).max(FACT_LIST_LIMIT).optional(),
       target: factText.nullable().optional(),
       /** A gender left out keeps its form, and null takes one away. */

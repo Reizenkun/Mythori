@@ -69,6 +69,11 @@ export interface CheckFacts {
     bearers: { characterId: string; firstSceneId: string | null; lastSceneId: string | null }[];
     targets: Record<string, string | null>;
     forms: Record<string, Partial<Record<FormGender, string>>>;
+    /**
+     * The marks of the term's own row: `bearers` among them says a human named who bears it, or
+     * that nobody of the characters does.
+     */
+    humanFields: string[];
   }[];
   /** A scene of which nobody has said anything is not among them. */
   narrators: {

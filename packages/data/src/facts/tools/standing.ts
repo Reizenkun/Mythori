@@ -3,9 +3,9 @@ import { missingForms } from './term-forms.ts';
 
 /**
  * The questions the facts leave open, whether or not a line needs the answer: a speaker who has no
- * card, a character with no gender, a title said of nobody, and a scene nobody has named the
- * narrator of; in each language of the project, a character with no name, and a title with no form
- * for the gender of one who bears it. A title is a term that names a person.
+ * card, a character with no gender, a title nobody has said the bearer of, and a scene nobody has
+ * named the narrator of; in each language of the project, a character with no name, and a title with
+ * no form for the gender of one who bears it. A title is a term that names a person.
  */
 export function standing(facts: CheckFacts): Standing[] {
   return [
@@ -53,9 +53,13 @@ function withoutGender({ characters }: CheckFacts): Standing[] {
     });
 }
 
+/** With no bearer, only a human's mark tells «none of the characters» from «nobody has said who». */
 function withoutBearer({ terms }: CheckFacts): Standing[] {
   return terms
-    .filter(({ termKind, bearers }) => termKind === 'person' && bearers.length === 0)
+    .filter(
+      ({ termKind, bearers, humanFields }) =>
+        termKind === 'person' && bearers.length === 0 && !humanFields.includes('bearers'),
+    )
     .map(({ id: factId }) => {
       return { question: 'term_bearer', subject: { factId }, language: null };
     });
