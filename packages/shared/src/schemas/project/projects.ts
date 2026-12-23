@@ -40,6 +40,9 @@ export const utteranceOrigin = z.enum(['adapter', 'derived']);
 /** How a place where the game shows text is known: from the adapter, or from the kind of its lines. */
 export const placeOrigin = z.enum(['adapter', 'line_kind']);
 
+/** How a step from one scene to another is known: from the adapter, or a human drew it. */
+export const edgeOrigin = z.enum(['adapter', 'human']);
+
 /** One code point: a sequence the engine reads, such as a tag's opening, is markup and no rule here. */
 const oneCharacter = storableText.refine((text) => [...text].length === 1, {
   error: 'A forbidden character is exactly one code point.',
