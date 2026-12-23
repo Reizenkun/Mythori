@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { FactKind } from '@mythori/shared/types/project/facts.ts';
 import { names, namesOf, termsIn } from '../../name-matching/index.ts';
 import type { AddressView, AppliedChange, FactWrite, FormField } from '../types/facts.ts';
@@ -11,54 +12,23 @@ type Change = Pick<AppliedChange, 'before' | 'after' | 'humanBefore'>;
 
 /** Which lines the change of the fact touches, by each field it is of. */
 export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
-  const { before, after } = change;
-  const fields = Object.keys(after);
-  // A value that stood already and is only the human's since tells a request nothing new.
-  const isNew = (field: string) => after[field] !== (before?.[field] ?? null);
+  const fields = Object.keys(change.after);
   switch (changed.fact) {
-    case 'character': {
-      const { card, others } = changed;
-      const { source: designation } = card;
-      const says: Touch = { by: 'speaker', designation };
-      const otherNames = others.flatMap((other) => namesOf(other));
-      const named: Touch = { by: 'names', designation, ownNames: namesOf(card), otherNames };
-      const touches = (fields as FieldOf<'character'>[]).flatMap((field) => {
-        switch (field) {
-          case 'gender':
-          case 'name':
-            return isNew(field) ? [says, named] : [];
-          case 'note': {
-            const { isNewToAll, isNewAsHumans } = noteChange(change, isNotBlank);
-            return [...(isNewToAll ? [says] : []), ...(isNewAsHumans ? [named] : [])];
-          }
-          // How a character speaks shows in no line that only names it.
-          case 'manner':
-            return isNew(field) ? [says] : [];
-          // No request tells them.
-          case 'isRole':
-          case 'description':
-            return [];
-          default:
-            return field satisfies never;
-        }
-      });
-      return [...new Set(touches)];
-    }
+    case 'character':
+      return cardTouches(change, changed);
     case 'term':
       return (fields as TermField[]).flatMap((field) => {
         const holds: Touch = { by: 'term', source: changed.source };
         switch (field) {
-          case 'target':
-            return isNew(field) ? [holds] : [];
-          case 'note':
-            return noteChange(change, isNotEmpty).isNewAsHumans ? [holds] : [];
-          // No request tells them.
           case 'termKind':
           case 'bearers':
+          case 'target':
           case 'forms.male':
           case 'forms.female':
           case 'forms.other':
-            return [];
+            return isNew(change, field) ? [holds] : [];
+          case 'note':
+            return noteChange(change, isNotEmpty).isNewAsHumans ? [holds] : [];
           default:
             return field satisfies never;
         }
@@ -67,17 +37,63 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
       return (fields as FieldOf<'address'>[]).flatMap((field) => {
         switch (field) {
           case 'form':
-            return isNew(field) ? [spokenBy(changed.voice)] : [];
+            return isNew(change, field) ? [spokenBy(changed.voice)] : [];
           default:
             return field satisfies never;
         }
       });
-    // No request tells who narrates.
     case 'narrator':
-      return [];
+      return (fields as FieldOf<'narrator'>[]).flatMap((field) => {
+        switch (field) {
+          case 'person':
+          case 'characterId':
+            return isNew(change, field) ? [{ by: 'narration', sceneId: changed.sceneId }] : [];
+          default:
+            return field satisfies never;
+        }
+      });
     default:
       return changed satisfies never;
   }
+}
+
+function cardTouches(
+  change: Change,
+  { card, others, titles }: Extract<ChangedFact, { fact: 'character' }>,
+): Touch[] {
+  const { source: designation } = card;
+  const says: Touch = { by: 'speaker', designation };
+  const otherNames = others.flatMap((other) => namesOf(other));
+  const named: Touch = { by: 'names', designation, ownNames: namesOf(card), otherNames };
+  const titled = titles.map((source): Touch => ({ by: 'term', source }));
+  const touches = (Object.keys(change.after) as FieldOf<'character'>[]).flatMap((field) => {
+    switch (field) {
+      // A title is translated by who bears it, in a line that need not name the bearer.
+      case 'gender':
+      case 'isRole':
+        return isNew(change, field) ? [says, named, ...titled] : [];
+      case 'name':
+        return isNew(change, field) ? [says, named] : [];
+      case 'note': {
+        const { isNewToAll, isNewAsHumans } = noteChange(change, isNotBlank);
+        return [...(isNewToAll ? [says] : []), ...(isNewAsHumans ? [named] : [])];
+      }
+      // How a character speaks shows in no line that only names it.
+      case 'manner':
+        return isNew(change, field) ? [says] : [];
+      // No request tells it.
+      case 'description':
+        return [];
+      default:
+        return field satisfies never;
+    }
+  });
+  return [...new Set(touches)];
+}
+
+/** Whether the value is another. One only confirmed, and the human's since, tells nothing new. */
+function isNew({ before, after }: Change, field: string): boolean {
+  return !isDeepStrictEqual(after[field], before?.[field] ?? null);
 }
 
 /**
@@ -130,5 +146,10 @@ function isTouchedBy(line: TouchLine, touch: Touch): boolean {
       );
     case 'unspoken':
       return line.speakerState === 'none' && line.kind === touch.lineKind;
+    case 'narration':
+      return (
+        line.sceneId === touch.sceneId &&
+        isTouchedBy(line, { by: 'unspoken', lineKind: 'narration' })
+      );
   }
 }

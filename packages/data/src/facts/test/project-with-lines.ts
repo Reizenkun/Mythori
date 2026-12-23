@@ -72,11 +72,12 @@ export async function projectWithLines(database: TestDatabase) {
     note: 'never laughs',
     humanFields: ['name'],
   });
+  const minato = newCharacter({ sourceName: 'ミナト' });
   const term = newTerm({ target: '항구', note: 'a place' });
   const ofMina = newAddress({ voice: { speakerId: mina.id }, form: '너' });
   const ofNarration = newAddress();
   const facts = newFacts(projectId, {
-    characters: [mina, newCharacter({ sourceName: 'ミナト' })],
+    characters: [mina, minato],
     terms: [term],
     addresses: [ofMina, ofNarration],
   });
@@ -85,7 +86,14 @@ export async function projectWithLines(database: TestDatabase) {
   return {
     projectId,
     lineIds,
-    ids: { card: mina.id, term: term.id, ofMina: ofMina.id, ofNarration: ofNarration.id },
+    ids: {
+      card: mina.id,
+      otherCard: minato.id,
+      term: term.id,
+      ofMina: ofMina.id,
+      ofNarration: ofNarration.id,
+      scene: scenes[0]?.id ?? '',
+    },
     /** The user's change of a fact, of the first language when no other is given. */
     changeOf: (write: FactWrite, language = LANGUAGE): FactChange => {
       const source = { changedBy: 'human', authorId: userId } as const;

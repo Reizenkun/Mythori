@@ -60,6 +60,7 @@ const CHANGED: Record<keyof Facts, ChangedFact> = {
     fact: 'character',
     card: MIRA,
     others: OTHERS.map(({ sourceName: source, aliases }) => ({ source, aliases })),
+    titles: [],
   },
   term: { fact: 'term', source: 'Tower' },
   ofCard: { fact: 'address', voice: VOICE },
