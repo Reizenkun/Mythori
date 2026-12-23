@@ -1,4 +1,3 @@
-import { lineKind } from '../schemas/project/normalized.ts';
 import type {
   ChunkIssue,
   ChunkLine,
@@ -9,6 +8,7 @@ import { type Writing, writingOf } from '../writing/index.ts';
 import { ABBREVIATION } from './cut-sentence.ts';
 import { isIdentifier } from './identifier.ts';
 import { holdsName } from './name-forms.ts';
+import { KIND_BRACKET } from './request-mark.ts';
 
 // Checks one translated line before anything is written. Every rule here
 // comes from a failure seen in real translations: the original's text left
@@ -197,7 +197,7 @@ export function isPunctuationOnly(source: string): boolean {
   return PUNCTUATION_ONLY.test(source);
 }
 
-const KIND_MARK = new RegExp(`^\\s*\\[(?:${lineKind.options.join('|')})(?:,[^\\]]*)?\\]\\s*`);
+const KIND_MARK = new RegExp(`^\\s*${KIND_BRACKET}\\s*`);
 
 /**
  * A model's text without the mark it copied: the prompts show each line as

@@ -1,11 +1,11 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { scenes } from '../../../database/index.ts';
-import { changeFact, createFactsIn } from '../../../facts/index.ts';
-import { replacePromptNames } from '../../../prompt-names/index.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { answerTo, sceneWork } from '../scene-work.ts';
+import { scenes } from '../../../../database/index.ts';
+import { changeFact, createFactsIn } from '../../../../facts/index.ts';
+import { replacePromptNames } from '../../../../prompt-names/index.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { answerTo, sceneWork } from '../../scene-work.ts';
 
 let database: TestDatabase;
 

@@ -419,7 +419,7 @@
     "Changed by a model": "由模型修改",
     "Changed on a human's word": "按人的要求修改",
     "It holds a letter of the original: {found}": "其中含有原文字符：{found}",
-    "It opens with a mark of the request: {found}": "开头是请求标记：{found}",
+    "It holds a mark of the request: {found}": "其中含有请求标记：{found}",
     "The checks did not take this text": "此文本未通过检查",
     "Narrator: first person, nobody has said who": "叙述者：第一人称，尚未说明是谁",
     "Narrator: first person, not one of the characters": "叙述者：第一人称，不是任何角色",
