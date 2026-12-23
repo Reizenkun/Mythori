@@ -312,7 +312,7 @@ describe('the cancel of the translation', () => {
     expect(button('Cancel the translation') !== null).toBe(isOffered);
   });
 
-  test('says that it was cancelled and what was written, and hands the focus on', async () => {
+  test('says that it was cancelled and what was written, with the focus on those words', async () => {
     const served = await standing(jobOf('running', { progress: progressOf(120) }));
 
     await press('Cancel the translation');
@@ -322,7 +322,7 @@ describe('the cancel of the translation', () => {
     expect(status()).toBe('The translation was cancelled');
     expect(counts()).toEqual(['Translated: 120 lines written']);
     expect(button('Cancel the translation')).toBeNull();
-    expect(document.activeElement).toBe(button('Translate again'));
+    expect(document.activeElement).toBe(probe('translation-status'));
     expect(button('Translate again')?.getAttribute('aria-disabled')).toBeNull();
   });
 
@@ -388,7 +388,7 @@ describe('a job in the queue that nothing takes', () => {
     expect(posts(served)).toEqual([{ url: 'http://127.0.0.1:4100/api/run/start', body: null }]);
     expect(probe('translation-run')).toBeNull();
     expect(button('Start work')).toBeNull();
-    expect(document.activeElement).toBe(button('Translate again'));
+    expect(document.activeElement).toBe(probe('translation-status'));
   });
 
   test('tells of a paused run, and where it is resumed', async () => {
@@ -577,7 +577,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)('the translation speaks %s', async (
   said.push(...texts());
   served.routes.translate = FAILED;
   served.routes.translation = FAILED;
-  await press(words(translation().querySelector('button[id]')) ?? '', translation());
+  await press(words(translation().querySelector('button[aria-describedby]')) ?? '', translation());
   await pass(REREAD_GAP_MS);
   said.push(...texts());
 
