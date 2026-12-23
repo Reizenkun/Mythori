@@ -78,6 +78,13 @@
       "when": 1798009549561,
       "tag": "0010_title-bearers-and-narrator",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798009970168,
+      "tag": "0011_decision-tables",
+      "breakpoints": true
     }
   ]
 }

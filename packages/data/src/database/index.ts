@@ -13,6 +13,7 @@ export {
   modelServices,
   roleHolds,
 } from './store/schema/model-services.ts';
+export { decisionLines, decisions } from './store/schema/project/decisions.ts';
 export { factChangeLines, factChanges } from './store/schema/project/fact-changes.ts';
 export {
   addresses,
