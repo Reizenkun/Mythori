@@ -1,6 +1,7 @@
 import type {
   EarlierNotCarried,
   MappedCounts,
+  MappedFacts,
 } from '@mythori/machine/src/earlier-projects/index.ts';
 import type { NumberRow } from '../types/import.ts';
 
@@ -16,7 +17,8 @@ interface Told {
     | 'jobGone'
     | 'undoneToUnknown'
     | 'entryScene'
-  >;
+  > &
+    Pick<MappedFacts, 'cardsWithLockedEmptyGender'>;
 }
 
 const FILE_HEAD = 'in the file';
@@ -34,8 +36,6 @@ const LEFT_WORDS: Readonly<Record<keyof EarlierNotCarried, string>> = {
   mergedLines: 'joined lines',
   mergeGroups: 'joins of lines',
   measuredWindows: 'measured windows',
-  addressForms: 'forms of address',
-  addressFormsByHuman: 'of them set by a human',
   styleGuides: 'style guides for the translator',
   linesOutOfDate: 'lines marked as out of date for another reason than a changed original',
   linesNeedingAttention: 'lines marked for a human to look at',
@@ -68,11 +68,12 @@ export function numbersText(rows: readonly NumberRow[]): string {
 }
 
 /**
- * What the table does not show: the lines a human has a part in that count as a model's, what of
- * the project stays in the file alone, and what of it was read with something missing.
+ * What the table does not show: the lines a human has a part in that count as a model's, the
+ * genders he left empty, what of the project stays in the file alone, and what of it was read with
+ * something missing.
  */
 export function leftText({ counts, mapped }: Told): string {
-  const { approvedWithModelMark, modelAfterHuman } = mapped;
+  const { approvedWithModelMark, modelAfterHuman, cardsWithLockedEmptyGender } = mapped;
   const left = Object.entries(LEFT_WORDS).map(
     ([name, words]) => [words, counts.notCarried[name as keyof EarlierNotCarried]] as const,
   );
@@ -92,6 +93,11 @@ export function leftText({ counts, mapped }: Told): string {
     ...(modelAfterHuman > 0
       ? [
           `Lines a human or his request changed once and a model changed last: ${shown(modelAfterHuman)}. Such a line counts as a model's too.`,
+        ]
+      : []),
+    ...(cardsWithLockedEmptyGender > 0
+      ? [
+          `Characters whose gender a human left empty and locked: ${shown(cardsWithLockedEmptyGender)}. The gender is left empty here too, as a human's: whether the game does not show it, the file does not say.`,
         ]
       : []),
     `Of what is counted here, left in the file: ${listed(left)}.`,

@@ -1,8 +1,10 @@
+import { factsBundle } from '@mythori/shared/contract/facts-bundle.ts';
 import { linesBundle } from '@mythori/shared/contract/project-bundle.ts';
 import { promptNames } from '@mythori/shared/schemas/project/prompt-names.ts';
 import { openEarlier } from '../store/earlier-database.ts';
 import { countRows, readRows } from '../store/read-rows.ts';
 import type { EarlierReadRefusal, ReaderAnswer } from '../types/earlier-read.ts';
+import { factsBundleOf } from './facts-bundle.ts';
 import { linesBundleOf } from './lines-bundle.ts';
 import { promptNamesOf } from './names/prompt-names.ts';
 import { causeOf, cut, EarlierRefusal, listed } from './refusal.ts';
@@ -46,8 +48,20 @@ function readProject(bytes: Uint8Array, projectId: string): ReaderAnswer {
     if (!names.success) {
       return notTaken(names.error.issues, ['names']);
     }
-    const mapped = { ...lines.mapped, ...named.mapped };
-    return { kind: 'read', bundle: bundle.data, names: names.data, counts, mapped };
+    const { mark, project } = bundle.data;
+    const known = factsBundleOf(rows, { mark, language: project.targetLanguage });
+    const facts = factsBundle.safeParse(known.facts);
+    if (!facts.success) {
+      return notTaken(facts.error.issues, ['facts']);
+    }
+    return {
+      kind: 'read',
+      bundle: bundle.data,
+      names: names.data,
+      facts: facts.data,
+      counts,
+      mapped: { ...lines.mapped, ...named.mapped, ...known.mapped },
+    };
   } finally {
     database.close();
   }

@@ -82,11 +82,26 @@ describe('readSceneLines', () => {
     const open = { speakerDisplay: null, notTranslatedReason: null };
     expect(await windowOf(project, 0)).toEqual(
       [
-        { ...open, position: 0, kind: 'choice', speaker: null, source: '物語 𠮷' },
-        { ...open, position: 1, kind: 'dialogue', speaker: 'A', source: 'line 2' },
+        {
+          ...open,
+          position: 0,
+          kind: 'choice',
+          speakerState: 'none',
+          speaker: null,
+          source: '物語 𠮷',
+        },
+        {
+          ...open,
+          position: 1,
+          kind: 'dialogue',
+          speakerState: 'named',
+          speaker: 'A',
+          source: 'line 2',
+        },
         {
           position: 2,
           kind: 'dialogue',
+          speakerState: 'named',
           speaker: 'A',
           speakerDisplay: 'shown name',
           source: 'line 3',

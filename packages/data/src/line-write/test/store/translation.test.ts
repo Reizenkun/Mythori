@@ -16,6 +16,7 @@ import { isLockTimeout } from '../../tools/lock-timeout.ts';
 import type { TranslationWrite } from '../../types/translation.ts';
 import {
   expectWritten,
+  FACTS_VERSION,
   humanWrite,
   LANGUAGE,
   modelWrite,
@@ -25,6 +26,7 @@ import {
   rowsOf,
   SOURCE_REVISION,
   seedVersions,
+  setFactsVersion,
 } from './line-rows.ts';
 
 type Project = Awaited<ReturnType<typeof newLineProject>>;
@@ -36,14 +38,15 @@ const LONE_LOW_SURROGATE = '\uDE00 text';
 let database: TestDatabase | undefined;
 let db: Database;
 let userId: string;
+let workspaceId: string;
 let project: Project;
 let otherProject: Project;
 
 beforeAll(async () => {
   database = await openTestDatabase();
-  ({ db, userId } = database);
-  project = await newLineProject(database, database.workspaceId);
-  otherProject = await newLineProject(database, database.workspaceId);
+  ({ db, userId, workspaceId } = database);
+  project = await newLineProject(database, workspaceId);
+  otherProject = await newLineProject(database, workspaceId);
 }, TEST_DATABASE_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -115,13 +118,41 @@ describe('an ordinary write', () => {
   });
 
   test('a model that its service did not name is written as none', async () => {
-    const source = { changedBy: 'model', modelId: null, jobId: project.jobId } as const;
+    const { jobId } = project;
+    const named = { jobId, factsVersion: FACTS_VERSION };
+    const source = { changedBy: 'model', modelId: null, ...named } as const;
     await written(modelWrite(project, await newLine(db, project), null, { source }), 1);
   });
 
   test("an imported translation of an unknown original is replaced, with the line's own original named", async () => {
     const lineId = await lineBy([{ changedBy: 'model', sourceRevision: null }]);
     await written(modelWrite(project, lineId, 1), 2);
+  });
+});
+
+describe('the version of the facts a translation keeps', () => {
+  test('is the one the model names, though the facts were changed since', async () => {
+    const own = await newLineProject({ db, userId }, workspaceId);
+    const write = modelWrite(own, await newLine(db, own), null);
+    await setFactsVersion(db, own.projectId, FACTS_VERSION + 1);
+    const before = await rowsOf(db, write.lineId);
+    expect(await writeTranslation(db, write)).toMatchObject({ kind: 'written', seq: 1 });
+    expectWritten(before, await rowsOf(db, write.lineId), write, 1);
+  });
+
+  test("is the project's present one at each of a human's writes, 0 before its first fact", async () => {
+    const own = await newLineProject({ db, userId }, workspaceId);
+    const lineId = await newLine(db, own);
+    let seen: number | null = null;
+    for (const factsVersion of [0, 1, 2]) {
+      await setFactsVersion(db, own.projectId, factsVersion);
+      const write = humanWrite(own, userId, lineId, seen);
+      const before = await rowsOf(db, lineId);
+      const seq: number = (seen ?? 0) + 1;
+      expect(await writeTranslation(db, write)).toMatchObject({ kind: 'written', seq });
+      expectWritten(before, await rowsOf(db, lineId), write, seq, factsVersion);
+      seen = seq;
+    }
   });
 });
 
@@ -314,6 +345,7 @@ describe("the caller's transaction and the caller's write", () => {
 function spoil(write: TranslationWrite): void {
   Object.assign(write.expected, { seq: 7, sourceRevision: 7 });
   Object.assign(write.source, { changedBy: 'human', authorId: randomUUIDv7(), modelId: 'other' });
+  Object.assign(write.source, { factsVersion: 7 });
   Object.assign(write, { projectId: randomUUIDv7(), lineId: randomUUIDv7() });
   Object.assign(write, { language: OTHER_LANGUAGE, text: 'changed' });
 }
