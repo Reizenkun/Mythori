@@ -92,6 +92,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       currentSeq: 1,
       lastChangedBy: 'model',
       sourceRevision: null,
+      factsVersion: null,
       updatedAt: expect.any(Date),
     });
   });
@@ -112,6 +113,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       jobId: null,
       reason: null,
       sourceRevision: null,
+      factsVersion: null,
       createdAt: expect.any(Date),
     });
   });
@@ -165,6 +167,16 @@ describe('a number has a least value: one below it is refused, and it is taken',
       'line_translation_versions.source_revision',
       1,
       (project, sourceRevision) => insertVersion(project, { sourceRevision }),
+    ],
+    [
+      'line_translations.facts_version',
+      0,
+      (project, factsVersion) => insertTranslation(project, { factsVersion }),
+    ],
+    [
+      'line_translation_versions.facts_version',
+      0,
+      (project, factsVersion) => insertVersion(project, { factsVersion }),
     ],
   ])('%s: %d', async (_name, least, insertWith) => {
     const project = await newFilled();
