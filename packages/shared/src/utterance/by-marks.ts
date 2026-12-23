@@ -1,6 +1,6 @@
 import type { MarkedLine } from '../types/utterance/utterance.ts';
 import { ROUND_BRACKETS } from '../typography/end-mark.ts';
-import { isApostropheLike, unpairedMarks } from '../typography/quote-marks.ts';
+import { isApostropheLike, pairMarks } from '../typography/quote-marks.ts';
 import { QUOTE_PAIRS } from '../writing/index.ts';
 
 // A reply the game cuts into several lines, where no adapter tells of the cut:
@@ -19,7 +19,7 @@ const PAIRS = [
 
 /** The marks the line opens and leaves open, the outermost first. A line that also closes the pair of one before it opens it tells nothing by that pair. */
 function marksLeftOpen(source: string): string[] {
-  const { opening, closing } = unpairedMarks(source, PAIRS);
+  const { opening, closing } = pairMarks(source, PAIRS);
   const strays = new Set([...closing].map((at) => source[at]));
   const isStray = (mark: string) =>
     PAIRS.some(([open, close]) => open === mark && strays.has(close));
@@ -41,9 +41,9 @@ function partsUntilClosed(
       line?.kind === lines[first]?.kind && line?.speaker === lines[first]?.speaker;
     if (line === undefined || !isSameVoice) return null;
     parts.push(at);
-    const { opening, closing, hasPair } = unpairedMarks(line.source, pairs, opened);
+    const { opening, closing, paired } = pairMarks(line.source, pairs, opened);
     if (closing.size > 0) return opening.size === 0 ? parts : null;
-    if (opening.size > 0 || hasPair) return null;
+    if (opening.size > 0 || paired.size > 0) return null;
   }
   return null;
 }

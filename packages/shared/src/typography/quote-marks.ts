@@ -25,6 +25,16 @@ const NO_BREAK_SPACE = /[\u00a0\u202f]/u;
 const OPENERS = new Map<string, string[]>();
 for (const [open, close] of QUOTE_PAIRS) OPENERS.set(close, [...(OPENERS.get(close) ?? []), open]);
 
+/** The pairs a reply may stand in, whatever the languages of the original and the translation. */
+export const OPEN_CLOSE: [string, string][] = [
+  ['「', '」'],
+  ['『', '』'],
+  ['«', '»'],
+  ['„', '“'],
+  ['"', '"'],
+  ['“', '”'],
+];
+
 /** Single quotes double as apostrophes («don’t», «sailors’»): never taken for half of a pair. */
 export const isApostropheLike = (pair: readonly [string, string]) =>
   pair.some((ch) => ["'", '‘', '’', '‚'].includes(ch));
@@ -93,49 +103,44 @@ export function quoteRoles(text: string, opened = ''): Map<number, QuoteRole> {
   return roles;
 }
 
-/** The places of the marks a line leaves without their partner, in order, and whether it holds a pair whole. */
-interface UnpairedMarks {
+/** The places of a line's marks, in order: those left without their partner, and the closing ones that have it. */
+interface PairMarks {
   opening: Set<number>;
   closing: Set<number>;
-  hasPair: boolean;
+  paired: Set<number>;
 }
 
 /**
- * Which marks of these pairs the line leaves without their partner. What a
- * quote does quoteRoles tells; a bracket tells it by its shape.
+ * Which marks of these pairs have their partner in the line. A mark that only
+ * opens or only closes among the pairs tells what it does by its shape, one
+ * that does both (“ and " of most languages together) by its role in the line.
  */
-export function unpairedMarks(
+export function pairMarks(
   text: string,
   pairs: readonly [string, string][],
   opened = '',
-): UnpairedMarks {
+): PairMarks {
   const roles = quoteRoles(text, opened);
   const waiting = new Map<string, number[]>();
   for (const [open] of pairs) waiting.set(open, []);
+  const closers = new Set(pairs.map(([, close]) => close));
   const opening = new Set<number>();
   const closing = new Set<number>();
-  let hasPair = false;
+  const paired = new Set<number>();
   for (let at = 0; at < text.length; at++) {
     const mark = text[at] ?? '';
-    const role = roles.get(at);
-    const isOpening = role === undefined ? waiting.has(mark) : role === 'opens';
-    if (isOpening) {
-      if (waiting.has(mark)) opening.add(at);
-      waiting.get(mark)?.push(at);
-      continue;
+    const own = waiting.get(mark);
+    if (own !== undefined && (!closers.has(mark) || roles.get(at) === 'opens')) {
+      own.push(at);
+      opening.add(at);
+    } else if (closers.has(mark)) {
+      const opener = pairs.find(([open, close]) => close === mark && waiting.get(open)?.length);
+      const partner = waiting.get(opener?.[0] ?? '')?.pop();
+      if (partner !== undefined) opening.delete(partner);
+      (partner === undefined ? closing : paired).add(at);
     }
-    const partners = pairs.filter(([, close]) => close === mark);
-    if (partners.length === 0) continue;
-    const places = partners.map(([open]) => waiting.get(open) ?? []);
-    const partner = places.find((of) => of.length > 0)?.pop();
-    if (partner === undefined) {
-      closing.add(at);
-      continue;
-    }
-    opening.delete(partner);
-    hasPair = true;
   }
-  return { opening, closing, hasPair };
+  return { opening, closing, paired };
 }
 
 /** Whether the line is one quotation from its first character to its last, in the quotes of any language. */

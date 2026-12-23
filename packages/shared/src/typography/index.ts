@@ -2,7 +2,8 @@ import type { TypographyChange, TypographyOptions } from '../types/typography/ty
 import type { Writing } from '../types/writing/writing.ts';
 import { isCjk, writingOf } from '../writing/index.ts';
 import { withEndMark } from './end-mark.ts';
-import { isApostropheLike } from './quote-marks.ts';
+import { withJoinSpace, withoutPairHalf } from './join.ts';
+import { isApostropheLike, OPEN_CLOSE } from './quote-marks.ts';
 import { withoutSourceMarks } from './source-marks.ts';
 
 // Deterministic typography for the literary translation, by the rules of
@@ -11,10 +12,10 @@ import { withoutSourceMarks } from './source-marks.ts';
 // full-width, the conventions a language has in its rules (writing/tables.ts:
 // ?.. and !.. and ?! for !? in Russian, French spaces before ! and ?),
 // look-alikes of the other alphabet inside a Cyrillic or a Latin word, the full
-// stop and the comma of the original's language left in the translation, and
-// the full stop of a phrase the original finished. Runs after the translator
-// and again after QA, so every rule must be idempotent: applying it to its own
-// output changes nothing.
+// stop and the comma of the original's language left in the translation, the
+// join of a reply the game cuts into several lines, and the full stop of a
+// phrase the original finished. Runs after the translator and again after QA,
+// so every rule must be idempotent: applying it to its own output changes nothing.
 
 export const DEFAULT_TYPOGRAPHY: Omit<TypographyOptions, 'target'> = {
   dialogueBrackets: 'remove',
@@ -40,15 +41,6 @@ const FULLWIDTH: Record<string, string> = {
   '．': '.',
   '／': '/',
 };
-
-const OPEN_CLOSE: [string, string][] = [
-  ['「', '」'],
-  ['『', '』'],
-  ['«', '»'],
-  ['„', '“'],
-  ['"', '"'],
-  ['“', '”'],
-];
 
 // Latin letters that look exactly like Cyrillic ones. і, ј and ѕ are letters
 // of some Cyrillic alphabets only (Ukrainian, Kazakh, Serbian, Macedonian).
@@ -170,6 +162,12 @@ function quotePairs(opts: TypographyOptions, writing: Writing): Pair[] {
   return [...OPEN_CLOSE, q.outer, q.inner].filter((pair) => !isApostropheLike(pair));
 }
 
+/** The pairs a reply is taken out of. */
+const speechPairs = (opts: TypographyOptions, writing: Writing): Pair[] => [
+  ...OPEN_CLOSE,
+  quotes(opts, writing).outer,
+];
+
 /** ? before ! in a run of both: «!!?» → «?!!». */
 const questionsFirst = (run: string) => run.replace(/!/g, '') + run.replace(/\?/g, '');
 
@@ -260,6 +258,16 @@ const RULES: Rule[] = [
     id: 'tilde',
     apply: (text, _kind, opts, writing) =>
       isCjk(writing) ? text : text.replace(/[～〜]/g, opts.tilde),
+  },
+  {
+    // The half of a reply's speech marks that a part of it holds (join.ts), under the policy that takes
+    // the whole pair. Before every rule of quotes: those count and pair the marks that are left.
+    id: 'utterance-pair',
+    apply: (text, kind, opts, writing) => {
+      const isTaken = kind === 'dialogue' && opts.dialogueBrackets === 'remove';
+      if (opts.utterance === undefined || !isTaken) return text;
+      return withoutPairHalf(text, opts.utterance, speechPairs(opts, writing));
+    },
   },
   {
     // Japanese brackets inside a line become the language's quotes, unless they are its quotes.
@@ -388,7 +396,7 @@ const RULES: Rule[] = [
     apply: (text, kind, opts, writing) => {
       if (kind !== 'dialogue' || opts.dialogueBrackets === 'keep') return text;
       const { outer } = quotes(opts, writing);
-      const { inner, trailing, wrapped } = stripOuter(text, [...OPEN_CLOSE, [outer[0], outer[1]]]);
+      const { inner, trailing, wrapped } = stripOuter(text, speechPairs(opts, writing));
       if (!wrapped) return text;
       const body = inner.trim();
       if (opts.dialogueBrackets === 'remove')
@@ -397,10 +405,20 @@ const RULES: Rule[] = [
     },
   },
   {
+    id: 'utterance-join',
+    apply: (text, _kind, opts) =>
+      opts.utterance === undefined ? text : withJoinSpace(text, opts.utterance, opts.target),
+  },
+  {
     // Last, on the text as it will stand: an end mark the translation lost (end-mark.ts).
     id: 'end-mark',
     apply: (text, kind, opts, writing) =>
-      opts.source === undefined ? text : withEndMark(text, opts.source, kind, writing.fullStop),
+      opts.source === undefined
+        ? text
+        : withEndMark(text, opts.source, kind, {
+            fullStop: writing.fullStop,
+            utterance: opts.utterance,
+          }),
   },
 ];
 

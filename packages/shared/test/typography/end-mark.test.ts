@@ -3,8 +3,8 @@ import { endsPhrase, withEndMark } from '../../src/typography/end-mark.ts';
 
 /** The text with its end mark, checked to stay as it is on a second pass. */
 function marked(text: string, source: string, kind = 'dialogue', fullStop = '.'): string {
-  const once = withEndMark(text, source, kind, fullStop);
-  expect(withEndMark(once, source, kind, fullStop)).toBe(once);
+  const once = withEndMark(text, source, kind, { fullStop });
+  expect(withEndMark(once, source, kind, { fullStop })).toBe(once);
   return once;
 }
 
@@ -120,6 +120,33 @@ describe('an original that does not', () => {
   ])('%s (%s)', (source, kind) => {
     expect(endsPhrase(source, kind)).toBe(false);
     expect(marked('Шёл дождь', source, kind)).toBe('Шёл дождь');
+  });
+});
+
+describe('a part of a reply the game cuts into several lines', () => {
+  const EARLIER = { isFirst: true, isLast: false };
+  const LAST = { isFirst: false, isLast: true };
+
+  test.each([
+    // A mark that closes inside the reply finishes nothing while the reply goes on.
+    ['「彼は『来る』', 'dialogue', EARLIER, false],
+    ['「雨（小雨）', 'dialogue', EARLIER, false],
+    ['“He said ‘no’', 'dialogue', EARLIER, false],
+    // A sentence of its own is finished, whatever follows it.
+    ['「雨だった。', 'dialogue', EARLIER, true],
+    ['「『雨だった。』', 'dialogue', EARLIER, true],
+    ['“It was raining.', 'dialogue', { isFirst: false, isLast: false }, true],
+    // At the end of the reply a quote closes, whatever stands before it.
+    ['et il pleuvait. »', 'narration', LAST, true],
+    ['et il pleuvait »', 'dialogue', LAST, true],
+    ['but then—"', 'dialogue', LAST, true],
+    ['雨だから」', 'dialogue', LAST, true],
+    ['will it rain? »', 'dialogue', LAST, false],
+    ['et il pleuvait »', 'narration', LAST, false],
+  ])('%s (%s, %o)', (source, kind, part, isFinished) => {
+    expect(endsPhrase(source, kind, part)).toBe(isFinished);
+    const text = withEndMark('Шёл дождь', source, kind, { fullStop: '.', utterance: part });
+    expect(text).toBe(isFinished ? 'Шёл дождь.' : 'Шёл дождь');
   });
 });
 

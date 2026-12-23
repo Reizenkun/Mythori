@@ -1,3 +1,4 @@
+import type { UtterancePart } from '../types/utterance/utterance.ts';
 import { ABBREVIATION } from '../validate/cut-sentence.ts';
 import { characterBefore, tagStart, WORD_CHARACTER } from './characters.ts';
 import { isOneQuotation, quoteRoles } from './quote-marks.ts';
@@ -18,16 +19,21 @@ const CLOSING_BRACKET = /\p{Pe}/u;
 const ASKS_OR_CALLS = /[?!？！؟‼⁇⁈⁉‽]/u;
 const SENTENCE_END = /\p{Sentence_Terminal}/u;
 
-/** Tells of each place of the line whether a bracket or a quote closes there. */
-function closingMarks(text: string): (at: number) => boolean {
+/**
+ * Tells of each place of the line whether a bracket or a quote closes there.
+ * The last part of a cut reply ends on no quote it opens, so at its end every
+ * quote closes, one after a space («. »») or a dash («—"») too.
+ */
+function closingMarks(text: string, isLastPart = false): (at: number) => boolean {
   const roles = quoteRoles(text);
   return (at) =>
-    CLOSING_BRACKET.test(text[at] ?? '') || (roles.has(at) && roles.get(at) !== 'opens');
+    CLOSING_BRACKET.test(text[at] ?? '') ||
+    (roles.has(at) && (isLastPart || roles.get(at) !== 'opens'));
 }
 
 /** Where an original's own text ends, with the spaces, tags and closing marks after it set aside, and whether a closing mark was among them. */
-function sourceEnd(source: string): { end: number; isClosed: boolean } {
-  const closesAt = closingMarks(source);
+function sourceEnd(source: string, isLastPart: boolean): { end: number; isClosed: boolean } {
+  const closesAt = closingMarks(source, isLastPart);
   let end = source.length;
   let isClosed = false;
   while (end > 0) {
@@ -43,15 +49,16 @@ function sourceEnd(source: string): { end: number; isClosed: boolean } {
 /**
  * Whether the original finishes its phrase with a statement. A reply closed by
  * its quote or bracket is finished without a mark of its own, as Japanese
- * writes it; any other line needs the mark that ends a sentence.
+ * writes it; any other line needs the mark that ends a sentence, and so does a
+ * part of a cut reply that another follows: what closes there is inside it.
  */
-export function endsPhrase(source: string, kind: string): boolean {
-  const { end, isClosed } = sourceEnd(source);
+export function endsPhrase(source: string, kind: string, utterance?: UtterancePart): boolean {
+  const { end, isClosed } = sourceEnd(source, utterance?.isLast === true);
   const last = characterBefore(source, end);
   if (last === '' || ASKS_OR_CALLS.test(last)) return false;
   const isTrailingOff = last === '…' || last === '‥' || (last === '.' && source[end - 2] === '.');
   if (SENTENCE_END.test(last) && !isTrailingOff) return !ABBREVIATION.test(source.slice(0, end));
-  return kind === 'dialogue' && isClosed;
+  return kind === 'dialogue' && isClosed && utterance?.isLast !== false;
 }
 
 /**
@@ -84,9 +91,16 @@ function endMarkPlace(text: string): number | null {
   return isOneBracket && closers === 1 ? wordEnd : closed;
 }
 
+interface EndMark {
+  /** The full stop of the translation's language. */
+  fullStop: string;
+  utterance?: UtterancePart;
+}
+
 /** The translation with its language's full stop where the original finishes its phrase and the translation stops on a word. */
-export function withEndMark(text: string, source: string, kind: string, fullStop: string): string {
-  if (fullStop === '' || !endsPhrase(source, kind)) return text;
+export function withEndMark(text: string, source: string, kind: string, mark: EndMark): string {
+  const { fullStop, utterance } = mark;
+  if (fullStop === '' || !endsPhrase(source, kind, utterance)) return text;
   const place = endMarkPlace(text);
   return place === null ? text : text.slice(0, place) + fullStop + text.slice(place);
 }

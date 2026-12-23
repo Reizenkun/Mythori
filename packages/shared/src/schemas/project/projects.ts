@@ -45,6 +45,12 @@ export const changedBy = z.enum(['model', 'human', 'on_human_word']);
 /** How a line's place in an utterance is known: from the adapter, or worked out from the text. */
 export const utteranceOrigin = z.enum(['adapter', 'derived']);
 
+/**
+ * How a place puts the parts of an utterance together: one right after another, so the later part
+ * brings the space between them, or with a separator of the engine's own.
+ */
+export const joinRule = z.enum(['nothing', 'separator']);
+
 /** How a place where the game shows text is known: from the adapter, or from the kind of its lines. */
 export const placeOrigin = z.enum(['adapter', 'line_kind']);
 

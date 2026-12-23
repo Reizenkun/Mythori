@@ -1,3 +1,5 @@
+import type { UtterancePart } from '../utterance/utterance.ts';
+
 export type DialogueBrackets = 'remove' | 'guillemets' | 'keep';
 
 export interface TypographyOptions {
@@ -18,6 +20,8 @@ export interface TypographyOptions {
   source?: string;
   /** The original's language (BCP 47), when known: its full stop and comma left in the translation become the translation's own. */
   sourceLanguage?: string;
+  /** Where the line stands in the reply the game cuts into several lines, when it is one of them. */
+  utterance?: UtterancePart;
 }
 
 /** The languages of the original and of its translation, both BCP 47. */
