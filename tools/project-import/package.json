@@ -1,0 +1,16 @@
+{
+  "name": "@mythori/project-import",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "import": "node src/run.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mythori/data": "0.0.0",
+    "@mythori/machine": "0.0.0",
+    "@mythori/shared": "0.0.0"
+  }
+}
