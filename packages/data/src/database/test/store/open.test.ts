@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import { isProcessAlive, killTree, type TreeRoot } from '@mythori/system/processes/index.ts';
@@ -308,6 +309,19 @@ describe('openLocalDatabase, as one story in one data folder', {
       held.release(true);
     }
   });
+});
+
+test('openLocalDatabase refuses a database behind a link whose disk is away, and keeps its password', {
+  timeout: DATABASE_TEST_TIMEOUT_MS,
+}, async () => {
+  const linkedFolder = await temporaryDataFolder();
+  const { clusterFolder, passwordFile } = databasePlaces(linkedFolder);
+  await symlink(join(linkedFolder, 'away'), clusterFolder, 'junction');
+  await writeFile(passwordFile, SECRET);
+  const opening = openLocalDatabase({ dataFolder: linkedFolder, onLog: () => {} });
+  await expect(opening).rejects.toThrow(`this folder exists: ${clusterFolder}`);
+  expect(await readFile(passwordFile, 'utf8')).toBe(SECRET);
+  expect((await readdir(linkedFolder)).sort()).toEqual(['pg', 'pg-password']);
 });
 
 describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {

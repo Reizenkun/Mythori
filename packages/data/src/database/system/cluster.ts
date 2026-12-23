@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { reasonText, runProgram } from '@mythori/system/processes/index.ts';
 import type { DatabasePlaces, PostgresPrograms } from '../types/database.ts';
@@ -26,7 +26,9 @@ export async function hasCluster(places: DatabasePlaces): Promise<boolean> {
 
 async function hasClusterFolder(places: DatabasePlaces): Promise<boolean> {
   try {
-    await stat(places.clusterFolder);
+    // The entry itself, not what it leads to: a link to a disk that is away is a database out of
+    // reach, and a creation over it would replace the password that database still needs.
+    await lstat(places.clusterFolder);
     return true;
   } catch (error) {
     const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';

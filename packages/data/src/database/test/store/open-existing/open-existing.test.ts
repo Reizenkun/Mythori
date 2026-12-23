@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -38,17 +38,19 @@ const stop = vi.hoisted(() => ({ failNext: null as Error | null }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const looked = async (looking: Promise<unknown>): Promise<unknown> => {
+    const { afterNext } = look;
+    look.afterNext = null;
+    try {
+      return await looking;
+    } finally {
+      await afterNext?.();
+    }
+  };
   return {
     ...actual,
-    stat: async (...args: Parameters<typeof actual.stat>): Promise<unknown> => {
-      const { afterNext } = look;
-      look.afterNext = null;
-      try {
-        return await actual.stat(...args);
-      } finally {
-        await afterNext?.();
-      }
-    },
+    stat: (...args: Parameters<typeof actual.stat>) => looked(actual.stat(...args)),
+    lstat: (...args: Parameters<typeof actual.lstat>) => looked(actual.lstat(...args)),
   };
 });
 
@@ -201,6 +203,14 @@ describe('a folder whose database cannot be told', { timeout: DATABASE_TEST_TIME
       `the database in ${clusterFolder} is not whole: its file PG_VERSION is missing`,
     );
     expect(await traceOf(dataFolder)).toEqual(before);
+  });
+
+  test('a database behind a link whose disk is away is refused, and the link stays', async () => {
+    const dataFolder = await newDataFolder();
+    const { clusterFolder } = databasePlaces(dataFolder);
+    await symlink(join(dataFolder, 'away'), clusterFolder, 'junction');
+    await expect(openExisting(dataFolder)).rejects.toThrow(`the database in ${clusterFolder}`);
+    expect(await readdir(dataFolder)).toEqual(['pg']);
   });
 
   test('a file in the place of the data folder is refused with its cause', async () => {
