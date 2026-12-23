@@ -11,7 +11,7 @@ import { reasonOf } from '../../errors/index.ts';
 import { readFacts } from '../../facts/index.ts';
 import type { TranslationRefusal } from '../../line-write/index.ts';
 import { writeTranslationIn } from '../../line-write/index.ts';
-import { readScene, readSceneLines } from '../../lines/index.ts';
+import { readScene, readSceneLines, readSceneOrder } from '../../lines/index.ts';
 import type { AttemptCalls } from '../../model-calls/index.ts';
 import { ANSWER_CLASSES } from '../../model-calls/index.ts';
 import type { ErrorClass } from '../../model-layer/index.ts';
@@ -173,7 +173,7 @@ async function sceneOf(
   // A project that never had a fact is translated by the names it was imported with.
   const told =
     factsVersion > 0
-      ? promptFacts(facts)
+      ? promptFacts(facts, sceneId, await readSceneOrder(db, projectId))
       : { names: await readPromptNames(db, projectId, language), unspoken: {} };
   const system = translatorSystemPrompt({
     sourceLang: languageName(project.sourceLanguage),

@@ -56,8 +56,12 @@ function aForm(
   };
 }
 
+const SCENES = ['before', 'here', 'after'];
+
+/** What a request for lines of the scene `here` tells. */
 function told(lists: Partial<Omit<FactsView, 'version'>>) {
-  return promptFacts({ version: 1, characters: [], terms: [], addresses: [], ...lists });
+  const facts = { version: 1, characters: [], terms: [], addresses: [], ...lists };
+  return promptFacts(facts, 'here', new Map(SCENES.map((id, place) => [id, place])));
 }
 
 /** A card with every part of a note; its description is told to no translator. */
@@ -112,6 +116,71 @@ describe('the facts of the game as a request tells them', () => {
       { ...common, source: 'Tower', target: 'Tower-target', note: 'not a castle' },
       { ...common, source: 'Gate', target: 'Tower-target', note: null },
     ]);
+  });
+
+  /** Bears the title in the scenes from the first to the last, or in the whole game. */
+  const bearing = (characterId: string, first: string | null = null, last = first) => {
+    return { characterId, sourceName: characterId, firstSceneId: first, lastSceneId: last };
+  };
+  test.each<[string, Partial<TermView>, string | null]>([
+    ['said of nobody has its translation', {}, 'Keeper-target'],
+    ['has the form of its one bearer', { bearers: [bearing('Ann')] }, 'Keeper-female'],
+    [
+      'has the form of two bearers of one gender',
+      { bearers: [bearing('Ann'), bearing('Eve')] },
+      'Keeper-female',
+    ],
+    [
+      'has its translation for a man and a woman',
+      { bearers: [bearing('Ann'), bearing('Tom')] },
+      'Keeper-target',
+    ],
+    ['has it when no form is of the gender', { bearers: [bearing('Sam')] }, 'Keeper-target'],
+    ['has it when the gender is not known', { bearers: [bearing('Kit')] }, 'Keeper-target'],
+    [
+      'has it when one gender of two is not known',
+      { bearers: [bearing('Ann'), bearing('Kit')] },
+      'Keeper-target',
+    ],
+    ['has it when the game never shows the gender', { bearers: [bearing('Fox')] }, 'Keeper-target'],
+    ['has it when a bearer has no card', { bearers: [bearing('Zoe')] }, 'Keeper-target'],
+    [
+      'has the form of the one who bears it here, by the order of the scenes',
+      { bearers: [bearing('Tom', 'before'), bearing('Ann', 'here', 'after')] },
+      'Keeper-female',
+    ],
+    [
+      'has its translation when nobody bears it here',
+      { bearers: [bearing('Ann', 'after')] },
+      'Keeper-target',
+    ],
+    [
+      'has its form without a translation',
+      { bearers: [bearing('Tom')], target: null },
+      'Keeper-male',
+    ],
+    ['names no person: no form', { termKind: 'place', bearers: [bearing('Ann')] }, 'Keeper-target'],
+    [
+      'nobody said what it names: no form',
+      { termKind: null, bearers: [bearing('Ann')] },
+      'Keeper-target',
+    ],
+  ])('a title %s', (_, fields, target) => {
+    const genders = { Ann: 'female', Eve: 'female', Tom: 'male', Sam: 'other', Kit: null } as const;
+    const characters = Object.entries({ ...genders, Fox: 'not_shown' as const }).map(
+      ([id, gender]) => aCard({ id, sourceName: id, gender }),
+    );
+    const forms = { male: 'Keeper-male', female: 'Keeper-female' };
+    const title = aTerm({ source: 'Keeper', target: 'Keeper-target', termKind: 'person', forms });
+    const { names } = told({ characters, terms: [{ ...title, ...fields }] });
+    expect(names.at(-1)).toEqual({
+      kind: 'term',
+      source: 'Keeper',
+      aliases: [],
+      target,
+      note: null,
+      mentionNote: null,
+    });
   });
 
   test('a term without a translation is not listed', () => {

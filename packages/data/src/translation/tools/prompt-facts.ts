@@ -1,6 +1,7 @@
 import type { Gender } from '@mythori/shared/types/project/facts.ts';
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 import type { FactsView } from '../../facts/index.ts';
+import { bearersAt } from '../../facts/index.ts';
 import type { PromptFacts } from '../types/translation.ts';
 
 type CharacterView = FactsView['characters'][number];
@@ -14,8 +15,15 @@ const GENDER_WORDS: Readonly<Record<Gender, string>> = {
   not_shown: 'the game never shows their gender: word every line so that no form shows one',
 };
 
-/** What a request tells of the game's facts: the characters first, then the terms. */
-export function promptFacts({ characters, terms, addresses }: FactsView): PromptFacts {
+/**
+ * What a request for lines of the scene tells of the game's facts: the characters first, then the
+ * terms. `sceneOrder` has the place of each scene of the project.
+ */
+export function promptFacts(
+  { characters, terms, addresses }: FactsView,
+  sceneId: string,
+  sceneOrder: ReadonlyMap<string, number>,
+): PromptFacts {
   const forms = new Map<string, string>();
   const unspoken: PromptFacts['unspoken'] = {};
   for (const { voice, form } of addresses) {
@@ -30,7 +38,12 @@ export function promptFacts({ characters, terms, addresses }: FactsView): Prompt
     }
   }
   const cards = characters.map((card) => nameOfCharacter(card, forms.get(card.id)));
-  return { names: [...cards, ...terms.map(nameOfTerm)], unspoken };
+  const genders = new Map(characters.map(({ id, gender }) => [id, gender]));
+  const named = terms.map((term) => {
+    const ofBearers = bearersAt(term, sceneId, sceneOrder).map((id) => genders.get(id) ?? null);
+    return nameOfTerm(term, formFor(term, ofBearers));
+  });
+  return { names: [...cards, ...named], unspoken };
 }
 
 /**
@@ -52,12 +65,26 @@ function nameOfCharacter(card: CharacterView, form: string | undefined): PromptN
   };
 }
 
-function nameOfTerm({ source, target, note, humanFields }: TermView): PromptName {
+/**
+ * The form of a title for the genders of those who bear it in a scene. Null when they are not all
+ * of one gender, or nobody said of which, or the language has no form for it: whom of them a line
+ * means, the code cannot tell.
+ */
+function formFor({ termKind, forms }: TermView, genders: readonly (Gender | null)[]) {
+  const [gender = null, ...others] = new Set(genders);
+  const isOfOne = gender !== null && gender !== 'not_shown' && others.length === 0;
+  return termKind === 'person' && isOfOne ? (forms[gender] ?? null) : null;
+}
+
+function nameOfTerm(
+  { source, target, note, humanFields }: TermView,
+  form: string | null,
+): PromptName {
   return {
     kind: 'term',
     source,
     aliases: [],
-    target,
+    target: form ?? target,
     // A model's note of a term is a description of it, not a rule.
     note: humanFields.includes('note') ? note : null,
     mentionNote: null,
