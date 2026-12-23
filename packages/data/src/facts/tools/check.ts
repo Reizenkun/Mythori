@@ -59,7 +59,7 @@ function aboutOf({ question, subject }: Standing, facts: CheckFacts): About {
     case 'character_name':
       return aboutCard(facts, id, { name: 'a name' });
     default:
-      throw new Error(`no rule says which lines the question ${question} is about`);
+      throw new Error(`no rule says which lines the question ${question satisfies never} is about`);
   }
 }
 

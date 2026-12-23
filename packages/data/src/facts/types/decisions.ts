@@ -11,11 +11,13 @@ import type { TouchLine } from './touched.ts';
 export type Subject = { factId: string } | { sceneId: string } | { speakerId: string };
 
 /**
- * A question the facts leave open. Not among them: the one about a word that several terms share.
- * The key of its decision is still to come, and until then no code may write one.
+ * A question the facts leave open: one that `standing` asks, and no other. An open decision of
+ * another question would be settled as answered by the next change of any fact, so no code may
+ * write one: a question joins these together with the code that asks it. The one about a word that
+ * several terms share needs a key for its decision first.
  */
 export interface Standing {
-  question: Exclude<DecisionQuestion, 'term_translations'>;
+  question: Extract<DecisionQuestion, 'speaker_card' | 'character_gender' | 'character_name'>;
   subject: Subject;
   /** Null for a question about the original, which is one for every language. */
   language: string | null;

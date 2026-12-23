@@ -60,9 +60,14 @@ export async function openDecisionsIn(
 }
 
 /**
- * Settles every open decision whose question the facts no longer leave open, under the version of
- * the facts that answered it. It opens none, though the facts may leave a new question open. Gives
- * how many were settled.
+ * Settles every open decision whose question the facts no longer leave open, under the version
+ * given: that of the change the caller has just made. It opens none, though the facts may leave a
+ * new question open. Gives how many were settled.
+ *
+ * It goes by the facts as they are now, not by what the change was. `createFactsIn` settles
+ * nothing: only an import makes facts, in a project that has no decision yet. Code that makes a
+ * fact beside open decisions has to settle them itself: else the next change of any fact settles
+ * the ones it answered, under a version that did not answer them.
  */
 export async function settleDecisionsIn(
   transaction: Transaction,

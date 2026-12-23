@@ -79,7 +79,9 @@ export const decisions = pgTable(
     state: word('state', decisionState.options).notNull().default('open'),
     openedAt: timestamptz('opened_at').notNull().defaultNow(),
     closedAt: timestamptz('closed_at'),
-    // The version of the facts whose change settled it. Empty when a check found it settled.
+    // The version of the change it was settled with. A change settles all that the facts answer by
+    // then, one that a fact made earlier answered too: code that makes a fact beside open decisions
+    // has to settle them itself. Empty when a check found it settled.
     settledVersion: integer('settled_version'),
     // The human who answered that the facts are right as they are.
     closedBy: uuid('closed_by').references(() => users.id),

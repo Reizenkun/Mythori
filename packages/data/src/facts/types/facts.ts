@@ -225,9 +225,11 @@ export interface AppliedChange {
 /**
  * What became of a change. `changed` gives the version the project's facts have since, a change
  * for each row, the original's first, how many different lines they touch, whatever the number of
- * languages, and how many open questions about the facts they answered. `unchanged`: every field
- * sent holds the value and is the human's already, so nothing is written. Nothing is written with a
- * refusal either. `not_found`: the project has no such fact of the kind, or no such scene.
+ * languages, and how many open questions about the facts were settled with it. They are all that
+ * the facts answer by then, one that a fact made earlier answered too: code that makes a fact
+ * beside open questions has to settle them itself. `unchanged`: every field sent holds the value
+ * and is the human's already, so nothing is written. Nothing is written with a refusal either.
+ * `not_found`: the project has no such fact of the kind, or no such scene.
  * `no_facts`: the project has never had a fact, and a narrator is none to begin with.
  * `value_refused`: a value is none the program keeps, or none this project can: a bearer whose card
  * or scenes are not its own, a role with a gender, a character who narrates in a person other than

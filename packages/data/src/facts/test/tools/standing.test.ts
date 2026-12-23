@@ -90,20 +90,30 @@ test('every question is asked of a thing of its own kind, whatever else the proj
   const terms = [{ ...term, bearers: [], targets: {}, forms: {} }];
   const narrators = [{ sceneId: 'scene', person: null, characterId: null }];
   const full = { scenes: ['scene'], speakers, characters: [card], terms, narrators };
-  expect(standing(factsOf(full))).toEqual([
+  const asked = standing(factsOf(full));
+  expect(asked).toEqual([
     { question: 'speaker_card', subject: { speakerId: 'speaker' }, language: null },
     { question: 'character_gender', subject: { factId: 'card' }, language: null },
     { question: 'character_name', subject: { factId: 'card' }, language: 'fr' },
     { question: 'character_name', subject: { factId: 'card' }, language: 'ko' },
   ]);
+  // The type has these questions and no other: a decision of one that is not asked would be
+  // settled as answered by the next change of any fact.
+  const ofType: Record<Standing['question'], true> = {
+    speaker_card: true,
+    character_gender: true,
+    character_name: true,
+  };
+  expect(new Set(asked.map(({ question }) => question))).toEqual(new Set(Object.keys(ofType)));
 });
 
 test('the key of a question is that of its decision, and of no other', () => {
+  // Two are typed over: no code asks them yet, and the table has their decisions already.
   const asked: [Standing, string][] = [
     [{ question: 'speaker_card', subject: { speakerId: 'a' }, language: null }, 'a'],
-    [{ question: 'scene_narrator', subject: { sceneId: 'b' }, language: null }, 'b'],
+    [{ question: 'scene_narrator' as never, subject: { sceneId: 'b' }, language: null }, 'b'],
     [{ question: 'character_gender', subject: { factId: 'c' }, language: null }, 'c'],
-    [{ question: 'term_bearer', subject: { factId: 'c' }, language: null }, 'c'],
+    [{ question: 'term_bearer' as never, subject: { factId: 'c' }, language: null }, 'c'],
     [{ question: 'character_name', subject: { factId: 'c' }, language: 'fr' }, 'c'],
     [{ question: 'character_name', subject: { factId: 'c' }, language: 'ko' }, 'c'],
     [{ question: 'character_name', subject: { factId: 'd' }, language: 'ko' }, 'd'],

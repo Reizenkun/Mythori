@@ -115,7 +115,8 @@ test('every question the facts leave open has a rule for its lines', async () =>
 });
 
 test('a question no rule knows the lines of is an error, not one left out', async () => {
-  const unknown: Standing = { ...GENDER, question: 'term_bearer' };
+  // Typed over: the type has only the questions that are asked.
+  const unknown: Standing = { ...GENDER, question: 'term_bearer' as never };
   await expect(foundIn([unknown], factsOf(), [SAID])).rejects.toThrow('term_bearer');
 });
 
