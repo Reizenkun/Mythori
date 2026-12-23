@@ -104,14 +104,12 @@ export const FACTS_COUNTS = {
   humanAddresses: 1,
 };
 
-/** The small facts after a change of the test's own. */
 export function changed(mark: string, change: (bundle: FactsBundle) => void): FactsBundle {
   const bundle = smallFacts(mark);
   change(bundle);
   return bundle;
 }
 
-/** A copy of the first item of the list with other values. */
 export function firstWith<Item>(list: readonly Item[], values: Partial<Item>): Item {
   const [first] = list;
   if (first === undefined) {

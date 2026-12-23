@@ -40,7 +40,8 @@ const SECOND_CARD = 'A character of this name has a card already.';
 const SECOND_FORM = 'A form of address is kept for this voice already.';
 const NO_SUCH_CARD = 'The project has no such card of a character.';
 
-const factId = z.guid();
+// In small letters, as the database gives an id back: two ids are compared as texts.
+const factId = z.guid().toLowerCase();
 
 // Strict: a field under a wrong name is refused, or it would be dropped and the fact would lack it
 // without a word.

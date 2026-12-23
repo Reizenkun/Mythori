@@ -51,7 +51,6 @@ function imported(bundle: unknown): Promise<FactsImport> {
   return importFacts(db, { workspaceId, userId }, bundle, { linesDigest: LINES_DIGEST });
 }
 
-/** Imports the lines of the small bundle under the mark: the id of their project. */
 async function withLines(mark: string): Promise<string> {
   const lines = await importLines(db, { workspaceId, userId }, smallBundle(mark));
   if (lines.kind !== 'imported') {
@@ -60,7 +59,6 @@ async function withLines(mark: string): Promise<string> {
   return lines.projectId;
 }
 
-/** The project holds no fact, and nothing says that its facts were imported. */
 async function expectNothingOf(projectId: string): Promise<void> {
   expect(await rowsOf(db, projectId)).toEqual(NO_ROWS);
   expect(await factsPartOf(db, projectId)).toBeUndefined();
