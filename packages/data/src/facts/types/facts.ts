@@ -124,7 +124,8 @@ export interface FactChange {
 
 /**
  * The fact, and what its fields are to hold: null empties one, and one left out stays as it is. A
- * card's gender and description are the same for every language.
+ * card's gender and description are the same for every language. An emptied form of address says
+ * that the voice keeps no fixed one.
  */
 export type FactWrite =
   | {
@@ -139,7 +140,7 @@ export type FactWrite =
       };
     }
   | { fact: 'term'; id: string; set: { target?: string | null; note?: string | null } }
-  | { fact: 'address'; id: string; set: { form?: string } };
+  | { fact: 'address'; id: string; set: { form?: string | null } };
 
 /** What was changed in one row of a fact: only the fields that hold another value since. */
 export interface AppliedChange {

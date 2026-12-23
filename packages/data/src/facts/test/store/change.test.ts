@@ -221,6 +221,16 @@ describe('a change of one field', () => {
         humanFields: ['forbidden', 'target'],
       },
     ],
+    [
+      'a form of address cleared, for a voice that keeps no fixed one',
+      address({ form: null }),
+      {
+        table: 'addressTranslations',
+        before: { form: '당신' },
+        after: { form: null },
+        humanFields: ['form'],
+      },
+    ],
   ])(
     "%s: the field is a human's from then on, and every other is as it was",
     async (_, writeOf, row) => {
@@ -352,7 +362,12 @@ describe('a change in a language that said nothing of the fact', () => {
   test('makes no row when it empties a field that holds nothing', async () => {
     const facts = await projectWithFacts(database);
     const before = await factRows(db, facts.projectId);
-    for (const writeOf of [card({ name: null, manner: null }), term({ target: null })]) {
+    const emptied = [
+      card({ name: null, manner: null }),
+      term({ target: null }),
+      address({ form: null }),
+    ];
+    for (const writeOf of emptied) {
       const outcome = await changeFact(db, changeOf(facts, writeOf(facts), { language }));
       expect(outcome).toEqual({ kind: 'unchanged' });
     }

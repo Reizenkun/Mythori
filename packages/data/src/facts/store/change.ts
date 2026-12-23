@@ -111,6 +111,8 @@ function rowChanges(transaction: Transaction, asked: FactChange): Promise<RowCha
       return termChanges(transaction, asked, write);
     case 'address':
       return addressChanges(transaction, asked, write);
+    default:
+      return write satisfies never;
   }
 }
 
@@ -166,7 +168,7 @@ async function termChanges(
 async function addressChanges(
   transaction: Transaction,
   { projectId, language }: FactChange,
-  { id, set: { form } }: WriteOf<'address'>,
+  { id, set }: WriteOf<'address'>,
 ): Promise<RowChange[] | null> {
   const table = addressTranslations;
   const [address] = await transaction
@@ -177,10 +179,7 @@ async function addressChanges(
   if (address === undefined) {
     return null;
   }
-  if (form === undefined) {
-    return [];
-  }
-  return rowChange(language, address.ofLanguage, { form }, (values) =>
+  return rowChange(language, address.ofLanguage, set, (values) =>
     transaction
       .insert(table)
       .values({ projectId, addressId: id, language, ...values })

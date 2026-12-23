@@ -36,7 +36,7 @@ const factChange = z.strictObject({
     z.strictObject({
       fact: z.literal('address'),
       id: factId,
-      set: z.strictObject({ form: factText.optional() }),
+      set: z.strictObject({ form: factText.nullable().optional() }),
     }),
   ]),
 }) satisfies z.ZodType<FactChange>;

@@ -62,16 +62,16 @@ describe('checkedChange', () => {
     },
   );
 
-  test('takes an emptied field, but for a form of address', () => {
-    const [set, words] = [
-      { gender: null, description: null, name: null, manner: null, note: null },
-      { target: null, note: null },
-    ];
-    expect(checkedChange(humanChange({ fact: 'character', id: ID, set }))).not.toBeNull();
-    expect(checkedChange(humanChange({ fact: 'term', id: ID, set: words }))).not.toBeNull();
-    // Typed as never: the type would refuse it before the check could.
-    const form = { form: null as never };
-    expect(checkedChange(humanChange({ fact: 'address', id: ID, set: form }))).toBeNull();
+  test.each<FactWrite>([
+    {
+      fact: 'character',
+      id: ID,
+      set: { gender: null, description: null, name: null, manner: null, note: null },
+    },
+    { fact: 'term', id: ID, set: { target: null, note: null } },
+    { fact: 'address', id: ID, set: { form: null } },
+  ])('takes every field emptied: $fact', (write) => {
+    expect(checkedChange(humanChange(write))?.write).toEqual(write);
   });
 
   test('gives the language in its canonical form, and the id of the fact as the database does', () => {
