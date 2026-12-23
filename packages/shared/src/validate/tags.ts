@@ -1,3 +1,5 @@
+import type { Leavable } from '../types/validate/tags.ts';
+
 // The game's tags a translation keeps, and the ones it need not: a reading of
 // the source's characters, a row break that only fitted the source's row, a
 // token the adapter drops when it lays the line out. One Japanese game
@@ -17,14 +19,6 @@ const BEFORE_A_BREAK = /(?:\s|<[^<>]*>|[\p{Pf}\p{Pe}"'])+$/u;
 const AFTER_A_BREAK = /^(?:\s|<[^<>]*>)+/u;
 /** What a sentence, a heading or a trailing-off ends with: a break after it is the text's own. */
 const ENDS_A_SENTENCE = /[\p{Sentence_Terminal}…‥:：]$/u;
-
-/** Tags of the game a translation need not keep, as the project's adapter tells them. */
-export interface Leavable {
-  /** The line-break tokens of the windows that start a new row by themselves or by the app's layout. */
-  lineBreaks: string[];
-  /** The patterns (JavaScript regular expression sources) of the control tokens the layout drops. */
-  dropped: string[];
-}
 
 const nameOf = (tag: string) => tag.match(TAG_NAME)?.[0] ?? tag;
 
@@ -78,9 +72,9 @@ export function wrapBreaks(source: string, token: string): number {
   let count = 0;
   let before = '';
   for (let i = 0; i + 1 < parts.length; i++) {
-    before += parts[i]!;
+    before += parts[i] ?? '';
     const head = before.replace(BEFORE_A_BREAK, '');
-    const goesOn = parts[i + 1]!.replace(AFTER_A_BREAK, '') !== '';
+    const goesOn = (parts[i + 1] ?? '').replace(AFTER_A_BREAK, '') !== '';
     if (head !== '' && goesOn && !ENDS_A_SENTENCE.test(head)) count++;
     before += token;
   }

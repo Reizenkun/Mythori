@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import type { ChunkLine, ValidateOptions } from '../../src/types/validate/chunk.ts';
 import {
-  type ChunkLine,
   isPunctuationOnly,
   isWholesaleRefusal,
-  type ValidateOptions,
   validateChunk,
   validateLine,
   withoutKindEcho,
@@ -19,7 +18,11 @@ const codes = (source: string, text: string, opts: Partial<ValidateOptions> = {}
   validateLine(line(source), text, { ...JA_RU, ...opts }).map((i) => i.code);
 
 describe('a sentence the source cuts across two lines', () => {
-  const SOURCES = ['Nobody told me that', 'the harbour would freeze this early.', 'Quiet now.'];
+  const SOURCES = [
+    'Nobody told me that',
+    'the harbour would freeze this early.',
+    'Quiet now.',
+  ] as const;
   const cut = (lines: ChunkLine[], texts: string[], target = 'de') =>
     validateChunk(
       lines,
@@ -134,7 +137,7 @@ describe('a sentence the source cuts across two lines', () => {
   });
 
   test('lines that are not neighbours in the scene are not a pair', () => {
-    const apart = [line(SOURCES[0]!, 1), line(SOURCES[1]!, 3)];
+    const apart = [line(SOURCES[0], 1), line(SOURCES[1], 3)];
     const issues = validateChunk(
       apart,
       [
@@ -713,8 +716,8 @@ test('a word in two forms goes back in any language; brackets of any other kind 
     ['Dokładnie wypełniłeś/aś dzisiaj formularz lotu!', 'pl'],
     ['Dzisiaj wypełniłeś/wypełniłaś cały formularz.', 'pl'],
     ['Estoy cansado/a de buscar el silbato.', 'es'],
-  ]) {
-    expect([text, codes(text!, target)]).toEqual([text, ['line.both_forms']]);
+  ] as const) {
+    expect([text, codes(text, target)]).toEqual([text, ['line.both_forms']]);
   }
   const ownSlash = {
     n: 1,

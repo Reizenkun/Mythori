@@ -2,6 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { slippedRows } from '../../src/validate/alignment.ts';
 import { validateChunk } from '../../src/validate/chunk.ts';
 
+/** The value at a place; one that is not there is a mistake of the test. */
+function at<T>(values: readonly T[], index: number): T {
+  const value = values[index];
+  if (value === undefined) throw new RangeError(`no value at ${index} of ${values.length}`);
+  return value;
+}
+
 const rows = (pairs: [string, string][]) => pairs.map(([source, text]) => ({ source, text }));
 
 // A game that cuts sentences across rows, and what a model made of them: the
@@ -44,31 +51,31 @@ const STRAIGHT = [
   'Ой? Вы же не потеряли ключ, да?..',
 ];
 const SLIPPED = [
-  STRAIGHT[0]!,
-  STRAIGHT[1]!,
-  STRAIGHT[2]!,
+  at(STRAIGHT, 0),
+  at(STRAIGHT, 1),
+  at(STRAIGHT, 2),
   'Часы на башне встали, поэтому нам всем завтра нужно лезть наверх.',
-  STRAIGHT[5]!,
-  STRAIGHT[6]!,
+  at(STRAIGHT, 5),
+  at(STRAIGHT, 6),
   'Ветер опять усиливается... Кому-то нужно проследить, чтобы змеев спрятали.',
-  STRAIGHT[9]!,
-  STRAIGHT[10]!,
+  at(STRAIGHT, 9),
+  at(STRAIGHT, 10),
   'Надо нам закончить всё до пятницы.',
   'Ладно... Красная краска сохнет там, но...',
-  STRAIGHT[13]!,
-  STRAIGHT[14]!,
-  STRAIGHT[15]!,
+  at(STRAIGHT, 13),
+  at(STRAIGHT, 14),
+  at(STRAIGHT, 15),
   'Ну и пусть. На завтра всё равно обещали ливень...',
   'Апч... Эхх, Аки...',
 ];
-const zip = (texts: string[]) => rows(SOURCE.map((source, i) => [source, texts[i]!]));
+const zip = (texts: string[]) => rows(SOURCE.map((source, i) => [source, at(texts, i)]));
 
 describe('a slip', () => {
   test('is found from the row whose sentence took the next one, in a chunk with every number answered', () => {
     const [range, ...others] = slippedRows(zip(SLIPPED));
     expect(others).toEqual([]);
-    expect(range!.from).toBeLessThanOrEqual(4);
-    expect(range!.to).toBeGreaterThanOrEqual(14);
+    expect(range?.from).toBeLessThanOrEqual(4);
+    expect(range?.to).toBeGreaterThanOrEqual(14);
   });
 
   test('is not claimed of the same rows when each holds its own text', () => {
@@ -133,16 +140,16 @@ describe('a slip', () => {
       'Хорошо, придержи мне дверь.',
       'Тяжеленный груз...',
     ];
-    expect(slippedRows(rows(source.map((s, i) => [s, straight[i]!])))).toEqual([]);
+    expect(slippedRows(rows(source.map((s, i) => [s, at(straight, i)])))).toEqual([]);
     const slipped = [
-      straight[0]!,
-      straight[1]!,
-      straight[2]!,
+      at(straight, 0),
+      at(straight, 1),
+      at(straight, 2),
       'Но сперва надо бы вынести те цветочные горшки.',
       ...straight.slice(5),
       'Ладно, за дело.',
     ];
-    expect(slippedRows(rows(source.map((s, i) => [s, slipped[i]!]))).length).toBeGreaterThan(0);
+    expect(slippedRows(rows(source.map((s, i) => [s, at(slipped, i)]))).length).toBeGreaterThan(0);
   });
 });
 
@@ -198,13 +205,14 @@ describe('the check of a chunk', () => {
     const issues = validateChunk(lines, items(SLIPPED), { target: 'ru', source: 'en' }).filter(
       (i) => i.code === 'chunk.shifted',
     );
-    const [from, to] = [issues[0]!.n!, issues.at(-1)!.n!];
+    const numbers = issues.flatMap((i) => i.n ?? []);
+    const [from, to] = [at(numbers, 0), at(numbers, numbers.length - 1)];
     expect(from).toBeLessThanOrEqual(45);
     expect(to).toBeGreaterThanOrEqual(54);
     expect(issues.map((i) => i.n)).toEqual(
       Array.from({ length: to - from + 1 }, (_, i) => from + i),
     );
-    expect(issues[0]!.detail).toBe(`lines ${from} to ${to} hold each other's text`);
+    expect(issues[0]?.detail).toBe(`lines ${from} to ${to} hold each other's text`);
     expect(issues.slice(1).every((i) => !i.detail)).toBe(true);
   });
 

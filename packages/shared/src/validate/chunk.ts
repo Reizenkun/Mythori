@@ -1,10 +1,18 @@
 import { lineKind } from '../schemas/project/normalized.ts';
+import type {
+  ChunkIssue,
+  ChunkLine,
+  ForbiddenForm,
+  ValidateOptions,
+} from '../types/validate/chunk.ts';
+import type { CutDefect } from '../types/validate/cut-sentence.ts';
+import type { Leavable } from '../types/validate/tags.ts';
 import { type Writing, writingOf } from '../writing/index.ts';
 import { slippedRows } from './alignment.ts';
-import { ABBREVIATION, type CutDefect, cutDefect } from './cut-sentence.ts';
+import { ABBREVIATION, cutDefect } from './cut-sentence.ts';
 import { isIdentifier } from './identifier.ts';
 import { holdsName } from './name-forms.ts';
-import { common, type Leavable, lostTags, without } from './tags.ts';
+import { common, lostTags, without } from './tags.ts';
 
 // Checks one translated chunk before anything is written. Every rule here
 // comes from a failure seen in real translations: shifted or missing
@@ -13,78 +21,6 @@ import { common, type Leavable, lostTags, without } from './tags.ts';
 // sentences. What counts as the original's text or a foreign script, as too
 // short, as a refusal or a note follows the two languages (writing/), which
 // every check is given: none is assumed.
-
-export interface ChunkLine {
-  n: number;
-  source: string;
-  kind: string;
-  /** Names the speaker may be shown as; the translation must not start with them. */
-  speakerNames?: string[];
-  /** Forms the glossary forbids for the terms this line holds, with what the glossary writes for the term. */
-  forbidden?: ForbiddenForm[];
-  /** Who says the line: a sentence cut across two lines is one speaker's (validate/cut-sentence.ts). */
-  speaker?: string | null;
-  /**
-   * Which place of its scene the line comes from, when one answer holds lines
-   * of several places: the last line of one place and the first of the next
-   * are no neighbours. Places that touch are one.
-   */
-  part?: number;
-}
-
-/** A form of a glossary term the translation must not write: `form` for `source`, where the glossary writes `target`. */
-export interface ForbiddenForm {
-  source: string;
-  target: string;
-  form: string;
-  /** The characters' names: a word nearer one of them is theirs, not the form (validate/name-forms.ts). */
-  others?: string[];
-}
-
-export interface ChunkIssue {
-  n: number | null;
-  code:
-    | 'chunk.missing_line'
-    | 'chunk.extra_line'
-    | 'chunk.duplicate_line'
-    | 'chunk.order'
-    | 'chunk.shifted'
-    | 'chunk.cut_sentence'
-    | 'chunk.out_of_step'
-    | 'line.empty'
-    | 'line.source_left'
-    | 'line.foreign_script'
-    | 'line.mixed_script_word'
-    | 'line.placeholder_lost'
-    | 'line.tag_lost'
-    | 'line.markup_added'
-    | 'line.repetition'
-    | 'line.too_long'
-    | 'line.too_short'
-    | 'line.cut_off'
-    | 'line.model_note'
-    | 'line.soft_refusal'
-    | 'line.speaker_prefix'
-    | 'line.line_break'
-    | 'line.kind_echo'
-    | 'line.identifier_changed'
-    | 'line.both_forms'
-    | 'line.placeholder_invented'
-    | 'line.placeholder_ending'
-    | 'line.forbidden_form';
-  detail?: string;
-}
-
-export interface ValidateOptions {
-  /** Words or patterns that may legitimately stay in another script. */
-  allowForeign?: string[];
-  /** The translation's language (BCP 47, e.g. "ko", "zh-Hans"): its own script is never foreign. */
-  target: string;
-  /** The original's language (BCP 47): what is left of it, and how long a translation should be, follow it. */
-  source: string;
-  /** The game's tags a translation need not keep, as the project's adapter tells them; unset, only a reading left out whole is let go (validate/tags.ts). */
-  leavable?: Leavable;
-}
 
 const REPETITION = /(.{1,6}?)\1{14,}|(.{7,24}?)\2{7,}/su;
 // A model refuses or comments in English whatever it translates into; each
@@ -326,7 +262,7 @@ function gluedEnding(source: string, text: string, checks: LanguageChecks): stri
       new RegExp(`${RegExp.escape(token)}['’-]${checks.own.source}`, 'u'),
     )?.[0];
     const isOwnEnding =
-      glued !== undefined && !LATIN.test(glued.at(-1)!) && !source.includes(glued);
+      glued !== undefined && !LATIN.test(glued.at(-1) ?? '') && !source.includes(glued);
     if (isOwnEnding) return glued;
   }
   return null;
@@ -475,12 +411,15 @@ export function validateLine(line: ChunkLine, text: string, opts: ValidateOption
 function shiftedIssues(lines: ChunkLine[], items: { n: number; text: string }[]): ChunkIssue[] {
   const texts = new Map(items.map((item) => [item.n, item.text]));
   return slippedRows(lines.map((l) => ({ source: l.source, text: texts.get(l.n) ?? '' }))).flatMap(
-    ({ from, to }) =>
-      lines.slice(from, to).map((l, i) => {
+    ({ from, to }) => {
+      const last = lines[to - 1];
+      return lines.slice(from, to).map((l, i) => {
         const issue: ChunkIssue = { n: l.n, code: 'chunk.shifted' };
-        if (i === 0) issue.detail = `lines ${l.n} to ${lines[to - 1]!.n} hold each other's text`;
+        if (i === 0 && last !== undefined)
+          issue.detail = `lines ${l.n} to ${last.n} hold each other's text`;
         return issue;
-      }),
+      });
+    },
   );
 }
 /** How the model is told what is wrong at a cut; the first two by their names, as before the others came. */
@@ -514,8 +453,9 @@ export function brokenSeams(
   const texts = new Map(items.map((item) => [item.n, item.text]));
   const seams: { first: number; second: number; defect: CutDefect }[] = [];
   for (let i = 0; i + 1 < lines.length; i++) {
-    const first = lines[i]!;
-    const second = lines[i + 1]!;
+    const first = lines[i];
+    const second = lines[i + 1];
+    if (first === undefined || second === undefined) continue;
     const isOneVoice =
       second.n === first.n + 1 &&
       second.kind === first.kind &&
@@ -623,7 +563,8 @@ export function validateChunk(
   const seen = new Set<number>();
   let last = 0;
   for (const item of items) {
-    if (!expected.has(item.n)) {
+    const line = expected.get(item.n);
+    if (line === undefined) {
       issues.push({ n: item.n, code: 'chunk.extra_line' });
       continue;
     }
@@ -634,7 +575,7 @@ export function validateChunk(
     if (item.n < last) issues.push({ n: item.n, code: 'chunk.order' });
     last = item.n;
     seen.add(item.n);
-    issues.push(...validateLine(expected.get(item.n)!, item.text, opts));
+    issues.push(...validateLine(line, item.text, opts));
   }
   for (const l of lines) if (!seen.has(l.n)) issues.push({ n: l.n, code: 'chunk.missing_line' });
   // Only a whole answer can be read against its rows; a number gone is asked for first.

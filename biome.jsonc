@@ -34,10 +34,6 @@
         "!packages/shared/src/schemas/api.ts",
         "!packages/shared/src/schemas/project/normalized.ts",
         "!packages/shared/src/schemas/translation.ts",
-        "!packages/shared/src/validate/alignment.ts",
-        "!packages/shared/src/validate/chunk.ts",
-        "!packages/shared/src/validate/cut-sentence.ts",
-        "!packages/shared/src/validate/tags.ts",
         "!packages/shared/src/writing/index.ts",
         "!packages/shared/src/writing/tables.ts"
       ]
@@ -91,19 +87,6 @@
         "packages/shared/test/validate/chunk.test.ts"
       ],
       "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
-    },
-    {
-      // Files moved in unchanged that still assert non-null; a file leaves this list when its
-      // assertions are rewritten, and no file is ever added for new code.
-      "includes": [
-        "packages/shared/src/validate/alignment.ts",
-        "packages/shared/src/validate/chunk.ts",
-        "packages/shared/src/validate/cut-sentence.ts",
-        "packages/shared/src/validate/tags.ts",
-        "packages/shared/test/validate/alignment.test.ts",
-        "packages/shared/test/validate/chunk.test.ts"
-      ],
-      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
     }
   ]
 }

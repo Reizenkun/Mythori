@@ -1,3 +1,5 @@
+import type { CutDefect, CutRow } from '../types/validate/cut-sentence.ts';
+
 // A sentence the game cuts across two lines is one unit of translation. A
 // model that reads only one of the lines, or corrects one alone, ends the
 // sentence on the first line and leaves the second a scrap, or says the same
@@ -63,14 +65,6 @@ export function isCutAcross(first: string, second: string): boolean {
   return isStopped && GOES_ON.test(second.replace(LEADING_MARKUP, ''));
 }
 
-/** A line of a cut sentence: what the source says and what the translation says. */
-export interface CutRow {
-  source: string;
-  text: string;
-}
-
-export type CutDefect = 'closed' | 'repeated' | 'ellipsis' | 'doubled' | 'out_of_step';
-
 /**
  * The flag of a line whose seam with the next line no model asked could mend:
  * who decides it needs to see the two lines together, and what is wrong there.
@@ -86,8 +80,8 @@ function wordPairs(text: string): Set<string> {
   const words = wordsOf(text);
   const pairs = new Set<string>();
   for (let i = 0; i + 1 < words.length; i++) {
-    const first = [...words[i]!];
-    const second = [...words[i + 1]!];
+    const first = [...(words[i] ?? '')];
+    const second = [...(words[i + 1] ?? '')];
     if (first.length + second.length >= REPEAT_LETTERS)
       pairs.add(`${first.slice(0, STEM).join('')} ${second.slice(0, STEM).join('')}`);
   }

@@ -1,3 +1,5 @@
+import type { AlignedRow, SlippedRange } from '../types/validate/alignment.ts';
+
 // Whether each row of a chunk holds its own translation.
 //
 // A game that cuts sentences across rows tempts a model to write a whole
@@ -14,17 +16,6 @@
 // the rows slipped. On 23,236 rows of one game this found every chunk that QA
 // had caught and some it had not reached; on 5,374 rows of two other games,
 // whose lines are whole sentences, it found nothing.
-
-export interface AlignedRow {
-  source: string;
-  text: string;
-}
-
-/** Rows `from` up to `to`, by position in the chunk. */
-export interface SlippedRange {
-  from: number;
-  to: number;
-}
 
 /** Fewer rows say nothing of a chunk's ratio between the languages. */
 const MIN_ROWS = 6;
@@ -92,9 +83,16 @@ function misfit(source: Side, text: Side, ratio: number): number {
   return cost;
 }
 
+/** The value at a place the caller knows is there. */
+function known<T>(values: ArrayLike<T>, index: number): T {
+  const value = values[index];
+  if (value === undefined) throw new RangeError(`no value at ${index} of ${values.length}`);
+  return value;
+}
+
 function median(values: number[]): number {
   const sorted = values.toSorted((a, b) => a - b);
-  return (sorted[(sorted.length - 1) >> 1]! + sorted[sorted.length >> 1]!) / 2;
+  return (known(sorted, (sorted.length - 1) >> 1) + known(sorted, sorted.length >> 1)) / 2;
 }
 
 /** The cheapest reading of the chunk: for each cell (row, text) what it costs to get there, and from where. */
@@ -105,8 +103,8 @@ function readChunk(sources: Side[], texts: Side[], ratio: number) {
   const from = new Int32Array((n + 1) * (n + 1)).fill(-1);
   cost[0] = 0;
   const step = (origin: number, i: number, j: number, price: number) => {
-    const total = cost[origin]! + price;
-    if (total < cost[cell(i, j)]!) {
+    const total = known(cost, origin) + price;
+    if (total < known(cost, cell(i, j))) {
       cost[cell(i, j)] = total;
       from[cell(i, j)] = origin;
     }
@@ -120,28 +118,28 @@ function readChunk(sources: Side[], texts: Side[], ratio: number) {
           at,
           i + 1,
           j + 1,
-          misfit(sources[i]!, texts[j]!, ratio) + (i === j ? 0 : OFF_DIAGONAL),
+          misfit(known(sources, i), known(texts, j), ratio) + (i === j ? 0 : OFF_DIAGONAL),
         );
       if (i + 1 < n && j < n)
         step(
           at,
           i + 2,
           j + 1,
-          misfit(joined(sources[i]!, sources[i + 1]!), texts[j]!, ratio) + JOINED,
+          misfit(joined(known(sources, i), known(sources, i + 1)), known(texts, j), ratio) + JOINED,
         );
       if (i < n && j + 1 < n)
         step(
           at,
           i + 1,
           j + 2,
-          misfit(sources[i]!, joined(texts[j]!, texts[j + 1]!), ratio) + JOINED,
+          misfit(known(sources, i), joined(known(texts, j), known(texts, j + 1)), ratio) + JOINED,
         );
       if (i < n) step(at, i + 1, j, LEFT_OUT);
       if (j < n) step(at, i, j + 1, LEFT_OUT);
     }
   }
   const path: number[] = [cell(n, n)];
-  while (from[path[0]!]! >= 0) path.unshift(from[path[0]!]!);
+  while (known(from, known(path, 0)) >= 0) path.unshift(known(from, known(path, 0)));
   return {
     path,
     cost,
@@ -155,24 +153,24 @@ export function slippedRows(rows: AlignedRow[]): SlippedRange[] {
   if (rows.length < MIN_ROWS) return [];
   const sources = rows.map((r) => sideOf(r.source));
   const texts = rows.map((r) => sideOf(r.text));
-  const ratio = median(sources.map((s, i) => logRatio(s, texts[i]!)));
-  const plain = sources.map((s, i) => misfit(s, texts[i]!, ratio));
+  const ratio = median(sources.map((s, i) => logRatio(s, known(texts, i))));
+  const plain = sources.map((s, i) => misfit(s, known(texts, i), ratio));
   const { path, cost, row, text } = readChunk(sources, texts, ratio);
 
   // A step on the diagonal goes from (i, i) to (i + 1, i + 1).
   const straight = (k: number) =>
-    row(path[k]!) === text(path[k]!) &&
-    row(path[k + 1]!) === text(path[k + 1]!) &&
-    row(path[k + 1]!) === row(path[k]!) + 1;
+    row(known(path, k)) === text(known(path, k)) &&
+    row(known(path, k + 1)) === text(known(path, k + 1)) &&
+    row(known(path, k + 1)) === row(known(path, k)) + 1;
   const found: SlippedRange[] = [];
   for (let k = 0; k < path.length - 1; k++) {
     if (straight(k)) continue;
     const start = k;
     while (k < path.length - 1 && !straight(k)) k++;
-    const [from, to] = [row(path[start]!), row(path[k]!)];
+    const [from, to] = [row(known(path, start)), row(known(path, k))];
     const gain =
       plain.slice(from, to).reduce((sum, c) => sum + c, 0) -
-      (cost[path[k]!]! - cost[path[start]!]!);
+      (known(cost, known(path, k)) - known(cost, known(path, start)));
     if (gain >= MIN_GAIN && gain >= MIN_GAIN_PER_ROW * (to - from)) found.push({ from, to });
   }
 
