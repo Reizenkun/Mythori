@@ -45,6 +45,7 @@ describe('a character', () => {
       aliases: [],
       target: null,
       note: null,
+      mentionNote: null,
     });
   });
 
@@ -73,9 +74,9 @@ describe('a character', () => {
   ];
 
   test.each(GENDERS)(
-    'of the gender $gender, with $lockedFields for a person, is told as $note',
+    'of the gender $gender, with $lockedFields for a person, is told as $note in both notes',
     ({ gender, lockedFields, note }) => {
-      expect(characterFrom({ gender, lockedFields })?.note).toBe(note);
+      expect(characterFrom({ gender, lockedFields })).toMatchObject({ note, mentionNote: note });
     },
   );
 
@@ -84,29 +85,51 @@ describe('a character', () => {
   const SPEECH_LOCKED = ['speechStyle', 'gender'];
 
   const NOTES = [
-    { locked: [], profile: { described: DESCRIBED }, note: 'male; Rasch.; Mit «du».' },
-    { locked: BOTH_LOCKED, profile: { described: DESCRIBED }, note: 'male; Rasch.; Mit «du».' },
-    { locked: BOTH_LOCKED, profile: OWN, note: 'male; Говорит коротко.; На «ты».' },
+    {
+      locked: [],
+      profile: { described: DESCRIBED },
+      note: 'male; Rasch.; Mit «du».',
+      mentionNote: 'male',
+    },
+    {
+      locked: BOTH_LOCKED,
+      profile: { described: DESCRIBED },
+      note: 'male; Rasch.; Mit «du».',
+      mentionNote: 'male; Mit «du».',
+    },
+    {
+      locked: BOTH_LOCKED,
+      profile: { ...OWN, described: DESCRIBED },
+      note: 'male; Говорит коротко.; На «ты».',
+      mentionNote: 'male; На «ты».',
+    },
     {
       locked: SPEECH_LOCKED,
       profile: { ...OWN, described: DESCRIBED },
       note: 'male; Говорит коротко.; Mit «du».',
+      mentionNote: 'male',
     },
     {
       locked: SPEECH_LOCKED,
       profile: { speechStyle: '', described: DESCRIBED },
       note: 'male; Mit «du».',
+      mentionNote: 'male',
     },
-    { locked: [], profile: OWN, note: 'male' },
-    { locked: [], profile: { described: { speechStyle: '' } }, note: 'male' },
+    { locked: [], profile: OWN, note: 'male', mentionNote: 'male' },
+    {
+      locked: [],
+      profile: { described: { speechStyle: '' } },
+      note: 'male',
+      mentionNote: 'male',
+    },
   ];
 
   test.each(NOTES)(
     "is told a person's words for $locked, and else the description: $note",
-    ({ locked, profile, note }) => {
+    ({ locked, profile, note, mentionNote }) => {
       const lockedFields = JSON.stringify(locked);
       const stored = { gender: 'm', lockedFields, profile: JSON.stringify(profile) };
-      expect(characterFrom(stored)?.note).toBe(note);
+      expect(characterFrom(stored)).toMatchObject({ note, mentionNote });
     },
   );
 
@@ -136,7 +159,7 @@ describe('a character', () => {
 
 describe('a term', () => {
   test("has its note only when it is a person's", () => {
-    const term = { kind: 'term', source: '港', aliases: [], target: 'порт' };
+    const term = { kind: 'term', source: '港', aliases: [], target: 'порт', mentionNote: null };
     expect(termFrom({ note: 'не «гавань»', locked: 1 })).toEqual({ ...term, note: 'не «гавань»' });
     expect(termFrom({ note: 'место', locked: 0 })).toEqual({ ...term, note: null });
   });

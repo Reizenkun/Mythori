@@ -7,6 +7,7 @@ CREATE TABLE "prompt_names" (
 	"aliases" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"target" text,
 	"note" text,
+	"mention_note" text,
 	CONSTRAINT "prompt_names_project_id_language_position_pk" PRIMARY KEY("project_id","language","position"),
 	CONSTRAINT "prompt_names_kind_check" CHECK ("prompt_names"."kind" in ('character', 'term')),
 	CONSTRAINT "prompt_names_position_check" CHECK ("prompt_names"."position" >= 0)

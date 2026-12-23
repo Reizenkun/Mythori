@@ -1,5 +1,5 @@
 {
-  "id": "323cf54d-8891-496f-b649-eec0abbb9df5",
+  "id": "525feae1-d089-45e6-9bc5-ccf589fb5c8e",
   "prevId": "72e5f9e9-0ee2-4d7c-9547-fd5c98fd5c7f",
   "version": "7",
   "dialect": "postgresql",
@@ -2290,6 +2290,12 @@
         },
         "note": {
           "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mention_note": {
+          "name": "mention_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false

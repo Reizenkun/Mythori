@@ -32,6 +32,8 @@ export const promptNames = pgTable(
     // Empty when no translation is agreed.
     target: text('target'),
     note: text('note'),
+    // For a character whom the lines only name.
+    mentionNote: text('mention_note'),
   },
   (table) => [
     primaryKey({ columns: [table.projectId, table.language, table.position] }),

@@ -62,6 +62,7 @@ test('the smallest row gives back its defaults', async () => {
     aliases: [],
     target: null,
     note: null,
+    mentionNote: null,
   });
 });
 

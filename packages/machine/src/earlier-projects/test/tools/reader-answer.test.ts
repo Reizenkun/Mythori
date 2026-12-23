@@ -153,10 +153,24 @@ describe('a project read', () => {
     const blank = `insert into app_glossary (project_id, source, target, forbidden)
       values ('${FIRST_PROJECT}', ' ', 'nichts', '[]');`;
     const { names, counts, mapped } = await readFrom(DESCRIBED_WINDOWS + blank);
-    const term = { kind: 'term', aliases: [], note: null };
+    const term = { kind: 'term', aliases: [], note: null, mentionNote: null };
     expect(names).toEqual([
-      { kind: 'character', source: 'Ann', aliases: [], target: 'Anna', note: 'female; Short.' },
-      { kind: 'character', source: 'Bea', aliases: [], target: null, note: null },
+      {
+        kind: 'character',
+        source: 'Ann',
+        aliases: [],
+        target: 'Anna',
+        note: 'female; Short.',
+        mentionNote: 'female',
+      },
+      {
+        kind: 'character',
+        source: 'Bea',
+        aliases: [],
+        target: null,
+        note: null,
+        mentionNote: null,
+      },
       { ...term, source: 'lighthouse', target: 'Leuchtturm', note: 'one word' },
       { ...term, source: 'harbour', target: 'Hafen' },
     ]);

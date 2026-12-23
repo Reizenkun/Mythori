@@ -14,7 +14,7 @@ import type { NamesTarget } from '../../types/prompt-names.ts';
 
 const LANGUAGE = 'ko';
 const OTHER_LANGUAGE = 'fr';
-// More than one statement could carry: 65,535 values, eight for each name.
+// More than one statement could carry: 65,535 values, nine for each name.
 const MANY_NAMES = 8500;
 
 const CHARACTER: PromptName = {
@@ -23,6 +23,7 @@ const CHARACTER: PromptName = {
   aliases: ['おじさん', '𠮷'],
   target: '등대지기',
   note: 'male; Говорит коротко.',
+  mentionNote: 'male',
 };
 const TERM: PromptName = {
   kind: 'term',
@@ -30,6 +31,7 @@ const TERM: PromptName = {
   aliases: [],
   target: null,
   note: null,
+  mentionNote: null,
 };
 
 let database: TestDatabase | undefined;

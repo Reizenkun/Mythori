@@ -5,7 +5,7 @@ import type { Database } from '../../database/index.ts';
 import { projectLanguages, projects, promptNames } from '../../database/index.ts';
 import type { NamesReplaced, NamesTarget } from '../types/prompt-names.ts';
 
-/** PostgreSQL takes at most 65,535 values in one statement, and a name is eight of them. */
+/** PostgreSQL takes at most 65,535 values in one statement, and a name is nine of them. */
 const NAMES_PER_STATEMENT = 1000;
 
 /**
@@ -66,6 +66,7 @@ export async function readPromptNames(
       aliases: promptNames.aliases,
       target: promptNames.target,
       note: promptNames.note,
+      mentionNote: promptNames.mentionNote,
     })
     .from(promptNames)
     .where(and(eq(promptNames.projectId, projectId), eq(promptNames.language, language)))
