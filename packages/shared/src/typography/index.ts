@@ -1,3 +1,4 @@
+import type { TypographyChange, TypographyOptions } from '../types/typography/typography.ts';
 import { isCjk, type Writing, writingOf } from '../writing/index.ts';
 
 // Deterministic typography for the literary translation, by the rules of
@@ -9,35 +10,12 @@ import { isCjk, type Writing, writingOf } from '../writing/index.ts';
 // after the translator and again after QA, so every rule must be idempotent:
 // applying it to its own output changes nothing.
 
-export type DialogueBrackets = 'remove' | 'guillemets' | 'keep';
-
-export interface TypographyOptions {
-  /** Outer speech marks of a dialogue line: removed, made the language's own quotes («» in Russian), or kept. */
-  dialogueBrackets: DialogueBrackets;
-  /** What `～` becomes. */
-  tilde: '~' | '' | '—';
-  /** Words allowed to mix scripts (brand names, terms kept as is). */
-  allowMixed: string[];
-  /** Whether the target encoding can store a character; quotes fall back when not. */
-  canEncode: (char: string) => boolean;
-  /** The translation's language (BCP 47, e.g. "ru", "en", "zh-Hans"). Always the project's: no language is assumed. */
-  target: string;
-  /** The original line, when known: quotes the translation puts at its ends where the original has none are taken off. */
-  source?: string;
-}
-
 export const DEFAULT_TYPOGRAPHY: Omit<TypographyOptions, 'target'> = {
   dialogueBrackets: 'remove',
   tilde: '~',
   allowMixed: [],
   canEncode: () => true,
 };
-
-export interface TypographyChange {
-  rule: string;
-  before: string;
-  after: string;
-}
 
 type Rule = {
   id: string;
@@ -117,7 +95,8 @@ function lookalikesOf(writing: Writing): Record<string, string> | null {
   return Object.fromEntries(Object.entries(map).filter(([, own]) => writing.letters.includes(own)));
 }
 
-const escape = (chars: string[]) => chars.map((ch) => ch.replace(/[\\\]^-]/g, '\\$&')).join('');
+const escapeInClass = (chars: string[]) =>
+  chars.map((ch) => ch.replace(/[\\\]^-]/g, '\\$&')).join('');
 
 type Pair = [open: string, close: string];
 
@@ -251,11 +230,11 @@ function spaces(text: string, opts: TypographyOptions, writing: Writing): string
     RUN_MARK.test(mark) && RUN_MARK.test(whole[at - 1] ?? '');
   const tidy = body
     .replace(
-      new RegExp(` +([${escape([...before, ...closing])}])`, 'gu'),
+      new RegExp(` +([${escapeInClass([...before, ...closing])}])`, 'gu'),
       (spaced: string, mark: string, at: number, whole: string) =>
         isBetweenMarks(mark, at, whole) ? spaced : mark,
     )
-    .replace(new RegExp(`([${escape(['(', ...opening])}]) +`, 'gu'), '$1')
+    .replace(new RegExp(`([${escapeInClass(['(', ...opening])}]) +`, 'gu'), '$1')
     .trim();
   return lead + tidy + trail;
 }
@@ -315,7 +294,7 @@ const RULES: Rule[] = [
     apply: (text, _kind, _opts, writing) =>
       isCjk(writing)
         ? text
-        : text.replace(/[.…‥]{2,}|[…‥]|[・。]{2,}/g, (m, offset: number, s: string) => {
+        : text.replace(/[.…‥]{2,}|[…‥]|[・。]{2,}/g, (_run, offset: number, s: string) => {
             const prev = s[offset - 1];
             // Any ellipsis, not dots alone: «?…» made «?...» would become «?..» on the next pass.
             if (writing.rules.twoDotsAfterMark && (prev === '?' || prev === '!')) return '..';
@@ -329,7 +308,7 @@ const RULES: Rule[] = [
     id: 'dashes',
     apply: (text, _kind, opts, writing) => {
       if (isCjk(writing)) return text;
-      const opening = escape(quotePairs(opts, writing).map(([open]) => open));
+      const opening = escapeInClass(quotePairs(opts, writing).map(([open]) => open));
       const hyphen = new RegExp(`(^|\\s|[${opening}])--?(?=\\s|$)`, 'gu');
       return text
         .replace(/[―—]{2,}|―/g, '—')
@@ -349,9 +328,9 @@ const RULES: Rule[] = [
     id: 'homoglyphs',
     apply: (text, _kind, opts, writing) => {
       const map = lookalikesOf(writing);
-      if (map === null) return text;
-      const own = SCRIPT_LETTER[writing.script]!;
-      const foreign = writing.script === 'Cyrl' ? SCRIPT_LETTER.Latn! : SCRIPT_LETTER.Cyrl!;
+      const own = SCRIPT_LETTER[writing.script];
+      const foreign = SCRIPT_LETTER[writing.script === 'Cyrl' ? 'Latn' : 'Cyrl'];
+      if (map === null || own === undefined || foreign === undefined) return text;
       return text.replace(/[\p{L}]+/gu, (word) => {
         if (opts.allowMixed.includes(word)) return word;
         const mine = [...word].filter((ch) => own.test(ch)).length;

@@ -34,7 +34,6 @@
         "!packages/shared/src/schemas/api.ts",
         "!packages/shared/src/schemas/project/normalized.ts",
         "!packages/shared/src/schemas/translation.ts",
-        "!packages/shared/src/typography/index.ts",
         "!packages/shared/src/validate/alignment.ts",
         "!packages/shared/src/validate/chunk.ts",
         "!packages/shared/src/validate/cut-sentence.ts",
@@ -97,7 +96,6 @@
       // Files moved in unchanged that still assert non-null; a file leaves this list when its
       // assertions are rewritten, and no file is ever added for new code.
       "includes": [
-        "packages/shared/src/typography/index.ts",
         "packages/shared/src/validate/alignment.ts",
         "packages/shared/src/validate/chunk.ts",
         "packages/shared/src/validate/cut-sentence.ts",
@@ -106,18 +104,6 @@
         "packages/shared/test/validate/chunk.test.ts"
       ],
       "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
-    },
-    {
-      // A file moved in unchanged that names a function like a global one and leaves a parameter
-      // of a callback unused; it leaves this list when both are rewritten, and no file is ever
-      // added for new code.
-      "includes": ["packages/shared/src/typography/index.ts"],
-      "linter": {
-        "rules": {
-          "correctness": { "noUnusedFunctionParameters": "off" },
-          "suspicious": { "noShadowRestrictedNames": "off" }
-        }
-      }
     }
   ]
 }

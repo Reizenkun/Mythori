@@ -1,0 +1,22 @@
+export type DialogueBrackets = 'remove' | 'guillemets' | 'keep';
+
+export interface TypographyOptions {
+  /** Outer speech marks of a dialogue line: removed, made the language's own quotes («» in Russian), or kept. */
+  dialogueBrackets: DialogueBrackets;
+  /** What `～` becomes. */
+  tilde: '~' | '' | '—';
+  /** Words allowed to mix scripts (brand names, terms kept as is). */
+  allowMixed: string[];
+  /** Whether the target encoding can store a character; quotes fall back when not. */
+  canEncode: (char: string) => boolean;
+  /** The translation's language (BCP 47, e.g. "ru", "en", "zh-Hans"). Always the project's: no language is assumed. */
+  target: string;
+  /** The original line, when known: quotes the translation puts at its ends where the original has none are taken off. */
+  source?: string;
+}
+
+export interface TypographyChange {
+  rule: string;
+  before: string;
+  after: string;
+}
