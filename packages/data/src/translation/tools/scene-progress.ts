@@ -1,0 +1,55 @@
+import { MISSED_AT_LIMIT, sceneProgress } from '@mythori/shared/contract/projects-api.ts';
+import { z } from 'zod';
+import type { JobCheckpoint } from '../../queue/index.ts';
+import type { SceneProgress } from '../types/scene-job.ts';
+import type { AskedLine } from '../types/translation.ts';
+
+/** What stands between the numbers of the missed lines: a checkpoint holds no list. */
+const SEPARATOR = ',';
+
+const storedProgress = sceneProgress.extend({
+  missedAt: z
+    .string()
+    .transform((numbers) => numbers.split(SEPARATOR).filter(Boolean).map(Number))
+    .pipe(sceneProgress.shape.missedAt),
+});
+
+/** Where a job that has gone through no line stands. */
+export const NO_PROGRESS: Readonly<SceneProgress> = {
+  next: 0,
+  written: 0,
+  kept: 0,
+  missed: 0,
+  missedAt: [],
+};
+
+/** What became of the open lines of one chunk: each is counted once. */
+interface ChunkCounts {
+  /** The position the job goes on from after the chunk. */
+  next: number;
+  written: number;
+  kept: number;
+  missed: readonly AskedLine[];
+}
+
+/** The progress with the chunk's counts added. */
+export function progressAfter(progress: SceneProgress, chunk: ChunkCounts): SceneProgress {
+  const { next, written, kept, missed } = chunk;
+  const numbers = missed.map(({ position }) => position + 1).sort((one, other) => one - other);
+  return {
+    next,
+    written: progress.written + written,
+    kept: progress.kept + kept,
+    missed: progress.missed + missed.length,
+    missedAt: [...progress.missedAt, ...numbers].slice(0, MISSED_AT_LIMIT),
+  };
+}
+
+export function checkpointOf({ missedAt, ...counts }: SceneProgress): JobCheckpoint {
+  return { ...counts, missedAt: missedAt.join(SEPARATOR) };
+}
+
+/** The progress the job's checkpoint holds; null for a job that wrote none yet. */
+export function progressOf(checkpoint: unknown): SceneProgress | null {
+  return checkpoint === null ? null : storedProgress.parse(checkpoint);
+}
