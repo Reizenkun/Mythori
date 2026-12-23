@@ -2,7 +2,7 @@ import type { FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import { flushSync, mount, unmount } from 'svelte';
 import { stubFetch } from '../../../../../../lib/test/fakes/fake-fetch.ts';
 import Page from '../../+page.svelte';
-import { PROJECT_ID } from './facts.ts';
+import { changesOf, PROJECT_ID } from './facts.ts';
 
 let mounted: Record<string, unknown> | null = null;
 
@@ -35,10 +35,18 @@ export async function show() {
   return props;
 }
 
-/** The page over a backend whose answers the test gives, the first request being out. */
+/**
+ * The page over a backend whose facts the test gives, the first request for them being out. The
+ * facts have no changes: a request for these is answered at once, and is not among the calls.
+ */
 export async function opened() {
   const answers: PromiseWithResolvers<Response>[] = [];
-  const calls = stubFetch(() => {
+  const calls: ReturnType<typeof stubFetch> = [];
+  stubFetch((call) => {
+    if (call.url.endsWith('/changes')) {
+      return Response.json(changesOf());
+    }
+    calls.push(call);
     const answer = Promise.withResolvers<Response>();
     answers.push(answer);
     return answer.promise;

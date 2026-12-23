@@ -9,6 +9,7 @@
   import type { PageProps } from './$types';
   import AddressRow from './components/address-row.svelte';
   import CharacterRow from './components/character-row.svelte';
+  import Corrections from './components/corrections.svelte';
   import TermRow from './components/term-row.svelte';
   import { createFacts } from './tools/facts.svelte.ts';
   import { windowFactsDoors } from './tools/facts-doors.ts';
@@ -19,6 +20,7 @@
   // state of its own.
   const facts = $derived(createFacts(windowFactsDoors(data.projectId)));
   const shown = $derived(facts.state);
+  const isShown = $derived(shown.step === 'shown');
   const isUnknown = $derived(
     shown.step === 'failed' &&
       shown.trouble.status === 'refused' &&
@@ -41,6 +43,13 @@
     const opened = facts;
     untrack(() => void opened.load());
     return () => opened.stop();
+  });
+
+  // A link can lead to one fact, and the facts come after the page: the window found no row there.
+  $effect(() => {
+    if (isShown) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    }
   });
 
   function speakerNameOf({ voice }: AddressView): string | null {
@@ -91,6 +100,7 @@
         <li><a href="#characters">{charactersHead}</a></li>
         <li><a href="#terms">{termsHead}</a></li>
         <li><a href="#addresses">{addressesHead}</a></li>
+        <li><a href="#corrections">{t('Corrections')}</a></li>
       </ul>
       <h2 id="characters" tabindex="-1">{charactersHead}</h2>
       <ul>
@@ -116,6 +126,7 @@
           />
         {/each}
       </ul>
+      <Corrections projectId={data.projectId} version={shown.answer.version} {sourceLanguage} />
     {/if}
   {/if}
 </main>

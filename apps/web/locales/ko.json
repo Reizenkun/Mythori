@@ -31,14 +31,24 @@
   },
   "src/lib/tools/fact-text/fact-text.ts": {
     "Choices": "선택지",
+    "Description": "설명",
     "Dialogue without a speaker": "화자가 없는 대사",
+    "Empty": "비어 있음",
     "Female": "여성",
+    "Form of address": "호칭",
+    "Gender": "성별",
     "Male": "남성",
+    "Manner of speech": "말투",
+    "Name": "이름",
     "Names": "이름",
     "Narration": "내레이션",
+    "Note to the translator": "번역 참고 사항",
     "Other": "기타",
+    "Still translated by the earlier facts: {count}": "아직 이전 게임 정보로 번역된 줄: {count}",
     "System text": "시스템 텍스트",
-    "The game does not show it": "게임에서 드러나지 않습니다"
+    "The game does not show it": "게임에서 드러나지 않습니다",
+    "Translation": "번역문",
+    "{lines, plural, one {# line says or names it} other {# lines say or name it}}": "{lines, plural, other {#줄에 나옵니다}}"
   },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "데이터 서비스에 연결할 수 없습니다",
@@ -141,6 +151,7 @@
   "src/routes/projects/[project]/facts/+page.svelte": {
     "Back to the project": "프로젝트로 돌아가기",
     "Characters: {count}": "등장인물: {count}",
+    "Corrections": "수정 내역",
     "Facts": "게임 정보",
     "Facts in Mythori": "Mythori 게임 정보",
     "Forms of address: {count}": "호칭: {count}",
@@ -150,6 +161,34 @@
     "This project has no facts yet": "이 프로젝트에는 아직 게임 정보가 없습니다",
     "This project is not in the database": "이 프로젝트는 데이터베이스에 없습니다",
     "What is shown may be out of date": "표시된 내용이 최신이 아닐 수 있습니다"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/+page.svelte": {
+    "Back to the facts": "게임 정보로 돌아가기",
+    "Correction": "수정 내용",
+    "Correction in Mythori": "Mythori 수정 내용",
+    "No line says or names it": "나오는 줄이 없습니다",
+    "Of these, changed last by a human or on his word: {count}. A new translation keeps them.": "이 중 사람이 직접 또는 요청하여 마지막으로 변경한 줄: {count}. 새로 번역해도 그대로 유지됩니다.",
+    "Reading the correction": "수정 내용을 불러오는 중입니다",
+    "Reading the lines": "줄을 불러오는 중입니다",
+    "The correction did not load": "수정 내용을 불러오지 못했습니다",
+    "The lines did not load": "줄을 불러오지 못했습니다",
+    "This correction is not in the project": "이 수정은 프로젝트에 없습니다",
+    "This project is not in the database": "이 프로젝트는 데이터베이스에 없습니다"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/components/changed-fact.svelte": {
+    "After": "변경 후",
+    "Before": "변경 전"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/components/touched-line.svelte": {
+    "A new translation of the scene keeps this line": "장면을 다시 번역해도 이 줄은 그대로 유지됩니다",
+    "No translation yet": "아직 번역이 없습니다",
+    "Translated by the earlier facts": "이전 게임 정보로 번역했습니다"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/components/touched-lines.svelte": {
+    "Lines without a scene": "장면이 없는 줄",
+    "Lines {from} to {to} of {total}": "전체 {total}줄 중 {from}번째부터 {to}번째 줄까지",
+    "Next lines": "다음 줄",
+    "Previous lines": "이전 줄"
   },
   "src/routes/projects/[project]/facts/components/address-row.svelte": {
     "Form of address": "호칭",
@@ -166,6 +205,13 @@
     "Note to the translator": "번역 참고 사항",
     "Other names in the original: {names}": "원문의 다른 이름: {names}",
     "Speaks no line": "대사가 없습니다"
+  },
+  "src/routes/projects/[project]/facts/components/corrections.svelte": {
+    "Changed: {fields}": "변경한 항목: {fields}",
+    "Corrections": "수정 내역",
+    "No correction touches a line yet": "아직 줄에 영향을 주는 수정이 없습니다",
+    "Reading the corrections": "수정 내역을 불러오는 중입니다",
+    "The corrections did not load": "수정 내역을 불러오지 못했습니다"
   },
   "src/routes/projects/[project]/facts/components/fact-editor.svelte": {
     "Edit": "편집",

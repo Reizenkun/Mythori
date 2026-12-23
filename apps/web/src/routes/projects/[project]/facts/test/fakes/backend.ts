@@ -1,9 +1,14 @@
 import { addressEdit, characterEdit, termEdit } from '@mythori/shared/contract/facts-api.ts';
-import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
+import type {
+  ChangeView,
+  FactEditAnswer,
+  FactsAnswer,
+} from '@mythori/shared/types/project/facts-api.ts';
 import { stubFetch } from '../../../../../../lib/test/fakes/fake-fetch.ts';
-import { PROJECT_ID } from './facts.ts';
+import { changesOf, PROJECT_ID } from './facts.ts';
 
 const FACTS_URL = `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/facts`;
+const CHANGES_URL = `${FACTS_URL}/changes`;
 
 type FetchCall = Parameters<Parameters<typeof stubFetch>[0]>[0];
 type Route = (call: FetchCall) => Response | Promise<Response>;
@@ -49,30 +54,40 @@ function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
 }
 
 /**
- * The backend behind the page, with the facts of one project. It answers at once from `held`, which
- * a test may change, and a test may put another answer in place of a route's own.
+ * The backend behind the page, with the facts of one project and their changes, none at first. It
+ * answers at once from `held`, which a test may change, and a test may put another answer in place
+ * of a route's own.
  */
 export function backend(answer: FactsAnswer) {
-  const held = { answer };
+  const held: { answer: FactsAnswer; changes: ChangeView[] } = { answer, changes: [] };
   const ownRead: Route = () => Response.json(held.answer);
+  const ownChanges: Route = () => Response.json(changesOf(held.changes));
   const ownSave: Route = (call) => written(held, call);
-  const routes = { read: ownRead, save: ownSave };
+  const routes = { read: ownRead, changes: ownChanges, save: ownSave };
   const calls = stubFetch((call) => {
     if (call.method === 'GET' && call.url === FACTS_URL) {
       return routes.read(call);
+    }
+    if (call.method === 'GET' && call.url === CHANGES_URL) {
+      return routes.changes(call);
     }
     if (call.method === 'PUT' && call.url.startsWith(`${FACTS_URL}/`)) {
       return routes.save(call);
     }
     throw new Error(`This backend has no route ${call.method} ${call.url}`);
   });
+  const readingsOf = (asked: string): number =>
+    calls.filter(({ method, url }) => method === 'GET' && url === asked).length;
   return {
     held,
     routes,
     ownRead,
+    ownChanges,
     ownSave,
-    /** The readings so far. */
-    readings: (): number => calls.filter(({ method }) => method === 'GET').length,
+    /** The readings of the facts so far. */
+    readings: (): number => readingsOf(FACTS_URL),
+    /** The readings of their changes so far. */
+    changesReadings: (): number => readingsOf(CHANGES_URL),
     /** The edits sent so far: the path after that of the facts, and what was sent. */
     edits: () =>
       calls
