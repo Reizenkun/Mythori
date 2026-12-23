@@ -38,7 +38,6 @@ function idIn(mark: string, kind: string, oldKey: string): string {
   return importedId(workspaceId, mark, kind, oldKey);
 }
 
-/** Imports the lines of the small bundle under the mark: the id of their project. */
 async function withLines(mark: string): Promise<string> {
   const lines = await importLines(db, { workspaceId, userId }, smallBundle(mark));
   if (lines.kind !== 'imported') {

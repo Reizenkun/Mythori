@@ -2,7 +2,7 @@ import { randomUUIDv7 } from 'node:crypto';
 import type { ChangedBy } from '@mythori/shared/types/projects.ts';
 import { asc, eq } from 'drizzle-orm';
 import { expect } from 'vitest';
-import type { Database } from '../../../database/index.ts';
+import type { Database, Transaction } from '../../../database/index.ts';
 import {
   lines,
   lineTranslations,
@@ -74,11 +74,11 @@ export async function newLineProject(
 
 /** Gives the project's facts the version, as a change of a fact does. */
 export async function setFactsVersion(
-  db: Database,
+  querier: Database | Transaction,
   projectId: string,
   factsVersion: number,
 ): Promise<void> {
-  await db.update(projects).set({ factsVersion }).where(eq(projects.id, projectId));
+  await querier.update(projects).set({ factsVersion }).where(eq(projects.id, projectId));
 }
 
 /** A line of the project's scene with no translation: its id. */

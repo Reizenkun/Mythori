@@ -94,7 +94,7 @@ function editFirstLine(dataFolder: string, name: string): Promise<void> {
       projectId,
       lineId: line.id,
       language,
-      text: 'Servus',
+      text: 'EDITED TEXT',
       expected: { seq: line.translation?.seq ?? null, sourceRevision: line.sourceRevision },
       source: { changedBy: 'human', authorId: userId },
     });
