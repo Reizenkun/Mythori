@@ -80,6 +80,10 @@ describe('a draft with a fault', () => {
     });
   });
 
+  test('a key with a space inside is a key of a wrong form', () => {
+    expect(readDraft(typed({ key: 'a key' }))).toEqual({ kind: 'faulty', faults: ['key_form'] });
+  });
+
   test('a missing key is not also told as a key of a wrong form', () => {
     refuseAt(['apiKey'], ['name']);
 

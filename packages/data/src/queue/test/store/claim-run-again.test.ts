@@ -19,6 +19,9 @@ const START_MS = 1_000_000;
 const SHORT_LEASE_MS = 1000;
 const EVERY_JOB: JobFilter = {};
 const ENDED_BY_TEST = 'ended by the test';
+// The deaths of earlier workers the dead worker's job is given by hand: the returns that count
+// them are the lead's, and their tests hold them.
+const EARLIER_DEATHS = 2;
 
 let database: QueueDatabase;
 let db: Database;
@@ -61,6 +64,7 @@ describe('claim of a dead worker’s job', () => {
     const dead = await deadWorkersJob();
     await queue.requeue(database.job('translate', 's', { basis: { facts: 'v2' } }));
     expect((await jobRow(db, dead.job.id)).runAgain).toBe(true);
+    await db.update(jobs).set({ workerDeaths: EARLIER_DEATHS }).where(eq(jobs.id, dead.job.id));
     clock += SHORT_LEASE_MS + 1;
     const taken = await claimOne(queue, 'w3');
     const startedOver = {
@@ -73,6 +77,7 @@ describe('claim of a dead worker’s job', () => {
       errorClass: null,
       runAgain: false,
       runAgainBasis: null,
+      workerDeaths: 0,
     };
     expect(taken.job).toMatchObject(startedOver);
     expect(await jobRow(db, dead.job.id)).toMatchObject(startedOver);
@@ -95,8 +100,14 @@ describe('claim of a dead worker’s job', () => {
 
   test('counts one more attempt of a job not asked to run again, keeping where it stood', async () => {
     const dead = await deadWorkersJob();
+    await db.update(jobs).set({ workerDeaths: EARLIER_DEATHS }).where(eq(jobs.id, dead.job.id));
     const before = await jobRow(db, dead.job.id);
-    expect(before).toMatchObject({ attempts: 2, errorClass: 'transient', checkpoint: { line: 3 } });
+    expect(before).toMatchObject({
+      attempts: 2,
+      errorClass: 'transient',
+      checkpoint: { line: 3 },
+      workerDeaths: EARLIER_DEATHS,
+    });
     clock += SHORT_LEASE_MS + 1;
     const taken = await claimOne(queue, 'w3');
     const goneOn = {
@@ -108,6 +119,8 @@ describe('claim of a dead worker’s job', () => {
       checkpoint: before.checkpoint,
       errorClass: before.errorClass,
       runAgain: false,
+      // A claim counts no death: the return does.
+      workerDeaths: before.workerDeaths,
     };
     expect(taken.job).toMatchObject(goneOn);
     expect(await jobRow(db, dead.job.id)).toMatchObject(goneOn);
