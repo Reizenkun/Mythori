@@ -35,7 +35,10 @@
         "!packages/shared/src/schemas/project/normalized.ts",
         "!packages/shared/src/schemas/translation.ts",
         "!packages/shared/src/typography/index.ts",
+        "!packages/shared/src/validate/alignment.ts",
+        "!packages/shared/src/validate/chunk.ts",
         "!packages/shared/src/validate/cut-sentence.ts",
+        "!packages/shared/src/validate/tags.ts",
         "!packages/shared/src/writing/index.ts",
         "!packages/shared/src/writing/tables.ts"
       ]
@@ -84,7 +87,10 @@
     },
     {
       // A test file moved in over the file limit; it leaves this entry when it is split.
-      "includes": ["packages/data/src/model-layer/test/clients/model-list.test.ts"],
+      "includes": [
+        "packages/data/src/model-layer/test/clients/model-list.test.ts",
+        "packages/shared/test/validate/chunk.test.ts"
+      ],
       "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
     },
     {
@@ -92,7 +98,12 @@
       // assertions are rewritten, and no file is ever added for new code.
       "includes": [
         "packages/shared/src/typography/index.ts",
-        "packages/shared/src/validate/cut-sentence.ts"
+        "packages/shared/src/validate/alignment.ts",
+        "packages/shared/src/validate/chunk.ts",
+        "packages/shared/src/validate/cut-sentence.ts",
+        "packages/shared/src/validate/tags.ts",
+        "packages/shared/test/validate/alignment.test.ts",
+        "packages/shared/test/validate/chunk.test.ts"
       ],
       "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
     },
