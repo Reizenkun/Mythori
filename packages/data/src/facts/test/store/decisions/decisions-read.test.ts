@@ -164,15 +164,19 @@ describe('the decisions of a group', () => {
     expect(total).toBe(1);
   });
 
-  test('about who narrates tell the scene, by its key when it has no title', async () => {
+  test('about who narrates tell the scene, with the title it was given before its own', async () => {
     const { projectId, sceneId } = await askedProject(database);
     await checkFacts(db, projectId);
     const ofScene = eq(scenes.id, sceneId);
     const [stored] = await db.select({ key: scenes.key }).from(scenes).where(ofScene);
     const common = { id: expect.any(String), question: 'scene_narrator', language: null };
     const window = windowOf(projectId, { question: 'scene_narrator' });
-    for (const title of [null, 'At the lighthouse']) {
-      await db.update(scenes).set({ title }).where(ofScene);
+    for (const [values, title] of [
+      [{ title: null }, null],
+      [{ title: 'At the lighthouse' }, 'At the lighthouse'],
+      [{ givenTitle: 'The first night' }, 'The first night'],
+    ] as const) {
+      await db.update(scenes).set(values).where(ofScene);
       const scene = { id: sceneId, key: stored?.key, title };
       expect(await readDecisionRows(db, window)).toEqual({
         rows: [{ ...common, lines: 1, languages: BOTH, scene }],

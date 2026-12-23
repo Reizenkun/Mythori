@@ -108,7 +108,11 @@ async function selectRows(
       word: { id: terms.id, source: terms.source },
       target: ofTerm.target,
       forms: ofTerm.forms,
-      scene: { id: scenes.id, key: scenes.key, title: scenes.title },
+      scene: {
+        id: scenes.id,
+        key: scenes.key,
+        title: sql<string | null>`coalesce(${scenes.givenTitle}, ${scenes.title})`,
+      },
     })
     .from(decisions)
     .leftJoin(characters, eq(characters.id, decisions.factId))
