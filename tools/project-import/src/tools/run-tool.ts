@@ -93,8 +93,13 @@ async function importProjects(request: ImportRequest, io: ToolSurroundings): Pro
   const closeUnderImport = (): void => {
     database.close().catch(() => {});
   };
-  io.signal.addEventListener('abort', closeUnderImport);
-  const end = await importEach(database, request, io);
+  let end = FAILED;
+  try {
+    io.signal.addEventListener('abort', closeUnderImport);
+    end = await importEach(database, request, io);
+  } catch (error) {
+    io.printFault(reasonOf(error));
+  }
   io.signal.removeEventListener('abort', closeUnderImport);
   try {
     await database.close();
@@ -125,7 +130,7 @@ async function importEach(
   return isEveryImported ? DONE : FAILED;
 }
 
-/** Imports one project and says what became of it. It throws nothing. */
+/** Imports one project and says what became of it. */
 async function importOne(
   { db, account }: LocalDatabase,
   { file, projectId }: { file: string; projectId: string },

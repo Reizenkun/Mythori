@@ -27,11 +27,11 @@ export async function writeProject(
   read: Extract<EarlierRead, { kind: 'read' }>,
 ): Promise<ProjectWritten> {
   const { bundle, names: namesInFile } = read;
-  const { workspaceId } = target;
+  const { workspaceId, userId } = target;
   const language = bundle.project.targetLanguage;
   try {
     return await db.transaction(async (transaction) => {
-      const lines = await importLines(transaction, target, bundle);
+      const lines = await importLines(transaction, { workspaceId, userId }, bundle);
       if (lines.kind === 'refused') {
         return lines;
       }
