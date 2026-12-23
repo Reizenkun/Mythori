@@ -35,6 +35,7 @@
         "!packages/shared/src/schemas/project/normalized.ts",
         "!packages/shared/src/schemas/translation.ts",
         "!packages/shared/src/typography/index.ts",
+        "!packages/shared/src/validate/cut-sentence.ts",
         "!packages/shared/src/writing/index.ts",
         "!packages/shared/src/writing/tables.ts"
       ]
@@ -89,7 +90,10 @@
     {
       // Files moved in unchanged that still assert non-null; a file leaves this list when its
       // assertions are rewritten, and no file is ever added for new code.
-      "includes": ["packages/shared/src/typography/index.ts"],
+      "includes": [
+        "packages/shared/src/typography/index.ts",
+        "packages/shared/src/validate/cut-sentence.ts"
+      ],
       "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
     },
     {
