@@ -43,7 +43,7 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
     }
     case 'term':
       return (fields as FieldOf<'term'>[]).flatMap((field) => {
-        const holds: Touch = { by: 'term', source: changed.source };
+        const holds: Touch = { by: 'term', source: changed.source, others: changed.others };
         switch (field) {
           case 'target':
             return isNew(field) ? [holds] : [];
@@ -113,7 +113,7 @@ function isTouchedBy(line: TouchLine, touch: Touch): boolean {
       );
     case 'term':
       return [line.source, line.speakerDisplay ?? ''].some(
-        (text) => termsIn(text, [touch]).length > 0,
+        (text) => termsIn(text, [touch], touch.others).length > 0,
       );
     case 'unspoken':
       return line.speakerState === 'none' && line.kind === touch.lineKind;

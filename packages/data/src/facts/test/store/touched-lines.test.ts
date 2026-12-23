@@ -23,7 +23,8 @@ afterAll(async () => {
   await database?.close();
 }, TEST_DATABASE_TIMEOUT_MS);
 
-// No list has a line that is closed, removed, or said by one the files do not name.
+// No list has a line that is closed, removed, or said by one the files do not name, nor one that
+// holds the term only inside a longer name or term.
 const SAID: LineName[] = ['said by her', 'said by her, translated', 'narration said by her'];
 const NAMED: LineName[] = ['names her', 'names her otherwise'];
 const SAID_OR_NAMED: LineName[] = [...SAID, ...NAMED];
@@ -58,7 +59,11 @@ describe('the lines kept with a change', () => {
     ["a card's name", card({ name: '미나코' }), { 'ko in ko': SAID_OR_NAMED }],
     ["a card's note", card({ note: 'laughs once' }), { 'ko in ko': SAID_OR_NAMED }],
     ["a card's manner: only said by her", card({ manner: 'slow' }), { 'ko in ko': SAID }],
-    ["a term's translation", term({ target: '포구' }), { 'ko in ko': WITH_TERM }],
+    [
+      "a term's translation: not what holds it only in a longer name or term",
+      term({ target: '포구' }),
+      { 'ko in ko': WITH_TERM },
+    ],
     ["a term's note", term({ note: 'a small one' }), { 'ko in ko': WITH_TERM }],
     // A value that stands already is the human's from then on. A line she says was told her note
     // before, whoever wrote it; one that only names her is told a human's alone.

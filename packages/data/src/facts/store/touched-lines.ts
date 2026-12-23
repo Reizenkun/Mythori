@@ -9,6 +9,7 @@ import {
   speakers,
   terms,
 } from '../../database/index.ts';
+import { namesOf } from '../../name-matching/index.ts';
 import { isTouched, touchesOf } from '../tools/touched.ts';
 import type { AppliedChange } from '../types/facts.ts';
 import type { ChangedFact, TouchLine } from '../types/touched.ts';
@@ -79,6 +80,14 @@ async function readLanguages(transaction: Transaction, projectId: string): Promi
   return rows.map(({ language }) => language);
 }
 
+/** The project's characters by the names the original has for them. */
+async function readCards(transaction: Transaction, projectId: string) {
+  return await transaction
+    .select({ id: characters.id, source: characters.sourceName, aliases: characters.aliases })
+    .from(characters)
+    .where(eq(characters.projectId, projectId));
+}
+
 /** What the lines say or name of the changed fact, as the original writes it. */
 async function readChangedFact(
   transaction: Transaction,
@@ -87,19 +96,19 @@ async function readChangedFact(
 ): Promise<ChangedFact> {
   switch (fact) {
     case 'character': {
-      const cards = await transaction
-        .select({ id: characters.id, source: characters.sourceName, aliases: characters.aliases })
-        .from(characters)
-        .where(eq(characters.projectId, projectId));
+      const cards = await readCards(transaction, projectId);
       const others = cards.filter(({ id }) => id !== factId);
       return { fact, card: present(cards.find(({ id }) => id === factId)), others };
     }
     case 'term': {
-      const [term] = await transaction
-        .select({ source: terms.source })
+      const cards = await readCards(transaction, projectId);
+      const rows = await transaction
+        .select({ id: terms.id, source: terms.source })
         .from(terms)
-        .where(and(eq(terms.projectId, projectId), eq(terms.id, factId)));
-      return { fact, ...present(term) };
+        .where(eq(terms.projectId, projectId));
+      const { source } = present(rows.find(({ id }) => id === factId));
+      const otherTerms = rows.filter(({ id }) => id !== factId).map((term) => term.source);
+      return { fact, source, others: [...cards.flatMap((card) => namesOf(card)), ...otherTerms] };
     }
     case 'address': {
       const [address] = await transaction
