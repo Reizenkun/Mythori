@@ -78,6 +78,21 @@ export interface NewJob {
   basis?: JobBasis;
 }
 
+/** What names a job: the workspace, the project, the kind and the scope. */
+export type JobKey = Pick<NewJob, 'workspaceId' | 'projectId' | 'kind' | 'scope'>;
+
+/** The job that stands for a key, as a screen tells of it. */
+export interface StandingJob {
+  id: number;
+  status: JobStatus;
+  errorClass: string | null;
+  closedReason: string | null;
+  checkpoint: JobCheckpoint | null;
+}
+
+/** What became of a job asked for again unless it is active: queued, or active and left as it was. */
+export type RequeueEnd = { kind: 'queued'; id: number } | { kind: 'active'; id: number };
+
 /** The scopes of the two halves a job is divided into. */
 export type HalfScopes = readonly [string, string];
 
@@ -136,6 +151,14 @@ export interface Queue {
    * run. Returns the job's id.
    */
   requeue(job: NewJob): Promise<number>;
+  /**
+   * Like requeue, but a job of the key that waits or runs is left as it is, with its basis and its
+   * checkpoint and no request to run again: 'active' with its id. 'queued' with the id of the job
+   * that was queued again from its start, or added.
+   */
+  requeueUnlessActive(job: NewJob): Promise<RequeueEnd>;
+  /** The job that stands for the key: any but a superseded one. Null when there is none. */
+  standing(key: JobKey): Promise<StandingJob | null>;
   /**
    * Takes the next job the filter names for a new attempt of the worker: a queued one, or a
    * running one whose lease has run out. Null when there is none. With a run given, the job taken

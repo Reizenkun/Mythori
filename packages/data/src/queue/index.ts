@@ -26,8 +26,11 @@ export type {
   JobBasis,
   JobCheckpoint,
   JobFilter,
+  JobKey,
   JobStatus,
   JobWrite,
   NewJob,
   Queue,
+  RequeueEnd,
+  StandingJob,
 } from './types/queue.ts';

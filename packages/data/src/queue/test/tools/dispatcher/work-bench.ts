@@ -184,6 +184,8 @@ export function standInQueue(answers: Partial<Queue> = {}): {
   const queue: Queue = {
     enqueue: operation('enqueue'),
     requeue: operation('requeue'),
+    requeueUnlessActive: operation('requeueUnlessActive'),
+    standing: operation('standing'),
     claim: operation('claim'),
     heartbeat: operation('heartbeat'),
     checkpoint: operation('checkpoint'),
