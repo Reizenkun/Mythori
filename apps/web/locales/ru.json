@@ -263,6 +263,7 @@
   "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
     "Cancel": "Отменить",
     "Save": "Сохранить",
+    "Save as it is": "Сохранить как есть",
     "Saving": "Сохраняем",
     "Translation": "Перевод"
   },
@@ -301,6 +302,9 @@
     "Changed by a human": "Изменено человеком",
     "Changed by a model": "Изменено моделью",
     "Changed on a human's word": "Изменено по слову человека",
+    "It holds a letter of the original: {found}": "В нём есть буква оригинала: {found}",
+    "It opens with a mark of the request: {found}": "Он начинается с метки запроса: {found}",
+    "The checks did not take this text": "Проверки не приняли этот текст",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "Строка изменилась, пока вы её правили. Её новый текст показан выше. Сохраните ещё раз, чтобы заменить его.",
     "The line changed while you were editing. Read the lines again.": "Строка изменилась, пока вы её правили. Загрузите строки заново.",
     "The original of this line changed. Read the lines again.": "Оригинал этой строки изменился. Загрузите строки заново.",

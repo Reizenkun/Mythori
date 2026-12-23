@@ -263,6 +263,7 @@
   "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
     "Cancel": "取消",
     "Save": "保存",
+    "Save as it is": "按原样保存",
     "Saving": "正在保存",
     "Translation": "译文"
   },
@@ -301,6 +302,9 @@
     "Changed by a human": "由人修改",
     "Changed by a model": "由模型修改",
     "Changed on a human's word": "按人的要求修改",
+    "It holds a letter of the original: {found}": "其中含有原文字符：{found}",
+    "It opens with a mark of the request: {found}": "开头是请求标记：{found}",
+    "The checks did not take this text": "此文本未通过检查",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "您编辑期间，这一行已被更改。新文本显示在上方。再次保存即可替换它。",
     "The line changed while you were editing. Read the lines again.": "您编辑期间，这一行已被更改。请重新加载文本行。",
     "The original of this line changed. Read the lines again.": "这一行的原文已更改。请重新加载文本行。",
