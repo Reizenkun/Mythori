@@ -50,6 +50,10 @@ export function numberRows(file: FileNumbers, database: DatabaseNumbers): Number
     row('Characters', earlier.characters, named('character')),
     row('Terms', earlier.terms, named('term'), [
       { by: -mapped.termsWithoutSource, why: 'they do not say what they translate' },
+      {
+        by: -mapped.termsWithOtherName,
+        why: "they write a character's name otherwise than its card",
+      },
     ]),
   ];
 }

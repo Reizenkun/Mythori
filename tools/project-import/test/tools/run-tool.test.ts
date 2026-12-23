@@ -63,6 +63,13 @@ function row(what: string, inFile: number, inDatabase: number): RegExp {
   return new RegExp(`^${what} +${inFile} +${inDatabase}$`, 'm');
 }
 
+// Two of the three are left out of a prompt's names: one has no source, and one keeps a name of the
+// character that a person said not to write.
+const MORE_TERMS = `insert into app_glossary (project_id, source, target, forbidden) values
+  ('${FIRST_PROJECT}', ' ', 'nichts', '[]'),
+  ('${FIRST_PROJECT}', 'Ann', 'Anja', '["Änne"]'),
+  ('${FIRST_PROJECT}', 'boat of Ann', 'Boot der Änni', '[]');`;
+
 // The reader takes the file on Windows alone.
 describe.runIf(isWindows)('the tool on a file of two projects', () => {
   let folder: string;
@@ -76,7 +83,7 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
     file = join(folder, 'app.db');
     dataFolder = join(folder, 'data');
     buildEarlierFile(file);
-    changeFile(file, DESCRIBED_WINDOWS);
+    changeFile(file, DESCRIBED_WINDOWS + MORE_TERMS);
     const both = ['--project', FIRST_PROJECT, '--project', SECOND_PROJECT];
     first = await toolRun(['--from', file, ...both, '--new-data-folder', dataFolder]);
     second = await toolRun(['--from', file, ...both, '--data-folder', dataFolder]);
@@ -106,7 +113,11 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
       expect(ofFirst).toMatch(row('Versions', 4, 4));
       expect(ofFirst).toMatch(row('Lines changed last by a human', 1, 1));
       expect(ofFirst).toMatch(row('Characters', 2, 2));
-      expect(ofFirst).toMatch(row('Terms', 2, 2));
+      expect(ofFirst).toMatch(row('Terms', 5, 3));
+      expect(ofFirst).toContain('1 left out: they do not say what they translate');
+      expect(ofFirst).toContain(
+        "1 left out: they write a character's name otherwise than its card",
+      );
       expect(ofFirst).toContain('proposals nobody accepted 2');
       expect(ofSecond).toMatch(/^imported\./);
       // The second project has no adapter, so no window shows its line.
@@ -123,7 +134,7 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
         );
       });
       expect(names).toEqual([
-        ['First', ['Ann', 'Bea', 'lighthouse', 'harbour']],
+        ['First', ['Ann', 'Bea', 'lighthouse', 'harbour', 'Ann']],
         ['Second', ['Bob', 'pier']],
       ]);
     },
@@ -184,7 +195,7 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
       const run = await importFirst();
       expect(run.exitCode).toBe(1);
       expect(run.said).toContain('nothing of it was kept');
-      expect(run.said).toMatch(row('Terms', 3, 2));
+      expect(run.said).toMatch(row('Terms', 6, 3));
       expect(await projectNames(dataFolder)).not.toContain('Miscounted');
     },
     TEST_DATABASE_TIMEOUT_MS,
