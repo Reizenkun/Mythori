@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { promptFacts } from '../../../translation/tools/prompt-facts.ts';
-import { sceneRequest } from '../../../translation/tools/scene-request.ts';
-import { translatorUserPrompt } from '../../../translation/tools/translator-prompt.ts';
-import type { RequestLine } from '../../../translation/types/translation.ts';
+import type { RequestLine } from '../../../translation/index.ts';
+import { promptFacts, sceneRequest, translatorUserPrompt } from '../../../translation/index.ts';
 import { isTouched, touchesOf } from '../../tools/touched.ts';
 import type { AddressView, CharacterView, TermView } from '../../types/facts.ts';
 import type { ChangedFact, TouchLine } from '../../types/touched.ts';
