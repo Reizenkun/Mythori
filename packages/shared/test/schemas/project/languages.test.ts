@@ -46,6 +46,10 @@ describe('languageTag', () => {
     ['the wrong case of a script', 'sr-latn-rs', 'sr-Latn-RS'],
     ['a code that was replaced', 'iw', 'he'],
     ['a code of three letters that has one of two', 'jpn', 'ja'],
+    // `Intl.getCanonicalLocales` leaves these two as they are, and rewrites `TW` and `twi`.
+    ['a code counted to a wider language', 'tw', 'ak'],
+    ['the same code in capitals', 'TW', 'ak'],
+    ['a code replaced by one of three letters', 'bh', 'bho'],
     ['a code of three letters before a script', 'cmn-Hans', 'zh-Hans'],
     ['a code that became a language and a script', 'sh', 'sr-Latn'],
     ['variants out of their order', 'sl-rozaj-biske', 'sl-biske-rozaj'],
@@ -67,6 +71,8 @@ describe('languageTag', () => {
     ['a tag registered before the present form', 'i-klingon'],
     ['a language inside a language', 'zh-cmn-Hans'],
     ['a kind of digits', 'ru-u-nu-latn'],
+    ['an extension that is written as a variant too', 'ru-u-va-posix'],
+    ['a variant that becomes an extension', 'en-US-posix'],
     ['the language a text was transformed from', 'en-t-ja'],
     ['a private part', 'en-x-foo'],
     ['an extension nobody registered', 'en-a-bbb'],
@@ -98,8 +104,8 @@ describe('languageTag', () => {
     ['one over it', LANGUAGE_TAG_INPUT_MAX_CHARACTERS + 1, 0, 'too_big'],
     ['far over it', 100_000, 0, 'too_big'],
   ])('a text %s reaches Intl or is refused before it', (_, length, calls, code) => {
-    const canonicalLocales = vi.spyOn(Intl, 'getCanonicalLocales');
+    const locale = vi.spyOn(Intl, 'Locale');
     expect(issueCodes('a'.repeat(length))).toEqual([code]);
-    expect(canonicalLocales).toHaveBeenCalledTimes(calls);
+    expect(locale).toHaveBeenCalledTimes(calls);
   });
 });

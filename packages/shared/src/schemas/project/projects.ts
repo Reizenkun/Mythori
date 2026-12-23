@@ -13,7 +13,10 @@ export const storableText = z
     error: 'A text holds no null character and no lone half of a surrogate pair.',
   });
 
-/** The longest key. In UTF-8 it is at most 1,500 bytes, and a row of an index holds 2,704. */
+/**
+ * The longest key. It takes at most 1,500 bytes in UTF-8, and PostgreSQL holds a row of an index to
+ * 2,704. So one such key fits a row beside ids and numbers, and two of the longest do not.
+ */
 export const KEY_MAX_CHARACTERS = 500;
 
 /** A text that names a thing in its project and stands in an index: a key, a place, a speaker. */
