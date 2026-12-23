@@ -118,6 +118,7 @@
   "src/routes/projects/[project]/+page.svelte": {
     "Back to projects": "К списку проектов",
     "Changed by a human or on his word: {count}": "Изменено человеком или по его слову: {count}",
+    "Facts": "Факты игры",
     "Reading the scenes": "Загружаем сцены",
     "Scenes": "Сцены",
     "Scenes in Mythori": "Сцены в Mythori",
@@ -125,6 +126,80 @@
     "This project has no scenes": "В этом проекте нет сцен",
     "This project is not in the database": "Этого проекта нет в базе данных",
     "{translated} of {lines} lines translated": "Переведено строк: {translated} из {lines}"
+  },
+  "src/routes/projects/[project]/facts/+page.svelte": {
+    "Back to the project": "К проекту",
+    "Characters: {count}": "Персонажи: {count}",
+    "Facts": "Факты игры",
+    "Facts in Mythori": "Факты игры в Mythori",
+    "Forms of address: {count}": "Обращения: {count}",
+    "Reading the facts": "Загружаем факты игры",
+    "Terms: {count}": "Термины: {count}",
+    "The facts did not load": "Не получилось загрузить факты игры",
+    "This project has no facts yet": "В этом проекте пока нет фактов игры",
+    "This project is not in the database": "Этого проекта нет в базе данных",
+    "What is shown may be out of date": "Данные на экране могли устареть"
+  },
+  "src/routes/projects/[project]/facts/components/address-row.svelte": {
+    "Form of address": "Обращение",
+    "No fixed form": "Постоянного обращения нет",
+    "Not set yet": "Пока не задано"
+  },
+  "src/routes/projects/[project]/facts/components/character-row.svelte": {
+    "Description": "Описание",
+    "Gender": "Пол",
+    "Manner of speech": "Манера речи",
+    "Name": "Имя",
+    "No translation yet": "Перевода пока нет",
+    "Not known": "Неизвестен",
+    "Note to the translator": "Заметка переводчику",
+    "Other names in the original: {names}": "Другие имена в оригинале: {names}",
+    "Speaks no line": "Реплик нет"
+  },
+  "src/routes/projects/[project]/facts/components/fact-editor.svelte": {
+    "Edit": "Править",
+    "Nothing was changed": "Ничего не изменено",
+    "Saved": "Сохранено",
+    "Saving": "Сохраняем"
+  },
+  "src/routes/projects/[project]/facts/components/fact-form.svelte": {
+    "Cancel": "Отменить",
+    "Not known": "Неизвестен",
+    "Save": "Сохранить",
+    "This text is too long or holds a character Mythori cannot keep": "Текст слишком длинный, или в нём есть знак, который Mythori не может сохранить"
+  },
+  "src/routes/projects/[project]/facts/components/fact-value.svelte": {
+    "From a model": "От модели",
+    "Left empty": "Оставлено пустым",
+    "Set by a human": "Задано человеком"
+  },
+  "src/routes/projects/[project]/facts/components/term-row.svelte": {
+    "Kind": "Вид",
+    "No translation yet": "Перевода пока нет",
+    "Note to the translator": "Заметка переводчику",
+    "Translation": "Перевод"
+  },
+  "src/routes/projects/[project]/facts/tools/fact-text.ts": {
+    "Ability": "Способность",
+    "Another change of the facts is being written. Try again.": "Сейчас записывается другая правка фактов игры. Повторите попытку.",
+    "Choices": "Варианты выбора",
+    "Dialogue without a speaker": "Диалог без говорящего",
+    "Female": "Женский",
+    "Item": "Предмет",
+    "Male": "Мужской",
+    "Names": "Имена",
+    "Narration": "Повествование",
+    "Organization": "Организация",
+    "Other": "Другой",
+    "Person": "Человек",
+    "Place": "Место",
+    "Something else": "Другое",
+    "System text": "Системный текст",
+    "The change may not have been saved": "Возможно, правка не сохранена",
+    "The change was not saved": "Правка не сохранена",
+    "The game does not show it": "Игра его не показывает",
+    "This fact is no longer in the project": "Этого факта в проекте больше нет",
+    "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их."
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "К проекту",

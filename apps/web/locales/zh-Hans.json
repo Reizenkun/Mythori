@@ -118,6 +118,7 @@
   "src/routes/projects/[project]/+page.svelte": {
     "Back to projects": "返回项目列表",
     "Changed by a human or on his word: {count}": "由人修改或按其要求修改的行：{count}",
+    "Facts": "游戏资料",
     "Reading the scenes": "正在加载场景",
     "Scenes": "场景",
     "Scenes in Mythori": "Mythori 场景",
@@ -125,6 +126,80 @@
     "This project has no scenes": "此项目没有场景",
     "This project is not in the database": "数据库中没有此项目",
     "{translated} of {lines} lines translated": "共 {lines} 行，已翻译 {translated} 行"
+  },
+  "src/routes/projects/[project]/facts/+page.svelte": {
+    "Back to the project": "返回项目",
+    "Characters: {count}": "角色：{count}",
+    "Facts": "游戏资料",
+    "Facts in Mythori": "Mythori 游戏资料",
+    "Forms of address: {count}": "称呼：{count}",
+    "Reading the facts": "正在加载游戏资料",
+    "Terms: {count}": "术语：{count}",
+    "The facts did not load": "无法加载游戏资料",
+    "This project has no facts yet": "此项目还没有游戏资料",
+    "This project is not in the database": "数据库中没有此项目",
+    "What is shown may be out of date": "显示的内容可能已过时"
+  },
+  "src/routes/projects/[project]/facts/components/address-row.svelte": {
+    "Form of address": "称呼",
+    "No fixed form": "无固定称呼",
+    "Not set yet": "尚未设定"
+  },
+  "src/routes/projects/[project]/facts/components/character-row.svelte": {
+    "Description": "描述",
+    "Gender": "性别",
+    "Manner of speech": "说话方式",
+    "Name": "名字",
+    "No translation yet": "尚无译文",
+    "Not known": "未知",
+    "Note to the translator": "给译者的备注",
+    "Other names in the original: {names}": "原文中的其他名字：{names}",
+    "Speaks no line": "没有台词"
+  },
+  "src/routes/projects/[project]/facts/components/fact-editor.svelte": {
+    "Edit": "编辑",
+    "Nothing was changed": "没有更改",
+    "Saved": "已保存",
+    "Saving": "正在保存"
+  },
+  "src/routes/projects/[project]/facts/components/fact-form.svelte": {
+    "Cancel": "取消",
+    "Not known": "未知",
+    "Save": "保存",
+    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
+  },
+  "src/routes/projects/[project]/facts/components/fact-value.svelte": {
+    "From a model": "由模型给出",
+    "Left empty": "留空",
+    "Set by a human": "由人设定"
+  },
+  "src/routes/projects/[project]/facts/components/term-row.svelte": {
+    "Kind": "类别",
+    "No translation yet": "尚无译文",
+    "Note to the translator": "给译者的备注",
+    "Translation": "译文"
+  },
+  "src/routes/projects/[project]/facts/tools/fact-text.ts": {
+    "Ability": "能力",
+    "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
+    "Choices": "选项",
+    "Dialogue without a speaker": "没有说话人的对白",
+    "Female": "女",
+    "Item": "物品",
+    "Male": "男",
+    "Names": "名字",
+    "Narration": "旁白",
+    "Organization": "组织",
+    "Other": "其他",
+    "Person": "人物",
+    "Place": "地点",
+    "Something else": "其他",
+    "System text": "系统文本",
+    "The change may not have been saved": "更改可能未保存",
+    "The change was not saved": "更改未保存",
+    "The game does not show it": "游戏中没有表明",
+    "This fact is no longer in the project": "此条目已不在项目中",
+    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。"
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "返回项目",

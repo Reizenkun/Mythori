@@ -63,6 +63,7 @@
   {:else if shown.step === 'shown'}
     {@const { project, scenes } = shown.value}
     <p data-probe="project-name">{project.name}</p>
+    <p><a href="/projects/{project.id}/facts">{t('Facts')}</a></p>
     {#if scenes.length === 0}
       <p>{t('This project has no scenes')}</p>
     {:else}
