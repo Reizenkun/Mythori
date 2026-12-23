@@ -138,13 +138,12 @@ class PageFacts implements Facts {
       this.form = { ...form, note: noteOf(answer) };
       return;
     }
-    const isChanged = answer.value.version !== null;
-    if (isChanged && this.state.step === 'shown') {
+    if (answer.value.version !== null && this.state.step === 'shown') {
       // Told at once: the reading below may fail, and the row would show the value from before.
       this.state = { ...this.state, answer: withSaved(this.state.answer, id, set) };
     }
     this.form = null;
-    this.saved = { id, isChanged };
+    this.saved = { id, ...answer.value };
     await this.#read();
   }
 

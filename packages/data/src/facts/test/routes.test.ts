@@ -34,6 +34,7 @@ import { factRows } from './fact-rows.ts';
 import { projectWithFacts } from './human-changes.ts';
 import { keepChange } from './kept-changes.ts';
 import { fullFacts, LANGUAGE, newProject, OTHER_LANGUAGE } from './new-facts.ts';
+import { projectWithLines } from './project-with-lines.ts';
 
 interface Answer {
   status: number;
@@ -195,7 +196,7 @@ describe('PUT an edit of a fact', () => {
 
     const answer = await put(projectId, `${list}/${id}`, { language: LANGUAGE, set });
 
-    expect(answer).toEqual({ status: 200, body: { version: 2 } });
+    expect(answer).toEqual({ status: 200, body: { version: 2, lines: 0 } });
     expect(factEditAnswer.parse(answer.body)).toEqual(answer.body);
     const { body } = await get(projectId, `?language=${LANGUAGE}`);
     const facts = factsAnswer.parse(body);
@@ -223,7 +224,7 @@ describe('PUT an edit of a fact', () => {
       set: { name: '등대지기' },
     });
 
-    expect(answer).toEqual({ status: 200, body: { version: null } });
+    expect(answer).toEqual({ status: 200, body: { version: null, lines: 0 } });
     expect(await factRows(database.db, projectId)).toEqual(before);
   });
 
@@ -235,7 +236,7 @@ describe('PUT an edit of a fact', () => {
       set: { target: '항구' },
     });
 
-    expect(answer).toEqual({ status: 200, body: { version: 2 } });
+    expect(answer).toEqual({ status: 200, body: { version: 2, lines: 0 } });
     const { body } = await get(projectId, `?language=${LANGUAGE}`);
     const term = factsAnswer.parse(body).terms.find(({ id }) => id === termId);
     expect(term?.target).toBe('항구');
@@ -378,6 +379,30 @@ describe('GET the changes of the facts', () => {
       status: 200,
       body: { lines: [] },
     });
+  });
+
+  test('tells one number of lines for one save, wherever it is told', async () => {
+    const { projectId, ids } = await projectWithLines(database);
+    // Two fields of one card, each of which touches the same lines.
+    const edit = { language: LANGUAGE, set: { gender: 'other', name: '미나코' } };
+
+    const saved = await put(projectId, `characters/${ids.card}`, edit);
+
+    const { version, lines } = factEditAnswer.parse(saved.body);
+    expect(version).toBe(2);
+    expect(lines).toBeGreaterThan(0);
+    const all = changesAnswer.parse((await get(projectId, '/changes')).body);
+    expect(all.changes.map((change) => change.lines)).toEqual([lines]);
+    const one = changeAnswer.parse((await get(projectId, '/changes/2')).body);
+    expect(one.change.lines).toBe(lines);
+    const listed: string[] = [];
+    for (let from = 0; from <= lines; from += 2) {
+      const path = `/changes/2/lines?from=${from}&to=${from + 2}`;
+      const window = changeLinesAnswer.parse((await get(projectId, path)).body);
+      listed.push(...window.lines.map(({ lineId }) => lineId));
+    }
+    expect(listed).toHaveLength(lines);
+    expect(new Set(listed).size).toBe(lines);
   });
 
   test('answers with none for facts that were never changed', async () => {

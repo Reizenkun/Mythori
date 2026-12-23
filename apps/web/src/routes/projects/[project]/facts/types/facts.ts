@@ -73,8 +73,8 @@ export interface Facts {
   readonly form: FactForm | null;
   /** The fact whose form is open. */
   readonly openId: string | null;
-  /** The fact whose form the last save closed; until another form is opened. */
-  readonly saved: { id: string; isChanged: boolean } | null;
+  /** The fact whose form the last save closed, with the answer; until another form is opened. */
+  readonly saved: ({ id: string } & FactEditAnswer) | null;
   /** Reads the facts, unless a reading is out. */
   load(): Promise<void>;
   /**

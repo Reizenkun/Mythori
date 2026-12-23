@@ -185,7 +185,10 @@ async function answerEdit(access: ProjectsAccess, { projectId, language, write }
   if (outcome.kind === 'refused') {
     return answerRefused(outcome.reason);
   }
-  const answer: FactEditAnswer = { version: outcome.kind === 'changed' ? outcome.version : null };
+  const answer: FactEditAnswer =
+    outcome.kind === 'changed'
+      ? { version: outcome.version, lines: outcome.lines }
+      : { version: null, lines: 0 };
   return answer;
 }
 

@@ -34,6 +34,8 @@ export const FACT_CHANGE_NOT_FOUND = 'fact_change.not_found';
 // The largest number an integer column of PostgreSQL holds: a query with a larger one fails.
 const VERSION_MAX = 2_147_483_647;
 
+const count = z.number().int().nonnegative();
+
 export const factParams = projectParams.extend({ factId: z.uuid() });
 export const changeParams = projectParams.extend({
   version: z.coerce.number().int().positive().max(VERSION_MAX),
@@ -153,9 +155,12 @@ export const addressEdit = z.strictObject({
  * The version the edit gave the facts; null when every field sent held its value already and was a
  * human's. A model's value that is sent as it stands becomes the human's: that is a version too.
  */
-export const factEditAnswer = z.object({ version: z.number().int().positive().nullable() });
+export const factEditAnswer = z.object({
+  version: z.number().int().positive().nullable(),
+  /** How many different lines say or name the changed fact; 0 when nothing was changed. */
+  lines: count,
+});
 
-const count = z.number().int().nonnegative();
 /** The changed fields of a fact by their names. */
 const values = z.record(z.string(), z.unknown());
 

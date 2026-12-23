@@ -5,7 +5,7 @@ import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../../../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../../../../../lib/test/languages/is-in-script.ts';
 import { backend, refusal } from '../fakes/backend.ts';
-import { addressOf, answerOf, characterOf, factId, termOf } from '../fakes/facts.ts';
+import { addressOf, answerOf, characterOf, factId, PROJECT_ID, termOf } from '../fakes/facts.ts';
 import { settle, show, takeAway } from '../fakes/facts-page.svelte.ts';
 import {
   alertLines,
@@ -260,6 +260,22 @@ describe('"Save"', () => {
     expect(formFields(TERM)).toEqual([]);
     expect(wordsOf('editor-status', rowOf(TERM))).toBe(told);
     expect(valuesOf('term')).toEqual(['Translation: the same: Set by a human']);
+  });
+
+  test('tells how many lines it touches, with a link to them, until another form is opened', async () => {
+    const { held } = await served();
+    held.lines = 3;
+    await press(TERM, 'Edit');
+    await type(TERM, 'target', 'by hand');
+
+    await press(TERM, 'Save');
+
+    const told = rowOf(TERM).querySelectorAll('[data-probe=editor-status] p');
+    expect([...told].map(words)).toEqual(['Saved', '3 lines say or name it']);
+    const link = rowOf(TERM).querySelector('[data-probe=editor-status] a');
+    expect(link?.getAttribute('href')).toBe(`/projects/${PROJECT_ID}/facts/changes/2`);
+    await press(CARD, 'Edit');
+    expect(wordsOf('editor-status', rowOf(TERM))).toBeNull();
   });
 
   test('says that it saves, and takes nothing until the answer', async () => {

@@ -26,8 +26,8 @@ const KINDS = [
 
 // Writes a human's edit into the facts as the backend does: the fields of the edit alone become
 // his, and nothing is changed when each holds its value and is a human's already.
-function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
-  const { answer } = held;
+function written(held: { answer: FactsAnswer; lines: number }, call: FetchCall): Response {
+  const { answer, lines } = held;
   for (const { list, edit } of KINDS) {
     const fact = answer[list].find(({ id }) => call.url === `${FACTS_URL}/${list}/${id}`);
     if (fact === undefined) {
@@ -40,26 +40,30 @@ function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
       ([field, value]) => value !== stored[field] || !marks.includes(field),
     );
     if (changed.length === 0) {
-      const unchanged: FactEditAnswer = { version: null };
+      const unchanged: FactEditAnswer = { version: null, lines: 0 };
       return Response.json(unchanged);
     }
     const humanFields = [...new Set([...marks, ...changed.map(([field]) => field)])];
     const renewed = { ...stored, ...Object.fromEntries(changed), humanFields };
     const facts = answer[list].map((other) => (other === fact ? renewed : other));
     held.answer = { ...answer, version: answer.version + 1, [list]: facts };
-    const saved: FactEditAnswer = { version: held.answer.version };
+    const saved: FactEditAnswer = { version: held.answer.version, lines };
     return Response.json(saved);
   }
   return refusal(404, 'fact.not_found');
 }
 
 /**
- * The backend behind the page, with the facts of one project and their changes, none at first. It
- * answers at once from `held`, which a test may change, and a test may put another answer in place
- * of a route's own.
+ * The backend behind the page, with the facts of one project and their changes, none at first. An
+ * edit touches as many lines as `held` says. It answers at once from `held`, which a test may
+ * change, and a test may put another answer in place of a route's own.
  */
 export function backend(answer: FactsAnswer) {
-  const held: { answer: FactsAnswer; changes: ChangeView[] } = { answer, changes: [] };
+  const held: { answer: FactsAnswer; changes: ChangeView[]; lines: number } = {
+    answer,
+    changes: [],
+    lines: 0,
+  };
   const ownRead: Route = () => Response.json(held.answer);
   const ownChanges: Route = () => Response.json(changesOf(held.changes));
   const ownSave: Route = (call) => written(held, call);

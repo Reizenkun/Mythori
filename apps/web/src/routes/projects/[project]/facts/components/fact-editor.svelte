@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FactKind } from '@mythori/shared/types/project/facts.ts';
   import { t } from 'yapyak';
+  import { touchedText } from '../../../../../lib/tools/fact-text/index.ts';
   import type { FactField, Facts } from '../types/facts.ts';
   import FactForm from './fact-form.svelte';
 
@@ -27,10 +28,18 @@
     if (form?.isSaving) {
       return t('Saving');
     }
-    if (form?.note?.kind === 'unchanged' || saved?.isChanged === false) {
+    if (form?.note?.kind === 'unchanged' || saved?.version === null) {
       return t('Nothing was changed');
     }
     return saved === null ? null : t('Saved');
+  });
+
+  // Where the lines the saved edit touches are shown; null when it touches none.
+  const linesHref = $derived.by(() => {
+    if (saved === null || saved.lines === 0 || facts.state.step !== 'shown') {
+      return null;
+    }
+    return `/projects/${facts.state.answer.project.id}/facts/changes/${saved.version}`;
   });
 
   function edit(): void {
@@ -50,6 +59,9 @@
     <div role="status" data-probe="editor-status">
       {#if status !== null}
         <p>{status}</p>
+      {/if}
+      {#if saved !== null && linesHref !== null}
+        <p><a href={linesHref}>{touchedText(saved.lines)}</a></p>
       {/if}
     </div>
   {/if}

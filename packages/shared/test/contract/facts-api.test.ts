@@ -221,10 +221,15 @@ describe('an edit', () => {
     expect(issues.map((issue) => issue.path)).toEqual([['set', path]]);
   });
 
-  test('answers with the version it gave the facts, or none when nothing was changed', () => {
-    expect(factEditAnswer.parse({ version: 4 })).toEqual({ version: 4 });
-    expect(factEditAnswer.parse({ version: null })).toEqual({ version: null });
-    expect(factEditAnswer.safeParse({}).success).toBe(false);
+  test('answers with the version it gave the facts and its lines, or none when nothing was changed', () => {
+    for (const answered of [
+      { version: 4, lines: 12 },
+      { version: null, lines: 0 },
+    ]) {
+      expect(factEditAnswer.parse(answered)).toEqual(answered);
+    }
+    expect(factEditAnswer.safeParse({ version: 4 }).success).toBe(false);
+    expect(factEditAnswer.safeParse({ lines: 12 }).success).toBe(false);
   });
 });
 
