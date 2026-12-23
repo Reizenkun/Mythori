@@ -1,6 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
+import type { FactKind } from '@mythori/shared/types/project/facts.ts';
 import type { TestDatabase } from '../../../../test-database/index.ts';
 import { insertTestProject } from '../../../../test-database/index.ts';
+import { facts } from '../../../store/schema/project/facts.ts';
 import { lines, outputPlaces, scenes, speakers } from '../../../store/schema/project/lines.ts';
 import { projectLanguages, sourceVersions } from '../../../store/schema/project/projects.ts';
 import type { Database } from '../../../types/database.ts';
@@ -30,6 +32,13 @@ export function insertLine(
   const text = { locator: 'locator', kind: 'narration', source: 'source' } as const;
   const required = { position: 0, speakerState: 'none', ...text, ...flags, ...versions } as const;
   return db.insert(lines).values({ id: randomUUIDv7(), projectId, ...required, ...values });
+}
+
+/** The head row of a new fact of the project, with no row in the table of its kind: its id. */
+export async function newFact(db: Database, projectId: string, kind: FactKind): Promise<string> {
+  const id = randomUUIDv7();
+  await db.insert(facts).values({ id, projectId, kind });
+  return id;
 }
 
 /**
