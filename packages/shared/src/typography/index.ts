@@ -1,15 +1,17 @@
 import type { TypographyChange, TypographyOptions } from '../types/typography/typography.ts';
 import { isCjk, type Writing, writingOf } from '../writing/index.ts';
 import { OPEN_CLOSE, withEndMark } from './end-mark.ts';
+import { withoutSourceMarks } from './source-marks.ts';
 
 // Deterministic typography for the literary translation, by the rules of
 // its language: quotes as the language writes them («» „“ in Russian, “” ‘’
 // in English, 「」『』 in Japanese), Chinese and Japanese punctuation left
 // full-width, the conventions a language has in its rules (writing/tables.ts:
 // ?.. and !.. and ?! for !? in Russian, French spaces before ! and ?),
-// look-alikes of the other alphabet inside a Cyrillic or a Latin word, and the
-// full stop of a phrase the original finished. Runs after the translator and
-// again after QA, so every rule must be idempotent: applying it to its own
+// look-alikes of the other alphabet inside a Cyrillic or a Latin word, the full
+// stop and the comma of the original's language left in the translation, and
+// the full stop of a phrase the original finished. Runs after the translator
+// and again after QA, so every rule must be idempotent: applying it to its own
 // output changes nothing.
 
 export const DEFAULT_TYPOGRAPHY: Omit<TypographyOptions, 'target'> = {
@@ -336,6 +338,14 @@ const RULES: Rule[] = [
         return [...word].map((ch) => map[ch] ?? ch).join('');
       });
     },
+  },
+  {
+    // Before the spaces, so they are tidied around what it leaves: marks of the original's language (source-marks.ts).
+    id: 'source-marks',
+    apply: (text, _kind, opts) =>
+      opts.sourceLanguage === undefined
+        ? text
+        : withoutSourceMarks(text, { source: opts.sourceLanguage, target: opts.target }),
   },
   {
     id: 'spaces',

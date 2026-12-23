@@ -389,6 +389,28 @@ describe('quotes the original does not have', () => {
   });
 });
 
+describe("marks of the original's language", () => {
+  test('are taken out before the spaces are tidied and the outer quotes go', () => {
+    const options = { target: 'ru', sourceLanguage: 'ja' };
+    const { text, changes } = applyTypography('«Да»。', 'dialogue', options);
+    expect(text).toBe('Да.');
+    expect(changes.map((c) => c.rule)).toEqual(['source-marks', 'dialogue-brackets']);
+    expect(t('Она молчала……。', 'narration', { ...options, source: '彼女は黙っていた……。' })).toBe(
+      'Она молчала...',
+    );
+    expect(t('Она пришла 、и дождь кончился 。', 'narration', options)).toBe(
+      'Она пришла, и дождь кончился.',
+    );
+  });
+
+  test("stay without the original's language", () => {
+    expect(applyTypography('«Да»。', 'dialogue', { target: 'ru' })).toEqual({
+      text: '«Да»。',
+      changes: [],
+    });
+  });
+});
+
 describe('the end mark of a phrase the original finished', () => {
   test('comes last, on the text without its outer quotes', () => {
     const options = { target: 'ru', source: '「傘を持ってきたよ」' };

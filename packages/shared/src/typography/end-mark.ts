@@ -1,9 +1,9 @@
 import { ABBREVIATION } from '../validate/cut-sentence.ts';
 
 // A phrase its original finished, whose translation stops on a word, gets the
-// full stop of its language. Whether a phrase is finished is told by the signs
-// at the end of the original alone: no language is assumed. A question, a call
-// and a label get nothing. The end of a line is read by index from its last
+// full stop of its language. Whether a phrase is finished is told by the kind
+// of the line and the signs at the end of its original: no language is
+// assumed. A question, a call and a label get nothing. The end of a line is read by index from its last
 // character: a regular expression with a repeat over a whole line can take
 // minutes on a long run of spaces or tags.
 
@@ -29,18 +29,18 @@ const TAG_BRACKETS: [string, string][] = [
 
 const SPACE = /\s/u;
 /** A mark that closes a quotation or a bracket: “ too, which opens one in English and closes one in German. */
-const CLOSING_MARK = /[\p{Pf}\p{Pe}"'“]/u;
+export const CLOSING_MARK = /[\p{Pf}\p{Pe}"'“]/u;
 /**
  * A letter, a digit or a sign that joins one: a Hindi or a Thai word ends in
  * such a sign. The two that choose how a symbol is drawn (♥︎, ♥️) belong to no word.
  */
-const WORD_CHARACTER = /(?![\ufe0e\ufe0f])[\p{L}\p{M}\p{N}]/u;
+export const WORD_CHARACTER = /(?![\ufe0e\ufe0f])[\p{L}\p{M}\p{N}]/u;
 /** After these the mark to add would not be a full stop. */
 const ASKS_OR_CALLS = /[?!？！؟‼⁇⁈⁉‽]/u;
 const SENTENCE_END = /\p{Sentence_Terminal}/u;
 
 /** The character that ends at `end`, one outside the basic plane read whole; '' at the start of the text. */
-const characterBefore = (text: string, end: number) =>
+export const characterBefore = (text: string, end: number) =>
   [...text.slice(Math.max(0, end - 2), end)].at(-1) ?? '';
 
 /**

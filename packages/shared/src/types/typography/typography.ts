@@ -16,6 +16,14 @@ export interface TypographyOptions {
    * none are taken off, and a phrase it finishes ends with a full stop in the translation too.
    */
   source?: string;
+  /** The original's language (BCP 47), when known: its full stop and comma left in the translation become the translation's own. */
+  sourceLanguage?: string;
+}
+
+/** The languages of the original and of its translation, both BCP 47. */
+export interface LanguagePair {
+  source: string;
+  target: string;
 }
 
 export interface TypographyChange {

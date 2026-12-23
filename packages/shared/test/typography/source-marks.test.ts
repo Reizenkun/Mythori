@@ -1,0 +1,89 @@
+import { describe, expect, test } from 'vitest';
+import { sourceMarksLeft, withoutSourceMarks } from '../../src/typography/source-marks.ts';
+
+/** The text with the translation's own marks, checked to stay as it is on a second pass. */
+function replaced(text: string, source: string, target: string): string {
+  const once = withoutSourceMarks(text, { source, target });
+  expect(withoutSourceMarks(once, { source, target })).toBe(once);
+  return once;
+}
+
+describe('the full stop and the comma of Japanese in a translation into Russian', () => {
+  test.each([
+    ['after a word', 'Дождь кончился。', 'Дождь кончился.'],
+    ['after an ellipsis', 'Дождь кончился...。', 'Дождь кончился...'],
+    ['after a dash', 'Дождь кончился —。', 'Дождь кончился —'],
+    ['after a call', 'Дождь!。', 'Дождь!'],
+    ['after a quotation', '«Дождь»。', '«Дождь».'],
+    ['alone', '。', '.'],
+    ['after a space', 'Дождь кончился 。', 'Дождь кончился.'],
+    ['before the next sentence', 'Дождь кончился。Стало тихо', 'Дождь кончился. Стало тихо'],
+    ['twice', 'Дождь кончился。 。', 'Дождь кончился.'],
+    ['a comma', 'Да、дождь', 'Да, дождь'],
+    ['a comma with a space', 'Да、 дождь', 'Да, дождь'],
+  ])('%s', (_name, text, expected) => {
+    expect(replaced(text, 'ja', 'ru')).toBe(expected);
+  });
+
+  test.each([
+    'На вывеске 「あめ。」 и зонт',
+    'На вывеске あめ。 И зонт',
+    'На вывеске 雨、あめ и зонт',
+    'Зонт・Дождь',
+    'Дождь кончился.',
+    '',
+  ])('stays as it is: %j', (text) => {
+    expect(replaced(text, 'ja', 'ru')).toBe(text);
+  });
+});
+
+describe('other pairs of languages', () => {
+  test.each([
+    ['hi', 'ru', 'Дождь кончился।', 'Дождь кончился.'],
+    // Kept Hindi: its last word ends in a vowel sign.
+    ['hi', 'ru', 'На вывеске बारिश का।', 'На вывеске बारिश का।'],
+    ['ar', 'ru', 'Да، дождь', 'Да, дождь'],
+    ['ur', 'en', 'The rain stopped۔', 'The rain stopped.'],
+    ['hy', 'ru', 'Дождь кончился։', 'Дождь кончился.'],
+    ['my', 'en', 'Yes၊ the rain stopped။', 'Yes, the rain stopped.'],
+    // Chinese and Japanese put no space after a mark.
+    ['zh-Hans', 'ja', 'はい，雨です。', 'はい、雨です。'],
+    // Chinese writes both marks itself: 、 between the things of a list.
+    ['ja', 'zh-Hans', '带了伞、帽子。', '带了伞、帽子。'],
+    // Thai has no mark to put in place of the full stop.
+    ['ja', 'th', 'ฝนหยุดแล้ว。', 'ฝนหยุดแล้ว。'],
+    // The marks of Russian are ASCII, which every writing shares.
+    ['ru', 'ja', '雨です. はい, そう', '雨です. はい, そう'],
+    // A Japanese phrase kept by a translation from English: not the original's language.
+    ['en', 'ru', 'На вывеске あめ。', 'На вывеске あめ。'],
+  ])('%s to %s: %s', (source, target, text, expected) => {
+    expect(replaced(text, source, target)).toBe(expected);
+  });
+});
+
+test.each([
+  ['ja', 'ru', 'Зонт・Дождь 「да', '・「'],
+  ['ja', 'ru', 'На вывеске あめ。 И ещё あめ。', '。'],
+  ['ja', 'ru', 'Да, «дождь» — и всё…', ''],
+  ['ja', 'th', 'ฝนหยุดแล้ว。', '。'],
+  ['ja', 'zh-Hans', '带了伞、帽子。', ''],
+  ['ru', 'en', 'The «rain» stopped', '«»'],
+  ['en', 'ru', 'На вывеске あめ。', ''],
+])('marks of %s left in %s: %s', (source, target, text, marks) => {
+  expect(sourceMarksLeft(text, { source, target })).toBe(marks);
+});
+
+// A rule that looked for the spaces before a mark with a regular expression did not finish on runs like these.
+describe('a very long run', () => {
+  const TIMES = 200_000;
+
+  test.each([
+    ['full stops', `Да${'。'.repeat(TIMES)}`, 'Да.'],
+    ['commas and spaces', `Да${'、 '.repeat(TIMES)}`, `Да${','.repeat(TIMES)} `],
+    ['spaces and tabs with no mark', `Да${' \t'.repeat(TIMES)}Да`, `Да${' \t'.repeat(TIMES)}Да`],
+    ['spaces before a mark', `Да${' '.repeat(TIMES)}。`, 'Да.'],
+    ['spaces before a mark that stays', `あめ${' '.repeat(TIMES)}。`, `あめ${' '.repeat(TIMES)}。`],
+  ])('of %s', (_name, text, expected) => {
+    expect(replaced(text, 'ja', 'ru') === expected).toBe(true);
+  });
+});
