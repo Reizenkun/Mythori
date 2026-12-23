@@ -1,14 +1,21 @@
 import type { TypographyChange, TypographyOptions } from '../types/typography/typography.ts';
-import { isCjk, type Writing, writingOf } from '../writing/index.ts';
+import type { Writing } from '../types/writing/writing.ts';
+import { isCjk, writingOf } from '../writing/index.ts';
+import { withEndMark } from './end-mark.ts';
+import { flushMarks, withJoinSpace, withoutPairHalf } from './join.ts';
+import { isApostropheLike, OPEN_CLOSE } from './quote-marks.ts';
+import { withoutSourceMarks } from './source-marks.ts';
 
 // Deterministic typography for the literary translation, by the rules of
 // its language: quotes as the language writes them («» „“ in Russian, “” ‘’
 // in English, 「」『』 in Japanese), Chinese and Japanese punctuation left
 // full-width, the conventions a language has in its rules (writing/tables.ts:
-// ?.. and !.. and ?! for !? in Russian, French spaces before ! and ?), and
-// look-alikes of the other alphabet inside a Cyrillic or a Latin word. Runs
-// after the translator and again after QA, so every rule must be idempotent:
-// applying it to its own output changes nothing.
+// ?.. and !.. and ?! for !? in Russian, French spaces before ! and ?),
+// look-alikes of the other alphabet inside a Cyrillic or a Latin word, the full
+// stop and the comma of the original's language left in the translation, the
+// join of a reply the game cuts into several lines, and the full stop of a
+// phrase the original finished. Runs after the translator and again after QA,
+// so every rule must be idempotent: applying it to its own output changes nothing.
 
 export const DEFAULT_TYPOGRAPHY: Omit<TypographyOptions, 'target'> = {
   dialogueBrackets: 'remove',
@@ -34,15 +41,6 @@ const FULLWIDTH: Record<string, string> = {
   '．': '.',
   '／': '/',
 };
-
-const OPEN_CLOSE: [string, string][] = [
-  ['「', '」'],
-  ['『', '』'],
-  ['«', '»'],
-  ['„', '“'],
-  ['"', '"'],
-  ['“', '”'],
-];
 
 // Latin letters that look exactly like Cyrillic ones. і, ј and ѕ are letters
 // of some Cyrillic alphabets only (Ukrainian, Kazakh, Serbian, Macedonian).
@@ -158,14 +156,17 @@ const SOURCE_QUOTES = /[「」『』«»„“”"〝〞〟‘`《》〈〉‹�
 const SINGLE_QUOTED = /^\s*['‘]|['’][.,;:!?…]*\s*$/u;
 const hasQuotes = (source: string) => SOURCE_QUOTES.test(source) || SINGLE_QUOTED.test(source);
 
-/** Single quotes double as apostrophes («don’t», «sailors’»): never taken for half of a pair. */
-const isApostropheLike = (pair: Pair) => pair.some((ch) => ["'", '‘', '’', '‚'].includes(ch));
-
 /** The quotes a line's ends may hold: the common ones and the language's own, apostrophes left out. */
 function quotePairs(opts: TypographyOptions, writing: Writing): Pair[] {
   const q = quotes(opts, writing);
   return [...OPEN_CLOSE, q.outer, q.inner].filter((pair) => !isApostropheLike(pair));
 }
+
+/** The pairs a reply is taken out of. */
+const speechPairs = (opts: TypographyOptions, writing: Writing): Pair[] => [
+  ...OPEN_CLOSE,
+  quotes(opts, writing).outer,
+];
 
 /** ? before ! in a run of both: «!!?» → «?!!». */
 const questionsFirst = (run: string) => run.replace(/!/g, '') + run.replace(/\?/g, '');
@@ -202,24 +203,16 @@ const RUN_MARK = /^[.!?…]$/u;
 
 /**
  * Spaces collapsed, none before closing punctuation or after an opening
- * quote. French keeps its spaces before ; : ! ? and inside « ». An original
- * laid out with spaces keeps the layout its translation copied: the
- * indentation and the trailing space of a row, the runs of spaces inside
- * (columns, a word spaced out for effect). One game lost it on 169 answers,
- * 90 of them system lines such as its indented licence. A space between two
- * marks stays: the rules for runs of them came first, and «Да? ...Ну» joined
- * would read as «?..» on the next pass (25 of 61,586 real answers changed again).
+ * quote (flushMarks in join.ts). An original laid out with spaces keeps the
+ * layout its translation copied: the indentation and the trailing space of a
+ * row, the runs of spaces inside (columns, a word spaced out for effect).
+ * One game lost it on 169 answers, 90 of them system lines such as its
+ * indented licence. A space between two marks stays: the rules for runs of
+ * them came first, and «Да? ...Ну» joined would read as «?..» on the next
+ * pass (25 of 61,586 real answers changed again).
  */
 function spaces(text: string, opts: TypographyOptions, writing: Writing): string {
-  const { outer, inner } = quotes(opts, writing);
-  const french = writing.rules.spacedPunctuation === true;
-  const marks = [outer, inner].filter(
-    ([open, close]) => open !== close && !(french && open === '«'),
-  );
-  // ’ is also the apostrophe: "rock ’n’ roll" keeps its space.
-  const closing = marks.map(([, close]) => close).filter((ch) => ch !== '’');
-  const opening = marks.map(([open]) => open);
-  const before = french ? ',.)' : ',.!?:;)';
+  const { before, after } = flushMarks(writing, quotes(opts, writing));
   const source = opts.source ?? '';
   const lead = /^[ \t\u3000]/u.test(source) ? (text.match(/^[ \t\u3000]*/u)?.[0] ?? '') : '';
   const rest = text.slice(lead.length);
@@ -230,27 +223,43 @@ function spaces(text: string, opts: TypographyOptions, writing: Writing): string
     RUN_MARK.test(mark) && RUN_MARK.test(whole[at - 1] ?? '');
   const tidy = body
     .replace(
-      new RegExp(` +([${escapeInClass([...before, ...closing])}])`, 'gu'),
+      new RegExp(` +([${escapeInClass(before)}])`, 'gu'),
       (spaced: string, mark: string, at: number, whole: string) =>
         isBetweenMarks(mark, at, whole) ? spaced : mark,
     )
-    .replace(new RegExp(`([${escapeInClass(['(', ...opening])}]) +`, 'gu'), '$1')
+    .replace(new RegExp(`([${escapeInClass(after)}]) +`, 'gu'), '$1')
     .trim();
   return lead + tidy + trail;
 }
 
 const RULES: Rule[] = [
   {
-    // Chinese and Japanese keep their full-width punctuation.
+    // Chinese and Japanese keep their full-width punctuation. The comma of a Chinese
+    // original waits for source-marks, which knows where a space follows it.
     id: 'fullwidth',
-    apply: (text, _kind, _opts, writing) =>
-      isCjk(writing) ? text : text.replace(/[！？，：；（）\u3000．／]/g, (c) => FULLWIDTH[c] ?? c),
+    apply: (text, _kind, opts, writing) => {
+      if (isCjk(writing)) return text;
+      const comma = opts.sourceLanguage === undefined ? null : writingOf(opts.sourceLanguage).comma;
+      return text.replace(/[！？，：；（）\u3000．／]/g, (c) =>
+        c === comma ? c : (FULLWIDTH[c] ?? c),
+      );
+    },
   },
   {
     // Chinese and Japanese keep their full-width tilde.
     id: 'tilde',
     apply: (text, _kind, opts, writing) =>
       isCjk(writing) ? text : text.replace(/[～〜]/g, opts.tilde),
+  },
+  {
+    // The half of a reply's speech marks that a part of it holds (join.ts), under the policy that takes
+    // the whole pair. Before every rule of quotes: those count and pair the marks that are left.
+    id: 'utterance-pair',
+    apply: (text, kind, opts, writing) => {
+      const isTaken = kind === 'dialogue' && opts.dialogueBrackets === 'remove';
+      if (opts.utterance === undefined || !isTaken) return text;
+      return withoutPairHalf(text, opts.utterance, speechPairs(opts, writing));
+    },
   },
   {
     // Japanese brackets inside a line become the language's quotes, unless they are its quotes.
@@ -345,6 +354,14 @@ const RULES: Rule[] = [
     },
   },
   {
+    // Before the spaces, so they are tidied around what it leaves: marks of the original's language (source-marks.ts).
+    id: 'source-marks',
+    apply: (text, _kind, opts) =>
+      opts.sourceLanguage === undefined
+        ? text
+        : withoutSourceMarks(text, { source: opts.sourceLanguage, target: opts.target }),
+  },
+  {
     id: 'spaces',
     apply: (text, _kind, opts, writing) => spaces(text, opts, writing),
   },
@@ -366,18 +383,36 @@ const RULES: Rule[] = [
     },
   },
   {
-    // Last, so it sees the normalised text: outer speech marks per project policy.
+    // After the marks and the spaces, so it sees the normalised text: outer speech marks per project policy.
     id: 'dialogue-brackets',
     apply: (text, kind, opts, writing) => {
       if (kind !== 'dialogue' || opts.dialogueBrackets === 'keep') return text;
       const { outer } = quotes(opts, writing);
-      const { inner, trailing, wrapped } = stripOuter(text, [...OPEN_CLOSE, [outer[0], outer[1]]]);
+      const { inner, trailing, wrapped } = stripOuter(text, speechPairs(opts, writing));
       if (!wrapped) return text;
       const body = inner.trim();
       if (opts.dialogueBrackets === 'remove')
         return /[.!?…。！？]$/u.test(body) ? body : body + trailing;
       return `${outer[0]}${body}${outer[1]}${trailing}`;
     },
+  },
+  {
+    id: 'utterance-join',
+    apply: (text, _kind, opts) =>
+      opts.utterance === undefined ? text : withJoinSpace(text, opts.utterance, opts.target),
+  },
+  {
+    // Last, on the text as it will stand: an end mark the translation lost (end-mark.ts).
+    id: 'end-mark',
+    apply: (text, kind, opts, writing) =>
+      opts.source === undefined
+        ? text
+        : withEndMark(text, opts.source, kind, {
+            fullStop: writing.fullStop,
+            sourceLanguage: opts.sourceLanguage,
+            target: opts.target,
+            utterance: opts.utterance,
+          }),
   },
 ];
 

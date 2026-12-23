@@ -1,15 +1,14 @@
+import type { ScriptTable, Writing } from '../types/writing/writing.ts';
 import {
   DICTIONARY_SCRIPTS,
   INDIC_BLOCKS,
   LANGUAGES,
   LATIN_TABLE,
-  type LanguageRules,
-  type LineWrap,
   SCRIPT_DEFAULTS,
   SCRIPT_LANGUAGES,
   SCRIPT_MIXES,
   SCRIPTS,
-  type ScriptTable,
+  UNLISTED_FULL_STOPS,
 } from './tables.ts';
 
 // How a language is written: the script its tag resolves to (`zh` → Hans,
@@ -20,41 +19,12 @@ import {
 // instead of assuming a language: this is the one place a language's ways live.
 //
 // Fallbacks: a script the tables do not list (Bengali, Tamil, Ethiopic, …)
-// takes its letters from Unicode, Latin quotes and an average letter of
-// 0.6 em. For a script outside the Indic block layout these are simply its
-// first letters in Unicode, which may include a rare one a font lacks. A tag
-// no script can be found for (not a language tag, or one Intl does not know)
-// is written like English. A language the tables do not know has no rules of
-// its own.
-
-export type { LanguageRules, LineWrap } from './tables.ts';
-
-export interface Writing {
-  /** The tag as given, e.g. "zh-Hans". */
-  tag: string;
-  /** The language subtag, e.g. "zh" for "zh-Hans"; "en" for a tag that is none. */
-  language: string;
-  /** The language's English name, e.g. "Russian", "Simplified Chinese"; the tag itself when Intl does not know it. */
-  name: string;
-  /** ISO 15924 code of the script: "Cyrl", "Latn", "Hans", "Jpan", "Kore", … */
-  script: string;
-  /** The Unicode scripts its letters belong to, as a regular expression names them (`\p{scx=Hira}`): Japanese is Hani, Hira and Kana. */
-  scripts: string[];
-  /** The language's letters: its own additions first, then its script's base letters. */
-  letters: string;
-  /** The punctuation its typography writes: dashes, ellipsis, its quotes and its own marks. */
-  punctuation: string;
-  /** Every character a font for the language must draw: its letters, then its punctuation. */
-  sample: string;
-  /** Opening and closing outer quotes, then the inner ones: «» and „“ for Russian, “” and ‘’ for English. */
-  quotes: { outer: [string, string]; inner: [string, string] };
-  /** Average advance of a letter in em, for a width estimate without a font file. */
-  em: number;
-  /** Where a line may break: at spaces; between any two characters (CJK, keeping the line-start rules); at dictionary words (Thai). */
-  wrap: LineWrap;
-  /** What the language does its own way: its punctuation habits, and how a model refusing or commenting in it writes. */
-  rules: LanguageRules;
-}
+// takes its letters from Unicode, Latin quotes, the comma of English and its
+// full stop unless the tables name another, and an average letter of 0.6 em.
+// For a script outside the Indic block layout the letters are simply its first
+// in Unicode, which may include a rare one a font lacks. A tag no script can
+// be found for (not a language tag, or one Intl does not know) is written like
+// English. A language the tables do not know has no rules of its own.
 
 /** The fallback for a tag no script can be found for. */
 const DEFAULT_TAG = 'en';
@@ -121,17 +91,41 @@ function tableFor(script: string): ScriptTable | null {
   if (known) return known;
   const letters = lettersFromUnicode(script);
   if (!letters) return null;
+  const fullStop = UNLISTED_FULL_STOPS[script];
   return {
     letters,
-    punctuation: '—…',
+    punctuation: `—…${fullStop ?? ''}`,
     quotes: ['“”', '‘’'],
     em: 0.6,
     wrap: DICTIONARY_SCRIPTS.has(script) ? 'words' : 'spaces',
+    fullStop,
   };
 }
 
 const pair = (s: string): [string, string] => [s.charAt(0), s.charAt(1)];
 const unique = (s: string) => [...new Set(s)].join('');
+
+/** Every pair of quotes a language of the tables writes, outer or inner. The same mark opens in one and closes in another. */
+export const QUOTE_PAIRS: [string, string][] = [
+  ...new Set(
+    [
+      ...Object.values(SCRIPTS),
+      ...Object.values(LANGUAGES).flatMap((own) => Object.values(own)),
+    ].flatMap((table) => table.quotes ?? []),
+  ),
+].map(pair);
+
+/** A letter of a script that puts no spaces between words, so none before an opening quote either. */
+export const UNSPACED_LETTER = new RegExp(
+  `[${[
+    ...DICTIONARY_SCRIPTS,
+    ...Object.keys(SCRIPTS).filter((script) => SCRIPTS[script]?.wrap === 'anywhere'),
+  ]
+    .flatMap((script) => SCRIPT_MIXES[script] ?? [script])
+    .map((script) => `\\p{scx=${script}}`)
+    .join('')}]`,
+  'u',
+);
 
 /** How the language with this BCP 47 tag is written; see the file comment for the fallbacks. */
 export function writingOf(tag: string): Writing {
@@ -153,6 +147,8 @@ export function writingOf(tag: string): Writing {
     letters: ownLetters,
     punctuation: ownPunctuation,
     quotes: ownQuotes,
+    fullStop: ownFullStop,
+    comma: ownComma,
     ...rules
   } = LANGUAGES[script]?.[language] ?? SCRIPT_DEFAULTS[script] ?? {};
   const [outer, inner] = ownQuotes ?? table.quotes;
@@ -168,6 +164,8 @@ export function writingOf(tag: string): Writing {
     punctuation,
     sample: letters + punctuation,
     quotes: { outer: pair(outer), inner: pair(inner) },
+    fullStop: ownFullStop ?? table.fullStop ?? '.',
+    comma: ownComma ?? table.comma ?? ',',
     em: table.em,
     wrap: table.wrap,
     rules,

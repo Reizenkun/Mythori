@@ -388,3 +388,114 @@ describe('quotes the original does not have', () => {
     expect(applyTypography('«- Привет»', 'narration', { target: 'ru' }).text).toBe('«— Привет»');
   });
 });
+
+describe("marks of the original's language", () => {
+  test('are taken out before the spaces are tidied and the outer quotes go', () => {
+    const options = { target: 'ru', sourceLanguage: 'ja' };
+    const { text, changes } = applyTypography('«Да»。', 'dialogue', options);
+    expect(text).toBe('Да.');
+    expect(changes.map((c) => c.rule)).toEqual(['source-marks', 'dialogue-brackets']);
+    expect(t('Она молчала……。', 'narration', { ...options, source: '彼女は黙っていた……。' })).toBe(
+      'Она молчала...',
+    );
+    expect(t('Она пришла 、и дождь кончился 。', 'narration', options)).toBe(
+      'Она пришла, и дождь кончился.',
+    );
+  });
+
+  test('a full stop before an ellipsis is kept apart from it, so one pass settles the line', () => {
+    const options = { target: 'ru', sourceLanguage: 'ja' };
+    const once = t('Дождь。...Тишина', 'narration', options);
+    expect(once).toBe('Дождь. ...Тишина');
+    expect(t(once, 'narration', options)).toBe(once);
+  });
+
+  test('a Chinese comma gets its space too, but not inside a number', () => {
+    const options = { target: 'ru', sourceLanguage: 'zh-Hans' };
+    expect(t('Да，дождь。«Потом» он ушёл', 'narration', options)).toBe(
+      'Да, дождь. «Потом» он ушёл',
+    );
+    expect(t('Зонт стоит 1，000', 'narration', options)).toBe('Зонт стоит 1,000');
+    expect(t('Зонт стоит 1，000', 'narration')).toBe('Зонт стоит 1,000');
+  });
+
+  test("stay without the original's language", () => {
+    expect(applyTypography('«Да»。', 'dialogue', { target: 'ru' })).toEqual({
+      text: '«Да»。',
+      changes: [],
+    });
+  });
+});
+
+describe('the end mark of a phrase the original finished', () => {
+  test('comes last, on the text without its outer quotes', () => {
+    const options = { target: 'ru', source: '「傘を持ってきたよ」' };
+    const { text, changes } = applyTypography('«Я принесла зонт»', 'dialogue', options);
+    expect(text).toBe('Я принесла зонт.');
+    expect(changes.map((c) => c.rule)).toEqual(['dialogue-brackets', 'end-mark']);
+    expect(applyTypography(text, 'dialogue', options)).toEqual({ text, changes: [] });
+  });
+
+  test('the languages tell which quote closes a second half', () => {
+    const half = { target: 'fr', sourceLanguage: 'ja', source: '…雨だから」' };
+    expect(applyTypography('et je suis rentré »', 'dialogue', half).text).toBe(
+      'et je suis rentré ».',
+    );
+    const french = { target: 'ru', source: 'et je suis rentré. »' };
+    expect(applyTypography('и я вернулся', 'narration', french).text).toBe('и я вернулся');
+    const known = { ...french, sourceLanguage: 'fr' };
+    expect(applyTypography('и я вернулся', 'narration', known).text).toBe('и я вернулся.');
+  });
+
+  test('without the original there is none', () => {
+    expect(applyTypography('«Я принесла зонт»', 'dialogue', { target: 'ru' }).text).toBe(
+      'Я принесла зонт',
+    );
+  });
+
+  test('is the one of the translation, and none where its writing has none', () => {
+    const into = (target: string, text: string) =>
+      applyTypography(text, 'narration', { target, source: 'She brought an umbrella.' }).text;
+    expect(into('zh-Hans', '她带了伞')).toBe('她带了伞。');
+    expect(into('zh-Hans', '她带了伞。')).toBe('她带了伞。');
+    expect(into('th', 'เธอเอาร่มมา')).toBe('เธอเอาร่มมา');
+  });
+
+  test('a line that is one quotation takes none, whichever quotes its language writes', () => {
+    const kept = { source: '「雨だった。」', dialogueBrackets: 'keep' } as const;
+    for (const [target, text] of [
+      ['ru', '«Шёл дождь»'],
+      ['en', '“It was raining”'],
+      ['de', '„Es hat geregnet“'],
+      ['da', '»Det regnede«'],
+      ['sv', '”Det regnade”'],
+      ['fi', '”Satoi vettä”'],
+      ['hu', '„Esett az eső”'],
+      ['pl', '„Padał deszcz”'],
+      ['ro', '„A plouat”'],
+      ['hr', '„Padala je kiša”'],
+    ] as const) {
+      expect(applyTypography(text, 'narration', { ...kept, target }).text).toBe(text);
+      expect(applyTypography(text, 'dialogue', { ...kept, target }).text).toBe(text);
+    }
+    const inner = { target: 'en', source: '『雨だった。』' };
+    expect(applyTypography('『It was raining』', 'narration', inner).text).toBe('‘It was raining’');
+  });
+
+  test('a line the project keeps in quotes takes none, and settles in one pass with every policy', () => {
+    for (const dialogueBrackets of ['remove', 'guillemets', 'keep'] as const) {
+      for (const text of ['«Я принесла зонт»', 'Я принесла „зонт“', '(Я принесла зонт)', 'Зонт ']) {
+        const options = { target: 'ru', source: '「傘だよ」', dialogueBrackets };
+        const once = applyTypography(text, 'dialogue', options).text;
+        expect(applyTypography(once, 'dialogue', options).text).toBe(once);
+      }
+    }
+    expect(
+      applyTypography('「Я принесла зонт」', 'dialogue', {
+        target: 'ru',
+        source: '「傘を持ってきたよ」',
+        dialogueBrackets: 'guillemets',
+      }).text,
+    ).toBe('«Я принесла зонт»');
+  });
+});
