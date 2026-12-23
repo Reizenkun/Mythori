@@ -212,14 +212,18 @@ async function readRows(
     .orderBy(desc(factChanges.version), sql`${factChanges.language} nulls first`);
   return rows.map(({ original, lineKind, ...row }) => ({
     ...row,
-    label: labelOf(original, lineKind),
+    label: labelOf(row.fact, original, lineKind),
   }));
 }
 
 function labelOf(
+  fact: ChangedRow['fact'],
   original: string | null,
   lineKind: typeof addresses.$inferSelect.lineKind,
 ): ChangedRow['label'] {
+  if (fact === 'narrator') {
+    return { lineKind: 'narration' };
+  }
   if (original !== null) {
     return original;
   }

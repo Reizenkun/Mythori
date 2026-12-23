@@ -9,7 +9,8 @@ export interface ChangedRow {
   fact: FactKind;
   /**
    * What the fact is of, as the original writes it: a character's name, that of the speaker of a
-   * form of address, or a term. The kind of lines for a form of address nobody speaks.
+   * form of address, or a term. The kind of lines for a form of address nobody speaks, and
+   * narration for who narrates a scene.
    */
   label: string | { lineKind: LineKind };
   /** Null for what the original says of the fact. */

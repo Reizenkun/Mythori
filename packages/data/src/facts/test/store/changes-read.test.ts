@@ -1,7 +1,8 @@
+import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
-import { projectLanguages, scenes } from '../../../database/index.ts';
+import { facts, projectLanguages, scenes } from '../../../database/index.ts';
 import type { VersionSource } from '../../../line-write/index.ts';
 import { writeTranslation } from '../../../line-write/index.ts';
 import { createQueue } from '../../../queue/index.ts';
@@ -214,6 +215,26 @@ describe('the changes', () => {
     const change = await readChange(db, projectId, LANGUAGE, 2);
 
     expect(change?.rows).toMatchObject([{ factId: project[id], fact, label }]);
+  });
+
+  test('of who narrates a scene stands among the others, named by the narration', async () => {
+    const { projectId, term, lines } = await projectOf([{}]);
+    const narrator = randomUUIDv7();
+    await db.insert(facts).values({ id: narrator, projectId, kind: 'narrator' });
+    const touched = { [LANGUAGE]: lines[0] ?? [] };
+    await keepChange(database, projectId, 2, [
+      { factId: term, language: LANGUAGE, lines: touched },
+    ]);
+    await keepChange(database, projectId, 3, [
+      { factId: narrator, before: null, after: { person: 'first' }, lines: touched },
+    ]);
+
+    const listed = await listChanges(db, projectId, LANGUAGE);
+
+    expect(listed.map(({ rows }) => rows.map(({ fact, label }) => [fact, label]))).toEqual([
+      [['narrator', { lineKind: 'narration' }]],
+      [['term', '港']],
+    ]);
   });
 });
 
