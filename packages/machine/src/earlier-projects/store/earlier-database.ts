@@ -55,6 +55,8 @@ export function openEarlier(bytes: Uint8Array): EarlierOpen {
   }
   const database = new DatabaseSync(':memory:');
   try {
+    // Otherwise a large sort goes through temporary files, with texts of the lines in them.
+    database.exec('pragma temp_store = memory');
     database.deserialize(bytes);
     database.setAuthorizer(verdictOn);
     // A query is held against the tables when it is prepared: a missing one is told here.

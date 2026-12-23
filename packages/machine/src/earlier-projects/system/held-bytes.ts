@@ -43,8 +43,9 @@ class Refusal extends Error {
 /**
  * Reads a database file into memory while no other program can have it open, and only when no
  * change waits in a journal beside it. No copy of the file is made on the disk, and nothing is
- * written to it or beside it. The stop and the limit are looked at after each call to the
- * system: one call that never returns is not ended.
+ * written to it or beside it. The stop and the limit are looked at on the way, after each piece
+ * read too, and once more when the file is let go: one call to the system that never returns is
+ * not ended.
  */
 export async function readHeld(
   file: string,

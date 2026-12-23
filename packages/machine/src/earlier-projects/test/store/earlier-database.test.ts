@@ -14,13 +14,20 @@ import {
   SERVICES_BEHIND_SCENES,
   SERVICES_TABLE,
 } from '../earlier-file.ts';
-import { bytesOfFile, closeOpenedFiles, messageOf, openedFile } from '../opened-file.ts';
+import {
+  bytesOfFile,
+  closeOpenedFiles,
+  messageOf,
+  openedBytes,
+  openedFile,
+} from '../opened-file.ts';
 
 const WRITE_VERSION_INDEX = 18;
 const READ_VERSION_INDEX = 19;
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   await closeOpenedFiles();
 });
 
@@ -218,4 +225,28 @@ describe('the opened database', () => {
     const database = await openedFile();
     expect(messageOf(() => database.exec(statement))).toBe('not authorized');
   });
+
+  // Three lines of a million letters: SQLite sorts about two million in memory and by default
+  // the rest through a file of its own. Only on Windows is there no folder it falls back to.
+  test.runIf(process.platform === 'win32')(
+    'sorts long lines where no temporary file can be made',
+    async () => {
+      const bytes = await bytesOfFile(`update app_lines set source = printf('%.*c', 1000000, 'x')`);
+      const database = openedBytes(bytes);
+      const missing = join(await temporaryFolder(), 'missing');
+      vi.stubEnv('TMP', missing);
+      vi.stubEnv('TEMP', missing);
+      const ordinary = new DatabaseSync(':memory:');
+      try {
+        // The same rows without the setting do need a file, so the answer below says something.
+        ordinary.deserialize(bytes);
+        const message = messageOf(() => readRows(ordinary, FIRST_PROJECT));
+        expect(message).toBe('unable to open database file');
+      } finally {
+        ordinary.close();
+      }
+      const { lines } = readRows(database, FIRST_PROJECT);
+      expect(lines.map((line) => line.uid)).toEqual(['l1', 'l2', 'l3']);
+    },
+  );
 });

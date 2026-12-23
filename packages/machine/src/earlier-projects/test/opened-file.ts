@@ -19,7 +19,12 @@ export async function bytesOfFile(change?: string): Promise<Uint8Array> {
 
 /** Such a file opened as the code opens it, closed by closeOpenedFiles. */
 export async function openedFile(change?: string): Promise<DatabaseSync> {
-  const opened = openEarlier(await bytesOfFile(change));
+  return openedBytes(await bytesOfFile(change));
+}
+
+/** The same for bytes the test has read itself. */
+export function openedBytes(bytes: Uint8Array): DatabaseSync {
+  const opened = openEarlier(bytes);
   if (opened.kind === 'refused') {
     throw new Error(`the file was not opened: ${opened.reason}: ${opened.detail}`);
   }
