@@ -69,6 +69,7 @@ describe('facts imported', () => {
           sourceName: '등대지기',
           aliases: ['아저씨', '김 씨'],
           gender: null,
+          isRole: false,
           description: 'Vive no farol.',
           humanFields: ['gender'],
         },
@@ -79,6 +80,7 @@ describe('facts imported', () => {
           sourceName: 'Аня',
           aliases: [],
           gender: 'female',
+          isRole: false,
           description: null,
           humanFields: [],
         },
@@ -89,6 +91,7 @@ describe('facts imported', () => {
           sourceName: '船長',
           aliases: [],
           gender: 'not_shown',
+          isRole: false,
           description: 'Comanda o navio.',
           humanFields: ['gender', 'description'],
         },
@@ -125,6 +128,8 @@ describe('facts imported', () => {
         ...rows.addresses.map(({ id }) => ({ id, projectId, kind: 'address' })),
       ]),
     );
+    // A bundle says of no term whom it is said of, and of no scene who narrates it.
+    expect([rows.termBearers, rows.sceneNarrators]).toEqual([[], []]);
 
     expect(await factsPartOf(db, projectId)).toEqual({
       projectId,
@@ -193,6 +198,7 @@ describe('facts imported', () => {
       ...common,
       termId: idIn(mark, 'term', '1'),
       target: 'porto',
+      forms: {},
       forbidden: ['cais', 'doca'],
       note: 'onde ficam os navios',
       humanFields: [],
@@ -201,6 +207,7 @@ describe('facts imported', () => {
       ...common,
       termId: idIn(mark, 'term', '2'),
       target: null,
+      forms: {},
       forbidden: [],
       note: 'nunca «cais»',
       humanFields: ['target', 'forbidden', 'note'],
