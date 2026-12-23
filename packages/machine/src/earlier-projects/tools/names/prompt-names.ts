@@ -2,12 +2,14 @@ import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 import type { StoredTerm } from '../../types/card-names.ts';
 import type { EarlierCharacter, EarlierRows } from '../../types/earlier.ts';
 import type { MappedNames } from '../../types/earlier-read.ts';
+import { cardNameOf, withCardNames } from './card-names.ts';
 import {
+  aliasesOf,
   cardTexts,
   isBlank,
   lockedFieldsOf,
   otherNamesOf,
-  termsBesideCards,
+  termsWithSource,
   textOrNull,
 } from './stored-names.ts';
 
@@ -32,15 +34,19 @@ interface NamesOfProject {
  * terms, which write a character's name as its card does.
  */
 export function promptNamesOf(rows: EarlierRows): NamesOfProject {
-  const { characters } = rows;
-  const { terms, termsWithoutSource, termsWithOtherName } = termsBesideCards(rows);
+  const { characters, glossary } = rows;
+  const cards = characters.flatMap(
+    (character) => cardNameOf({ ...character, aliases: aliasesOf(character) }) ?? [],
+  );
+  const withSource = termsWithSource(glossary);
+  const terms = withCardNames(withSource, cards);
   return {
     names: [...characters.map(nameOfCharacter), ...terms.map(nameOfTerm)],
     mapped: {
       characters: characters.length,
       terms: terms.length,
-      termsWithoutSource,
-      termsWithOtherName,
+      termsWithoutSource: glossary.length - withSource.length,
+      termsWithOtherName: withSource.length - terms.length,
     },
   };
 }

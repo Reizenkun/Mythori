@@ -39,7 +39,6 @@ test('a project with no fact gives an empty bundle under its mark and in its lan
     mapped: {
       cardsWithoutName: NONE,
       termsWithoutSource: 0,
-      termsWithOtherName: 0,
       cardsWithLockedEmptyGender: 0,
       addresses: { towardOne: NONE, withoutCard: NONE, ofUnknownKind: NONE },
     },
@@ -261,25 +260,30 @@ describe('a term', () => {
     const glossary = [termRow({ source: '' }), termRow({ id: 2 }), termRow({ source: ' ' })];
     const { facts, mapped } = mappedFrom({ glossary });
     expect(facts.terms.map(({ key }) => key)).toEqual(['2']);
-    expect(mapped).toMatchObject({ termsWithoutSource: 2, termsWithOtherName: 0 });
+    expect(mapped.termsWithoutSource).toBe(2);
   });
 
-  test("writes a character's name as the card does, and is left out and counted where another stays", () => {
+  test("is as the file holds it, though it writes a character's name otherwise than the card", () => {
     const { facts, mapped } = mappedFrom({
       characters: [characterRow({ id: 'Ann', nameTarget: 'Anna' })],
       glossary: [
-        termRow({ id: 1, source: 'Ann', target: 'Anja', forbidden: '["Änne"]' }),
+        termRow({ id: 1, source: 'Ann', target: 'Anja', forbidden: '["Änne"]', locked: 1 }),
         termRow({ id: 2, source: 'pier of Ann', target: 'Anjas Steg', locked: 1 }),
-        termRow({ id: 3, source: 'boat of Ann', target: 'Boot der Änni', locked: 1 }),
-        termRow({ id: 4, source: 'boat', target: 'Boot' }),
+        termRow({ id: 3, source: 'boat of Ann', target: 'Boot der Änni' }),
+        termRow({ id: 4, source: ' ', target: 'nichts' }),
       ],
     });
-    expect(facts.terms).toMatchObject([
-      { key: '1', target: 'Anna', forbidden: ['Änne'], isByHuman: false },
-      { key: '2', target: 'Annas Steg', isByHuman: true },
-      { key: '4', target: 'Boot', isByHuman: false },
+    // Every term that has a source is there, and none under a word its author did not write.
+    expect(
+      facts.terms.map(({ key, target, forbidden, isByHuman }) => {
+        return { key, target, forbidden, isByHuman };
+      }),
+    ).toEqual([
+      { key: '1', target: 'Anja', forbidden: ['Änne'], isByHuman: true },
+      { key: '2', target: 'Anjas Steg', forbidden: [], isByHuman: true },
+      { key: '3', target: 'Boot der Änni', forbidden: [], isByHuman: false },
     ]);
-    expect(mapped).toMatchObject({ termsWithoutSource: 0, termsWithOtherName: 1 });
+    expect(mapped.termsWithoutSource).toBe(1);
   });
 
   test('is refused by its number when its forbidden forms are no list of texts', () => {

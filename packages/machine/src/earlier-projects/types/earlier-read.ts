@@ -99,8 +99,6 @@ export interface MappedFacts {
   cardsWithoutName: LeftOut;
   /** Terms left out, because they do not say what they translate. */
   termsWithoutSource: number;
-  /** Terms left out, because a character's name stands in them otherwise than on its card. */
-  termsWithOtherName: number;
   /**
    * Cards whose gender a person left empty and locked. The bundle has it empty, as a person's
    * word: whether he meant that the game does not show it, the file does not tell.

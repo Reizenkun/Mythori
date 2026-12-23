@@ -73,10 +73,6 @@ export function factRows(
     ]),
     row('Terms', earlier.terms, counts.terms, [
       { by: -mapped.termsWithoutSource, why: 'they do not say what they translate' },
-      {
-        by: -mapped.termsWithOtherName,
-        why: "they write a character's name otherwise than its card",
-      },
     ]),
     row('Forms of address', earlier.addressForms, counts.addresses, leftOut('all')),
     row(

@@ -114,8 +114,8 @@ const FACTS_IMPORTED = 'Its characters, terms and forms of address were imported
 const FACTS_STAND =
   'Its characters, terms and forms of address were imported before, and nothing of them was changed.';
 
-// Two of the three are left out: one has no source, and one keeps a name of the
-// character that a person said not to write.
+// One of the three has no source, so it is left out. The other two write a character's name
+// otherwise than its card: the facts have them as they are, and the names of a prompt do not.
 const MORE_TERMS = `insert into app_glossary (project_id, source, target, forbidden) values
   ('${FIRST_PROJECT}', ' ', 'nichts', '[]'),
   ('${FIRST_PROJECT}', 'Ann', 'Anja', '["Änne"]'),
@@ -170,10 +170,9 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
       expect(ofFirst).toMatch(row('Lines changed last by a human', 1, 1));
       expect(ofFirst).toMatch(row('Characters', 3, 2));
       expect(ofFirst).toContain('1 left out: they have no name');
-      expect(ofFirst).toMatch(row('Terms', 5, 3));
-      expect(ofFirst).toContain('1 left out: they do not say what they translate');
-      expect(ofFirst).toContain(
-        "1 left out: they write a character's name otherwise than its card",
+      expect(ofFirst).toMatch(row('Terms', 5, 4));
+      expect(ofFirst).toMatch(
+        /^Terms .*\n {3}1 left out: they do not say what they translate\nForms of address /m,
       );
       expect(ofFirst).toContain('proposals nobody accepted 2');
       expect(ofFirst).toContain(FACTS_IMPORTED);
@@ -203,6 +202,12 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
       expect(names).toEqual([
         ['First', ['', 'Ann', 'Bea', 'lighthouse', 'harbour', 'Ann']],
         ['Second', ['Bob', 'pier']],
+      ]);
+      const terms = (await factsOf(dataFolder, 'First'))?.terms ?? [];
+      const ofAnn = terms.filter(({ source }) => source.includes('Ann'));
+      expect(ofAnn.map(({ source, target }) => [source, target])).toEqual([
+        ['Ann', 'Anja'],
+        ['boat of Ann', 'Boot der Änni'],
       ]);
     },
     TEST_DATABASE_TIMEOUT_MS,
@@ -297,7 +302,7 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
       expect(run.said).toContain(`Project ${FIRST_PROJECT}: imported.`);
       expect(run.said).toContain('Their numbers differ from those of the file');
       expect(run.said).toMatch(row('Lines', 3, 3));
-      expect(run.said).toMatch(row('Terms', 6, 3));
+      expect(run.said).toMatch(row('Terms', 6, 4));
       const facts = await factsOf(dataFolder, 'Terms miscounted');
       expect(facts).toEqual({ version: 0, characters: [], terms: [], addresses: [] });
     },
@@ -351,7 +356,7 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
       expect(run.said).toMatch(row('Versions', 4, 5));
       expect(run.said).toContain('where their numbers differ, the project was changed in Mythori');
       expect(run.said).toContain(FACTS_IMPORTED);
-      expect((await factsOf(dataFolder, 'Worked on'))?.terms).toHaveLength(3);
+      expect((await factsOf(dataFolder, 'Worked on'))?.terms).toHaveLength(4);
     },
     TEST_DATABASE_TIMEOUT_MS,
   );
@@ -366,7 +371,7 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
         expect(run).toMatchObject({ exitCode: 0, faults: '' });
         expect(run.said).toContain('Its lines in the file are not those it was imported from');
         expect(run.said).toContain(FACTS_IMPORTED);
-        expect((await factsOf(dataFolder, 'Changed in the file'))?.terms).toHaveLength(3);
+        expect((await factsOf(dataFolder, 'Changed in the file'))?.terms).toHaveLength(4);
       } finally {
         changeFile(file, `update app_lines set source = 'Rain.' where uid = 'l2';`);
       }

@@ -10,7 +10,7 @@ import {
   isBlank,
   lockedFieldsOf,
   otherNamesOf,
-  termsBesideCards,
+  termsWithSource,
   textOrNull,
 } from './names/stored-names.ts';
 
@@ -55,10 +55,9 @@ export function factsBundleOf(
   const cards = rows.characters.filter(({ id }) => !isBlank(id));
   const nameless = rows.characters.filter(({ id }) => isBlank(id));
   const characters = cards.map(characterOf);
-  const { terms, termsWithoutSource, termsWithOtherName } = termsBesideCards({
-    characters: cards,
-    glossary: rows.glossary,
-  });
+  // As a human or a model wrote them: one that writes a character's name otherwise than its card is
+  // for a human to settle, and his word is not changed under his mark.
+  const terms = termsWithSource(rows.glossary);
   const { kept, leftOut } = addressesOf(rows.addresses, cards);
   const emptyByHuman = characters.filter(
     ({ gender, byHuman }) => gender === null && byHuman.includes('gender'),
@@ -77,8 +76,7 @@ export function factsBundleOf(
         all: nameless.length,
         byHuman: nameless.filter((card) => lockedFieldsOf(card).length > 0).length,
       },
-      termsWithoutSource,
-      termsWithOtherName,
+      termsWithoutSource: rows.glossary.length - terms.length,
       cardsWithLockedEmptyGender: emptyByHuman.length,
       addresses: {
         towardOne: countOf(leftOut, 'towardOne'),

@@ -10,7 +10,6 @@ const WHOLE: InFile = {
   counts: { characters: 4, terms: 9, addressForms: 12, addressFormsByHuman: 7 },
   mapped: {
     termsWithoutSource: 0,
-    termsWithOtherName: 0,
     cardsWithoutName: NONE,
     cardsWithLockedEmptyGender: 0,
     addresses: { towardOne: NONE, withoutCard: NONE, ofUnknownKind: NONE },
@@ -38,18 +37,17 @@ describe('the numbers of the facts', () => {
       ...WHOLE.mapped,
       cardsWithoutName: { all: 1, byHuman: 1 },
       termsWithoutSource: 2,
-      termsWithOtherName: 3,
       addresses: {
         towardOne: { all: 3, byHuman: 2 },
         withoutCard: { all: 2, byHuman: 1 },
         ofUnknownKind: { all: 1, byHuman: 0 },
       },
     };
-    const counts = { ...HUMAN, characters: 3, terms: 4, addresses: 6, humanAddresses: 4 };
+    const counts = { ...HUMAN, characters: 3, terms: 7, addresses: 6, humanAddresses: 4 };
     const rows = factRows({ ...WHOLE, mapped }, counts);
     expect(rows.map(({ told }) => told.map(({ by }) => by))).toEqual([
       [-1],
-      [-2, -3],
+      [-2],
       [-3, -2, -1],
       [-2, -1],
     ]);

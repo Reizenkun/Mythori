@@ -1,20 +1,11 @@
 import type { CardTexts, StoredTerm } from '../../types/card-names.ts';
-import type { EarlierCharacter, EarlierRows, EarlierTerm } from '../../types/earlier.ts';
+import type { EarlierCharacter, EarlierTerm } from '../../types/earlier.ts';
 import { isObject, otherForm, storedObject, storedTexts } from '../stored-json.ts';
-import { cardNameOf, withCardNames } from './card-names.ts';
 
 const CHARACTERS_TABLE = 'app_characters';
 const GLOSSARY_TABLE = 'app_glossary';
 
 const LETTER = /\p{L}/u;
-
-interface TermsBesideCards {
-  terms: StoredTerm[];
-  /** Left out, because they do not say what they translate. */
-  termsWithoutSource: number;
-  /** Left out, because a character's name stands in them otherwise than on its card. */
-  termsWithOtherName: number;
-}
 
 /**
  * The names a character has beside its own, each once. A name with no letter, such as "???", is
@@ -61,21 +52,9 @@ export function cardTexts(
   };
 }
 
-/** The glossary's terms that say what they translate, a character's name in them as on its card. */
-export function termsBesideCards({
-  characters,
-  glossary,
-}: Pick<EarlierRows, 'characters' | 'glossary'>): TermsBesideCards {
-  const cards = characters.flatMap(
-    (character) => cardNameOf({ ...character, aliases: aliasesOf(character) }) ?? [],
-  );
-  const withSource = glossary.filter(({ source }) => !isBlank(source));
-  const terms = withCardNames(withSource.map(withForbidden), cards);
-  return {
-    terms,
-    termsWithoutSource: glossary.length - withSource.length,
-    termsWithOtherName: withSource.length - terms.length,
-  };
+/** The glossary's terms that say what they translate, as they are stored. */
+export function termsWithSource(glossary: readonly EarlierTerm[]): StoredTerm[] {
+  return glossary.filter(({ source }) => !isBlank(source)).map(withForbidden);
 }
 
 export function textOrNull(text: string | null): string | null {
@@ -86,7 +65,8 @@ export function isBlank(text: string): boolean {
   return text.trim() === '';
 }
 
-function aliasesOf({ rowNumber, aliases }: EarlierCharacter): string[] {
+/** The other names of a character as they are stored. */
+export function aliasesOf({ rowNumber, aliases }: EarlierCharacter): string[] {
   return storedTexts(aliases, { table: CHARACTERS_TABLE, column: 'aliases', id: rowNumber });
 }
 
