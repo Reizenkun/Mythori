@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LocalDatabase } from '../../database/index.ts';
-import { openLocalDatabase, SERVER_PATIENCE_MS } from '../../database/index.ts';
+import { CONNECTION_WAIT_MS, openLocalDatabase, SERVER_PATIENCE_MS } from '../../database/index.ts';
 import { reasonOf } from '../../errors/index.ts';
 import type { TestDatabase } from '../types/test-database.ts';
 
@@ -11,6 +11,13 @@ import type { TestDatabase } from '../types/test-database.ts';
 const TEST_MARGIN_MS = 30_000;
 /** The timeout of the hooks that open and close a test database. */
 export const TEST_DATABASE_TIMEOUT_MS = SERVER_PATIENCE_MS + TEST_MARGIN_MS;
+/**
+ * The timeout of a hook that empties tables or writes rows of a test database already open: past
+ * the pool's own wait for a connection, so that a pool with none free is told by the pool and not
+ * as a hook that timed out. A row an earlier test holds with heldLock and nobody lets go is held
+ * 30 s at most by its usual limits, which is under it.
+ */
+export const TEST_ROWS_TIMEOUT_MS = CONNECTION_WAIT_MS + TEST_MARGIN_MS;
 
 const FOLDER_PREFIX = 'mythori-test-database-';
 // A server that has just stopped may still hold a file of its folder for a moment on Windows.
