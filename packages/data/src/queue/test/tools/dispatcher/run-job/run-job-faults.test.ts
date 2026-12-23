@@ -6,7 +6,11 @@ import type { Database } from '../../../../../database/index.ts';
 import { jobs } from '../../../../../database/index.ts';
 import { UNREADABLE_REASON } from '../../../../../errors/index.ts';
 import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import {
   ABORT_LIMIT_MS,
@@ -47,9 +51,10 @@ const USAGE: AttemptUsage = { modelId: 'model-a', outputTokens: 450, costUsd: 0.
 // A lease short enough that its beats, a third of it apart, come within a test.
 const SHORT_LEASE_MS = 300;
 // The two lock waits of five seconds each, the operation's and its fallback's, with room for a
-// loaded machine; the row is held past them, and the test outlasts the hold.
+// loaded machine; the row is held past them, counted from the first wait seen, and the test
+// outlasts the hold.
 const BOTH_WAITS_HOLD_MS = 30_000;
-const BOTH_WAITS_TEST_TIMEOUT_MS = 40_000;
+const BOTH_WAITS_TEST_TIMEOUT_MS = HELD_TEST_TIMEOUT_MS + BOTH_WAITS_HOLD_MS;
 
 let database: QueueDatabase;
 let db: Database;
@@ -73,7 +78,7 @@ beforeEach(async () => {
   queue = createQueue(db);
   ({ hub, stored, heard, refuse } = recordingHub());
   ({ faults, onFault } = faultList());
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 const noWrite: JobWrite = async () => {};
 
@@ -516,7 +521,7 @@ test('the operation and its fallback both throw: two faults, the job still runni
 }, async () => {
   const claimed = await claimedJob();
   const kind = kindOf(KIND, async () => ({ kind: 'done', write: writeOtherJob }));
-  const held = heldRow(db, claimed.job.id, BOTH_WAITS_HOLD_MS);
+  const held = heldRow(db, claimed.job.id, { heldAfterWaitMs: BOTH_WAITS_HOLD_MS });
   try {
     await held.locked;
     await runJob(runner(), runOf(claimed, kind));

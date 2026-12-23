@@ -7,7 +7,11 @@ import type { Database, Transaction } from '../../../database/index.ts';
 import { modelChoices, modelServices, workspaces } from '../../../database/index.ts';
 import { removeService } from '../../../model-services/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { CHOICE_LOCK_WAIT_LIMIT_MS, listChoices, setChoice } from '../../store/choices.ts';
 
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
@@ -102,7 +106,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('listChoices and setChoice', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a workspace that has chosen nothing lists nothing', async () => {

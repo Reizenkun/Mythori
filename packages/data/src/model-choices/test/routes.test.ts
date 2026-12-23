@@ -17,7 +17,11 @@ import { invalidRequestAnswer } from '../../invalid-request/index.ts';
 import { encryptServiceKey, randomMasterKey } from '../../keys/index.ts';
 import { modelServicesRoutes } from '../../model-services/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../test-database/index.ts';
 import { modelChoicesRoutes } from '../routes.ts';
 
 // Shaped like a service's key, so an answer that sends one back shows.
@@ -107,7 +111,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('the five fields', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a workspace that has chosen nothing shows the five fields empty, in their order', async () => {

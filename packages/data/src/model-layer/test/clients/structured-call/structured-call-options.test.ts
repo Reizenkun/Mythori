@@ -20,14 +20,14 @@ test('the service tier from the step profile is sent in the request body', async
   const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     bodies.push(body);
-    return chatAnswer(body, '{"items":[{"n":1,"text":"Привет"}]}');
+    return chatAnswer(body, '{"items":[{"n":1,"text":"字 жзи αβγ"}]}');
   }) as typeof fetch;
 
   const provider = { kind: 'openrouter' as const, name: 'OpenRouter (мой)', apiKey: 'k' };
   const result = await structuredCall({
     model: createLanguageModel('k', provider, 'google/gemini-4-argon', fakeFetch),
     system: 'Translate.',
-    user: '1. こんにちは',
+    user: '1. αβγ жзи 字',
     schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
     structured: 'prompt',
     providerOptions: providerOptionsFor(provider, 'google/gemini-4-argon', { serviceTier: 'flex' }),
@@ -64,7 +64,7 @@ function tierEndpoint(
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     bodies.push(body);
     if (refusal && body[refusal.param] !== undefined) return refusalAnswer(refusal, told);
-    return chatAnswer(body, '{"items":[{"n":1,"text":"Привет"}]}');
+    return chatAnswer(body, '{"items":[{"n":1,"text":"字 жзи αβγ"}]}');
   }) as typeof globalThis.fetch;
   const provider = {
     kind: 'openai-compatible' as const,
@@ -76,7 +76,7 @@ function tierEndpoint(
     structuredCall({
       model: createLanguageModel('k', provider, 'some/model', fetch),
       system: 'Translate.',
-      user: '1. こんにちは',
+      user: '1. αβγ жзи 字',
       schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
       structured: 'prompt',
       providerOptions: providerOptionsFor(provider, 'some/model', params),
@@ -106,7 +106,7 @@ function sharedModel(
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     sent.push({ tier: body.service_tier ?? null });
     if (body.service_tier === undefined)
-      return chatAnswer(body, '{"items":[{"n":1,"text":"Привет"}]}');
+      return chatAnswer(body, '{"items":[{"n":1,"text":"字 жзи αβγ"}]}');
     // A refusal not read as the tier's waits at the gate and comes again with the tier: a failure
     // ends such a call at once.
     const isRepeated = sent.at(-2)?.tier === 'flex';
@@ -130,7 +130,7 @@ function sharedModel(
     structuredCall({
       model,
       system: 'Translate.',
-      user: '1. こんにちは',
+      user: '1. αβγ жзи 字',
       schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
       structured: 'prompt',
       providerOptions: providerOptionsFor(provider, 'some/model', { serviceTier: 'flex' }),
@@ -252,7 +252,7 @@ describe('a refusal named in a body that came with a good status and is no strea
   });
 });
 
-const TRANSLATED = '{"items":[{"n":1,"text":"Привет"}]}';
+const TRANSLATED = '{"items":[{"n":1,"text":"字 жзи αβγ"}]}';
 
 test('a stop whose reason reads like a refused option turns no option down', {
   timeout: STOP_TEST_TIMEOUT_MS,
@@ -280,7 +280,7 @@ test('a stop whose reason reads like a refused option turns no option down', {
     structuredCall({
       model,
       system: 'Translate.',
-      user: '1. こんにちは',
+      user: '1. αβγ жзи 字',
       schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
       structured: 'prompt',
       providerOptions: providerOptionsFor(provider, 'some/model', { reasoning: 'none' }),
@@ -335,7 +335,7 @@ function thinkingEndpoint(
     structuredCall({
       model,
       system: 'Translate.',
-      user: '1. こんにちは',
+      user: '1. αβγ жзи 字',
       schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
       structured: 'native',
       maxOutputTokens: 8000,
@@ -434,7 +434,7 @@ async function askedNatively(kind: 'anthropic' | 'openai', modelId: string) {
       fetch,
     ),
     system: 'Translate.',
-    user: '1. こんにちは',
+    user: '1. αβγ жзи 字',
     schema: z.object({ n: z.number(), note: z.string().optional() }),
     structured: 'native',
   });
@@ -488,7 +488,7 @@ async function bodySent(kind: TemperatureKind, temperature: number | null | 'uns
   const result = await structuredCall({
     model,
     system: 'Translate.',
-    user: '1. こんにちは',
+    user: '1. αβγ жзи 字',
     schema: z.object({ n: z.number() }),
     structured: 'prompt',
     ...(temperature === 'unset' ? {} : { temperature }),
