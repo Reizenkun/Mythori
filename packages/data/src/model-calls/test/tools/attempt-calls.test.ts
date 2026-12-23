@@ -9,6 +9,7 @@ import { resolveModel } from '../../../model-choices/index.ts';
 import type {
   CallUsage,
   ErrorClass,
+  RequestOption,
   StructuredCallResult,
   structuredCall,
 } from '../../../model-layer/index.ts';
@@ -79,7 +80,7 @@ function read(usage: CallUsage = { ms: 1 }): CallResult {
 
 function failed(
   errorClass: ErrorClass,
-  texts: { raw?: string; errorBody?: string } = {},
+  texts: { raw?: string; errorBody?: string; leftOut?: RequestOption[] } = {},
   usage: CallUsage = { ms: 1 },
 ): CallResult {
   return { kind: 'failed', classified: { errorClass, detail: DETAIL }, usage, ...texts };
@@ -396,6 +397,39 @@ describe('the reading of lines', { timeout: TEST_TIMEOUT_MS }, () => {
       { outcome: 'invalid_json', repaired: false, response: RAW, errorDetail: DETAIL },
     ]);
     expect(point.usage()).toMatchObject({ calls: 1, unreadable: 1 });
+  });
+});
+
+describe('the options the request went without', { timeout: TEST_TIMEOUT_MS }, () => {
+  const leftOut: RequestOption[] = ['reasoning'];
+  const classified = { errorClass: 'truncated', detail: DETAIL };
+
+  test.each<{ name: string; answer: CallResult; result: object }>([
+    {
+      name: 'an answer names them',
+      answer: { ...read(), leftOut },
+      result: { kind: 'ok', data: DATA, isRepaired: false, leftOut },
+    },
+    {
+      name: 'an answer with every option sent names none',
+      answer: read(),
+      result: { kind: 'ok', data: DATA, isRepaired: false },
+    },
+    {
+      name: 'an answer cut by its length names them',
+      answer: failed('truncated', { leftOut }),
+      result: { kind: 'failed', classified, leftOut },
+    },
+    {
+      name: 'an answer read line by line names them',
+      answer: failed('invalid_json', { raw: RAW, leftOut }),
+      result: { kind: 'ok', data: DATA, isRepaired: true, leftOut },
+    },
+  ])('$name', async ({ answer, result }) => {
+    await chosen('strong', 'model-a');
+    const { call } = standIn(() => answer);
+    const point = bench.calls(call).ofAttempt(claimed);
+    expect(await point.call(aRequest({ readLines: () => DATA }))).toStrictEqual(result);
   });
 });
 

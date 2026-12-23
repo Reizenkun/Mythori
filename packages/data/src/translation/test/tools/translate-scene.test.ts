@@ -2,9 +2,8 @@ import { MISSED_AT_LIMIT } from '@mythori/shared/contract/projects-api.ts';
 import { LINES_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { lines as linesTable, lineTranslationVersions } from '../../../database/index.ts';
+import { lines as linesTable, lineTranslationVersions, projects } from '../../../database/index.ts';
 import type { ErrorClass } from '../../../model-layer/index.ts';
-import { replacePromptNames } from '../../../prompt-names/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import type { TestLine } from '../../../test-project/index.ts';
@@ -87,6 +86,23 @@ describe('the job that translates a scene', () => {
     const told = { channel: LINES_CHANNEL, payload: { projectId, sceneId, language } };
     expect(work.events).toEqual([told, told, told].map((event) => expect.objectContaining(event)));
     expect(work.faults).toEqual([]);
+  });
+
+  test('writes each line with the version of the facts its attempt began by', async () => {
+    const work = await sceneWork(database, newLines(90));
+    const setFactsVersion = async (factsVersion: number): Promise<void> => {
+      const isTheProject = eq(projects.id, work.projectId);
+      await database.db.update(projects).set({ factsVersion }).where(isTheProject);
+    };
+    await setFactsVersion(3);
+    const first = await work.pass(async (rows, call) => {
+      await setFactsVersion(4);
+      return call < 3 ? answerTo(rows) : { kind: 'waits', reason: 'rate_limit' };
+    });
+    expect(first).toMatchObject({ kind: 'handBack' });
+    expect(await work.pass()).toMatchObject({ kind: 'done' });
+    const versions = [...Array<number>(80).fill(3), ...Array<number>(10).fill(4)];
+    expect(await work.factsVersions()).toEqual([versions, versions]);
   });
 
   test("leaves a human's line and a closed line as they are and asks for neither", async () => {
@@ -234,17 +250,77 @@ describe('the job that translates a scene', () => {
     expect(await work.progress()).toMatchObject(progress);
   });
 
-  test('counts a line closed during the call as missed', async () => {
-    const work = await sceneWork(database, newLines(3));
-    const [, lineId = ''] = work.lineIds;
-    const outcome = await work.pass(async (rows) => {
-      const closed = { notTranslatedReason: 'a name of a file' };
-      await database.db.update(linesTable).set(closed).where(eq(linesTable.id, lineId));
+  test('leaves a line another model wrote during the call, and counts it as changed meanwhile', async () => {
+    const work = await sceneWork(database, newLines(CHUNK_LINES + 1));
+    const outcome = await work.pass(async (rows, call) => {
+      if (call === 1) {
+        await work.saveAsModel(1, 'by another model');
+      }
       return answerTo(rows);
     });
     expect(outcome).toMatchObject({ kind: 'done' });
-    expect(await textsOf(work)).toEqual([textOf('line 1'), null, textOf('line 3')]);
-    expect(await work.progress()).toMatchObject({ written: 2, kept: 0, missed: 1, missedAt: [2] });
+    const texts = textsFor(0, CHUNK_LINES + 1).with(1, 'by another model');
+    expect(await textsOf(work)).toEqual(texts);
+    const lines = await work.lines();
+    expect(lines[1]?.translation).toMatchObject({ lastChangedBy: 'model', seq: 1 });
+    const counts = { written: CHUNK_LINES, missed: 1, outdated: 1, missedAt: [2] };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: 2 * CHUNK_LINES, ...counts });
+  });
+
+  test.each([
+    ['closed', { notTranslatedReason: 'a name of a file' }],
+    ['given another original', { source: 'another original', sourceRevision: 2 }],
+    ['removed from the files', { removedInVersionId: linesTable.appearedInVersionId }],
+  ])('counts a line %s during the call as changed meanwhile', async (_, change) => {
+    const work = await sceneWork(database, newLines(3));
+    const [, lineId = ''] = work.lineIds;
+    const outcome = await work.pass(async (rows) => {
+      await database.db.update(linesTable).set(change).where(eq(linesTable.id, lineId));
+      return answerTo(rows);
+    });
+    expect(outcome).toMatchObject({ kind: 'done' });
+    // The second line has no translation and no version of one: the others have both.
+    const written = [0, undefined, 0];
+    expect(await work.factsVersions()).toEqual([written, written]);
+    const counts = { written: 2, missed: 1, outdated: 1, missedAt: [2] };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: CHUNK_LINES, ...counts });
+  });
+
+  test('leaves the lines whose text the checks refuse, and counts each by what was found', async () => {
+    const work = await sceneWork(database, [
+      {},
+      {},
+      { versions: [{ text: 'by a model before' }] },
+      {},
+      {},
+      { versions: [{ text: 'by a model before' }] },
+    ]);
+    const refusedTexts = ['집에 帰る', '[narration] 집', '[narration] 집に', '꽃の'];
+    const [letter = '', mark = '', both = '', again = ''] = refusedTexts;
+    const outcome = await work.pass((rows) => {
+      const texts = [undefined, letter, mark, both, undefined, again];
+      return answerWith(
+        rows.map(({ n, source }, index) => ({ n, text: texts[index] ?? textOf(source) })),
+      );
+    });
+    expect(outcome).toMatchObject({ kind: 'done' });
+    const before = 'by a model before';
+    const texts = [textOf('line 1'), null, before, null, textOf('line 5'), before];
+    expect(await textsOf(work)).toEqual(texts);
+    const counts = { written: 2, missed: 4, sourceLeft: 3, requestMark: 1 };
+    const progress = { ...NO_PROGRESS, next: CHUNK_LINES, ...counts, missedAt: [2, 3, 4, 6] };
+    expect(await work.progress()).toEqual(progress);
+    // The model's refused texts are kept nowhere: no version holds one, and nothing tells of one.
+    const versions = await database.db
+      .select({ text: lineTranslationVersions.text })
+      .from(lineTranslationVersions)
+      .where(inArray(lineTranslationVersions.lineId, work.lineIds));
+    expect(versions.map(({ text }) => text).sort()).toEqual(
+      [textOf('line 1'), textOf('line 5'), before, before].sort(),
+    );
+    expect(work.faults).toEqual([]);
+    const told = JSON.stringify([outcome, work.events]);
+    expect(refusedTexts.filter((text) => told.includes(text))).toEqual([]);
   });
 
   test('ends as done when no page could be told, with the fault told once for each chunk', async () => {
@@ -256,22 +332,6 @@ describe('the job that translates a scene', () => {
     expect(await textsOf(work)).toEqual(textsFor(0, CHUNK_LINES + 1));
     const fault = expect.stringContaining('the listener broke');
     expect(work.faults).toEqual([fault, fault]);
-  });
-
-  test('gives the model the languages and the names of the project', async () => {
-    const work = await sceneWork(database, [{ source: 'Hello, Gate', speaker: 'npc_1' }]);
-    const { projectId, language } = work;
-    const { workspaceId } = database;
-    const noNotes = { note: null, mentionNote: null, aliases: [] };
-    await replacePromptNames(database.db, { workspaceId, projectId, language }, [
-      { kind: 'character', source: 'npc_1', target: 'The Guard', ...noNotes },
-      { kind: 'term', source: 'Gate', target: 'The Portal', ...noNotes },
-    ]);
-    expect(await work.pass()).toMatchObject({ kind: 'done' });
-    const [request] = work.requests;
-    expect(request?.system).toContain('from Japanese into Korean');
-    expect(request?.user).toContain('1. [dialogue] (speaker: The Guard) Hello, Gate');
-    expect(request?.user).toContain('- Gate → The Portal');
   });
 });
 

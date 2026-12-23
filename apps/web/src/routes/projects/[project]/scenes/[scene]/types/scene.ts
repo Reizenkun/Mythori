@@ -1,6 +1,7 @@
 import type {
   LineEdit,
   LineEditAnswer,
+  LineIssueCode,
   LinesAnswer,
 } from '@mythori/shared/types/project/projects-api.ts';
 import type { ApiAnswer } from '../../../../../../lib/types/api.ts';
@@ -65,9 +66,10 @@ export interface Scene {
   show(position: number): Promise<Trouble | null>;
   /**
    * Saves the text of a line that is open. The line shows it and closes when it was saved, else the
-   * draft says why it was not.
+   * draft says why it was not. `keptAgainst`: the checks that refused the text, which the user
+   * saves as it is.
    */
-  save(lineId: string): Promise<void>;
+  save(lineId: string, keptAgainst?: readonly LineIssueCode[]): Promise<void>;
   /** Reads the shown lines again. Resolves when a reading sent after the call has ended. */
   reread(): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */

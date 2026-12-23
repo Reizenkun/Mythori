@@ -9,6 +9,7 @@ import { createQueue } from '../../store/queue.ts';
 import { StaleBasisError } from '../../tools/stale-basis.ts';
 import type {
   AttemptUsage,
+  CheckpointWrite,
   Claimed,
   FailOptions,
   JobBasis,
@@ -177,6 +178,18 @@ test('a checkpoint whose write throws leaves no checkpoint and no row of the wri
   await expect(queue.checkpoint(claimed, { read: 300 }, failingWrite)).rejects.toThrow('disk full');
   expect((await jobRow(db, id)).checkpoint).toBeNull();
   expect(await db.$count(jobs)).toBe(1);
+});
+
+test('a checkpoint whose write gives a place stores that one, with the rows of the write', async () => {
+  const id = await queue.enqueue(database.job('translate', 's'));
+  const claimed = await claimOne(queue);
+  const placingWrite: CheckpointWrite = async (transaction) => {
+    await insertOtherJob(transaction);
+    return { read: 280 };
+  };
+  expect(await queue.checkpoint(claimed, { read: 300 }, placingWrite)).toBe(true);
+  expect((await jobRow(db, id)).checkpoint).toEqual({ read: 280 });
+  expect(await db.$count(jobs)).toBe(2);
 });
 
 test('a hand-back keeps the basis and leaves the job with no attempt and no lease', async () => {

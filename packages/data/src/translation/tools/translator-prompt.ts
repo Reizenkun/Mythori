@@ -50,13 +50,13 @@ export function translatorUserPrompt(input: TranslatePromptInput): string {
   return sections.filter(Boolean).join('\n\n');
 }
 
-const section = (heading: string, rows: string[]) =>
+export const section = (heading: string, rows: string[]) =>
   rows.length > 0 ? [heading, ...rows].join('\n') : '';
 
-const characterRow = ({ source, target, note }: ListedCharacter) =>
+export const characterRow = ({ source, target, note }: ListedCharacter) =>
   `- ${source}${target ? ` → ${target}` : ''}${note ? `: ${note}` : ''}`;
 
-const termRow = ({ source, target, note }: ListedTerm) =>
+export const termRow = ({ source, target, note }: ListedTerm) =>
   `- ${source} → ${target}${note ? ` (${note})` : ''}`;
 
 const chunkRow = (line: ChunkLine) => `${line.n}. [${line.kind}] ${contextRow(line)}`;

@@ -138,6 +138,13 @@ describe('a project read', () => {
       terms: 2,
       termsWithoutSource: 0,
       termsWithOtherName: 0,
+      cardsWithoutName: { all: 0, byHuman: 0 },
+      cardsWithLockedEmptyGender: 0,
+      addresses: {
+        towardOne: { all: 1, byHuman: 1 },
+        withoutCard: { all: 0, byHuman: 0 },
+        ofUnknownKind: { all: 0, byHuman: 0 },
+      },
     });
     expect(equations(mapped, counts)).toEqual(EQUAL);
 
@@ -185,6 +192,59 @@ describe('a project read', () => {
     expect(counts).toMatchObject({ characters: 2, terms: 6 });
     const leftOut = { termsWithoutSource: 1, termsWithOtherName: 1 };
     expect(mapped).toMatchObject({ characters: 2, terms: 4, ...leftOut });
+  });
+
+  test('has its facts with whose word each is, under the mark and in the language of its lines', async () => {
+    const odd = `update app_projects set target_lang = 'iw';`;
+    const { bundle, facts } = await readFrom(DESCRIBED_WINDOWS + odd);
+    const ann = { key: 'Ann', sourceName: 'Ann', aliases: [], gender: 'female', name: 'Anna' };
+    const bea = { key: 'Bea', sourceName: 'Bea', aliases: [], gender: null, name: null };
+    const unsaid = { description: null, note: null };
+    expect(facts).toEqual({
+      format: 1,
+      mark: bundle.mark,
+      language: 'he',
+      characters: [
+        { ...ann, ...unsaid, manner: 'Short.', byHuman: ['manner'] },
+        { ...bea, ...unsaid, manner: null, byHuman: [] },
+      ],
+      terms: [
+        {
+          key: '1',
+          source: 'lighthouse',
+          termKind: null,
+          target: 'Leuchtturm',
+          forbidden: [],
+          note: 'one word',
+          isByHuman: true,
+        },
+        {
+          key: '3',
+          source: 'harbour',
+          termKind: 'place',
+          target: 'Hafen',
+          forbidden: ['Port'],
+          note: 'where ships are',
+          isByHuman: false,
+        },
+      ],
+      addresses: [
+        {
+          key: 'Ann',
+          voice: { characterKey: 'Ann' },
+          form: 'du',
+          quote: 'Hello{n}there',
+          isByHuman: false,
+        },
+        {
+          key: 'kind:choice',
+          voice: { lineKind: 'choice' },
+          form: 'du',
+          quote: null,
+          isByHuman: false,
+        },
+      ],
+    });
   });
 
   const MISREAD = [
@@ -265,6 +325,16 @@ describe('a project refused', () => {
       kind: 'refused',
       reason: 'bundle_refused',
       detail: 'the project holds what the import does not take: names.3.target (custom)',
+    });
+  });
+
+  test('names the place of a fact the schema does not take, and none of its text', async () => {
+    const odd = `update app_address set form = 'секрет' || char(0) where speaker = 'kind:choice';`;
+    const refusal = await refusalOf(DESCRIBED_WINDOWS + odd);
+    expect(refusal).toEqual({
+      kind: 'refused',
+      reason: 'bundle_refused',
+      detail: 'the project holds what the import does not take: facts.addresses.1.form (custom)',
     });
   });
 

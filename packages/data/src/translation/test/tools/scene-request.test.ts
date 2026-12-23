@@ -15,6 +15,7 @@ function aLine(position: number, fields: Partial<RequestLine> = {}): RequestLine
     id: `line-${position}`,
     position,
     kind: 'dialogue',
+    speakerState: 'none',
     speaker: null,
     speakerDisplay: null,
     source: `Source ${position}`,
@@ -58,7 +59,7 @@ describe('sceneRequest', () => {
     const from = CHUNK_LINES;
     const until = from + CHUNK_LINES;
     const rows = translatedLines(from - PREVIOUS_LINES - 1, until + FOLLOWING_LINES + 1);
-    const { asked, kept, prompt } = sceneRequest(rows, chunkFrom(from), []);
+    const { asked, kept, prompt } = sceneRequest(rows, chunkFrom(from), [], {});
     expect(asked).toHaveLength(CHUNK_LINES);
     expect(asked[0]).toEqual({
       n: 1,
@@ -89,7 +90,7 @@ describe('sceneRequest', () => {
 
   test('of a part asks only for its lines, numbered from 1, with the lines around the part', () => {
     const rows = translatedLines(0, CHUNK_LINES);
-    const { asked, prompt } = sceneRequest(rows, { from: 10, until: 20 }, []);
+    const { asked, prompt } = sceneRequest(rows, { from: 10, until: 20 }, [], {});
     expect(asked.map(({ n, position }) => [n, position])).toEqual(
       Array.from({ length: 10 }, (_, index) => [index + 1, 10 + index]),
     );
@@ -112,7 +113,7 @@ describe('sceneRequest', () => {
       aLine(6, { sourceRevision: 3, translation: aTranslation(6, { seq: 4 }) }),
       aLine(7, { translation: aTranslation(7, { text: null, seq: 2 }) }),
     ];
-    const { asked, kept, prompt } = sceneRequest(rows, chunkFrom(0), []);
+    const { asked, kept, prompt } = sceneRequest(rows, chunkFrom(0), [], {});
     expect(asked).toEqual([
       { n: 1, lineId: 'line-0', position: 0, expected: { seq: null, sourceRevision: 1 } },
       { n: 2, lineId: 'line-6', position: 6, expected: { seq: 4, sourceRevision: 3 } },
@@ -132,7 +133,7 @@ describe('sceneRequest', () => {
       aLine(1, { isClosed: true }),
       aLine(CHUNK_LINES),
     ];
-    expect(sceneRequest(rows, chunkFrom(0), [])).toEqual({ asked: [], kept: 1, prompt: null });
+    expect(sceneRequest(rows, chunkFrom(0), [], {})).toEqual({ asked: [], kept: 1, prompt: null });
   });
 
   test('shows before the chunk only lines that have a text', () => {
@@ -143,7 +144,7 @@ describe('sceneRequest', () => {
       aLine(from - 1, { translation: aTranslation(from - 1, { text: null }) }),
       aLine(from),
     ];
-    const { prompt } = sceneRequest(rows, chunkFrom(from), []);
+    const { prompt } = sceneRequest(rows, chunkFrom(from), [], {});
     expect(prompt?.previous.map(({ source }) => source)).toEqual([`Source ${from - 3}`]);
   });
 
@@ -161,7 +162,7 @@ describe('sceneRequest', () => {
       aName('oren', { target: null }),
       aName('guard', { kind: 'term' }),
     ];
-    const { prompt } = sceneRequest(rows, chunkFrom(0), names);
+    const { prompt } = sceneRequest(rows, chunkFrom(0), names, {});
     expect(prompt?.chunk.map(({ speaker }) => speaker)).toEqual([
       'Someone',
       'mira-target',
@@ -186,10 +187,32 @@ describe('sceneRequest', () => {
       aName('Oren'),
       ...['Tower', 'Gate', 'Bridge', 'Well'].map((term) => aName(term, { kind: 'term' })),
     ];
-    const { prompt } = sceneRequest(rows, chunkFrom(from), names);
+    const { prompt } = sceneRequest(rows, chunkFrom(from), names, {});
     expect(prompt?.characters.map(({ source }) => source)).toEqual(['Oren']);
     expect(prompt?.glossary.map(({ source }) => source)).toEqual(['Tower', 'Gate', 'Bridge']);
     // A speaker around the chunk is called by the agreed name all the same.
     expect(prompt?.previous[0]?.speaker).toBe('Mira-target');
+  });
+
+  test('tells after the characters the form of each kind of the chunk that nobody speaks', () => {
+    const rows = [
+      aLine(0, { kind: 'narration' }),
+      aLine(1, { speakerState: 'named', speaker: 'Mira' }),
+      aLine(2, { kind: 'narration' }),
+      aLine(3, { kind: 'choice' }),
+      aLine(CHUNK_LINES, { kind: 'system' }),
+    ];
+    const forms = { narration: 'du', dialogue: 'ihr', system: 'Sie' };
+    const { prompt } = sceneRequest(rows, chunkFrom(0), [aName('Mira')], forms);
+    expect(prompt?.characters).toEqual([
+      { source: 'Mira', target: 'Mira-target', note: null },
+      { source: '[narration] lines', target: null, note: 'say «du» to the reader' },
+    ]);
+  });
+
+  test('tells no form for a line whose speaker the files do not name', () => {
+    const rows = [aLine(0, { speakerState: 'not_in_files' })];
+    const { prompt } = sceneRequest(rows, chunkFrom(0), [], { dialogue: 'du' });
+    expect(prompt?.characters).toEqual([]);
   });
 });

@@ -39,6 +39,11 @@ export const projects = pgTable(
     entrySceneId: uuid('entry_scene_id'),
     // What an imported project is found again by; empty for one that was not imported.
     importMark: text('import_mark'),
+    // Raised by one with every write of the project's facts; 0 while it has never had any.
+    factsVersion: integer('facts_version').notNull().default(0),
+    // The version of the facts the last check of them read, and when. Empty while none has.
+    factsCheckedVersion: integer('facts_checked_version'),
+    factsCheckedAt: timestamptz('facts_checked_at'),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id),
@@ -46,6 +51,8 @@ export const projects = pgTable(
   },
   (table) => [
     check('projects_kind_check', oneOf(table.kind, projectKind.options)),
+    check('projects_facts_version_check', sql`${table.factsVersion} >= 0`),
+    check('projects_facts_checked_version_check', sql`${table.factsCheckedVersion} >= 0`),
     unique('projects_workspace_id_id_unique').on(table.workspaceId, table.id),
     // Two imports of one thing at once make one project; projects with no mark do not meet here.
     unique('projects_workspace_id_import_mark_unique').on(table.workspaceId, table.importMark),

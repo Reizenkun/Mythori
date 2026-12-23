@@ -9,6 +9,7 @@
     missedAtText,
     missedTexts,
     progressText,
+    reasoningLeftOutText,
     writtenText,
   } from '../tools/translation-text.ts';
   import type { Translation } from '../types/translation.ts';
@@ -30,6 +31,7 @@
   const counts = $derived(isOver ? job.progress : null);
   const missed = $derived(counts === null ? [] : missedTexts(counts));
   const missedAt = $derived(counts === null ? null : missedAtText(counts));
+  const reasoningLeftOut = $derived(counts === null ? null : reasoningLeftOutText(counts));
 </script>
 
 {#snippet failure()}
@@ -71,6 +73,9 @@
     {/each}
     {#if missedAt !== null}
       <p>{missedAt}</p>
+    {/if}
+    {#if reasoningLeftOut !== null}
+      <p>{reasoningLeftOut}</p>
     {/if}
   </div>
 {/if}

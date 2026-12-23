@@ -4,7 +4,8 @@ import type { TargetFolder, ToolRequest } from '../types/import.ts';
 
 export const USAGE = `Usage: npm run import -w @mythori/project-import -- --from <file> --list
    or: npm run import -w @mythori/project-import -- --from <file> --project <id> [--project <id> ...]
-         (--data-folder <folder> | --new-data-folder <path>)`;
+         (--data-folder <folder> | --new-data-folder <path>) [--rules <file>]
+   --rules: the engine's rules for each place where the one project shows text, as JSON.`;
 
 const OPTIONS = {
   from: { type: 'string' },
@@ -12,6 +13,7 @@ const OPTIONS = {
   project: { type: 'string', multiple: true },
   'data-folder': { type: 'string' },
   'new-data-folder': { type: 'string' },
+  rules: { type: 'string' },
 } as const;
 
 type Values = ReturnType<typeof valuesOf>;
@@ -46,8 +48,9 @@ function requestOf(values: Values, baseFolder: string): ToolRequest {
   }
   const file = resolve(baseFolder, from);
   const folder = folderOf(values, baseFolder);
+  const rulesFile = rulesFileOf(values, baseFolder);
   if (list) {
-    if (projectIds.length > 0 || folder !== null) {
+    if (projectIds.length > 0 || folder !== null || rulesFile !== null) {
       throw new WrongArgument(
         '--list only shows the projects of the file: give it with --from alone.',
       );
@@ -62,7 +65,17 @@ function requestOf(values: Values, baseFolder: string): ToolRequest {
       "Name Mythori's data folder with --data-folder, or a folder to make with --new-data-folder.",
     );
   }
-  return { kind: 'import', file, projectIds, folder };
+  if (rulesFile !== null && projectIds.length > 1) {
+    throw new WrongArgument('Give --rules with one --project: the rules are those of one project.');
+  }
+  return { kind: 'import', file, projectIds, folder, rulesFile };
+}
+
+function rulesFileOf({ rules }: Values, baseFolder: string): string | null {
+  if (rules === '') {
+    throw new WrongArgument('The path of the file after --rules is empty.');
+  }
+  return rules === undefined ? null : resolve(baseFolder, rules);
 }
 
 function folderOf(values: Values, baseFolder: string): TargetFolder | null {

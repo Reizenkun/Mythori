@@ -4,23 +4,34 @@ import {
   translationChunkOutput,
   translationChunkShape,
 } from '@mythori/shared/schemas/translation.ts';
-import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
+import type { LineIssueCode } from '@mythori/shared/types/project/projects-api.ts';
 import { languageName } from '@mythori/shared/writing/index.ts';
 import { z } from 'zod';
 import type { Database } from '../../database/index.ts';
 import { reasonOf } from '../../errors/index.ts';
-import type { TranslationRefusal } from '../../line-write/index.ts';
+import type { TranslationWritten } from '../../line-write/index.ts';
 import { writeTranslationIn } from '../../line-write/index.ts';
 import { readScene, readSceneLines } from '../../lines/index.ts';
-import type { AttemptCalls } from '../../model-calls/index.ts';
+import type { AttemptCalls, RoleCallResult } from '../../model-calls/index.ts';
 import { ANSWER_CLASSES } from '../../model-calls/index.ts';
 import type { ErrorClass } from '../../model-layer/index.ts';
 import { linesRead } from '../../model-layer/index.ts';
 import { readProject } from '../../projects/index.ts';
-import { readPromptNames } from '../../prompt-names/index.ts';
 import type { Job, JobContext, JobKind, JobOutcome } from '../../queue/index.ts';
-import type { MissedReason, SceneJobTools, SceneProgress } from '../types/scene-job.ts';
-import type { AskedLine, LineSpan, SceneRequest, TranslatedItem } from '../types/translation.ts';
+import { readToldFacts } from '../store/told-facts.ts';
+import type {
+  MissedReason,
+  SceneJobTools,
+  SceneProgress,
+  UnwrittenReason,
+} from '../types/scene-job.ts';
+import type {
+  AskedLine,
+  LineSpan,
+  SceneRequest,
+  ToldFacts,
+  TranslatedItem,
+} from '../types/translation.ts';
 import { answeredLines } from './answered-lines.ts';
 import { checkpointOf, NO_PROGRESS, progressAfter, progressOf } from './scene-progress.ts';
 import {
@@ -56,7 +67,7 @@ interface ScenePlace {
 }
 
 /** What every chunk of one attempt goes by. */
-interface Attempt extends ScenePlace {
+interface Attempt extends ScenePlace, ToldFacts {
   tools: SceneJobTools;
   context: JobContext;
   calls: AttemptCalls;
@@ -64,7 +75,6 @@ interface Attempt extends ScenePlace {
   workspaceId: string;
   /** How many lines the scene has. */
   lines: number;
-  names: readonly PromptName[];
   /** The rules, the same for every request. */
   system: string;
 }
@@ -87,10 +97,26 @@ type ChunkEnd = { kind: 'goesOn'; standing: Standing } | { kind: 'ended'; outcom
 
 const HANDED_BACK: ChunkEnd = { kind: 'ended', outcome: HAND_BACK };
 
-/** A line whose text was not written, and why. */
+/** The count a refused line goes to. A reason counts the line as missed too. */
+type RefusedCount = 'kept' | 'missed' | UnwrittenReason;
+
+/** The count of a line by what the checks of the write found first in its text. */
+const COUNT_OF_ISSUE: Record<LineIssueCode, UnwrittenReason> = {
+  'line.source_left': 'sourceLeft',
+  'line.request_mark': 'requestMark',
+};
+
+/** What became of the lines of an answer: each is counted once. */
+interface AnswerCounts {
+  written: number;
+  kept: number;
+  missed: readonly AskedLine[];
+}
+
+/** A line whose text the write refused. */
 interface RefusedLine {
   line: AskedLine;
-  reason: TranslationRefusal;
+  count: RefusedCount;
 }
 
 /**
@@ -150,7 +176,7 @@ async function translateScene(
 async function sceneOf(
   db: Database,
   { workspaceId, projectId, scope: sceneId, basis }: Job,
-): Promise<ScenePlace & Pick<Attempt, 'lines' | 'names' | 'system'>> {
+): Promise<ScenePlace & ToldFacts & Pick<Attempt, 'lines' | 'system'>> {
   const { language } = jobBasis.parse(basis);
   if (projectId === null) {
     throw new Error('the job names no project');
@@ -160,7 +186,7 @@ async function sceneOf(
   if (project === null || scene === null) {
     throw new Error('the scene is no longer in the project');
   }
-  const names = await readPromptNames(db, projectId, language);
+  const told = await readToldFacts(db, projectId, sceneId, language);
   const system = translatorSystemPrompt({
     sourceLang: languageName(project.sourceLanguage),
     targetLang: languageName(language),
@@ -168,7 +194,7 @@ async function sceneOf(
     targetTag: language,
     styleGuide: '',
   });
-  return { projectId, sceneId, language, lines: scene.lines, names, system };
+  return { projectId, sceneId, language, lines: scene.lines, ...told, system };
 }
 
 /**
@@ -193,21 +219,30 @@ async function translateChunk(attempt: Attempt, standing: Standing): Promise<Chu
     signal: context.signal,
     readLines: linesRead,
   });
+  const asked: Standing = { ...standing, progress: afterRequest(progress, result) };
   if (result.kind === 'failed') {
     const { classified, reason } = result;
     const { errorClass } = classified;
     const missedReason = missedReasonOf(errorClass);
     return missedReason === null
       ? { kind: 'ended', outcome: { kind: 'failed', errorClass, reason } }
-      : await afterFailure(attempt, standing, chunk, missedReason);
+      : await afterFailure(attempt, asked, chunk, missedReason);
   }
   if (result.kind !== 'ok' || context.signal.aborted) {
     return HANDED_BACK;
   }
-  const written = await writeChunk(attempt, progress, chunk, result.data.items);
+  const written = await writeChunk(attempt, asked.progress, chunk, result.data.items);
   return written === null
     ? HANDED_BACK
     : { kind: 'goesOn', standing: { ...standing, progress: written, failuresInARow: 0 } };
+}
+
+/** The progress with the request counted, when it went without the model's reasoning setting. */
+function afterRequest(progress: SceneProgress, result: RoleCallResult<unknown>): SceneProgress {
+  const isTold = result.kind === 'ok' || result.kind === 'failed';
+  return isTold && result.leftOut?.includes('reasoning')
+    ? { ...progress, reasoningLeftOut: progress.reasoningLeftOut + 1 }
+    : progress;
 }
 
 /** The lines of the next request: a whole chunk, or a part of one the model failed to answer. */
@@ -258,7 +293,7 @@ async function afterFailure(
 }
 
 async function chunkOf(attempt: Attempt, span: LineSpan): Promise<Chunk> {
-  const { tools, projectId, sceneId, language, names } = attempt;
+  const { tools, projectId, sceneId, language, names, unspoken } = attempt;
   const rows = await readSceneLines(tools.db, {
     projectId,
     sceneId,
@@ -267,7 +302,7 @@ async function chunkOf(attempt: Attempt, span: LineSpan): Promise<Chunk> {
     to: span.until + FOLLOWING_LINES,
   });
   const lines = rows.map((row) => ({ ...row, isClosed: row.notTranslatedReason !== null }));
-  return { ...sceneRequest(lines, span, names), until: span.until };
+  return { ...sceneRequest(lines, span, names, unspoken), until: span.until };
 }
 
 /**
@@ -280,41 +315,73 @@ async function writeChunk(
   { asked, kept, until: next }: Chunk,
   items: readonly TranslatedItem[],
 ): Promise<SceneProgress | null> {
-  const { context, calls, jobId, projectId, language } = attempt;
+  const { context, calls, jobId, projectId, language, factsVersion } = attempt;
   const { texts, missed } = answeredLines(asked, items);
-  const planned = progressAfter(progress, { next, written: texts.length, kept, missed });
-  const source = { changedBy: 'model', modelId: calls.usage().modelId ?? null, jobId } as const;
-  const refused: RefusedLine[] = [];
-  const isWritten = await context.checkpoint(checkpointOf(planned), async (transaction) => {
+  const planned: AnswerCounts = { written: texts.length, kept, missed };
+  const { modelId = null } = calls.usage();
+  const source = { changedBy: 'model', modelId, jobId, factsVersion } as const;
+  let reached = progressAfter(progress, { next, ...planned });
+  // The counts go in with the texts, once the write has told which of them it refused: a stop
+  // between the two would leave a line counted as written that is not.
+  const isWritten = await context.checkpoint(checkpointOf(reached), async (transaction) => {
+    const refused: RefusedLine[] = [];
     for (const { line, text } of texts) {
       const { lineId, expected } = line;
       const write = { projectId, lineId, language, text, expected, source };
       const end = await writeTranslationIn(transaction, write);
       if (end.kind === 'refused') {
-        refused.push({ line, reason: end.reason });
+        refused.push({ line, count: refusedCountOf(end) });
       }
     }
+    reached = progressAfter(progress, { next, ...countsWithout(refused, planned) });
+    return checkpointOf(reached);
   });
   if (!isWritten) {
     return null;
   }
-  if (refused.length === 0) {
-    tellChanged(attempt);
-    return planned;
-  }
-  // The counts went in with the writes, before a refusal could be known: they are put right at
-  // once, whatever the run asks meanwhile, or a page would show a line as written that is not.
-  const lost = refused.filter(({ reason }) => reason !== 'human_line').map(({ line }) => line);
-  const corrected = progressAfter(progress, {
-    next,
-    written: texts.length - refused.length,
-    // A human changed the line while the model worked: his text stands.
+  tellChanged(attempt);
+  return reached;
+}
+
+/** The counts of an answer with the refused lines taken out of the written ones. */
+function countsWithout(refused: readonly RefusedLine[], { written, kept, missed }: AnswerCounts) {
+  const lost = refused.filter(({ count }) => count !== 'kept').map(({ line }) => line);
+  const linesOf = (reason: UnwrittenReason) =>
+    refused.filter(({ count }) => count === reason).length;
+  const unwritten: Record<UnwrittenReason, number> = {
+    outdated: linesOf('outdated'),
+    sourceLeft: linesOf('sourceLeft'),
+    requestMark: linesOf('requestMark'),
+  };
+  return {
+    written: written - refused.length,
     kept: kept + refused.length - lost.length,
     missed: [...missed, ...lost],
-  });
-  const isCorrected = await context.checkpoint(checkpointOf(corrected), nothing);
-  tellChanged(attempt);
-  return isCorrected ? corrected : null;
+    unwritten,
+  };
+}
+
+function refusedCountOf(refusal: Extract<TranslationWritten, { kind: 'refused' }>): RefusedCount {
+  switch (refusal.reason) {
+    case 'human_line':
+      // A human changed the line while the model worked: his text stands.
+      return 'kept';
+    case 'text_refused':
+      return 'missed';
+    case 'not_found':
+    case 'language_not_in_project':
+    case 'removed':
+    case 'closed_for_translation':
+    case 'original_changed':
+    case 'stale':
+      return 'outdated';
+    case 'checks_refused': {
+      const [first] = refusal.issues;
+      return first === undefined ? 'missed' : COUNT_OF_ISSUE[first.code];
+    }
+    default:
+      return refusal satisfies never;
+  }
 }
 
 /** Tells the pages that show the scene. The texts are saved by now: a failure here undoes nothing. */

@@ -116,7 +116,10 @@ test('the way from the request for a translation to the texts on the page and an
   if (database === undefined || stub === undefined) {
     throw new Error('the database or the stand-in is not there');
   }
+  // The stand-in's texts repeat the original: Chinese is written in the same letters, and a write
+  // into another language would refuse them.
   const { id, language, scenes } = await buildTestProject(database.db, database, {
+    language: 'zh-Hans',
     scenes: [[{ source: '物語 𠮷' }, { speaker: 'A' }, {}]],
   });
   await chooseStandIn(stub.baseUrl);
@@ -148,6 +151,10 @@ test('the way from the request for a translation to the texts on the page and an
       refused: 0,
       cutOff: 0,
       unreadable: 0,
+      outdated: 0,
+      sourceLeft: 0,
+      requestMark: 0,
+      reasoningLeftOut: 0,
       missedAt: [],
     },
   });

@@ -7,6 +7,7 @@ export {
   readEarlierProject,
 } from './tools/read-earlier-project.ts';
 export type {
+  EarlierAddress,
   EarlierAttempt,
   EarlierCharacter,
   EarlierCounts,
@@ -27,6 +28,8 @@ export type {
 export type {
   EarlierRead,
   EarlierReadRefusal,
+  LeftOut,
   MappedCounts,
+  MappedFacts,
   MappedNames,
 } from './types/earlier-read.ts';

@@ -183,6 +183,9 @@ describe('the smallest row of each table of a project, and the defaults it gives
       currentSourceVersionId: null,
       entrySceneId: null,
       importMark: null,
+      factsVersion: 0,
+      factsCheckedVersion: null,
+      factsCheckedAt: null,
       createdBy: userId,
       createdAt: expect.any(Date),
     });
@@ -265,6 +268,8 @@ describe('a value that means nothing is refused', () => {
   }, TEST_ROWS_TIMEOUT_MS);
 
   test.each<[string, Statement]>([
+    ['projects.facts_version: -1', () => insertProject({ factsVersion: -1 })],
+    ['projects.facts_checked_version: -1', () => insertProject({ factsCheckedVersion: -1 })],
     ['source_versions.number: 0', () => insertVersion(projectId, { number: 0 })],
     ['source_version_files.size: -1', () => insertFile(projectId, versionId, { size: -1 })],
     ['source_version_files.path: empty', () => insertFile(projectId, versionId, { path: '' })],

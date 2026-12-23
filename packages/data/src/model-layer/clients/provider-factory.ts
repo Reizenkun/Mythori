@@ -6,13 +6,14 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { ReasoningEffort } from '@mythori/shared/schemas/api.ts';
 import { rememberKey } from '../tools/key-free.ts';
 import { gateModel } from '../tools/service-gate.ts';
-import type { ModelThinking } from '../types/model-list.ts';
+import type { ModelInfo, ModelThinking } from '../types/model-list.ts';
 import type {
   CallParams,
   OptionValue,
   ProviderConfig,
   ProviderKind,
   ProviderOptions,
+  ThinkingCall,
 } from '../types/provider-factory.ts';
 import { keyGuardedFetch } from './key-guard.ts';
 import { streamGuardedFetch } from './stream-guard.ts';
@@ -41,6 +42,30 @@ export const DEFAULT_BASE_URLS: Record<ProviderKind, string | null> = {
 };
 
 /**
+ * The models of a service that speaks OpenAI's protocol and whose own document says that its
+ * max_tokens counts the thinking (thinkingRoom).
+ */
+const thinkingCounted = new WeakSet<object>();
+
+function isThinkingCounted(model: unknown): model is object {
+  return typeof model === 'object' && model !== null && thinkingCounted.has(model);
+}
+
+type Listed = Pick<ModelInfo, 'reasons' | 'maxOutputTokens'>;
+
+const listedModels = new WeakMap<object, Listed>();
+
+/**
+ * Remembers what the service's list says of the model's thinking and of the length of its
+ * answer, for the room of its calls (thinkingRoom). Null, or a value that is no object: nothing is
+ * kept.
+ */
+export function rememberListed(model: unknown, info: Listed | null): void {
+  if (typeof model !== 'object' || model === null || info === null) return;
+  listedModels.set(model, { reasons: info.reasons, maxOutputTokens: info.maxOutputTokens });
+}
+
+/**
  * Builds an AI SDK language model for `modelId` on the service `serviceId`, set up as `provider`.
  * A model made here is for streamed calls: an answer with a good status that is no stream of
  * events is thrown as a failure. `fetch` is for tests.
@@ -59,6 +84,7 @@ export function createLanguageModel(
   gateModel(model, serviceId, modelId);
   // For the words of its failed calls, which may repeat the key (structured-call.ts).
   rememberKey(model, provider.apiKey);
+  if (provider.kind === 'openrouter') thinkingCounted.add(model);
   return model;
 }
 
@@ -274,9 +300,28 @@ function levelRoom(level: OptionValue | undefined): number {
   return Math.max(0, ...budgets);
 }
 
+/** The budget of the level an effort names; 0 for «none» and for no effort. */
+function effortRoom(effort: OptionValue | undefined): number {
+  const isLevel = typeof effort === 'string' && effort in THINKING;
+  return isLevel ? THINKING[effort as keyof typeof THINKING].budget : 0;
+}
+
+/** The room of a model whose service counts the thinking by its own document (thinkingRoom). */
+function countedRoom(
+  effort: OptionValue | undefined,
+  { isReasoningRefused, answerLimit }: ThinkingCall,
+  listed: Listed | undefined,
+): number {
+  const isAtDefault = isReasoningRefused || (effort === undefined && listed?.reasons === true);
+  const room = isAtDefault ? levelRoom('high') : effortRoom(effort);
+  const longest = listed?.maxOutputTokens ?? null;
+  return longest === null ? room : Math.min(room, Math.max(0, longest - answerLimit));
+}
+
 /**
  * The tokens a call's output limit grows by for the model's thinking, so the
- * answer keeps the step's own limit; 0 when the options set no thinking.
+ * answer keeps the step's own limit; 0 when the options set no thinking,
+ * except for a model of OpenRouter that thinks unasked (below).
  * Gemini's budget is that room; the Anthropic SDK adds Claude's budget to
  * max_tokens itself. A model that thinks by a level (Claude's effort,
  * Gemini's thinkingLevel) is sent no budget, yet its thinking counts against
@@ -285,21 +330,31 @@ function levelRoom(level: OptionValue | undefined): number {
  * real 40-line chunks and gave no answer, and at medium came within 900
  * tokens of the limit (measured 2026-11-12). OpenAI's max_output_tokens
  * counts the reasoning too (its reasoning guide): an effort gets its level's
- * budget. An OpenAI-compatible service gets none: whether its max_tokens
- * counts the thinking is the service's own, and no document settles it for
- * them all (OpenRouter's does). A Claude model sent adaptive thinking without
- * an effort thinks at its own default, which the program does not know, so it
- * gets the room of the highest level the program sends.
+ * budget. OpenRouter's max_tokens counts it by its own document, so an effort
+ * gets the same there. An OpenAI-compatible service gets none: whether its
+ * max_tokens counts the thinking is the service's own, and no document settles
+ * it for them all. A Claude model sent adaptive thinking without an effort
+ * thinks at its own default, which the program does not know, so it gets the
+ * room of the highest level the program sends. So does a model of OpenRouter
+ * whose reasoning option was turned down: one that would not go without
+ * reasoning was asked again with no option, and 3 of its 4 answers were cut
+ * off at the step's 8000 tokens (measured 2026-12-23). And so does one sent no
+ * effort that the service's list says reasons; one the list does not speak of
+ * gets none. OpenRouter sends a request only to the providers that allow an
+ * answer of its max_tokens, so there the room never lifts the limit above the
+ * length the list gives for the model.
  */
-export function thinkingRoom(options: ProviderOptions | undefined): number {
+export function thinkingRoom(options: ProviderOptions | undefined, call?: ThinkingCall): number {
   const effort = options?.anthropic?.effort;
   if (effort !== undefined) return levelRoom(effort);
   const thinking = options?.anthropic?.thinking;
   const isAdaptiveAlone = typeof thinking === 'object' && thinking.type === 'adaptive';
   if (isAdaptiveAlone) return levelRoom('high');
-  const reasoning = options?.openai?.reasoningEffort;
-  const isOpenAiLevel = typeof reasoning === 'string' && reasoning in THINKING;
-  if (isOpenAiLevel) return THINKING[reasoning as keyof typeof THINKING].budget;
+  if (options?.openai !== undefined) return effortRoom(options.openai.reasoningEffort);
+  if (call !== undefined && isThinkingCounted(call.model)) {
+    const asked = options?.[COMPATIBLE_NAME]?.reasoningEffort;
+    return countedRoom(asked, call, listedModels.get(call.model));
+  }
   const config = options?.google?.thinkingConfig;
   if (typeof config !== 'object') return 0;
   if (typeof config.thinkingBudget === 'number') return config.thinkingBudget;

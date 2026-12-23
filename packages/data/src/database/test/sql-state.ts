@@ -1,3 +1,5 @@
+/** The SQLSTATE of a row that leaves a required column empty. */
+export const NOT_NULL_VIOLATION = '23502';
 /** The SQLSTATE of a row a CHECK constraint refused. */
 export const CHECK_VIOLATION = '23514';
 /** The SQLSTATE of a row whose key another row already holds. */

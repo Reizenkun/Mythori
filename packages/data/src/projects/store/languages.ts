@@ -65,6 +65,11 @@ export async function addLanguage(db: Database, add: NewLanguage): Promise<Langu
       return { kind: 'refused', reason: 'game_has_one_language' };
     }
     await transaction.insert(projectLanguages).values({ projectId, language, addedBy });
+    // No check of the facts has asked what they lack in this language.
+    await transaction
+      .update(projects)
+      .set({ factsCheckedVersion: null, factsCheckedAt: null })
+      .where(eq(projects.id, projectId));
     return { kind: 'added' };
   });
 }

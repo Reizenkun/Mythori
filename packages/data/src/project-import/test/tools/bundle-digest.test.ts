@@ -1,3 +1,4 @@
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
 import { describe, expect, test } from 'vitest';
 import { bundleDigest } from '../../tools/bundle-digest.ts';
@@ -43,6 +44,27 @@ const BUNDLE: LinesBundle = {
   versions: [],
 };
 
+const FACTS: FactsBundle = {
+  format: 1,
+  mark: 'earlier/7',
+  language: 'pt-BR',
+  characters: [],
+  terms: [
+    {
+      key: '12',
+      source: '港',
+      termKind: 'place',
+      target: 'porto "velho" 🚢',
+      forbidden: ['cais'],
+      note: null,
+      isByHuman: true,
+    },
+  ],
+  addresses: [
+    { key: 'k', voice: { lineKind: 'narration' }, form: 'você', quote: null, isByHuman: false },
+  ],
+};
+
 /** The same value with the keys of every object in the reverse of their order. */
 function withKeysTurned(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -60,6 +82,12 @@ describe('bundleDigest', () => {
   test('stays what it was', () => {
     expect(bundleDigest(BUNDLE)).toBe(
       '977b85c7661eafcdb8a5ac43f42e535a0efd705fb311df10009d49dea2f18a5e',
+    );
+  });
+
+  test('of a bundle of facts stays what it was', () => {
+    expect(bundleDigest(FACTS)).toBe(
+      '50f87dbd1ca3e018e58b057e828baff3d245b2327209dff845497ae315178947',
     );
   });
 

@@ -15,6 +15,7 @@ import type { ProviderOptions } from '../types/provider-factory.ts';
 import type {
   CallSystem,
   CallUsage,
+  RequestOption,
   StructuredCallOptions,
   StructuredCallResult,
 } from '../types/structured-call.ts';
@@ -76,7 +77,8 @@ export const STOPPED_DETAIL = 'stopped by its caller';
 /** Refusals over the rate a call waits out at the gate of its service and model before it gives the 429 to its caller. */
 const RATE_REFUSALS = 8;
 
-type RequestOption = NonNullable<ReturnType<typeof optionRefused>>;
+/** The order a result names the options in. */
+const REQUEST_OPTIONS: readonly RequestOption[] = ['tier', 'reasoning'];
 
 /**
  * The options a model turned down as it stands (it does not take Flex or that
@@ -86,14 +88,33 @@ type RequestOption = NonNullable<ReturnType<typeof optionRefused>>;
  */
 const turnedDown = new WeakMap<object, Set<RequestOption>>();
 
+function turnedDownBy(model: unknown): ReadonlySet<RequestOption> | undefined {
+  return model && typeof model === 'object' ? turnedDown.get(model) : undefined;
+}
+
+/** The options a request of the model is sent, and which of those given it goes without. */
 function withoutTurnedDown(
   model: unknown,
-  options: StructuredCallOptions<z.ZodType>['providerOptions'],
-) {
-  const refused = model && typeof model === 'object' ? turnedDown.get(model) : undefined;
+  options: ProviderOptions | undefined,
+): { kept: ProviderOptions | undefined; leftOut: RequestOption[] } {
   let kept = options;
-  for (const option of refused ?? []) kept = withoutOption(kept, option);
-  return kept;
+  const leftOut: RequestOption[] = [];
+  for (const option of turnedDownBy(model) ?? []) {
+    const plainer = withoutOption(kept, option);
+    if (plainer !== kept) leftOut.push(option);
+    kept = plainer;
+  }
+  return { kept, leftOut };
+}
+
+/** The result with these options named among those its request went without. */
+function withLeftOut<T>(
+  result: StructuredCallResult<T>,
+  options: readonly RequestOption[],
+): StructuredCallResult<T> {
+  if (options.length === 0) return result;
+  const named = [...options, ...(result.leftOut ?? [])];
+  return { ...result, leftOut: REQUEST_OPTIONS.filter((option) => named.includes(option)) };
 }
 
 function turnDown(model: unknown, option: RequestOption) {
@@ -331,6 +352,17 @@ function msSince(started: number): number {
   return Math.round(performance.now() - started);
 }
 
+/** The call asked without the options its model turned down before, and again without one it turns down now. */
+async function callOnce<S extends z.ZodType>(
+  opts: StructuredCallOptions<S>,
+  gate: Gate | null = null,
+): Promise<StructuredCallResult<z.infer<S>>> {
+  // Stopped before it began, or while it waited at the gate: nothing is sent.
+  if (opts.signal?.aborted) return stoppedResult(0, '');
+  const { kept, leftOut } = withoutTurnedDown(opts.model, opts.providerOptions);
+  return withLeftOut(await requestOnce({ ...opts, providerOptions: kept }, gate), leftOut);
+}
+
 /**
  * `gate`: the call went through the gate of its service and model, which waits
  * out a 429 for every call to that model of the service and hears what each
@@ -338,17 +370,18 @@ function msSince(started: number): number {
  * gate's back, so they are off; a network failure goes back to the caller,
  * which tries again as it does for any transient error.
  */
-async function callOnce<S extends z.ZodType>(
+async function requestOnce<S extends z.ZodType>(
   opts: StructuredCallOptions<S>,
-  gate: Gate | null = null,
+  gate: Gate | null,
 ): Promise<StructuredCallResult<z.infer<S>>> {
-  // Stopped before it began, or while it waited at the gate: nothing is sent.
-  if (opts.signal?.aborted) return stoppedResult(0, '');
-  const providerOptions = withoutTurnedDown(opts.model, opts.providerOptions);
+  const { providerOptions } = opts;
   const started = performance.now();
+  const isReasoningRefused = turnedDownBy(opts.model)?.has('reasoning') === true;
+  const answerLimit = opts.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
   // The model's thinking counts against the limit (provider-factory.ts): with its room on top, the answer keeps the step's.
   const maxOutputTokens =
-    (opts.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) + thinkingRoom(providerOptions);
+    answerLimit +
+    thinkingRoom(providerOptions, { model: opts.model, isReasoningRefused, answerLimit });
   const limitMs = opts.timeoutMs ?? callTimeLimit(maxOutputTokens);
   const limit = deadline(limitMs);
   const heard: Heard = { text: '' };
@@ -402,7 +435,8 @@ async function callOnce<S extends z.ZodType>(
       const refusedMs = msSince(started);
       await gate?.pass(opts.signal);
       const again = await callOnce({ ...opts, providerOptions: plainer }, gate);
-      return { ...again, usage: { ...again.usage, ms: refusedMs + again.usage.ms } };
+      const usage = { ...again.usage, ms: refusedMs + again.usage.ms };
+      return withLeftOut({ ...again, usage }, [refused]);
     }
     const classified = classifyThrown(error);
     // A failed answer may tell of the limit too (an overloaded service's 503

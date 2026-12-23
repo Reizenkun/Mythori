@@ -1,4 +1,4 @@
-import type { ChangedBy } from '@mythori/shared/types/projects.ts';
+import type { ChangedBy, ProjectKind } from '@mythori/shared/types/projects.ts';
 import type { NewLine } from '../../lines/index.ts';
 
 /** A translation the line had: a model's when nothing else is said. */
@@ -21,6 +21,8 @@ export interface TestLine {
 }
 
 export interface TestShape {
+  /** An unpacked game when left out. */
+  kind?: ProjectKind;
   /** The lines of each scene. */
   scenes: readonly (readonly TestLine[])[];
   /** The one language the project is translated into; Korean when left out. */

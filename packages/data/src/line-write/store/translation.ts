@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { translationText } from '@mythori/shared/schemas/project/projects.ts';
+import type { LineIssue } from '@mythori/shared/types/project/projects-api.ts';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import {
@@ -7,12 +8,15 @@ import {
   lineTranslations,
   lineTranslationVersions,
   projectLanguages,
+  projects,
 } from '../../database/index.ts';
 import { isLockTimeout } from '../tools/lock-timeout.ts';
+import { refusingIssues } from '../tools/refusing-checks.ts';
 import type {
   TranslationRefusal,
   TranslationWrite,
   TranslationWritten,
+  VersionSource,
 } from '../types/translation.ts';
 
 /**
@@ -27,9 +31,13 @@ const FIRST_SEQ = 1;
 
 type Line = Pick<
   typeof lines.$inferSelect,
-  'sceneId' | 'sourceRevision' | 'notTranslatedReason' | 'removedInVersionId'
+  'sceneId' | 'source' | 'tokens' | 'sourceRevision' | 'notTranslatedReason' | 'removedInVersionId'
 >;
 type Current = Pick<typeof lineTranslations.$inferSelect, 'currentSeq' | 'lastChangedBy'>;
+/** What the version to write has beside what was asked. */
+type Numbers = Pick<typeof lineTranslationVersions.$inferInsert, 'seq' | 'factsVersion'>;
+/** A refusal that needs no more words than its reason. */
+type PlainRefusal = Exclude<TranslationRefusal, 'checks_refused'>;
 
 /**
  * Writes the translation in a transaction of its own: see writeTranslationIn. A lock not had in
@@ -41,7 +49,7 @@ export async function writeTranslation(
 ): Promise<TranslationWritten | { kind: 'refused'; reason: 'line_busy' }> {
   // Copied here too: a caller that changes its write while a connection is waited for changes
   // nothing.
-  const asked = copyOf(write);
+  const asked = structuredClone(write);
   try {
     return await db.transaction((transaction) => writeTranslationIn(transaction, asked));
   } catch (error) {
@@ -57,7 +65,11 @@ export async function writeTranslation(
  * is written here, but for the history a project is imported with.
  *
  * A model never replaces a translation whose last change is a human's or was made on a human's
- * word, whatever version it expected. A human replaces only the translation he saw.
+ * word, whatever version it expected; the program on a human's word does so only with his consent
+ * to it. Each replaces only the translation it was made from.
+ *
+ * A text the checks refuse is written by nobody but the human who typed it and keeps it against
+ * those checks.
  *
  * Each wait for a lock is limited from here to the end of the transaction, the caller's own later
  * statements included: the limit is not put back. A lock not had in time, like every error,
@@ -68,7 +80,7 @@ export async function writeTranslationIn(
   write: TranslationWrite,
 ): Promise<TranslationWritten> {
   // Copied before any wait: a caller that changes its write meanwhile changes nothing here.
-  const asked = copyOf(write);
+  const asked = structuredClone(write);
   if (!translationText.safeParse(asked.text).success) {
     return refused('text_refused');
   }
@@ -78,7 +90,8 @@ export async function writeTranslationIn(
   if (line === undefined) {
     return refused('not_found');
   }
-  if (!(await hasLanguage(transaction, asked))) {
+  const sourceLanguage = await sourceLanguageOf(transaction, asked);
+  if (sourceLanguage === undefined) {
     return refused('language_not_in_project');
   }
   const lineRefusal = refusalByLine(line, asked);
@@ -91,17 +104,18 @@ export async function writeTranslationIn(
   if (currentRefusal !== null) {
     return refused(currentRefusal);
   }
+  const issues = issuesOf(asked, line, sourceLanguage);
+  if (issues.length > 0) {
+    return { kind: 'refused', reason: 'checks_refused', issues };
+  }
   const seq = current === undefined ? FIRST_SEQ : current.currentSeq + 1;
-  await insertVersion(transaction, asked, seq);
-  await setCurrent(transaction, asked, seq);
+  const numbers = { seq, factsVersion: await factsVersionOf(transaction, asked) };
+  await insertVersion(transaction, asked, numbers);
+  await setCurrent(transaction, asked, numbers);
   return { kind: 'written', seq, sceneId: line.sceneId };
 }
 
-function copyOf(write: TranslationWrite): TranslationWrite {
-  return { ...write, expected: { ...write.expected }, source: { ...write.source } };
-}
-
-function refused(reason: TranslationRefusal): TranslationWritten {
+function refused(reason: PlainRefusal): TranslationWritten {
   return { kind: 'refused', reason };
 }
 
@@ -113,6 +127,8 @@ async function lockLine(
   const [line] = await transaction
     .select({
       sceneId: lines.sceneId,
+      source: lines.source,
+      tokens: lines.tokens,
       sourceRevision: lines.sourceRevision,
       notTranslatedReason: lines.notTranslatedReason,
       removedInVersionId: lines.removedInVersionId,
@@ -123,19 +139,21 @@ async function lockLine(
   return line;
 }
 
-async function hasLanguage(
+/** The original's language; undefined when the project is not translated into the write's. */
+async function sourceLanguageOf(
   transaction: Transaction,
   { projectId, language }: TranslationWrite,
-): Promise<boolean> {
-  const found = await transaction
-    .select({ language: projectLanguages.language })
+): Promise<string | undefined> {
+  const [found] = await transaction
+    .select({ sourceLanguage: projects.sourceLanguage })
     .from(projectLanguages)
+    .innerJoin(projects, eq(projects.id, projectLanguages.projectId))
     .where(and(eq(projectLanguages.projectId, projectId), eq(projectLanguages.language, language)));
-  return found.length > 0;
+  return found?.sourceLanguage;
 }
 
 /** Why the line takes no such translation; null when it does. */
-function refusalByLine(line: Line, { expected }: TranslationWrite): TranslationRefusal | null {
+function refusalByLine(line: Line, { expected }: TranslationWrite): PlainRefusal | null {
   if (line.removedInVersionId !== null) {
     return 'removed';
   }
@@ -164,33 +182,78 @@ async function readCurrent(
 function refusalByCurrent(
   current: Current | undefined,
   { expected, source }: TranslationWrite,
-): TranslationRefusal | null {
+): PlainRefusal | null {
   // Before the look at the version: a model that saw the human's text may not replace it either.
   const isHumans = current !== undefined && current.lastChangedBy !== 'model';
-  if (source.changedBy === 'model' && isHumans) {
+  if (isHumans && !mayReplaceHumans(source)) {
     return 'human_line';
   }
   const seq = current?.currentSeq ?? null;
   return seq === expected.seq ? null : 'stale';
 }
 
+/** Whether the source may replace what a human, or the program on his word, changed last. */
+function mayReplaceHumans(source: VersionSource): boolean {
+  switch (source.changedBy) {
+    case 'model':
+      return false;
+    case 'on_human_word':
+      return source.replacesHumanLine;
+    case 'human':
+      return true;
+    default:
+      return source satisfies never;
+  }
+}
+
+/** What the checks refuse the text for, but for what its human keeps it against. */
+function issuesOf(
+  { text, language, source }: TranslationWrite,
+  { source: original, tokens }: Line,
+  sourceLanguage: string,
+): LineIssue[] {
+  const issues = refusingIssues({ text, source: original, tokens, sourceLanguage, language });
+  const kept = source.changedBy === 'human' ? (source.keptAgainst ?? []) : [];
+  return issues.filter(({ code }) => !kept.includes(code));
+}
+
+/**
+ * The version of the project's facts the text was made by. The source names it; for a human's own
+ * text it is the present one, read only now, after the wait for the line.
+ */
+async function factsVersionOf(
+  transaction: Transaction,
+  { projectId, source }: TranslationWrite,
+): Promise<number> {
+  if (source.changedBy !== 'human') {
+    return source.factsVersion;
+  }
+  const [project] = await transaction
+    .select({ factsVersion: projects.factsVersion })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+  if (project === undefined) {
+    throw new Error('the project of a locked line was not found');
+  }
+  return project.factsVersion;
+}
+
 async function insertVersion(
   transaction: Transaction,
   { projectId, lineId, language, text, expected, source }: TranslationWrite,
-  seq: number,
+  numbers: Numbers,
 ): Promise<void> {
-  const isModels = source.changedBy === 'model';
   await transaction.insert(lineTranslationVersions).values({
     id: randomUUIDv7(),
     projectId,
     lineId,
     language,
-    seq,
+    ...numbers,
     text,
     changedBy: source.changedBy,
-    authorId: isModels ? null : source.authorId,
-    modelId: isModels ? source.modelId : null,
-    jobId: isModels ? source.jobId : null,
+    authorId: source.changedBy === 'model' ? null : source.authorId,
+    modelId: source.changedBy === 'human' ? null : source.modelId,
+    jobId: source.changedBy === 'human' ? null : source.jobId,
     // The line's own number: a write that expected another one was refused.
     sourceRevision: expected.sourceRevision,
   });
@@ -200,13 +263,14 @@ async function insertVersion(
 async function setCurrent(
   transaction: Transaction,
   { projectId, lineId, language, text, expected, source }: TranslationWrite,
-  seq: number,
+  { seq, factsVersion }: Numbers,
 ): Promise<void> {
   const translation = {
     text,
     currentSeq: seq,
     lastChangedBy: source.changedBy,
     sourceRevision: expected.sourceRevision,
+    factsVersion,
   };
   if (seq === FIRST_SEQ) {
     // A plain insert: a row that is there all the same fails the write and is never replaced.

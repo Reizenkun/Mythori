@@ -222,13 +222,13 @@ describe('GET the job of a scene', () => {
       async (rows) => {
         await work.saveAsHuman(1, 'by a human');
         isPaused = true;
-        return answerTo(rows.slice(0, -1));
+        return { ...answerTo(rows.slice(0, -1)), leftOut: ['reasoning'] };
       },
       { shouldHandBack: () => isPaused },
     );
     const { status, body } = await get(work);
     const counts = { next: 40, written: 38, kept: 1, missed: 1, missedAt: [40] };
-    const progress = { ...NO_PROGRESS, ...counts };
+    const progress = { ...NO_PROGRESS, ...counts, reasoningLeftOut: 1 };
     const job = { id: work.jobId, status: 'queued', errorClass: null, reason: null, progress };
     expect({ status, body }).toEqual({ status: 200, body: { job } });
     expect(sceneTranslationAnswer.parse(body)).toEqual(body);
