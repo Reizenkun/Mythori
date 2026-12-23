@@ -88,7 +88,7 @@ test('every question is asked of a thing of its own kind, whatever else the proj
   const card = { id: 'card', sourceName: 'ミナ', ...FULL, gender: null, names: {} };
   const term = { id: 'term', source: '船長', termKind: 'person' } as const;
   const terms = [{ ...term, bearers: [], targets: {}, forms: {} }];
-  const narrators = [{ sceneId: 'scene', person: null }];
+  const narrators = [{ sceneId: 'scene', person: null, characterId: null }];
   const full = { scenes: ['scene'], speakers, characters: [card], terms, narrators };
   expect(standing(factsOf(full))).toEqual([
     { question: 'speaker_card', subject: { speakerId: 'speaker' }, language: null },

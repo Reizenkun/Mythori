@@ -41,7 +41,11 @@ export async function readCheckFactsIn(querier: Querier, projectId: string): Pro
     characters: await readCards(querier, projectId),
     terms: await readTerms(querier, projectId),
     narrators: await querier
-      .select({ sceneId: sceneNarrators.sceneId, person: sceneNarrators.person })
+      .select({
+        sceneId: sceneNarrators.sceneId,
+        person: sceneNarrators.person,
+        characterId: sceneNarrators.characterId,
+      })
       .from(sceneNarrators)
       .where(eq(sceneNarrators.projectId, projectId))
       .orderBy(asc(sceneNarrators.sceneId)),

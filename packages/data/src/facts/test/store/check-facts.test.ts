@@ -85,7 +85,8 @@ async function fullProject() {
   ]);
   const narrator = { id: randomUUIDv7(), projectId };
   await db.insert(facts).values({ ...narrator, kind: 'narrator' });
-  await db.insert(sceneNarrators).values({ ...narrator, sceneId: earlyId, person: 'third' });
+  const told = { sceneId: earlyId, person: 'first', characterId: minaId } as const;
+  await db.insert(sceneNarrators).values({ ...narrator, ...told });
   return { projectId, sceneIds: [lateId, earlyId], speakerIds, minaId, crowdId, titleId, portId };
 }
 
@@ -133,7 +134,7 @@ test("the facts of a project are read whole, in all its languages, and no other 
       },
       { id: portId, source: '港', termKind: null, bearers: [], targets: {}, forms: {} },
     ],
-    narrators: [{ sceneId: sceneIds[1], person: 'third' }],
+    narrators: [{ sceneId: sceneIds[1], person: 'first', characterId: minaId }],
   });
 });
 

@@ -18,7 +18,8 @@ export function decisionKey({ question, subjectId, language }: DecisionKey): str
   return [question, subjectId, language ?? 'original'].join(' ');
 }
 
-function subjectIdOf(subject: Subject): string {
+/** The id of what a question is about. */
+export function subjectIdOf(subject: Subject): string {
   if ('factId' in subject) {
     return subject.factId;
   }

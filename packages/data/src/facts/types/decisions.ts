@@ -59,5 +59,6 @@ export interface CheckFacts {
     targets: Record<string, string | null>;
     forms: Record<string, Partial<Record<FormGender, string>>>;
   }[];
-  narrators: { sceneId: string; person: NarratorPerson | null }[];
+  /** The character is null for a narrator who is none of them, or of whom nobody has said it. */
+  narrators: { sceneId: string; person: NarratorPerson | null; characterId: string | null }[];
 }
