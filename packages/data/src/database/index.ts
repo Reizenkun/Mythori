@@ -1,5 +1,9 @@
 export { CONNECTION_WAIT_MS } from './store/connect.ts';
-export { openLocalDatabase, openServerDatabase } from './store/open.ts';
+export {
+  openExistingLocalDatabase,
+  openLocalDatabase,
+  openServerDatabase,
+} from './store/open.ts';
 export { databaseOn, ownConnection, takenConnections } from './store/own-connection.ts';
 export { users, workspaces } from './store/schema/accounts.ts';
 export { events } from './store/schema/events.ts';
@@ -33,6 +37,8 @@ export { SERVER_PATIENCE_MS } from './system/server.ts';
 export { ensureUtf8Manifests, manifestPath, UTF8_MANIFEST_TEXT } from './system/utf8-manifests.ts';
 export type {
   Database,
+  ExistingDatabaseSetup,
+  ExistingOpen,
   FirstAccount,
   LocalDatabase,
   LocalDatabaseSetup,
