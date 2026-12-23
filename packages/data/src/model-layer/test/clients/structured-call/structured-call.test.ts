@@ -316,8 +316,8 @@ test.each(CALL_ENDS)(
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         return end(body, init, { stop: () => stop.abort(), endLimit });
       }) as typeof globalThis.fetch;
-      // A service of its own, whose gate lets every request go: a gate keeps to moments of the wall
-      // clock, and would hold the second request for the ten seconds.
+      // A service of its own, whose gate lets every request go: the gap between two requests is
+      // not what this test measures.
       const model = createLanguageModel(`clock set back, ${label}`, provider, 'm', fetch);
       const gate = gateOf(model);
       if (gate === null) throw new Error('the model has no gate');
