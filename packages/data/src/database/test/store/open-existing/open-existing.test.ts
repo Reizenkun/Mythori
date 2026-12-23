@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -31,6 +31,41 @@ interface HeldCreation {
 }
 
 const creation = vi.hoisted(() => ({ holdNext: null as HeldCreation | null }));
+/** What another program does right after the next look at a path. */
+const look = vi.hoisted(() => ({ afterNext: null as (() => Promise<void>) | null }));
+/** The failure of the next stop of a server, told after the server has stopped. */
+const stop = vi.hoisted(() => ({ failNext: null as Error | null }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    stat: async (...args: Parameters<typeof actual.stat>): Promise<unknown> => {
+      const { afterNext } = look;
+      look.afterNext = null;
+      try {
+        return await actual.stat(...args);
+      } finally {
+        await afterNext?.();
+      }
+    },
+  };
+});
+
+vi.mock('../../../system/server.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../system/server.ts')>();
+  return {
+    ...actual,
+    stopServer: async (...args: Parameters<typeof actual.stopServer>): Promise<void> => {
+      const failure = stop.failNext;
+      stop.failNext = null;
+      await actual.stopServer(...args);
+      if (failure !== null) {
+        throw failure;
+      }
+    },
+  };
+});
 
 vi.mock('../../../system/data-folder.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../system/data-folder.ts')>();
@@ -142,6 +177,39 @@ describe('a folder with no finished database', { timeout: DATABASE_TEST_TIMEOUT_
     expect(await openExisting(dataFolder)).toEqual({ kind: 'no_database' });
     expect(await traceOf(dataFolder)).toEqual(before);
     expect(await readFile(foreignFile, 'utf8')).toBe(FOREIGN_TEXT);
+  });
+
+  test('a creation that ends between the looks at the folder is no damaged database', async () => {
+    const dataFolder = await newDataFolder();
+    await leaveForeignCreation(dataFolder);
+    const { clusterFolder, unfinishedClusterFolder } = databasePlaces(dataFolder);
+    look.afterNext = () => rename(unfinishedClusterFolder, clusterFolder);
+    expect(await openExisting(dataFolder)).toEqual({ kind: 'no_database' });
+    expect(await readdir(dataFolder)).toEqual(['pg']);
+  });
+});
+
+describe('a folder whose database cannot be told', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('a database without its version file is refused by name, and stays as it is', async () => {
+    const dataFolder = await newDataFolder();
+    const { clusterFolder, passwordFile } = databasePlaces(dataFolder);
+    await mkdir(join(clusterFolder, 'base'), { recursive: true });
+    await writeFile(join(clusterFolder, 'base', '1259'), FOREIGN_TEXT);
+    await writeFile(passwordFile, FOREIGN_TEXT);
+    const before = await traceOf(dataFolder);
+    await expect(openExisting(dataFolder)).rejects.toThrow(
+      `the database in ${clusterFolder} is not whole: its file PG_VERSION is missing`,
+    );
+    expect(await traceOf(dataFolder)).toEqual(before);
+  });
+
+  test('a file in the place of the data folder is refused with its cause', async () => {
+    const file = join(await newDataFolder(), 'a file');
+    await writeFile(file, FOREIGN_TEXT);
+    const opening = openExisting(file);
+    await expect(opening).rejects.toThrow(`could not read the data folder ${file}: ENOTDIR`);
+    await expect(opening).rejects.toHaveProperty('cause.code', 'ENOTDIR');
+    expect(await readFile(file, 'utf8')).toBe(FOREIGN_TEXT);
   });
 });
 
@@ -269,6 +337,16 @@ describe('a database that lacks migrations, as one story in one data folder', {
     expect(await openExisting(dataFolder)).toEqual({ kind: 'behind', pending: 1 });
     expect(await isServerOn(dataFolder)).toBe(false);
     expect(await appliedMigrations()).toBe((await programMigrations()) - 1);
+  });
+
+  test('a stop that fails after the count tells the count too', async () => {
+    const failure = new Error('a stop failed on purpose');
+    stop.failNext = failure;
+    const opening = openExisting(dataFolder);
+    await expect(opening).rejects.toThrow(
+      "the database lacks 1 of the program's migrations; and a stop failed on purpose",
+    );
+    await expect(opening).rejects.toHaveProperty('cause', failure);
   });
 
   test('a caller that changes its setup while the open waits changes nothing', async () => {

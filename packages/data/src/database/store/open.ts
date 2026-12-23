@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { reasonOf } from '../../errors/index.ts';
-import { createCluster, hasCluster } from '../system/cluster.ts';
+import { createCluster, hasCluster, hasWholeCluster } from '../system/cluster.ts';
 import { databasePlaces, readPassword } from '../system/data-folder.ts';
 import { startServerOnFreePort, stopServer } from '../system/server.ts';
 import { postgresPrograms } from '../tools/postgres-programs.ts';
@@ -185,6 +185,18 @@ export async function openLocalDatabase(setup: LocalDatabaseSetup): Promise<Loca
   return { db, close, account };
 }
 
+/** Closes a database that lacks migrations; a close that fails says that it lacks them too. */
+async function closeBehind(close: () => Promise<void>, pending: number): Promise<void> {
+  try {
+    await close();
+  } catch (error) {
+    throw new Error(
+      `the database lacks ${pending} of the program's migrations; and ${reasonOf(error)}`,
+      { cause: error },
+    );
+  }
+}
+
 /**
  * Opens the local database the data folder already has, and never makes one: another program may
  * be running on the folder, or making its database there, at this moment. Before the server's
@@ -198,14 +210,14 @@ export async function openExistingLocalDatabase(
   // Copied at the call: a caller that changes its object while the open waits does not change it.
   const { dataFolder, onLog, bringForward } = setup;
   const places = databasePlaces(dataFolder);
-  if (!(await hasCluster(places))) {
+  if (!(await hasWholeCluster(places))) {
     return { kind: 'no_database' };
   }
   const programs = await postgresPrograms();
   const started = await startLocalDatabase({ programs, places, onLog, bringForward });
   const { db, close, pending } = started;
   if (pending > 0) {
-    await close();
+    await closeBehind(close, pending);
     return { kind: 'behind', pending };
   }
   const account = await firstAccountOrClose(db, close);

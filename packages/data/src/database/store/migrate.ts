@@ -3,9 +3,10 @@ import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import type { Pool, PoolClient, QueryConfig, QueryResult } from 'pg';
+import type { Pool, PoolClient, QueryResult } from 'pg';
 import { reasonOf } from '../../errors/index.ts';
-import type { LogSink } from '../types/database.ts';
+import type { LogSink, TimedQuery } from '../types/database.ts';
+import { QUICK_READ_LIMIT_MS } from './connect.ts';
 
 /** The program's own migrations, which come with it. */
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../migrations', import.meta.url));
@@ -31,16 +32,9 @@ export const MIGRATIONS_RECORD = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
 
 const NEWEST_APPLIED = `select max(created_at) as newest from ${MIGRATIONS_RECORD}`;
 
-/** How long each of the two reads of a count of pending migrations may wait for its answer. */
-const RECORD_READ_LIMIT_MS = 30_000;
-
-/** A query with the time its answer may take: pg reads query_timeout there, its types do not. */
-type TimedQuery = QueryConfig & { query_timeout: number };
-
 const WAITING_LINE =
   "waiting for another program to finish bringing the database's tables up to date\n";
 
-/** The moment of each migration in the folder. */
 function migrationMomentsIn(migrationsFolder: string): number[] {
   let migrations: MigrationMeta[];
   try {
@@ -54,7 +48,6 @@ function migrationMomentsIn(migrationsFolder: string): number[] {
   return migrations.map((migration) => migration.folderMillis);
 }
 
-/** The newest of the moments, or null when there are none. */
 function newestOf(moments: readonly number[]): number | null {
   return moments.length === 0 ? null : Math.max(...moments);
 }
@@ -174,7 +167,7 @@ async function readNewestApplied(pool: Pool, limitMs: number): Promise<number | 
 export async function pendingMigrations(
   pool: Pool,
   migrationsFolder: string,
-  limitMs = RECORD_READ_LIMIT_MS,
+  limitMs = QUICK_READ_LIMIT_MS,
 ): Promise<number> {
   const moments = migrationMomentsIn(migrationsFolder);
   const newestApplied = await readNewestApplied(pool, limitMs);
