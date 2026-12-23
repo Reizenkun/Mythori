@@ -25,6 +25,7 @@ const READERS = [
   `${DATA}/lines/store/read.ts`,
   `${DATA}/lines/store/counts.ts`,
   `${DATA}/facts/store/changes-read.ts`,
+  `${DATA}/facts/store/decisions/decision-counts.ts`,
   // It has PostgreSQL gather their statistics by `analyze`, which changes no row.
   `${DATA}/project-import/store/import-lines.ts`,
 ];
