@@ -24,7 +24,7 @@ function fresh() {
     status: 'ok',
     value: answerOf(sceneId, lines, window),
   });
-  return { ...held, sceneId, good, scene: createScene(sceneId, held.doors, createDrafts()) };
+  return { ...held, sceneId, good, scene: createScene(sceneId, held.doors, createDrafts(sceneId)) };
 }
 
 // The scene with its first window shown, and with the gap over: a next ask is served at once.

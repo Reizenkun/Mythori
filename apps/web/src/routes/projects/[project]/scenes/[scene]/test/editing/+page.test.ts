@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../../../../../lib/test/fakes/fake-shell.ts';
 import { isInScript } from '../../../../../../../lib/test/languages/is-in-script.ts';
+import { createDrafts } from '../../tools/drafts.svelte.ts';
 import { backend, refusal } from '../fakes/backend.ts';
 import { pass } from '../fakes/clock.ts';
 import { linesChanged } from '../fakes/events.ts';
@@ -50,6 +51,7 @@ afterEach(async () => {
   await takeAway();
   removeFakeShell();
   document.body.replaceChildren();
+  localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -148,6 +150,56 @@ describe('what the user typed', () => {
     expect(document.activeElement).toBe(button('Edit', row(2)));
     await press('Edit', row(2));
     expect(field(2)?.value).toBe('text 2');
+  });
+});
+
+describe('a text typed before the program was closed', () => {
+  // The backend of a scene, where the user had typed into this line and saved nothing.
+  function typedBefore(number: number) {
+    const served = backend(450);
+    const drafts = createDrafts(served.sceneId);
+    drafts.open(lineOf(number), 'pt-BR');
+    drafts.edit(lineOf(number).id, 'typed');
+    return served;
+  }
+
+  test('is in its line again, and nothing is sent', async () => {
+    const served = typedBefore(2);
+
+    await show(served.sceneId);
+    await pass(1_000);
+
+    expect(field(2)?.value).toBe('typed');
+    expect(translation(2)).toBe('text 2');
+    expect(served.calls.filter(({ method }) => method !== 'GET')).toHaveLength(0);
+  });
+
+  test('is told of when its line is not among those shown', async () => {
+    const served = typedBefore(201);
+
+    await show(served.sceneId);
+
+    expect(words(probe('open-elsewhere'))).toBe('Open for editing on other lines: 201');
+  });
+
+  test('meets a line that has changed since: both are shown, and the second save replaces', async () => {
+    const served = typedBefore(2);
+    served.lines[1] = lineOf(2, {
+      translation: { text: 'by another', seq: 5, lastChangedBy: 'human' },
+    });
+    await show(served.sceneId);
+    await pass(1_000);
+
+    await press('Save', row(2));
+    await pass(1_000);
+    expect(alertLines('editor-note')).toEqual([CHANGED]);
+    expect(translation(2)).toBe('by another');
+    expect(field(2)?.value).toBe('typed');
+    expect(served.lines[1]?.translation?.text).toBe('by another');
+
+    await press('Save', row(2));
+    expect(served.lines[1]?.translation).toEqual({ text: 'typed', seq: 6, lastChangedBy: 'human' });
+    expect(createDrafts(served.sceneId).byLine).toEqual({});
   });
 });
 

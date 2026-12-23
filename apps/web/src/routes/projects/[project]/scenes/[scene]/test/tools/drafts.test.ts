@@ -5,7 +5,7 @@ import { lineOf, newSceneId } from '../fakes/scene-lines.ts';
 const LINE = lineOf(7);
 
 function open(line = LINE) {
-  const drafts = createDrafts();
+  const drafts = createDrafts(newSceneId());
   drafts.open(line, 'pt-BR');
   return drafts;
 }

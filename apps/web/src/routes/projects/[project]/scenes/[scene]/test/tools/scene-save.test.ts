@@ -22,7 +22,7 @@ function refused(code: string): Trouble {
 async function editing() {
   const held = heldDoors();
   const sceneId = newSceneId();
-  const drafts = createDrafts();
+  const drafts = createDrafts(sceneId);
   const scene = createScene(sceneId, held.doors, drafts);
   const read = (line: LineView): ApiAnswer<LinesAnswer> => ({
     status: 'ok',

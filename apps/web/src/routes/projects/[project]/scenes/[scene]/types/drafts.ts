@@ -15,8 +15,8 @@ export type DraftNote =
   | { kind: 'busy' }
   | { kind: 'trouble'; trouble: Trouble };
 
-/** A line's translation while the user writes it. */
-export interface LineDraft {
+/** What is kept of a text for the next start of the program: what a save of it needs. */
+export interface KeptDraft {
   lineId: string;
   /** The line's number as the page shows it, from 1. */
   number: number;
@@ -26,6 +26,10 @@ export interface LineDraft {
   /** The version of the translation, and of the original, that he saw: the save names them. */
   expectedSeq: number | null;
   sourceRevision: number;
+}
+
+/** A line's translation while the user writes it. */
+export interface LineDraft extends KeptDraft {
   isSaving: boolean;
   note: DraftNote | null;
 }
