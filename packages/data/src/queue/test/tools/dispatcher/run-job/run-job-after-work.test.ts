@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { EventHub, HubEvent, NewEvent } from '../../../../events/index.ts';
-import { EVENT_WAIT_MS } from '../../../tools/dispatcher/run-job.ts';
-import type { Fault } from '../../../types/dispatcher.ts';
-import type { JobContext, JobKind, JobOutcome } from '../../../types/kinds.ts';
-import type { JobWrite, Queue } from '../../../types/queue.ts';
+import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
+import { EVENT_WAIT_MS } from '../../../../tools/dispatcher/run-job.ts';
+import type { Fault } from '../../../../types/dispatcher.ts';
+import type { JobContext, JobKind, JobOutcome } from '../../../../types/kinds.ts';
+import type { JobWrite, Queue } from '../../../../types/queue.ts';
 import {
   advance,
   callsOf,
@@ -19,7 +19,7 @@ import {
   standInQueue,
   started,
   unhandledDuring,
-} from './work-bench.ts';
+} from '../work-bench.ts';
 
 const WHERE = { line: 40 };
 

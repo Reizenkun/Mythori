@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { importSpecifiers, resolveSpecifier } from '../../src/tools/imports.ts';
 import type { ImportSpecifier } from '../../src/types/imports.ts';
+import { processorMs } from '../processor-time.ts';
 
 function at(specifier: string, line: number): ImportSpecifier {
   return { specifier, line };
@@ -116,22 +117,30 @@ test.each([
 // A line comment runs to the end of its line. Read any shorter, a line of many '//' after a
 // 'from' takes the reader seconds, and the time triples with each one more: 16 took 3 s, 18
 // took 25 s. The count is kept low, so that a slow reader fails this test instead of hanging
-// the run.
+// the run. The limit is on the processor time of the test's own thread, as for the texts below.
 const LINE_COMMENTS = 16;
 const READ_LIMIT_MS = 100;
 
 test('a line of many line comments after a from is read at once', () => {
   const text = `// data comes from ${'// x '.repeat(LINE_COMMENTS)}\nconst a = 1;\n`;
-  const start = performance.now();
-  const specifiers = importSpecifiers(text);
-  const elapsedMs = performance.now() - start;
+  let specifiers: ImportSpecifier[] | undefined;
+  const readingMs = processorMs(() => {
+    specifiers = importSpecifiers(text);
+  });
   expect(specifiers).toEqual([]);
-  expect(elapsedMs).toBeLessThan(READ_LIMIT_MS);
+  expect(readingMs).toBeLessThan(READ_LIMIT_MS);
 });
 
-// Texts that made the reader scan on from every token to the end; each took seconds.
+// Texts that made the reader scan on from every token to the end; each took seconds. The limit is
+// on the processor time of the test's own thread, not on the clock, which also counts the wait
+// for a processor on a busy machine. Measured alone, now and with the reader that scanned on:
+// lines that end in import 230 ms and about 15 s, lines that end in from 70 ms and about 5.3 s,
+// glob lists that never close 6 ms and about 3.3 s.
 const HOSTILE_REPETITIONS = 16_000;
 const HOSTILE_LIMIT_MS = 1000;
+// By the clock of a busy machine the 230 ms took 10 to 15 s, and the runner fails a test that
+// returns after its timeout.
+const HOSTILE_TEST_TIMEOUT_MS = 120_000;
 
 test.each([
   ['comment lines that each end in from', '// data comes from\n'.repeat(HOSTILE_REPETITIONS), 0],
@@ -142,12 +151,13 @@ test.each([
     `import.meta.glob([\n${"  // see [docs]\n  './a.ts',\n".repeat(HOSTILE_REPETITIONS)}]);`,
     HOSTILE_REPETITIONS,
   ],
-])('the reader reads %s at once', (_, text, count) => {
-  const start = performance.now();
-  const specifiers = importSpecifiers(text);
-  const elapsedMs = performance.now() - start;
+])('the reader reads %s at once', { timeout: HOSTILE_TEST_TIMEOUT_MS }, (_, text, count) => {
+  let specifiers: ImportSpecifier[] = [];
+  const readingMs = processorMs(() => {
+    specifiers = importSpecifiers(text);
+  });
   expect(specifiers).toHaveLength(count);
-  expect(elapsedMs).toBeLessThan(HOSTILE_LIMIT_MS);
+  expect(readingMs).toBeLessThan(HOSTILE_LIMIT_MS);
 });
 
 test.each([
