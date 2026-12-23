@@ -4,6 +4,7 @@ import {
   LINE_CLOSED,
   LINE_NOT_FOUND,
   LINE_ORIGINAL_CHANGED,
+  LINE_REFUSED,
   LINE_TRANSLATION_PATH,
   lineEdit,
   lineParams,
@@ -17,7 +18,7 @@ import { reasonOf } from '../errors/index.ts';
 import { invalidRequestBody } from '../invalid-request/index.ts';
 import { readProject } from '../projects/index.ts';
 import { writeTranslation } from './store/translation.ts';
-import type { LineWriteAccess, TranslationRefusal } from './types/translation.ts';
+import type { LineWriteAccess } from './types/translation.ts';
 
 const LANGUAGE_MESSAGE = 'The project is not translated into this language.';
 const TEXT_MESSAGE = 'The program does not keep this text as a translation.';
@@ -28,8 +29,10 @@ interface LinePlace {
   lineId: string;
 }
 
-function answerRefused(reason: TranslationRefusal | 'line_busy') {
-  switch (reason) {
+type Refusal = Extract<Awaited<ReturnType<typeof writeTranslation>>, { kind: 'refused' }>;
+
+function answerRefused(refusal: Refusal) {
+  switch (refusal.reason) {
     case 'not_found':
       return status(404, { error: { code: LINE_NOT_FOUND } });
     case 'language_not_in_project':
@@ -43,6 +46,8 @@ function answerRefused(reason: TranslationRefusal | 'line_busy') {
       return status(409, { error: { code: LINE_ORIGINAL_CHANGED } });
     case 'stale':
       return status(409, { error: { code: LINE_CHANGED } });
+    case 'checks_refused':
+      return status(422, { error: { code: LINE_REFUSED, checks: refusal.issues } });
     case 'line_busy':
       return status(409, { error: { code: LINE_BUSY } });
     case 'human_line':
@@ -69,7 +74,7 @@ function tellChanged(
 async function answerEdit(access: LineWriteAccess, place: LinePlace, edit: LineEdit) {
   const { db, workspaceId, userId } = access;
   const { lineId } = place;
-  const { language, text, expectedSeq, sourceRevision } = edit;
+  const { language, text, expectedSeq, sourceRevision, keptAgainst } = edit;
   const project = await readProject(db, workspaceId, place.projectId);
   if (project === null) {
     return status(404, { error: { code: PROJECT_NOT_FOUND } });
@@ -82,10 +87,10 @@ async function answerEdit(access: LineWriteAccess, place: LinePlace, edit: LineE
     language,
     text,
     expected: { seq: expectedSeq, sourceRevision },
-    source: { changedBy: 'human', authorId: userId },
+    source: { changedBy: 'human', authorId: userId, keptAgainst },
   });
   if (outcome.kind === 'refused') {
-    return answerRefused(outcome.reason);
+    return answerRefused(outcome);
   }
   const { seq, sceneId } = outcome;
   // Committed by now, so a page that reads the scene at the event finds the text. The event names

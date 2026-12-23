@@ -15,7 +15,7 @@ import { createQueue } from '../../../queue/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import type { TranslationWrite, VersionSource } from '../../types/translation.ts';
 
-/** The two languages a project of these tests is translated into. */
+/** The two languages a project of these tests is translated into, but for its original's own. */
 export const LANGUAGE = 'ko';
 export const OTHER_LANGUAGE = 'ru';
 /** The number of the original's version every line here has: not the 1 a column gives by itself. */
@@ -36,7 +36,7 @@ interface LineProject {
   jobId: number;
 }
 
-/** A translation the line had before the test, written straight into the tables. */
+/** A translation the line had before the test, written straight into the tables: nothing checks it. */
 interface SeededVersion {
   changedBy: ChangedBy;
   text?: string | null;
@@ -49,15 +49,16 @@ type Rows = Awaited<ReturnType<typeof rowsOf>>;
 export async function newLineProject(
   { db, userId }: Pick<TestDatabase, 'db' | 'userId'>,
   workspaceId: string,
+  sourceLanguage = 'ja',
 ): Promise<LineProject> {
   const outcome = await createProject(db, {
     workspaceId,
     createdBy: userId,
     name: 'project',
     kind: 'developer_files',
-    sourceLanguage: 'ja',
+    sourceLanguage,
     notesLanguage: 'en',
-    targetLanguages: [LANGUAGE, OTHER_LANGUAGE],
+    targetLanguages: [LANGUAGE, OTHER_LANGUAGE].filter((language) => language !== sourceLanguage),
   });
   if (outcome.kind === 'refused') {
     throw new Error(`the project was refused: ${outcome.reason}`);

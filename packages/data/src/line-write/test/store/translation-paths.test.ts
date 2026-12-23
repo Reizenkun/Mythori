@@ -1,3 +1,4 @@
+import type { LineIssue, LineIssueCode } from '@mythori/shared/types/project/projects-api.ts';
 import type { ChangedBy } from '@mythori/shared/types/projects.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { TestDatabase } from '../../../test-database/index.ts';
@@ -70,22 +71,50 @@ const PATHS = [...MODELS_PATHS, ...WORDS_PATHS, ...HUMANS_PATHS];
 /** Whose last change a line has that a human answers for. */
 const HUMANS_CHANGES = ['human', 'on_human_word'] as const;
 
+type Project = Awaited<ReturnType<typeof newLineProject>>;
+
+/** The originals' languages of two projects into Korean, each with a text that keeps a word of it. */
+const PAIRS = [
+  { sourceLanguage: 'ja', left: '집에 帰る', found: '帰' },
+  { sourceLanguage: 'ru', left: '집에 иду', found: 'и' },
+] as const;
+
+const MARK: LineIssue = { code: 'line.request_mark', found: '2. [dialogue]' };
+
 let database: TestDatabase;
-let project: Awaited<ReturnType<typeof newLineProject>>;
+let project: Project;
+/** The project of each pair, by the language of its original. */
+const projects = new Map<string, Project>();
 
 beforeAll(async () => {
   database = await openTestDatabase();
-  project = await newLineProject(database, database.workspaceId);
+  for (const { sourceLanguage } of PAIRS) {
+    const made = await newLineProject(database, database.workspaceId, sourceLanguage);
+    projects.set(sourceLanguage, made);
+  }
+  project = projectOf('ja');
 }, TEST_DATABASE_TIMEOUT_MS);
 
 afterAll(async () => {
   await database?.close();
 }, TEST_DATABASE_TIMEOUT_MS);
 
+function projectOf(sourceLanguage: string): Project {
+  const found = projects.get(sourceLanguage);
+  if (found === undefined) {
+    throw new Error(`no project has an original in ${sourceLanguage}`);
+  }
+  return found;
+}
+
 /** A line whose translation had two versions, a model's and one by the source named. */
-async function lineLastChangedBy(changedBy: ChangedBy, text?: null): Promise<string> {
-  const lineId = await newLine(database.db, project);
-  const line = { projectId: project.projectId, lineId, language: LANGUAGE };
+async function lineLastChangedBy(
+  changedBy: ChangedBy,
+  text?: string | null,
+  of: Project = project,
+): Promise<string> {
+  const lineId = await newLine(database.db, of);
+  const line = { projectId: of.projectId, lineId, language: LANGUAGE };
   await seedVersions(database, line, [{ changedBy: 'model' }, { changedBy, text }]);
   return lineId;
 }
@@ -96,9 +125,10 @@ function writeBy(
   lineId: string,
   seq: number | null,
   values: Partial<TranslationWrite> = {},
+  of: Project = project,
 ): TranslationWrite {
-  const source = sourceOf({ authorId: database.userId, jobId: project.jobId });
-  return modelWrite(project, lineId, seq, { source, ...values });
+  const source = sourceOf({ authorId: database.userId, jobId: of.jobId });
+  return modelWrite(of, lineId, seq, { source, ...values });
 }
 
 /** The path with the human's consent to replace a line he, or the program on his word, changed. */
@@ -109,15 +139,19 @@ function withConsent(sourceOf: SourceOf): SourceOf {
 async function written(write: TranslationWrite, seq: number): Promise<void> {
   const { db } = database;
   const before = await rowsOf(db, write.lineId);
-  const { sceneId } = project;
-  expect(await writeTranslation(db, write)).toEqual({ kind: 'written', seq, sceneId });
+  expect(await writeTranslation(db, write)).toMatchObject({ kind: 'written', seq });
   expectWritten(before, await rowsOf(db, write.lineId), write, seq);
 }
 
-async function refused(write: TranslationWrite, reason: string): Promise<void> {
+async function refused(
+  write: TranslationWrite,
+  reason: string,
+  issues?: readonly LineIssue[],
+): Promise<void> {
   const { db } = database;
   const before = await rowsOf(db, write.lineId);
-  expect(await writeTranslation(db, write)).toEqual({ kind: 'refused', reason });
+  const refusal = { kind: 'refused', reason, ...(issues && { issues }) };
+  expect(await writeTranslation(db, write)).toEqual(refusal);
   expect(await rowsOf(db, write.lineId)).toEqual(before);
 }
 
@@ -193,4 +227,106 @@ test('the consent is of one write: the line it wrote is a human line for the nex
   await written(writeBy(withConsent(byAssistant), lineId, 2), 3);
   await refused(writeBy(byAssistant, lineId, 3), 'human_line');
   await refused(writeBy(byModel, lineId, 3), 'human_line');
+});
+
+describe.each(PATHS)('%s, by the checks', (_, sourceOf) => {
+  test.each(PAIRS)(
+    'writes no letter of a $sourceLanguage original, no mark of the request and not both',
+    async ({ sourceLanguage, left, found }) => {
+      const of = projectOf(sourceLanguage);
+      const lineId = await lineLastChangedBy('model', undefined, of);
+      const letter: LineIssue = { code: 'line.source_left', found };
+      const rows: [string, LineIssue[]][] = [
+        [left, [letter]],
+        ['2. [dialogue] 집에 간다', [MARK]],
+        [`2. [dialogue] ${left}`, [letter, MARK]],
+      ];
+      for (const [text, issues] of rows) {
+        await refused(writeBy(sourceOf, lineId, 2, { text }, of), 'checks_refused', issues);
+      }
+      const untranslated = await newLine(database.db, of);
+      const first = writeBy(sourceOf, untranslated, null, { text: left }, of);
+      await refused(first, 'checks_refused', [letter]);
+    },
+  );
+
+  test('tells of an old translation and of another original before the text', async () => {
+    const [{ left: text }] = PAIRS;
+    const lineId = await lineLastChangedBy('model');
+    await refused(writeBy(sourceOf, lineId, 1, { text }), 'stale');
+    const expected = { seq: 2, sourceRevision: SOURCE_REVISION - 1 };
+    await refused(writeBy(sourceOf, lineId, 2, { text, expected }), 'original_changed');
+  });
+
+  test('replaces a text that holds what the checks refuse by a clean one', async () => {
+    const [{ left }] = PAIRS;
+    const lineId = await lineLastChangedBy('model', left);
+    await written(writeBy(sourceOf, lineId, 2, { text: '집에 간다' }), 3);
+  });
+});
+
+test.each([...MODELS_PATHS, ...WORDS_PATHS])(
+  "%s without a consent is told of the human's line before the text",
+  async (_, sourceOf) => {
+    const [{ left: text }] = PAIRS;
+    await refused(writeBy(sourceOf, await lineLastChangedBy('human'), 2, { text }), 'human_line');
+  },
+);
+
+test("the languages are the project's own: what one original leaves is a clean text in another", async () => {
+  const [japanese, russian] = PAIRS;
+  for (const [{ sourceLanguage }, { left: text }] of [
+    [japanese, russian],
+    [russian, japanese],
+  ] as const) {
+    const of = projectOf(sourceLanguage);
+    const lineId = await lineLastChangedBy('model', undefined, of);
+    await written(writeBy(byModel, lineId, 2, { text }, of), 3);
+  }
+});
+
+test("a mark the line's own original opens with is written", async () => {
+  const lineId = await newLine(database.db, project, { source: '[system] 起動' });
+  await written(writeBy(byModel, lineId, null, { text: '[system] 시작' }), 1);
+});
+
+test('a model writes a text of marks alone, the long-vowel mark of kana among them', async () => {
+  const lineId = await newLine(database.db, project);
+  await written(writeBy(byModel, lineId, null, { text: 'ー'.repeat(8) }), 1);
+});
+
+describe('a human keeps his own text against the checks he names', () => {
+  const [{ left, found }] = PAIRS;
+  const both = `2. [dialogue] ${left}`;
+  const letter: LineIssue = { code: 'line.source_left', found };
+
+  function typed(lineId: string, text: string, keptAgainst: LineIssueCode[]): TranslationWrite {
+    const source = { changedBy: 'human', authorId: database.userId, keptAgainst } as const;
+    return modelWrite(project, lineId, 2, { text, source });
+  }
+
+  test.each<[string, string, LineIssueCode[]]>([
+    ['the one that refused it', left, ['line.source_left']],
+    ['both that refused it', both, ['line.request_mark', 'line.source_left']],
+    ['one that found nothing', '집에 간다', ['line.source_left']],
+  ])('and it is written as typed: %s', async (_, text, keptAgainst) => {
+    await written(typed(await lineLastChangedBy('model'), text, keptAgainst), 3);
+  });
+
+  test.each<[string, string, LineIssueCode[], LineIssue[]]>([
+    ['none is named', both, [], [letter, MARK]],
+    ['another one is named', left, ['line.request_mark'], [letter]],
+    ['one of the two is named', both, ['line.source_left'], [MARK]],
+  ])('and is told of the others: %s', async (_, text, keptAgainst, issues) => {
+    const lineId = await lineLastChangedBy('model');
+    await refused(typed(lineId, text, keptAgainst), 'checks_refused', issues);
+  });
+
+  test('also where the letters are right and code cannot tell it', async () => {
+    const text = '이야기(物語)가 시작된다';
+    const lineId = await lineLastChangedBy('model');
+    const issues: LineIssue[] = [{ code: 'line.source_left', found: '物' }];
+    await refused(typed(lineId, text, []), 'checks_refused', issues);
+    await written(typed(lineId, text, ['line.source_left']), 3);
+  });
 });

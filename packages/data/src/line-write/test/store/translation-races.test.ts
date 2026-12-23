@@ -1,3 +1,4 @@
+import type { LineIssueCode } from '@mythori/shared/types/project/projects-api.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
@@ -11,7 +12,7 @@ import {
   untilWaiting,
 } from '../../../test-database/index.ts';
 import { writeTranslation, writeTranslationIn } from '../../store/translation.ts';
-import type { TranslationWrite } from '../../types/translation.ts';
+import type { TranslationWrite, VersionSource } from '../../types/translation.ts';
 import {
   expectWritten,
   FACTS_VERSION,
@@ -132,13 +133,12 @@ test("a human's write that waited for its line keeps the facts version of after 
   }
 });
 
-test('a consent the caller adds while the write waits for its line gives it none', {
-  timeout: HELD_TEST_TIMEOUT_MS,
-}, async () => {
-  const lineId = await newLine(db, project);
-  const line = { projectId: project.projectId, lineId, language: LANGUAGE };
-  await seedVersions({ db, userId }, line, [{ changedBy: 'human' }]);
-  const write = wordWrite(project, userId, lineId, 1);
+/**
+ * What the write is told when the caller changes it while it waits for its line. Checks that no
+ * row of the line changed.
+ */
+async function outcomeWhenChanged(write: TranslationWrite, change: () => void) {
+  const { lineId } = write;
   const before = await rowsOf(db, lineId);
   const held = heldLock(db, async (transaction) => {
     await transaction.select().from(lines).where(eq(lines.id, lineId)).for('update');
@@ -148,14 +148,44 @@ test('a consent the caller adds while the write waits for its line gives it none
     await held.locked;
     waiting = writeTranslation(db, write);
     await untilWaiting(held, waiting);
-    Object.assign(write.source, { replacesHumanLine: true });
+    change();
     held.release();
-    expect(await waiting).toEqual({ kind: 'refused', reason: 'human_line' });
+    const outcome = await waiting;
     expect(await rowsOf(db, lineId)).toEqual(before);
+    return outcome;
   } finally {
     held.release();
     await Promise.allSettled([held.done, waiting]);
   }
-  // The same write with the consent in it from the start is made.
-  expect(await writeTranslation(db, write)).toMatchObject({ kind: 'written', seq: 2 });
+}
+
+describe('what the caller adds while the write waits for its line', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, () => {
+  test("the human's consent to replace his line gives the write none", async () => {
+    const lineId = await newLine(db, project);
+    const line = { projectId: project.projectId, lineId, language: LANGUAGE };
+    await seedVersions({ db, userId }, line, [{ changedBy: 'human' }]);
+    const write = wordWrite(project, userId, lineId, 1);
+    const outcome = await outcomeWhenChanged(write, () => {
+      Object.assign(write.source, { replacesHumanLine: true });
+    });
+    expect(outcome).toEqual({ kind: 'refused', reason: 'human_line' });
+    // The same write with the consent in it from the start is made.
+    expect(await writeTranslation(db, write)).toMatchObject({ kind: 'written', seq: 2 });
+  });
+
+  test('a check the human would keep his text against refuses it all the same', async () => {
+    const lineId = await modelsLine();
+    const keptAgainst: LineIssueCode[] = [];
+    const source: VersionSource = { changedBy: 'human', authorId: userId, keptAgainst };
+    const write = humanWrite(project, userId, lineId, 1, { text: '집에 帰る', source });
+    const outcome = await outcomeWhenChanged(write, () => {
+      keptAgainst.push('line.source_left');
+    });
+    const issues = [{ code: 'line.source_left', found: '帰' }];
+    expect(outcome).toEqual({ kind: 'refused', reason: 'checks_refused', issues });
+    // The same write with the check in it from the start is made.
+    expect(await writeTranslation(db, write)).toMatchObject({ kind: 'written', seq: 2 });
+  });
 });

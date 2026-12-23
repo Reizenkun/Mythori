@@ -4,12 +4,13 @@ import {
   translationChunkOutput,
   translationChunkShape,
 } from '@mythori/shared/schemas/translation.ts';
+import type { LineIssueCode } from '@mythori/shared/types/project/projects-api.ts';
 import { languageName } from '@mythori/shared/writing/index.ts';
 import { z } from 'zod';
 import type { Database } from '../../database/index.ts';
 import { reasonOf } from '../../errors/index.ts';
 import { readFacts } from '../../facts/index.ts';
-import type { TranslationRefusal } from '../../line-write/index.ts';
+import type { TranslationWritten } from '../../line-write/index.ts';
 import { writeTranslationIn } from '../../line-write/index.ts';
 import { readScene, readSceneLines } from '../../lines/index.ts';
 import type { AttemptCalls } from '../../model-calls/index.ts';
@@ -102,6 +103,12 @@ const HANDED_BACK: ChunkEnd = { kind: 'ended', outcome: HAND_BACK };
 
 /** The count a refused line goes to. A reason counts the line as missed too. */
 type RefusedCount = 'kept' | 'missed' | UnwrittenReason;
+
+/** The count of a line by what the checks of the write found first in its text. */
+const COUNT_OF_ISSUE: Record<LineIssueCode, UnwrittenReason> = {
+  'line.source_left': 'sourceLeft',
+  'line.request_mark': 'requestMark',
+};
 
 /** A line whose text the write refused. */
 interface RefusedLine {
@@ -314,7 +321,7 @@ async function writeChunk(
       const write = { projectId, lineId, language, text, expected, source };
       const end = await writeTranslationIn(transaction, write);
       if (end.kind === 'refused') {
-        refused.push({ line, count: refusedCountOf(end.reason) });
+        refused.push({ line, count: refusedCountOf(end) });
       }
     }
   });
@@ -347,8 +354,8 @@ async function writeChunk(
   return isCorrected ? corrected : null;
 }
 
-function refusedCountOf(reason: TranslationRefusal): RefusedCount {
-  switch (reason) {
+function refusedCountOf(refusal: Extract<TranslationWritten, { kind: 'refused' }>): RefusedCount {
+  switch (refusal.reason) {
     case 'human_line':
       // A human changed the line while the model worked: his text stands.
       return 'kept';
@@ -361,8 +368,12 @@ function refusedCountOf(reason: TranslationRefusal): RefusedCount {
     case 'original_changed':
     case 'stale':
       return 'outdated';
+    case 'checks_refused': {
+      const [first] = refusal.issues;
+      return first === undefined ? 'missed' : COUNT_OF_ISSUE[first.code];
+    }
     default:
-      return reason satisfies never;
+      return refusal satisfies never;
   }
 }
 

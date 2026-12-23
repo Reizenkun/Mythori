@@ -312,6 +312,43 @@ describe('the job that translates a scene', () => {
     expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: CHUNK_LINES, ...counts });
   });
 
+  test('leaves the lines whose text the checks refuse, and counts each by what was found', async () => {
+    const work = await sceneWork(database, [
+      {},
+      {},
+      { versions: [{ text: 'by a model before' }] },
+      {},
+      {},
+      { versions: [{ text: 'by a model before' }] },
+    ]);
+    const refusedTexts = ['집에 帰る', '[narration] 집', '[narration] 집に', '꽃の'];
+    const [letter = '', mark = '', both = '', again = ''] = refusedTexts;
+    const outcome = await work.pass((rows) => {
+      const texts = [undefined, letter, mark, both, undefined, again];
+      return answerWith(
+        rows.map(({ n, source }, index) => ({ n, text: texts[index] ?? textOf(source) })),
+      );
+    });
+    expect(outcome).toMatchObject({ kind: 'done' });
+    const before = 'by a model before';
+    const texts = [textOf('line 1'), null, before, null, textOf('line 5'), before];
+    expect(await textsOf(work)).toEqual(texts);
+    const counts = { written: 2, missed: 4, sourceLeft: 3, requestMark: 1 };
+    const progress = { ...NO_PROGRESS, next: CHUNK_LINES, ...counts, missedAt: [2, 3, 4, 6] };
+    expect(await work.progress()).toEqual(progress);
+    // The model's refused texts are kept nowhere: no version holds one, and nothing tells of one.
+    const versions = await database.db
+      .select({ text: lineTranslationVersions.text })
+      .from(lineTranslationVersions)
+      .where(inArray(lineTranslationVersions.lineId, work.lineIds));
+    expect(versions.map(({ text }) => text).sort()).toEqual(
+      [textOf('line 1'), textOf('line 5'), before, before].sort(),
+    );
+    expect(work.faults).toEqual([]);
+    const told = JSON.stringify([outcome, work.events]);
+    expect(refusedTexts.filter((text) => told.includes(text))).toEqual([]);
+  });
+
   test('ends as done when no page could be told, with the fault told once for each chunk', async () => {
     const work = await sceneWork(database, newLines(CHUNK_LINES + 1));
     work.hub.subscribe(() => {
