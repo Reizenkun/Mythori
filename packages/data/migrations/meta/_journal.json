@@ -43,6 +43,13 @@
       "when": 1797993581176,
       "tag": "0005_line-tables",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797996308727,
+      "tag": "0006_prompt-names",
+      "breakpoints": true
     }
   ]
 }

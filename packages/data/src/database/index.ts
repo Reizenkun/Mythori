@@ -29,6 +29,7 @@ export {
   sourceVersionFiles,
   sourceVersions,
 } from './store/schema/project/projects.ts';
+export { promptNames } from './store/schema/project/prompt-names.ts';
 export { lineTranslations, lineTranslationVersions } from './store/schema/project/translations.ts';
 export { settings } from './store/schema/settings.ts';
 export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';

@@ -8,6 +8,7 @@ export {
 } from './tools/read-earlier-project.ts';
 export type {
   EarlierAttempt,
+  EarlierCharacter,
   EarlierCounts,
   EarlierEdge,
   EarlierJob,
@@ -19,7 +20,13 @@ export type {
   EarlierRevision,
   EarlierRows,
   EarlierScene,
+  EarlierTerm,
   HeldBytes,
   HeldRefusal,
 } from './types/earlier.ts';
-export type { EarlierRead, EarlierReadRefusal, MappedCounts } from './types/earlier-read.ts';
+export type {
+  EarlierRead,
+  EarlierReadRefusal,
+  MappedCounts,
+  MappedNames,
+} from './types/earlier-read.ts';

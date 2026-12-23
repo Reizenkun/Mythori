@@ -153,6 +153,34 @@ describe('readRows', () => {
     expect(rows.attempts).toEqual([{ attemptId: 'try-7', model: 'model-a' }]);
   });
 
+  test('gives the characters by their ids and the terms in the order they were written', async () => {
+    const { characters, glossary } = readRows(await openedFile(), FIRST_PROJECT);
+    expect(characters).toEqual([
+      {
+        rowNumber: 3,
+        id: 'Ann',
+        aliases: '["Ann","???"]',
+        nameTarget: 'Anna',
+        gender: 'f',
+        profile: '{"speechStyle":"Short."}',
+        lockedFields: '["speechStyle"]',
+      },
+      {
+        rowNumber: 1,
+        id: 'Bea',
+        aliases: '[]',
+        nameTarget: null,
+        gender: null,
+        profile: '{}',
+        lockedFields: '[]',
+      },
+    ]);
+    expect(glossary).toEqual([
+      { id: 1, source: 'lighthouse', target: 'Leuchtturm', note: 'one word', locked: 1 },
+      { id: 3, source: 'harbour', target: 'Hafen', note: 'where ships are', locked: 0 },
+    ]);
+  });
+
   test('gives no adapter for a project that uses none', async () => {
     const rows = readRows(await openedFile(), SECOND_PROJECT);
     expect(rows.project).toEqual(SECOND);
@@ -169,6 +197,8 @@ describe('readRows', () => {
       revisions: [],
       jobs: [],
       attempts: [],
+      characters: [],
+      glossary: [],
     });
   });
 
@@ -205,6 +235,8 @@ describe('countRows', () => {
     translations: 0,
     versions: 0,
     windows: 0,
+    characters: 0,
+    terms: 0,
     lastChangeByOrigin: [],
     notCarried: {
       jobs: 0,
@@ -233,6 +265,8 @@ describe('countRows', () => {
       translations: 2,
       versions: 4,
       windows: 2,
+      characters: 2,
+      terms: 2,
       // By the largest id of each line: by the time, the second line's would be the bulk change.
       lastChangeByOrigin: [
         { origin: 'translator', hasJob: 1, lines: 1 },

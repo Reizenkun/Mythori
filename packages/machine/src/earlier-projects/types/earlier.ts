@@ -119,7 +119,32 @@ export interface EarlierAttempt {
   model: string | null;
 }
 
-/** What the file holds of one project's lines. */
+export interface EarlierCharacter {
+  /** SQLite's own number of the row. */
+  rowNumber: number;
+  /** The name the lines have as their speaker. */
+  id: string;
+  /** A JSON list of the names the game shows. */
+  aliases: string;
+  nameTarget: string | null;
+  /** `m`, `f` or `other`; null when it is not known, or a person said that the game never shows it. */
+  gender: string | null;
+  /** A JSON object: a person's texts for the translator, and a model's under `described`. */
+  profile: string;
+  /** A JSON list of the fields that are a person's word, and no analysis changes. */
+  lockedFields: string;
+}
+
+export interface EarlierTerm {
+  id: number;
+  source: string;
+  target: string;
+  note: string | null;
+  /** Set for a term a person wrote or changed. */
+  locked: number;
+}
+
+/** What the file holds of one project's lines and names. */
 export interface EarlierRows {
   /** Null when the file holds no project of this id; every list is empty then. */
   project: EarlierProject | null;
@@ -140,6 +165,10 @@ export interface EarlierRows {
   jobs: EarlierJob[];
   /** The attempts the history names that the file still holds. */
   attempts: EarlierAttempt[];
+  /** By their ids. */
+  characters: EarlierCharacter[];
+  /** In the order they were written. */
+  glossary: EarlierTerm[];
 }
 
 /** What the file holds of a project and the import leaves there. */
@@ -184,6 +213,9 @@ export interface EarlierCounts {
   versions: number;
   /** Windows described by the adapter in use. */
   windows: number;
+  characters: number;
+  /** Terms of the glossary. */
+  terms: number;
   lastChangeByOrigin: EarlierLastChange[];
   notCarried: EarlierNotCarried;
 }

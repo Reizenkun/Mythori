@@ -11,7 +11,8 @@ const character: PromptName = {
   source: '아키',
   aliases: ['아키 선배'],
   target: 'Aki',
-  note: 'female',
+  note: 'female; speaks curtly',
+  mentionNote: 'female',
 };
 const term: PromptName = {
   kind: 'term',
@@ -19,6 +20,7 @@ const term: PromptName = {
   aliases: [],
   target: null,
   note: null,
+  mentionNote: null,
 };
 
 describe('promptNames', () => {
@@ -49,6 +51,8 @@ describe('promptNames', () => {
     { name: 'an alias the database cannot keep', changed: { aliases: ['Mill\uD83D'] } },
     { name: 'a translation the database cannot keep', changed: { target: '\u0000' } },
     { name: 'a note the database cannot keep', changed: { note: '\uDE00' } },
+    { name: 'no word on the note of a mention', changed: { mentionNote: undefined } },
+    { name: 'a note of a mention the database cannot keep', changed: { mentionNote: '\u0000' } },
   ])('refuses $name', ({ changed }) => {
     expect(promptNames.safeParse([{ ...term, ...changed }]).success).toBe(false);
   });
