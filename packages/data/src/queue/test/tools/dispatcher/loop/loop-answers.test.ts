@@ -21,7 +21,10 @@ import {
   timedKind,
   warmUp,
 } from '../../../../../test-answers/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import type { Fault } from '../../../../types/dispatcher.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import { closeQueueDatabase, openQueueDatabase } from '../../../queue-database.ts';
@@ -66,7 +69,7 @@ beforeEach(async () => {
   baselineDelay = undefined;
   runDelay = undefined;
   await emptyWork(database.db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // The body is told first that the test has ended; then every loop stops, and every job's run
 // ends, before the next test empties the tables.

@@ -845,8 +845,11 @@ mod tests {
         EXIT_WITHOUT_PORT, HELPER_NOTE, journal_text, noted_process, stand_in_parts,
     };
     use crate::test::test_folder::TestFolder;
-    use crate::test::test_process::{end_process, has_ended_within, open_process, start_stand_in};
+    use crate::test::test_http::health_status;
+    use crate::test::test_process::{end_process, has_ended_within, open_process};
+    use crate::test::test_stand_in::start_stand_in;
     use crate::test::test_wait::holds_within;
+    use crate::tools::program::development_program;
 
     // A stand-in is a node process, whose start takes seconds on a loaded machine.
     const START_LIMIT: Duration = Duration::from_secs(60);
@@ -859,6 +862,8 @@ mod tests {
     // threads of the keeper to wake.
     const LATE_ASK_LIMIT: Duration = Duration::from_secs(12);
     const LATE_PORT_PAUSE: Duration = Duration::from_secs(7);
+    // Over twice what the keeper's default limits allow two stops in turn.
+    const JOINED_LIMIT: Duration = Duration::from_secs(300);
     const KILLED: u32 = 77;
     const GO: &str = "go";
     const NEVER: &str = "never";
@@ -1010,7 +1015,13 @@ mod tests {
         (Trial { backend, folder }, gate)
     }
 
+    #[track_caller]
     fn joined<T>(thread: JoinHandle<T>) -> T {
+        let has_finished = holds_within(JOINED_LIMIT, || thread.is_finished());
+        assert!(
+            has_finished,
+            "a thread of the test did not end within {JOINED_LIMIT:?}"
+        );
         thread.join().expect("a thread of the test panicked")
     }
 
@@ -1054,6 +1065,38 @@ mod tests {
         for note in [STOP_ASKED_NOTE, STOPPED_IN_ORDER_NOTE] {
             assert!(journal.contains(&format!("[shell] {note}\n")), "{journal}");
         }
+    }
+
+    #[test]
+    fn the_real_backend_knows_the_line_and_stops_in_order() {
+        let folder = TestFolder::new();
+        let path = folder.path().to_owned();
+        let prepare = move || {
+            Ok(LaunchParts {
+                program: development_program(),
+                service_folder: path.join("service").display().to_string(),
+                program_folder: path.join("program").display().to_string(),
+                ..stand_in_parts(&path, &json!({}))
+            })
+        };
+        let limits = Limits {
+            port: START_LIMIT,
+            ..Limits::default()
+        };
+        let backend = Backend::new(Box::new(prepare), limits);
+        backend.start().expect("the start was refused");
+        let trial = Trial { backend, folder };
+        trial.wait_for(Phase::Running, START_LIMIT);
+        let BackendAddress { port, token } = trial.backend.address().expect("no address");
+        let with_token = health_status(port, Some(&token)).expect("no answer with the token");
+        let without_token = health_status(port, None).expect("no answer without the token");
+
+        let outcome = trial.backend.stop();
+
+        assert_eq!((with_token, without_token), (200, 401));
+        let journal = trial.journal();
+        assert_eq!(outcome, StopOutcome::InOrder, "{journal}");
+        assert!(journal.contains("backend: stopped in order\n"), "{journal}");
     }
 
     #[test]

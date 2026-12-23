@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import type { Loop, Term } from '../../../../types/dispatcher.ts';
 import type { LeadLock } from '../../../../types/lead.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
@@ -46,7 +49,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   recorded.terms.length = 0;
   await emptyWork(database.db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // Every loop stops before the next test empties the tables.
 afterEach(async () => {

@@ -25,13 +25,13 @@ describe('a service that takes only so many requests a minute', () => {
   const answer = async (init?: RequestInit) =>
     chatAnswer(
       JSON.parse(String(init?.body)) as Record<string, unknown>,
-      '{"items":[{"n":1,"text":"Привет"}]}',
+      '{"items":[{"n":1,"text":"字 жзи αβγ"}]}',
     );
   const asker = (model: unknown) => (signal?: AbortSignal) =>
     structuredCall({
       model,
       system: 'Translate.',
-      user: '1. こんにちは',
+      user: '1. αβγ жзи 字',
       schema,
       structured: 'prompt',
       timeoutMs: 5000,

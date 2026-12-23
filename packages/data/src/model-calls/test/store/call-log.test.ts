@@ -5,8 +5,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobAttempts, jobs, modelCalls } from '../../../database/index.ts';
 import type { Claimed } from '../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { CALL_LOG_LOCK_WAIT_LIMIT_MS, insertCall } from '../../store/call-log.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { insertCall } from '../../store/call-log.ts';
 import type { CallRecord } from '../../types/model-calls.ts';
 import { closeCallsDatabase, openCallsDatabase } from '../calls-database.ts';
 
@@ -16,6 +16,8 @@ const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
+// Not the log's own limit: one shortened by mistake would move the test's bound with it.
+const ROW_WAIT_MS = 5000;
 
 /**
  * How long a holder of the attempt's row waits to have it, unless its test gives it a limit of its
@@ -58,7 +60,7 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   claimed = await claimNew();
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** A call of the test's attempt with a value of its own in every column. */
 function aRecord(fields: Partial<CallRecord> = {}): CallRecord {
@@ -196,7 +198,7 @@ test('a row that waits for its attempt, held by another transaction, gives up af
     const startedMs = performance.now();
     const written = insertCall(db, aRecord());
     await expect(written).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
-    expect(performance.now() - startedMs).toBeGreaterThanOrEqual(CALL_LOG_LOCK_WAIT_LIMIT_MS);
+    expect(performance.now() - startedMs).toBeGreaterThanOrEqual(ROW_WAIT_MS);
     expect(await rowsOfAttempt()).toEqual([]);
   } finally {
     held.release();
