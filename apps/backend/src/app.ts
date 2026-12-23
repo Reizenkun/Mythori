@@ -1,5 +1,6 @@
 import { node } from '@elysiajs/node';
 import { type EventsAccess, eventsRoutes } from '@mythori/data/events/index.ts';
+import { factsRoutes } from '@mythori/data/facts/index.ts';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
 import { type LineWriteAccess, lineWriteRoutes } from '@mythori/data/line-write/index.ts';
 import { linesRoutes } from '@mythori/data/lines/index.ts';
@@ -76,6 +77,7 @@ export function buildApp(
     .use(runsRoutes(() => runsAccessOf(backing)))
     .use(projectsRoutes(() => projectsAccessOf(backing)))
     .use(linesRoutes(() => projectsAccessOf(backing)))
+    .use(factsRoutes(() => projectsAccessOf(backing)))
     .use(lineWriteRoutes(() => lineWriteAccessOf(backing, journal)))
     .use(translationRoutes(() => translationAccessOf(backing)));
 }

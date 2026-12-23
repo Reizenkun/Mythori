@@ -19,3 +19,8 @@ export function oneOf(column: AnyPgColumn, words: readonly string[]): SQL {
   const list = words.map((value) => `'${value}'`).join(', ');
   return sql`${column} in (${sql.raw(list)})`;
 }
+
+/** `jsonb_typeof(column) = 'array'`: a jsonb column holds a value of this type, or is empty. */
+export function isJson(column: AnyPgColumn, type: 'array' | 'object'): SQL {
+  return sql`jsonb_typeof(${column}) = ${sql.raw(`'${type}'`)}`;
+}

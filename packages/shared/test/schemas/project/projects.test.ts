@@ -3,6 +3,7 @@ import {
   KEY_MAX_CHARACTERS,
   keyText,
   placeRules,
+  rulesByPlace,
   storableText,
   TRANSLATION_MAX_CHARACTERS,
   translationText,
@@ -84,6 +85,16 @@ describe('placeRules', () => {
       'a capacity in both, with no limit of one kind',
       { capacity: { perMessage: { glyphs: 80, bytes: 255 }, perLogRecord: { glyphs: null } } },
     ],
+    [
+      'a replacement anywhere and one at the start',
+      {
+        replacements: [
+          { character: ',', replacement: '，', where: 'anywhere' },
+          { character: '𠀋', replacement: '#', where: 'first' },
+        ],
+      },
+    ],
+    ['no replacement', { replacements: [] }],
     ['the rule of joining', { joinRule: 'one space' }],
     ['no joining', { joinRule: null }],
   ])('takes %s alone', (_, rules) => {
@@ -102,6 +113,38 @@ describe('placeRules', () => {
     ['a first character the database cannot keep', { forbiddenFirstCharacters: [NULL_CHARACTER] }],
     ['an empty meaning', { leadingDigitMeaning: '' }],
     ['a meaning the database cannot keep', { leadingDigitMeaning: LONE_HIGH_SURROGATE }],
+    [
+      'a replacement of two characters',
+      { replacements: [{ character: 'ab', replacement: 'c', where: 'anywhere' }] },
+    ],
+    [
+      'a replacement by two characters',
+      { replacements: [{ character: 'a', replacement: 'bc', where: 'anywhere' }] },
+    ],
+    [
+      'a replacement of a character by itself',
+      { replacements: [{ character: 'a', replacement: 'a', where: 'anywhere' }] },
+    ],
+    [
+      'a replacement by nothing',
+      { replacements: [{ character: 'a', replacement: '', where: 'anywhere' }] },
+    ],
+    [
+      'a replacement by a character the database cannot keep',
+      { replacements: [{ character: 'a', replacement: NULL_CHARACTER, where: 'anywhere' }] },
+    ],
+    [
+      'a replacement at a place it does not know',
+      { replacements: [{ character: 'a', replacement: 'b', where: 'last' }] },
+    ],
+    [
+      'a replacement that does not say where',
+      { replacements: [{ character: 'a', replacement: 'b' }] },
+    ],
+    [
+      'a replacement with a field it does not know',
+      { replacements: [{ character: 'a', replacement: 'b', where: 'first', when: 'always' }] },
+    ],
     ['an empty rule of joining', { joinRule: '' }],
     ['a rule of joining the database cannot keep', { joinRule: LONE_LOW_SURROGATE }],
     ['a capacity it does not know', { capacity: { perChoice: { glyphs: 20 } } }],
@@ -111,5 +154,30 @@ describe('placeRules', () => {
     ['a capacity with no measure', { capacity: { perMessage: 80 } }],
   ])('refuses %s', (_, rules) => {
     expect(placeRules.safeParse(rules).success).toBe(false);
+  });
+});
+
+describe('rulesByPlace', () => {
+  test.each([
+    ['no place', {}],
+    ['a place with no rule', { talk: {} }],
+    [
+      'the rules of two places',
+      {
+        talk: { capacity: { perMessage: { glyphs: 30 } } },
+        メニュー: { forbiddenCharacters: ['#'] },
+      },
+    ],
+  ])('takes %s', (_, rules) => {
+    expect(rulesByPlace.parse(rules)).toEqual(rules);
+  });
+
+  test.each([
+    ['a place without a name', { '': {} }],
+    ['a name the database cannot keep', { [`talk${NULL_CHARACTER}`]: {} }],
+    ['a rule placeRules does not know', { talk: { forbiddenLetters: ['#'] } }],
+    ['a place whose rules are a list', { talk: [] }],
+  ])('refuses %s', (_, rules) => {
+    expect(rulesByPlace.safeParse(rules).success).toBe(false);
   });
 });

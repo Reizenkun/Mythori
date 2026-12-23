@@ -14,8 +14,6 @@ const NOTHING_LEFT: Told['counts']['notCarried'] = {
   mergedLines: 0,
   mergeGroups: 0,
   measuredWindows: 0,
-  addressForms: 0,
-  addressFormsByHuman: 0,
   styleGuides: 0,
   linesOutOfDate: 0,
   linesNeedingAttention: 0,
@@ -29,6 +27,7 @@ const WHOLE: Told['mapped'] = {
   jobGone: 0,
   undoneToUnknown: 0,
   entryScene: 'named',
+  cardsWithLockedEmptyGender: 0,
 };
 
 const ALWAYS_LEFT = [
@@ -48,17 +47,22 @@ test('a project with nothing left is told so of what was counted alone', () => {
 test("what a human decided and the import does not carry is named, and his lines that count as a model's", () => {
   const notCarried = {
     ...NOTHING_LEFT,
-    addressForms: 1200,
-    addressFormsByHuman: 7,
+    memoryEntries: 1200,
     styleGuides: 1,
     linesOutOfDate: 5,
     linesNeedingAttention: 4,
   };
-  const mapped = { ...WHOLE, approvedWithModelMark: 3, modelAfterHuman: 2 };
+  const mapped = {
+    ...WHOLE,
+    approvedWithModelMark: 3,
+    modelAfterHuman: 2,
+    cardsWithLockedEmptyGender: 5,
+  };
   expect(leftText({ counts: { notCarried }, mapped }).split('\n')).toEqual([
     "Lines a human approved and a model changed last: 3. The approval is not carried: such a line counts as a model's.",
     "Lines a human or his request changed once and a model changed last: 2. Such a line counts as a model's too.",
-    'Of what is counted here, left in the file: forms of address 1,200, of them set by a human 7, style guides for the translator 1, lines marked as out of date for another reason than a changed original 5, lines marked for a human to look at 4.',
+    "Characters whose gender a human left empty and locked: 5. The gender is left empty here too, as a human's: whether the game does not show it, the file does not say.",
+    'Of what is counted here, left in the file: entries of the translation memory 1,200, style guides for the translator 1, lines marked as out of date for another reason than a changed original 5, lines marked for a human to look at 4.',
     'Of what is counted here, not whole in the file: nothing.',
     ...ALWAYS_LEFT,
   ]);

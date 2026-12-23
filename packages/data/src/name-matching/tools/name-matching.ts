@@ -17,7 +17,10 @@ export function namesOf(character: Pick<PromptName, 'source' | 'aliases'>): stri
 function isOutsideLonger(text: string, name: string, others: readonly string[]): boolean {
   // A game of 392 characters and 39,045 lines spent 5.3 s of a 6.7 s name pass listing longer names for lines that hold no name at all.
   if (!text.includes(name)) return false;
-  const longer = others.filter((other) => other.length > name.length && other.includes(name));
+  // The longest first: of two that begin alike the pattern takes the one written first.
+  const longer = others
+    .filter((other) => other.length > name.length && other.includes(name))
+    .sort((one, other) => other.length - one.length);
   if (longer.length === 0) return text.includes(name);
   const places = new RegExp(
     [...longer, name].map((written) => RegExp.escape(written)).join('|'),
@@ -90,28 +93,44 @@ function holdsWords(text: string, term: string): boolean {
   return false;
 }
 
-/** Whether `text`, `lower` in small letters, names the term written `term`, by the rule of termsIn. */
-function holdsTerm(text: string, lower: string, term: string): boolean {
+/**
+ * Whether `text`, `lower` in small letters, names the term written `term`, by the rule of termsIn.
+ * `others` are asked for only when a term in a script without spaces stands in the text: few do.
+ */
+function holdsTerm(
+  text: string,
+  lower: string,
+  term: string,
+  others: () => readonly string[],
+): boolean {
   const source = term.trim();
   if (source === '') return false;
   const isPhrase = /\s/u.test(source);
   const [written, phrase] = isPhrase ? [lower, source.toLowerCase()] : [text, source];
   if (!written.includes(phrase)) return false;
-  return SPACED.test(source) ? holdsWords(written, phrase) : true;
+  if (SPACED.test(source)) return holdsWords(written, phrase);
+  const candidates = isPhrase ? others().map((other) => other.toLowerCase()) : others();
+  return isOutsideLonger(written, phrase, candidates);
 }
 
 /**
  * The terms of `glossary` that `text` names. In a script with spaces a term
  * is whole words: `kid` is not in "kidding", `ore` not in "more" (6,463 lines
- * of one game held a term only so); in one without, anywhere. A term of
- * several words is found in any letter case: `lantern oil` is the item
- * «Lantern Oil» too. One word keeps its case: `Tab` and `Pass`, a key's and a
- * button's name, would reach every "tab" and "pass".
+ * of one game held a term only so); in one without, anywhere but inside a
+ * longer name of `others` or a longer term of the glossary itself: «灯台» does
+ * not name 灯. `others` are the characters' names, and the other terms when the
+ * glossary is not the whole one. A term of several words is found in any
+ * letter case: `lantern oil` is the item «Lantern Oil» too. One word keeps its
+ * case: `Tab` and `Pass`, a key's and a button's name, would reach every
+ * "tab" and "pass".
  */
 export function termsIn<T extends Pick<PromptName, 'source'>>(
   text: string,
   glossary: readonly T[],
+  others: readonly string[] = [],
 ): T[] {
   const lower = text.toLowerCase();
-  return glossary.filter((term) => holdsTerm(text, lower, term.source));
+  const written = () =>
+    [...others, ...glossary.map(({ source }) => source)].map((name) => name.trim());
+  return glossary.filter((term) => holdsTerm(text, lower, term.source, written));
 }

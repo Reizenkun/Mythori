@@ -56,7 +56,7 @@ export const edgeAnswer = z.enum(['confirmed', 'rejected', 'not_known']);
 
 /** One code point: a sequence the engine reads, such as a tag's opening, is markup and no rule here. */
 const oneCharacter = storableText.refine((text) => [...text].length === 1, {
-  error: 'A forbidden character is exactly one code point.',
+  error: 'A character in a rule is exactly one code point.',
 });
 
 /** The most a place takes in one measure; null when the engine sets no such limit. */
@@ -87,6 +87,26 @@ export const placeRules = z.strictObject({
       perLogRecord: capacity.optional(),
     })
     .optional(),
+  /**
+   * What code writes in place of a character the engine would misread: anywhere in a text, or only
+   * when the text begins with it. The first entry that fits a character is the one used.
+   */
+  replacements: z
+    .array(
+      z
+        .strictObject({
+          character: oneCharacter,
+          replacement: oneCharacter,
+          where: z.enum(['anywhere', 'first']),
+        })
+        .refine(({ character, replacement }) => character !== replacement, {
+          error: 'A character is not replaced by itself.',
+        }),
+    )
+    .optional(),
   /** How the engine joins the parts of an utterance cut into lines; null when it joins none. */
   joinRule: storableText.min(1).nullable().optional(),
 });
+
+/** The rules of a project's places, each under the place's name. */
+export const rulesByPlace = z.record(storableText.min(1), placeRules);

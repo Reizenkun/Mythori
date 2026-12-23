@@ -24,6 +24,8 @@ const READERS = [
   TABLES_ENTRY,
   `${DATA}/lines/store/read.ts`,
   `${DATA}/lines/store/counts.ts`,
+  `${DATA}/lines/store/placed-texts.ts`,
+  `${DATA}/facts/store/changes-read.ts`,
   // It has PostgreSQL gather their statistics by `analyze`, which changes no row.
   `${DATA}/project-import/store/import-lines.ts`,
 ];
@@ -41,6 +43,12 @@ const WRITE_WORDS = /\b(?:update|insert|delete|merge|truncate|copy)\b/g;
 
 /** The endings of the files Node runs. */
 const PROGRAM_EXTENSIONS = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'];
+
+/**
+ * The search reads every source file of the repository, one after another: under a second alone,
+ * but over vitest's 5 s in three runs beside other programs that held the whole processor.
+ */
+const REPOSITORY_SEARCH_TIMEOUT_MS = 120_000;
 
 /** Whether the text names one of the tables, in any letter case. */
 function namesTable(text: string): boolean {
@@ -85,7 +93,9 @@ async function filesNamingTables(): Promise<Map<string, string>> {
   return found;
 }
 
-test('only the files listed here name the tables of translations, and the readers write neither', async () => {
+test('only the files listed here name the tables of translations, and the readers write neither', {
+  timeout: REPOSITORY_SEARCH_TIMEOUT_MS,
+}, async () => {
   const found = await filesNamingTables();
   const paths = [...found.keys()];
   // A search in the wrong place finds nothing: these two always name the tables.
