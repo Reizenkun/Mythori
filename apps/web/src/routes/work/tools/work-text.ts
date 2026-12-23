@@ -1,27 +1,9 @@
 import type { RunAction, RunReport, RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
 import { t } from 'yapyak';
-import { joinedDetail } from '../../../lib/tools/failure-text/index.ts';
+import { jobFailureText, joinedDetail } from '../../../lib/tools/failure-text/index.ts';
 
 type Reason = RunReport['reasons'][number];
 type Job = RunSnapshot['jobsAtWork'][number];
-
-/** Where the work stands; null when the workspace never had a run. */
-export function runStateText(state: RunState | null): string {
-  switch (state) {
-    case null:
-      return t('Work has not started');
-    case 'running':
-      return t('Work is running');
-    case 'paused':
-      return t('Work is paused');
-    case 'stopping':
-      return t('Work is stopping');
-    case 'ended':
-      return t('Work has ended');
-    default:
-      return state satisfies never;
-  }
-}
 
 /**
  * The commands that make sense in a state of the run, in the order of their buttons. Unknown: the
@@ -49,30 +31,7 @@ export function reasonText(reason: Reason): string {
   if (reason.of === 'stale') {
     return t('The job was out of date when it finished');
   }
-  switch (reason.errorClass) {
-    case 'refusal':
-      return t('The model refused to work with this text');
-    case 'truncated':
-      return t('The text or the answer was too long');
-    case 'invalid_json':
-    case 'schema_violation':
-    case 'validation':
-      return t('The model gave an answer that could not be read');
-    case 'rate_limit':
-      return t('The service asked to slow down');
-    case 'transient':
-      return t('The request to the service failed');
-    case 'fatal_config':
-      return t('The service did not accept the request');
-    case 'timeout':
-      return t('The service did not answer in time');
-    case 'internal':
-      return t('An error inside the program');
-    case 'worker_died':
-      return t('The job was interrupted several times');
-    default:
-      return t('Unknown reason');
-  }
+  return jobFailureText(reason.errorClass);
 }
 
 /** The class and the text of a reason as the backend stored them; null when it has neither. */

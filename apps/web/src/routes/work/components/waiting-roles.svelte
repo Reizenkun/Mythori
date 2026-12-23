@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RoleHoldView } from '@mythori/shared/types/runs.ts';
   import { t } from 'yapyak';
+  import HoldAdvice from '../../../lib/components/hold-advice.svelte';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
   import { fieldName } from '../../../lib/tools/model-fields/index.ts';
   import {
@@ -38,6 +39,5 @@
       </li>
     {/each}
   </ul>
-  <p data-probe="holds-advice">{t('Change the model, replace the key or check the service')}</p>
-  <a href="/settings" data-probe="holds-settings">{t('Open the settings')}</a>
+  <HoldAdvice />
 {/if}

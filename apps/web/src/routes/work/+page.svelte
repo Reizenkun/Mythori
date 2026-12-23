@@ -6,6 +6,7 @@
   import TechnicalDetails from '../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../lib/tools/failure-text/index.ts';
   import { handOverFocus, PAGE_HEAD } from '../../lib/tools/focus/index.ts';
+  import { runStateText } from '../../lib/tools/run-state/index.ts';
   import type { Trouble } from '../../lib/types/trouble.ts';
   import FailureReasons from './components/failure-reasons.svelte';
   import JobsAtWork from './components/jobs-at-work.svelte';
@@ -14,7 +15,7 @@
   import WaitingRoles from './components/waiting-roles.svelte';
   import { createWork } from './tools/work.svelte.ts';
   import { windowWorkDoors } from './tools/work-doors.ts';
-  import { controlsOf, runStateText } from './tools/work-text.ts';
+  import { controlsOf } from './tools/work-text.ts';
 
   const work = createWork(windowWorkDoors());
   const shown = $derived(work.snapshot);

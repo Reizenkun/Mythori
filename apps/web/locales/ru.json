@@ -6,6 +6,10 @@
     "The data service is stopped": "Служба данных остановлена",
     "The data service is stopping": "Служба данных останавливается"
   },
+  "src/lib/components/hold-advice.svelte": {
+    "Change the model, replace the key or check the service": "Измените модель, замените ключ или проверьте сервис",
+    "Open the settings": "Открыть настройки"
+  },
   "src/lib/components/language-select.svelte": {
     "Interface language": "Язык интерфейса",
     "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
@@ -43,6 +47,18 @@
     "The program gave an unreadable answer": "Программа дала нечитаемый ответ",
     "The request to the program failed": "Запрос к программе не выполнен"
   },
+  "src/lib/tools/failure-text/job-failure.ts": {
+    "An error inside the program": "Ошибка внутри программы",
+    "The job was interrupted several times": "Задание несколько раз прерывалось",
+    "The model gave an answer that could not be read": "Модель дала ответ, который не удалось прочитать",
+    "The model refused to work with this text": "Модель отказалась работать с этим текстом",
+    "The request to the service failed": "Запрос к сервису не удался",
+    "The service asked to slow down": "Сервис попросил снизить темп",
+    "The service did not accept the request": "Сервис не принял запрос",
+    "The service did not answer in time": "Сервис не ответил вовремя",
+    "The text or the answer was too long": "Текст или ответ оказался слишком длинным",
+    "Unknown reason": "Неизвестная причина"
+  },
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "В службе данных произошла ошибка",
     "The data service refused the request": "Служба данных отклонила запрос"
@@ -66,6 +82,13 @@
     "The service did not answer in time": "Сервис не ответил вовремя",
     "Unknown reason": "Неизвестная причина",
     "Waiting since {time}": "Ждёт с {time}"
+  },
+  "src/lib/tools/run-state/run-state-text.ts": {
+    "Work has ended": "Работа закончена",
+    "Work has not started": "Работа не начата",
+    "Work is paused": "Работа на паузе",
+    "Work is running": "Работа идёт",
+    "Work is stopping": "Работа останавливается"
   },
   "src/routes/components/first-run.svelte": {
     "Check again": "Проверить снова",
@@ -245,26 +268,9 @@
     "Waiting in the queue": "Ждут в очереди"
   },
   "src/routes/work/components/waiting-roles.svelte": {
-    "Change the model, replace the key or check the service": "Измените модель, замените ключ или проверьте сервис",
-    "Open the settings": "Открыть настройки",
     "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, one {# модель ждёт} few {# модели ждут} many {# моделей ждут} other {# модели ждут}}"
   },
   "src/routes/work/tools/work-text.ts": {
-    "An error inside the program": "Ошибка внутри программы",
-    "The job was interrupted several times": "Задание несколько раз прерывалось",
-    "The job was out of date when it finished": "Задание устарело, пока выполнялось",
-    "The model gave an answer that could not be read": "Модель дала ответ, который не удалось прочитать",
-    "The model refused to work with this text": "Модель отказалась работать с этим текстом",
-    "The request to the service failed": "Запрос к сервису не удался",
-    "The service asked to slow down": "Сервис попросил снизить темп",
-    "The service did not accept the request": "Сервис не принял запрос",
-    "The service did not answer in time": "Сервис не ответил вовремя",
-    "The text or the answer was too long": "Текст или ответ оказался слишком длинным",
-    "Unknown reason": "Неизвестная причина",
-    "Work has ended": "Работа закончена",
-    "Work has not started": "Работа не начата",
-    "Work is paused": "Работа на паузе",
-    "Work is running": "Работа идёт",
-    "Work is stopping": "Работа останавливается"
+    "The job was out of date when it finished": "Задание устарело, пока выполнялось"
   }
 }
