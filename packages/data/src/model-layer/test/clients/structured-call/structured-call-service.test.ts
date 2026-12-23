@@ -49,7 +49,7 @@ const LOST_COMMA =
 
 const OTHER_SHAPE = JSON.stringify({ lines: GOOD_DATA.items });
 
-const PROSE = 'No JSON here, only words.';
+const PROSE = '文 клм, δεζ. 字 αβγ, жзи.';
 
 // An answer cut by the token limit in the middle of its second line.
 const CUT = '{"items":[{"n":1,"text":"字 жзи αβγ"},{"n":2,"te';

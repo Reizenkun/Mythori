@@ -42,7 +42,7 @@ const TEST_TIMEOUT_MS = 60_000;
 /** How much of the key stands before the cut of a long text: over the shortest piece taken out. */
 const KEY_HEAD_CHARACTERS = 12;
 
-const RAW = 'No JSON here, only words.';
+const RAW = '文 клм, δεζ. 字 αβγ, жзи.';
 const DETAIL = 'why it failed';
 const TRANSIENT = { kind: 'waits', reason: 'transient' };
 const OK = { kind: 'ok' };

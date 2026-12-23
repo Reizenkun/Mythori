@@ -15,6 +15,7 @@ import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
 import { BOTH_WAITS_HOLD_MS, BOTH_WAITS_TEST_TIMEOUT_MS, heldHold } from '../../calls-database.ts';
+import { seen } from '../../seen.ts';
 
 // The waits of a role whose service is asked over real HTTP: the stub answers as a test orders,
 // the clock moves only when a test moves it, and the hold is read back from the database.
@@ -31,7 +32,7 @@ const TEST_TIMEOUT_MS = 60_000;
 
 const GOOD_DATA = { items: [{ n: 1, text: '字 жзи αβγ' }] };
 const GOOD: StubChatAnswer = { kind: 'text', content: JSON.stringify(GOOD_DATA) };
-const PROSE: StubChatAnswer = { kind: 'text', content: 'No JSON here, only words.' };
+const PROSE: StubChatAnswer = { kind: 'text', content: '文 клм, δεζ. 字 αβγ, жзи.' };
 const WORDS = 'The workers are resting.';
 const UNAVAILABLE: StubChatAnswer = { kind: 'error', status: 503, message: WORDS };
 const SENTINEL = 'The service refuses this request:';
@@ -68,6 +69,7 @@ afterEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   expect(bench.faults.splice(0)).toEqual([]);
 });
 
@@ -270,7 +272,7 @@ describe('what makes a role wait', { timeout: TEST_TIMEOUT_MS }, () => {
 /** Nothing listens there. */
 const ADDRESS = 'http://127.0.0.1:9/v1';
 /** How long a call may take to reach the stand-in. */
-const STAND_IN_CALLED = { timeout: 20_000 };
+const STAND_IN_CALLED_LIMIT_MS = 20_000;
 const NOT_HELD = 'the hold of strong could not be written: ';
 const NOT_GIVEN_BACK = 'the trial of strong could not be given back: ';
 
@@ -302,13 +304,13 @@ async function twoJobs() {
   const begun = async (by: AttemptCalls, signal?: AbortSignal) => {
     const index = asked.length;
     const result = by.call(aRequest({ signal }));
-    const waiting = await vi.waitFor(() => {
+    const waiting = await seen(() => {
       const answer = asked[index];
       if (answer === undefined) {
         throw new Error(`${asked.length} calls reached the stand-in, and none is number ${index}`);
       }
       return answer;
-    }, STAND_IN_CALLED);
+    }, STAND_IN_CALLED_LIMIT_MS);
     return { result, answer: waiting.resolve };
   };
   return {
@@ -380,8 +382,11 @@ describe('a job whose call the service fails again', { timeout: TEST_TIMEOUT_MS 
   });
 
   test('after it answered another job, with a hold that cannot be written: the job waits', {
-    timeout: BOTH_WAITS_TEST_TIMEOUT_MS,
+    // Past the ways of the three calls to the stand-in too.
+    timeout: BOTH_WAITS_TEST_TIMEOUT_MS + 3 * STAND_IN_CALLED_LIMIT_MS,
   }, async () => {
+    // A beat that came while the row is locked, on a machine that stalls, would add a fault.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const work = await twoJobs();
     await refusedThenAnswered(work);
     const role = { workspaceId: bench.workspaceId, field: 'strong' } as const;

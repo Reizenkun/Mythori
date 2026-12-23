@@ -31,7 +31,7 @@ const STAND_IN_CALLED_LIMIT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
 
 const DATA = { items: [{ n: 1, text: '字 жзи αβγ' }] };
-const RAW = 'No JSON here, only words.';
+const RAW = '文 клм, δεζ. 字 αβγ, жзи.';
 const ERROR_BODY = '{"error":{"message":"The workers are resting."}}';
 const DETAIL = 'why it failed';
 

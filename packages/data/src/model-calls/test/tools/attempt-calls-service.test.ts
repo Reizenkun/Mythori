@@ -36,7 +36,7 @@ const GOOD_DATA = {
   ],
 };
 const GOOD = JSON.stringify(GOOD_DATA);
-const PROSE = 'No JSON here, only words.';
+const PROSE = '文 клм, δεζ. 字 αβγ, жзи.';
 // An answer cut in the middle of its second line.
 const CUT = '{"items":[{"n":1,"text":"字 жзи αβγ"},{"n":2,"te';
 const REFUSED = 'The service refuses this request:';
