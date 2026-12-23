@@ -139,7 +139,7 @@ const version = z.strictObject({
  * A project's lines with the history of their translation. It checks the form of each part alone,
  * and leaves three things to the writer. Every scene, place and line that is named is in the
  * bundle. No key stands twice in one list. The translation of a line is the text of its last
- * version.
+ * version; a line with no version has none.
  */
 export const linesBundle = z.strictObject({
   format: z.literal(LINES_BUNDLE_FORMAT),
