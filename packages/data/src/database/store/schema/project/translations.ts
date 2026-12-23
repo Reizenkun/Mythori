@@ -34,6 +34,9 @@ export const lineTranslations = pgTable(
     lastChangedBy: word('last_changed_by', changedBy.options).notNull(),
     // The revision of the original it was made from; empty when that original is not kept.
     sourceRevision: integer('source_revision'),
+    // The version of the project's facts it was made by; empty for one made while the facts were
+    // not kept here, as every imported one is.
+    factsVersion: integer('facts_version'),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
   (table) => [
@@ -41,6 +44,7 @@ export const lineTranslations = pgTable(
     check('line_translations_last_changed_by_check', oneOf(table.lastChangedBy, changedBy.options)),
     check('line_translations_current_seq_check', sql`${table.currentSeq} >= 1`),
     check('line_translations_source_revision_check', sql`${table.sourceRevision} >= 1`),
+    check('line_translations_facts_version_check', sql`${table.factsVersion} >= 0`),
     index('line_translations_project_language').on(table.projectId, table.language),
     // For the reads that want only the lines whose last change is not a model's.
     index('line_translations_not_by_model')
@@ -82,6 +86,9 @@ export const lineTranslationVersions = pgTable(
     reason: text('reason'),
     // The revision of the original it was made from; empty when that original is not kept.
     sourceRevision: integer('source_revision'),
+    // The version of the project's facts it was made by; empty for one made while the facts were
+    // not kept here, as every imported one is.
+    factsVersion: integer('facts_version'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (table) => [
@@ -93,6 +100,7 @@ export const lineTranslationVersions = pgTable(
     ),
     check('line_translation_versions_seq_check', sql`${table.seq} >= 1`),
     check('line_translation_versions_source_revision_check', sql`${table.sourceRevision} >= 1`),
+    check('line_translation_versions_facts_version_check', sql`${table.factsVersion} >= 0`),
     unique('line_translation_versions_line_id_language_seq_unique').on(
       table.lineId,
       table.language,

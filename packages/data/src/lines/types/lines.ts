@@ -106,6 +106,7 @@ export interface LineRow
     | 'id'
     | 'position'
     | 'kind'
+    | 'speakerState'
     | 'speakerDisplay'
     | 'source'
     | 'sourceRevision'

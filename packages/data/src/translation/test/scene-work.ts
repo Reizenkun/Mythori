@@ -68,7 +68,8 @@ export async function sceneWork(database: TestDatabase, lines: readonly TestLine
   const { id: projectId, language } = project;
   const queue = createQueue(db);
   const key = { workspaceId, projectId, kind: TRANSLATE_SCENE_KIND, scope: scene.id };
-  const { id: jobId } = await queue.requeueUnlessActive({ ...key, basis: { language } });
+  const ask = () => queue.requeueUnlessActive({ ...key, basis: { language } });
+  const { id: jobId } = await ask();
   const hub = new EventHub(createEventStore(db));
   const events: HubEvent[] = [];
   hub.subscribe((event) => events.push(event));
@@ -105,6 +106,13 @@ export async function sceneWork(database: TestDatabase, lines: readonly TestLine
     events,
     faults,
     requests,
+    /** Asks for the scene's translation once more, as the route does when the job has ended. */
+    askAgain: async (): Promise<void> => {
+      const { kind } = await ask();
+      if (kind !== 'queued') {
+        throw new Error('the job of the scene has not ended yet');
+      }
+    },
     /** One attempt at the job, the model answering as given: a text for every line when left out. */
     pass: async (model: Model = answerTo, over: Partial<JobContext> = {}): Promise<JobOutcome> => {
       const claimed = await queue.claim('test worker', { workspaceId, projectId }, LEASE_MS);

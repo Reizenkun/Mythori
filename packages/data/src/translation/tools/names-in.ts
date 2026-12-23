@@ -1,11 +1,11 @@
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
+import { names as isNamedIn, namesOf, termsIn } from '../../name-matching/index.ts';
 import type {
   ListedCharacter,
   ListedTerm,
   NamesInChunk,
   RequestLine,
 } from '../types/translation.ts';
-import { names as isNamedIn, namesOf, termsIn } from './name-matching.ts';
 
 type NamedLine = Pick<RequestLine, 'source' | 'speaker' | 'speakerDisplay'>;
 

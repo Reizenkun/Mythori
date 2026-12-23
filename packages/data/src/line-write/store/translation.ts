@@ -7,6 +7,7 @@ import {
   lineTranslations,
   lineTranslationVersions,
   projectLanguages,
+  projects,
 } from '../../database/index.ts';
 import { isLockTimeout } from '../tools/lock-timeout.ts';
 import type {
@@ -30,6 +31,8 @@ type Line = Pick<
   'sceneId' | 'sourceRevision' | 'notTranslatedReason' | 'removedInVersionId'
 >;
 type Current = Pick<typeof lineTranslations.$inferSelect, 'currentSeq' | 'lastChangedBy'>;
+/** What the version to write has beside what was asked. */
+type Numbers = Pick<typeof lineTranslationVersions.$inferInsert, 'seq' | 'factsVersion'>;
 
 /**
  * Writes the translation in a transaction of its own: see writeTranslationIn. A lock not had in
@@ -92,8 +95,9 @@ export async function writeTranslationIn(
     return refused(currentRefusal);
   }
   const seq = current === undefined ? FIRST_SEQ : current.currentSeq + 1;
-  await insertVersion(transaction, asked, seq);
-  await setCurrent(transaction, asked, seq);
+  const numbers = { seq, factsVersion: await factsVersionOf(transaction, asked) };
+  await insertVersion(transaction, asked, numbers);
+  await setCurrent(transaction, asked, numbers);
   return { kind: 'written', seq, sceneId: line.sceneId };
 }
 
@@ -174,10 +178,31 @@ function refusalByCurrent(
   return seq === expected.seq ? null : 'stale';
 }
 
+/**
+ * The version of the project's facts the text was made by. A model names it; for a human it is the
+ * present one, read only now, after the wait for the line.
+ */
+async function factsVersionOf(
+  transaction: Transaction,
+  { projectId, source }: TranslationWrite,
+): Promise<number> {
+  if (source.changedBy === 'model') {
+    return source.factsVersion;
+  }
+  const [project] = await transaction
+    .select({ factsVersion: projects.factsVersion })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+  if (project === undefined) {
+    throw new Error('the project of a locked line was not found');
+  }
+  return project.factsVersion;
+}
+
 async function insertVersion(
   transaction: Transaction,
   { projectId, lineId, language, text, expected, source }: TranslationWrite,
-  seq: number,
+  numbers: Numbers,
 ): Promise<void> {
   const isModels = source.changedBy === 'model';
   await transaction.insert(lineTranslationVersions).values({
@@ -185,7 +210,7 @@ async function insertVersion(
     projectId,
     lineId,
     language,
-    seq,
+    ...numbers,
     text,
     changedBy: source.changedBy,
     authorId: isModels ? null : source.authorId,
@@ -200,13 +225,14 @@ async function insertVersion(
 async function setCurrent(
   transaction: Transaction,
   { projectId, lineId, language, text, expected, source }: TranslationWrite,
-  seq: number,
+  { seq, factsVersion }: Numbers,
 ): Promise<void> {
   const translation = {
     text,
     currentSeq: seq,
     lastChangedBy: source.changedBy,
     sourceRevision: expected.sourceRevision,
+    factsVersion,
   };
   if (seq === FIRST_SEQ) {
     // A plain insert: a row that is there all the same fails the write and is never replaced.
