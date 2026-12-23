@@ -1,3 +1,6 @@
+import type { Database } from '../../database/index.ts';
+import type { EventHub } from '../../events/index.ts';
+
 /** Who makes a change: a model in a job, or the human who wrote the text himself. */
 export type VersionSource =
   | {
@@ -50,3 +53,14 @@ export type TranslationRefusal =
   | 'original_changed'
   | 'human_line'
   | 'stale';
+
+/** What the route of a human's edit serves a request from. */
+export interface LineWriteAccess {
+  db: Database;
+  hub: Pick<EventHub, 'transient'>;
+  workspaceId: string;
+  /** The human who edits: the author of the versions he writes. */
+  userId: string;
+  /** Told of an edit that was saved and of which no page was told. Returns at once and never throws. */
+  onFault: (fault: { message: string }) => void;
+}
