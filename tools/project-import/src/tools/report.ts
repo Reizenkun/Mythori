@@ -23,7 +23,7 @@ interface Told {
 
 const FILE_HEAD = 'in the file';
 const DATABASE_HEAD = 'in the database';
-const GAP = '   ';
+export const GAP = '   ';
 
 const LEFT_WORDS: Readonly<Record<keyof EarlierNotCarried, string>> = {
   jobs: 'jobs with their costs',
@@ -126,6 +126,6 @@ function listed(numbers: readonly (readonly [string, number])[]): string {
     : present.map(([words, number]) => `${words} ${shown(number)}`).join(', ');
 }
 
-function shown(number: number): string {
+export function shown(number: number): string {
   return number.toLocaleString('en-US');
 }

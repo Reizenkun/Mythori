@@ -10,7 +10,14 @@ export interface TargetFolder {
 /** What the tool is asked for, its paths whole. */
 export type ToolRequest =
   | { kind: 'list'; file: string }
-  | { kind: 'import'; file: string; projectIds: string[]; folder: TargetFolder };
+  | {
+      kind: 'import';
+      file: string;
+      projectIds: string[];
+      folder: TargetFolder;
+      /** The file with the rules of the places of the one project; null when none is given. */
+      rulesFile: string | null;
+    };
 
 /** One thing counted on both sides. */
 export interface NumberRow {
@@ -41,6 +48,8 @@ export type FactsWritten =
 export type ProjectWritten =
   | {
       kind: 'imported' | 'already_imported' | 'already_differs';
+      /** The project's id in the database. */
+      projectId: string;
       /** Those of the facts are among them unless the facts were refused or failed. */
       rows: NumberRow[];
       /** What was read of the file, each part by its digest. */
@@ -64,8 +73,9 @@ export interface ToolSurroundings {
 
 export interface ToolEnd {
   /**
-   * 1 when a part of a project was refused or not kept, or the tool failed; 2 for a wrong argument.
-   * A part that was imported before is no failure, whatever stands in the file or in it by now.
+   * 1 when a part of a project or its rules were refused or not kept, or the tool failed; 2 for a
+   * wrong argument. A part that was imported before is no failure, whatever stands in the file or
+   * in it by now.
    */
   exitCode: 0 | 1 | 2;
   /** False when a thread that reads the file still runs: the process cannot end by itself then. */

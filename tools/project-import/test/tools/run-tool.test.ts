@@ -21,6 +21,7 @@ import {
   temporaryFolder,
 } from '@mythori/machine/src/test-temporary-folder/index.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { onDatabase } from '../on-database.ts';
 import { toolRun } from '../tool-run.ts';
 
 vi.mock('@mythori/data/project-import/index.ts', { spy: true });
@@ -34,31 +35,6 @@ afterEach(() => {
 type Read = Extract<Awaited<ReturnType<typeof readEarlierProject>>, { kind: 'read' }>;
 
 const isWindows = process.platform === 'win32';
-
-/** Opens the folder as Mythori has it, for the work, and closes it. */
-async function onDatabase<T>(
-  dataFolder: string,
-  work: (database: {
-    db: Parameters<typeof listProjects>[0];
-    userId: string;
-    workspaceId: string;
-  }) => Promise<T>,
-): Promise<T> {
-  const open = await openExistingLocalDatabase({
-    dataFolder,
-    onLog: () => {},
-    bringForward: false,
-  });
-  if (open.kind !== 'opened') {
-    throw new Error(`the data folder was not opened: ${open.kind}`);
-  }
-  const { db, account, close } = open.database;
-  try {
-    return await work({ db, ...account });
-  } finally {
-    await close();
-  }
-}
 
 /** The facts of the project of the name in its one language; null when there is no such project. */
 function factsOf(dataFolder: string, name: string) {

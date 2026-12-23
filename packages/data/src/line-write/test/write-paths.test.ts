@@ -24,6 +24,7 @@ const READERS = [
   TABLES_ENTRY,
   `${DATA}/lines/store/read.ts`,
   `${DATA}/lines/store/counts.ts`,
+  `${DATA}/lines/store/placed-texts.ts`,
   `${DATA}/facts/store/changes-read.ts`,
   `${DATA}/facts/store/decisions/decision-counts.ts`,
   // It has PostgreSQL gather their statistics by `analyze`, which changes no row.

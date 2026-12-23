@@ -5,6 +5,7 @@ import type {
   placeOrigin,
   placeRules,
   projectKind,
+  rulesByPlace,
   speakerState,
   utteranceOrigin,
 } from '../schemas/project/projects.ts';
@@ -16,3 +17,4 @@ export type UtteranceOrigin = z.infer<typeof utteranceOrigin>;
 export type JoinRule = z.infer<typeof joinRule>;
 export type PlaceOrigin = z.infer<typeof placeOrigin>;
 export type PlaceRules = z.infer<typeof placeRules>;
+export type RulesByPlace = z.infer<typeof rulesByPlace>;
