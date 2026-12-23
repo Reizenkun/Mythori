@@ -28,7 +28,10 @@ export const CHARACTER_PATH = `${FACTS_PATH}/characters/:factId` as const;
 export const TERM_PATH = `${FACTS_PATH}/terms/:factId` as const;
 /** PUT: a human's edit of a form of address. */
 export const ADDRESS_PATH = `${FACTS_PATH}/addresses/:factId` as const;
-/** PUT: a human's word about who narrates a scene, the same for every language. */
+/**
+ * GET: who narrates a scene, the same for every language. PUT: a human's word about it. 404 with
+ * the code of a scene when the project has no such one.
+ */
 export const NARRATOR_PATH = `${FACTS_PATH}/narrators/:sceneId` as const;
 /** GET: the changes of a project's facts that touch lines of one language of its translation. */
 export const FACT_CHANGES_PATH = `${FACTS_PATH}/changes` as const;
@@ -142,6 +145,23 @@ export const factsAnswer = z.object({
   addresses: z.array(addressView),
 });
 
+export const narratorAnswer = z.object({
+  /** Null while nobody has said anything of the scene. */
+  narrator: z
+    .object({
+      /** Null when a human took his word back: `humanFields` names it then. */
+      person: narratorPerson.nullable(),
+      /**
+       * The card of the one who says «I», with its name in the original. Null too when he is none of
+       * the characters, and when nobody has said who he is: `humanFields` names `characterId` in the
+       * first case alone.
+       */
+      character: z.object({ id: z.string(), sourceName: z.string() }).nullable(),
+      humanFields,
+    })
+    .nullable(),
+});
+
 function namesField(set: object): boolean {
   return Object.keys(set).length > 0;
 }
@@ -231,6 +251,8 @@ export const changedRow = z.object({
    * narrates a scene, the scene's title, or its key when it has none.
    */
   label: z.union([z.string(), z.object({ lineKind })]),
+  /** The scene, for who narrates it; null for every other fact. */
+  sceneId: z.string().nullable(),
   /** Null for what the original says of the fact. */
   language: z.string().nullable(),
   /** As they were; null when the language said nothing of the fact yet. */

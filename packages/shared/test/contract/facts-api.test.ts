@@ -17,6 +17,7 @@ import {
   factsAnswer,
   factsQuery,
   NARRATOR_PATH,
+  narratorAnswer,
   narratorEdit,
   TERM_PATH,
   termEdit,
@@ -29,6 +30,7 @@ import type {
   ChangeView,
   CharacterView,
   FactsAnswer,
+  NarratorAnswer,
   TermView,
 } from '../../src/types/project/facts-api.ts';
 
@@ -310,6 +312,35 @@ describe('an edit', () => {
   });
 });
 
+describe('the answer about who narrates a scene', () => {
+  const narrator = {
+    person: 'first' as const,
+    character: { id: CARD_ID, sourceName: character.sourceName },
+    humanFields: ['person', 'characterId'],
+  };
+
+  test('tells the person and the character, each empty too, or that nobody has said it', () => {
+    const answers: NarratorAnswer[] = [
+      { narrator },
+      { narrator: { ...narrator, character: null } },
+      { narrator: { ...narrator, person: null, character: null } },
+      { narrator: null },
+    ];
+    for (const answered of answers) {
+      expect(narratorAnswer.parse(answered)).toEqual(answered);
+    }
+  });
+
+  test.each([
+    { name: 'an unknown person', changed: { person: 'fourth' } },
+    { name: 'a character with no name', changed: { character: { id: CARD_ID } } },
+    { name: 'no marks of a human', changed: { humanFields: undefined } },
+  ])('is refused with $name', ({ changed }) => {
+    const answered = { narrator: { ...narrator, ...changed } };
+    expect(narratorAnswer.safeParse(answered).success).toBe(false);
+  });
+});
+
 describe('the answer with the changes', () => {
   const { project, language } = answer;
   const change: ChangeView = {
@@ -322,6 +353,7 @@ describe('the answer with the changes', () => {
         factId: character.id,
         fact: 'character',
         label: character.sourceName,
+        sceneId: null,
         language: null,
         before: { gender: null },
         after: { gender: 'female' },
@@ -331,6 +363,7 @@ describe('the answer with the changes', () => {
         factId: unspoken.id,
         fact: 'address',
         label: { lineKind: 'narration' },
+        sceneId: null,
         language,
         before: null,
         after: { form: 'você' },

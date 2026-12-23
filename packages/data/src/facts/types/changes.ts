@@ -13,6 +13,8 @@ export interface ChangedRow {
    * narrates a scene, the scene's title, or its key when it has none.
    */
   label: string | { lineKind: LineKind };
+  /** The scene, for who narrates it; null for every other fact. */
+  sceneId: string | null;
   /** Null for what the original says of the fact. */
   language: string | null;
   /** The changed fields as they were; null when the language said nothing of the fact yet. */

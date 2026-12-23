@@ -1,6 +1,10 @@
 import type { DecisionQuestion } from '@mythori/shared/types/project/decisions.ts';
-import type { FormGender, Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
-import type { NarratorView } from './facts.ts';
+import type {
+  FormGender,
+  Gender,
+  NarratorPerson,
+  TermKind,
+} from '@mythori/shared/types/project/facts.ts';
 import type { TouchLine } from './touched.ts';
 
 /** What a question is asked about. */
@@ -67,7 +71,13 @@ export interface CheckFacts {
     forms: Record<string, Partial<Record<FormGender, string>>>;
   }[];
   /** A scene of which nobody has said anything is not among them. */
-  narrators: (NarratorView & { sceneId: string })[];
+  narrators: {
+    sceneId: string;
+    person: NarratorPerson | null;
+    /** Null for one who is none of the characters: `humanFields` names the field then. */
+    characterId: string | null;
+    humanFields: string[];
+  }[];
 }
 
 /** What a check goes by: the version of the facts, the facts and the lines, all of one moment. */

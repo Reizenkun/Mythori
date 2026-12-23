@@ -121,7 +121,12 @@ describe('a correction', () => {
   });
 
   test('of two parts of one card names it once, each value in its words', async () => {
-    const card = { factId: idOf(3), fact: 'character', label: 'original name' } as const;
+    const card = {
+      factId: idOf(3),
+      fact: 'character',
+      label: 'original name',
+      sceneId: null,
+    } as const;
     const rows = [
       {
         ...card,

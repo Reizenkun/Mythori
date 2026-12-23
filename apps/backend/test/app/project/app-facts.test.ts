@@ -22,6 +22,7 @@ import {
   factEditAnswer,
   factsAnswer,
   NARRATOR_PATH,
+  narratorAnswer,
   TERM_PATH,
 } from '@mythori/shared/contract/facts-api.ts';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -225,6 +226,9 @@ test(
     const narrator = { set: { person: 'first', characterId: null } };
     const told = factEditAnswer.parse(await ask('PUT', narratorPath, narrator));
     expect(told).toEqual({ version: 5, lines: 1 });
+    expect(narratorAnswer.parse(await ask('GET', narratorPath))).toEqual({
+      narrator: { person: 'first', character: null, humanFields: ['person', 'characterId'] },
+    });
     const answered = decisionsAnswer.parse(await ask('GET', pathOf(DECISIONS_PATH)));
     expect(answered).toMatchObject({ factsVersion: 5, groups: [] });
     expect(backend.journal).toEqual([]);

@@ -142,7 +142,8 @@ describe('the lines a change touches', () => {
         lines: { [LANGUAGE]: [second, third] },
       },
     ]);
-    const fact = { changeId: expect.any(String), factId: card, fact: 'character', label: '灯台守' };
+    const ofCard = { factId: card, fact: 'character', label: '灯台守', sceneId: null };
+    const fact = { changeId: expect.any(String), ...ofCard };
     const original = { before: { gender: 'male' }, after: { gender: 'other' }, language: null };
     const ofLanguage = { before: null, after: { name: '관리인' }, language: LANGUAGE };
     const made = { version: 2, at: expect.any(Date), changedBy: 'human' };
@@ -273,6 +274,16 @@ describe('the changes', () => {
     const change = await readChange(db, projectId, LANGUAGE, 2);
 
     expect(change?.rows).toMatchObject([{ factId: project[id], fact, label }]);
+  });
+
+  test("of a scene's narrator name the scene, though it touches no line", async () => {
+    const { projectId, scenes: made } = await projectOf([{ speaker: 'A' }], [{}]);
+    const sceneId = made[0]?.id ?? '';
+    const source = { changedBy: 'human', authorId: database.userId } as const;
+    const write = { fact: 'narrator', sceneId, set: { person: 'third' } } as const;
+    await changeFact(db, humanChange(write, { projectId, source }));
+    const change = await readChange(db, projectId, LANGUAGE, 2);
+    expect(change).toMatchObject({ lines: 0, rows: [{ fact: 'narrator', sceneId }] });
   });
 
   test("of a scene's narrator name the scene by its title, else by its key", async () => {

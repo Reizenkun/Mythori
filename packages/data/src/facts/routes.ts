@@ -45,16 +45,18 @@ import type {
   ChangesAnswer,
   FactEditAnswer,
   FactsAnswer,
+  NarratorAnswer,
 } from '@mythori/shared/types/project/facts-api.ts';
 import { Elysia, status } from 'elysia';
 import { invalidRequestBody } from '../invalid-request/index.ts';
+import { readScene } from '../lines/index.ts';
 import type { ProjectsAccess, ProjectView } from '../projects/index.ts';
 import { projectAnswer, readProject } from '../projects/index.ts';
 import { changeFact } from './store/change.ts';
 import { listChanges, readChange, readChangeLines } from './store/changes-read.ts';
 import { checkFacts } from './store/decisions/check.ts';
 import { readDecisionGroups, readDecisionRows } from './store/decisions/decisions-read.ts';
-import { readFacts } from './store/read.ts';
+import { readFacts, readNarrator } from './store/read.ts';
 import type { ChangeView } from './types/changes.ts';
 import type { DecisionWindow } from './types/decisions.ts';
 import type { FactWrite } from './types/facts.ts';
@@ -98,6 +100,10 @@ function projectNotFound() {
 
 function invalid(on: 'query' | 'body', path: string, message: string) {
   return status(422, invalidRequestBody(on, [{ path, message }]));
+}
+
+function sceneNotFound() {
+  return status(404, { error: { code: SCENE_NOT_FOUND } });
 }
 
 function changeNotFound() {
@@ -179,9 +185,9 @@ function answerRefused(reason: Refusal, fact?: FactWrite['fact']) {
       return projectNotFound();
     case 'not_found':
       // Who narrates is asked for by the scene, not by a fact.
-      return status(404, {
-        error: { code: fact === 'narrator' ? SCENE_NOT_FOUND : FACT_NOT_FOUND },
-      });
+      return fact === 'narrator'
+        ? sceneNotFound()
+        : status(404, { error: { code: FACT_NOT_FOUND } });
     case 'no_facts':
       return status(409, { error: { code: FACTS_NONE } });
     case 'facts_changed':
@@ -221,6 +227,22 @@ async function answerEdit(access: ProjectsAccess, { projectId, write, ...asked }
     outcome.kind === 'changed'
       ? { version: outcome.version, lines: outcome.lines }
       : { version: null, lines: 0 };
+  return answer;
+}
+
+async function answerNarrator(
+  { db, workspaceId }: ProjectsAccess,
+  { projectId, sceneId }: { projectId: string; sceneId: string },
+) {
+  const project = await readProject(db, workspaceId, projectId);
+  if (project === null) {
+    return projectNotFound();
+  }
+  const scene = await readScene(db, project.id, sceneId);
+  if (scene === null) {
+    return sceneNotFound();
+  }
+  const answer: NarratorAnswer = { narrator: await readNarrator(db, project.id, scene.id) };
   return answer;
 }
 
@@ -337,6 +359,9 @@ export function factsRoutes(access: (request: Request) => ProjectsAccess) {
       ({ request, params, query }) => answerChangeLines(access(request), { ...params, ...query }),
       { params: changeParams, query: linesQuery },
     )
+    .get(NARRATOR_PATH, ({ request, params }) => answerNarrator(access(request), params), {
+      params: sceneParams,
+    })
     .use(editsRoutes(access))
     .post(
       FACTS_CHECK_PATH,

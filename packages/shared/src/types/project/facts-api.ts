@@ -13,6 +13,7 @@ import type {
   characterView,
   factEditAnswer,
   factsAnswer,
+  narratorAnswer,
   narratorEdit,
   termEdit,
   termView,
@@ -26,6 +27,7 @@ export type CharacterEdit = z.infer<typeof characterEdit>;
 export type TermEdit = z.infer<typeof termEdit>;
 export type AddressEdit = z.infer<typeof addressEdit>;
 export type NarratorEdit = z.infer<typeof narratorEdit>;
+export type NarratorAnswer = z.infer<typeof narratorAnswer>;
 export type FactEditAnswer = z.infer<typeof factEditAnswer>;
 export type ChangedRow = z.infer<typeof changedRow>;
 export type ChangeView = z.infer<typeof changeView>;
