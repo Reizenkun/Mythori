@@ -93,11 +93,15 @@ export const placeRules = z.strictObject({
    */
   replacements: z
     .array(
-      z.strictObject({
-        character: oneCharacter,
-        replacement: oneCharacter,
-        where: z.enum(['anywhere', 'first']),
-      }),
+      z
+        .strictObject({
+          character: oneCharacter,
+          replacement: oneCharacter,
+          where: z.enum(['anywhere', 'first']),
+        })
+        .refine(({ character, replacement }) => character !== replacement, {
+          error: 'A character is not replaced by itself.',
+        }),
     )
     .optional(),
   /** How the engine joins the parts of an utterance cut into lines; null when it joins none. */

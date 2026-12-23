@@ -122,6 +122,10 @@ describe('placeRules', () => {
       { replacements: [{ character: 'a', replacement: 'bc', where: 'anywhere' }] },
     ],
     [
+      'a replacement of a character by itself',
+      { replacements: [{ character: 'a', replacement: 'a', where: 'anywhere' }] },
+    ],
+    [
       'a replacement by nothing',
       { replacements: [{ character: 'a', replacement: '', where: 'anywhere' }] },
     ],
