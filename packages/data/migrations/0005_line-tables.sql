@@ -8,7 +8,9 @@ CREATE TABLE "line_source_history" (
 	"speaker_display" text,
 	"replaced_in_version_id" uuid NOT NULL,
 	CONSTRAINT "line_source_history_line_id_revision_pk" PRIMARY KEY("line_id","revision"),
-	CONSTRAINT "line_source_history_speaker_state_check" CHECK ("line_source_history"."speaker_state" in ('named', 'none', 'not_in_files'))
+	CONSTRAINT "line_source_history_speaker_state_check" CHECK ("line_source_history"."speaker_state" in ('named', 'none', 'not_in_files')),
+	CONSTRAINT "line_source_history_speaker_check" CHECK (("line_source_history"."speaker_state" = 'named') = ("line_source_history"."speaker_id" is not null)),
+	CONSTRAINT "line_source_history_revision_check" CHECK ("line_source_history"."revision" >= 1)
 );
 --> statement-breakpoint
 CREATE TABLE "lines" (
@@ -48,7 +50,11 @@ CREATE TABLE "lines" (
 	CONSTRAINT "lines_speaker_check" CHECK (("lines"."speaker_state" = 'named') = ("lines"."speaker_id" is not null)),
 	CONSTRAINT "lines_barrier_after_check" CHECK ("lines"."barrier_after" in ('voice', 'command', 'choice', 'speaker', 'event')),
 	CONSTRAINT "lines_utterance_origin_check" CHECK ("lines"."utterance_origin" in ('adapter', 'derived')),
-	CONSTRAINT "lines_utterance_check" CHECK (num_nonnulls("lines"."utterance_id", "lines"."utterance_part", "lines"."utterance_origin") in (0, 3))
+	CONSTRAINT "lines_utterance_check" CHECK (num_nonnulls("lines"."utterance_id", "lines"."utterance_part", "lines"."utterance_origin") in (0, 3)),
+	CONSTRAINT "lines_position_check" CHECK ("lines"."position" >= 0),
+	CONSTRAINT "lines_source_revision_check" CHECK ("lines"."source_revision" >= 1),
+	CONSTRAINT "lines_max_bytes_check" CHECK ("lines"."max_bytes" >= 1),
+	CONSTRAINT "lines_utterance_part_check" CHECK ("lines"."utterance_part" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "output_places" (
@@ -91,7 +97,8 @@ CREATE TABLE "scenes" (
 	"position" integer NOT NULL,
 	"no_path_reason" text,
 	CONSTRAINT "scenes_project_id_id_unique" UNIQUE("project_id","id"),
-	CONSTRAINT "scenes_project_id_key_unique" UNIQUE("project_id","key")
+	CONSTRAINT "scenes_project_id_key_unique" UNIQUE("project_id","key"),
+	CONSTRAINT "scenes_position_check" CHECK ("scenes"."position" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "speakers" (
@@ -118,7 +125,9 @@ CREATE TABLE "line_translation_versions" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "line_translation_versions_line_id_language_seq_unique" UNIQUE("line_id","language","seq"),
 	CONSTRAINT "line_translation_versions_changed_by_check" CHECK ("line_translation_versions"."changed_by" in ('model', 'human', 'on_human_word')),
-	CONSTRAINT "line_translation_versions_author_check" CHECK (("line_translation_versions"."changed_by" = 'model') = ("line_translation_versions"."author_id" is null))
+	CONSTRAINT "line_translation_versions_author_check" CHECK (("line_translation_versions"."changed_by" = 'model') = ("line_translation_versions"."author_id" is null)),
+	CONSTRAINT "line_translation_versions_seq_check" CHECK ("line_translation_versions"."seq" >= 1),
+	CONSTRAINT "line_translation_versions_source_revision_check" CHECK ("line_translation_versions"."source_revision" >= 1)
 );
 --> statement-breakpoint
 CREATE TABLE "line_translations" (
@@ -131,7 +140,9 @@ CREATE TABLE "line_translations" (
 	"source_revision" integer,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "line_translations_line_id_language_pk" PRIMARY KEY("line_id","language"),
-	CONSTRAINT "line_translations_last_changed_by_check" CHECK ("line_translations"."last_changed_by" in ('model', 'human', 'on_human_word'))
+	CONSTRAINT "line_translations_last_changed_by_check" CHECK ("line_translations"."last_changed_by" in ('model', 'human', 'on_human_word')),
+	CONSTRAINT "line_translations_current_seq_check" CHECK ("line_translations"."current_seq" >= 1),
+	CONSTRAINT "line_translations_source_revision_check" CHECK ("line_translations"."source_revision" >= 1)
 );
 --> statement-breakpoint
 ALTER TABLE "projects" ADD COLUMN "entry_scene_id" uuid;--> statement-breakpoint

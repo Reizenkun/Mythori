@@ -28,6 +28,7 @@ import { filledProject, insertLine } from './filled-project.ts';
 
 type Filled = Awaited<ReturnType<typeof filledProject>>;
 type LineValues = Partial<typeof lines.$inferInsert>;
+type EarlierValues = Partial<typeof lineSourceHistory.$inferInsert>;
 type EdgeValues = Partial<typeof sceneEdges.$inferInsert>;
 
 // Typed as never: the column's own type would refuse it before the database could.
@@ -80,10 +81,7 @@ function insertSpeaker(projectId: string, values: Partial<typeof speakers.$infer
   return db.insert(speakers).values({ projectId, ...required, ...values });
 }
 
-function insertEarlier(
-  project: Filled,
-  values: Partial<typeof lineSourceHistory.$inferInsert> = {},
-) {
+function insertEarlier(project: Filled, values: EarlierValues = {}) {
   const { projectId, lineId, versionId } = project;
   const text = { source: 'earlier source', speakerState: 'none' } as const;
   const required = { lineId, revision: 1, replacedInVersionId: versionId, ...text };
@@ -239,6 +237,33 @@ describe('a word outside its list is refused', () => {
   });
 });
 
+describe('a number has a least value: one below it is refused, and it is taken', () => {
+  test.each<[string, number, (project: Filled, value: number) => PromiseLike<unknown>]>([
+    ['scenes.position', 0, ({ projectId }, position) => insertScene(projectId, { position })],
+    ['lines.position', 0, (project, position) => insertLine(db, project, { position })],
+    [
+      'lines.source_revision',
+      1,
+      (project, sourceRevision) => insertLine(db, project, { sourceRevision }),
+    ],
+    ['lines.max_bytes', 1, (project, maxBytes) => insertLine(db, project, { maxBytes })],
+    [
+      'lines.utterance_part',
+      0,
+      (project, utterancePart) => insertLine(db, project, { ...UTTERANCE, utterancePart }),
+    ],
+    [
+      'line_source_history.revision',
+      1,
+      (project, revision) => insertEarlier(project, { revision }),
+    ],
+  ])('%s: %d', async (_name, least, insertWith) => {
+    const project = await newFilled();
+    expect(await sqlState(insertWith(project, least - 1))).toBe(CHECK_VIOLATION);
+    expect(await sqlState(insertWith(project, least))).toBe('ok');
+  });
+});
+
 describe('fields of a line that must agree', () => {
   test('a named speaker is given, and none is given for the other two states', async () => {
     const { speakerId } = own;
@@ -258,6 +283,27 @@ describe('fields of a line that must agree', () => {
     ];
     for (const values of taken) {
       expect(await sqlState(insertLine(db, project, values))).toBe('ok');
+    }
+  });
+
+  test('an earlier original keeps to the same rule of its speaker', async () => {
+    const { speakerId } = own;
+    const refused: EarlierValues[] = [
+      { speakerState: 'named', speakerId: null },
+      { speakerState: 'none', speakerId },
+      { speakerState: 'not_in_files', speakerId },
+    ];
+    for (const values of refused) {
+      expect(await sqlState(insertEarlier(own, values))).toBe(CHECK_VIOLATION);
+    }
+    const project = await newFilled();
+    const taken: EarlierValues[] = [
+      { revision: 1, speakerState: 'named', speakerId: project.speakerId },
+      { revision: 2, speakerState: 'none' },
+      { revision: 3, speakerState: 'not_in_files' },
+    ];
+    for (const values of taken) {
+      expect(await sqlState(insertEarlier(project, values))).toBe('ok');
     }
   });
 

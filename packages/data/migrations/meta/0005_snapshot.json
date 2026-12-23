@@ -1,5 +1,5 @@
 {
-  "id": "fae54ee3-3092-4dc6-80df-111eff62c6a9",
+  "id": "72e5f9e9-0ee2-4d7c-9547-fd5c98fd5c7f",
   "prevId": "538922bf-c00e-416f-821d-d80905cedaef",
   "version": "7",
   "dialect": "postgresql",
@@ -733,6 +733,14 @@
         "line_source_history_speaker_state_check": {
           "name": "line_source_history_speaker_state_check",
           "value": "\"line_source_history\".\"speaker_state\" in ('named', 'none', 'not_in_files')"
+        },
+        "line_source_history_speaker_check": {
+          "name": "line_source_history_speaker_check",
+          "value": "(\"line_source_history\".\"speaker_state\" = 'named') = (\"line_source_history\".\"speaker_id\" is not null)"
+        },
+        "line_source_history_revision_check": {
+          "name": "line_source_history_revision_check",
+          "value": "\"line_source_history\".\"revision\" >= 1"
         }
       },
       "isRLSEnabled": false
@@ -1147,6 +1155,22 @@
         "lines_utterance_check": {
           "name": "lines_utterance_check",
           "value": "num_nonnulls(\"lines\".\"utterance_id\", \"lines\".\"utterance_part\", \"lines\".\"utterance_origin\") in (0, 3)"
+        },
+        "lines_position_check": {
+          "name": "lines_position_check",
+          "value": "\"lines\".\"position\" >= 0"
+        },
+        "lines_source_revision_check": {
+          "name": "lines_source_revision_check",
+          "value": "\"lines\".\"source_revision\" >= 1"
+        },
+        "lines_max_bytes_check": {
+          "name": "lines_max_bytes_check",
+          "value": "\"lines\".\"max_bytes\" >= 1"
+        },
+        "lines_utterance_part_check": {
+          "name": "lines_utterance_part_check",
+          "value": "\"lines\".\"utterance_part\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -1557,7 +1581,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "scenes_position_check": {
+          "name": "scenes_position_check",
+          "value": "\"scenes\".\"position\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.speakers": {
@@ -2389,6 +2418,14 @@
         "line_translation_versions_author_check": {
           "name": "line_translation_versions_author_check",
           "value": "(\"line_translation_versions\".\"changed_by\" = 'model') = (\"line_translation_versions\".\"author_id\" is null)"
+        },
+        "line_translation_versions_seq_check": {
+          "name": "line_translation_versions_seq_check",
+          "value": "\"line_translation_versions\".\"seq\" >= 1"
+        },
+        "line_translation_versions_source_revision_check": {
+          "name": "line_translation_versions_source_revision_check",
+          "value": "\"line_translation_versions\".\"source_revision\" >= 1"
         }
       },
       "isRLSEnabled": false
@@ -2552,6 +2589,14 @@
         "line_translations_last_changed_by_check": {
           "name": "line_translations_last_changed_by_check",
           "value": "\"line_translations\".\"last_changed_by\" in ('model', 'human', 'on_human_word')"
+        },
+        "line_translations_current_seq_check": {
+          "name": "line_translations_current_seq_check",
+          "value": "\"line_translations\".\"current_seq\" >= 1"
+        },
+        "line_translations_source_revision_check": {
+          "name": "line_translations_source_revision_check",
+          "value": "\"line_translations\".\"source_revision\" >= 1"
         }
       },
       "isRLSEnabled": false

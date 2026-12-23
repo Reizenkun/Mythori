@@ -72,6 +72,7 @@ export const scenes = pgTable(
     noPathReason: text('no_path_reason'),
   },
   (table) => [
+    check('scenes_position_check', sql`${table.position} >= 0`),
     unique('scenes_project_id_id_unique').on(table.projectId, table.id),
     unique('scenes_project_id_key_unique').on(table.projectId, table.key),
     index('scenes_project_position').on(table.projectId, table.position, table.id),
@@ -147,6 +148,10 @@ export const lines = pgTable(
       'lines_utterance_check',
       sql`num_nonnulls(${table.utteranceId}, ${table.utterancePart}, ${table.utteranceOrigin}) in (0, 3)`,
     ),
+    check('lines_position_check', sql`${table.position} >= 0`),
+    check('lines_source_revision_check', sql`${table.sourceRevision} >= 1`),
+    check('lines_max_bytes_check', sql`${table.maxBytes} >= 1`),
+    check('lines_utterance_part_check', sql`${table.utterancePart} >= 0`),
     unique('lines_project_id_id_unique').on(table.projectId, table.id),
     unique('lines_utterance_part_unique').on(
       table.projectId,
@@ -272,6 +277,11 @@ export const lineSourceHistory = pgTable(
       'line_source_history_speaker_state_check',
       oneOf(table.speakerState, speakerState.options),
     ),
+    check(
+      'line_source_history_speaker_check',
+      sql`(${table.speakerState} = 'named') = (${table.speakerId} is not null)`,
+    ),
+    check('line_source_history_revision_check', sql`${table.revision} >= 1`),
     foreignKey({
       name: 'line_source_history_line_fk',
       columns: [table.projectId, table.lineId],

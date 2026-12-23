@@ -148,6 +148,31 @@ describe('who changed a translation', () => {
   });
 });
 
+describe('a number has a least value: one below it is refused, and it is taken', () => {
+  test.each<[string, number, (project: Filled, value: number) => PromiseLike<unknown>]>([
+    [
+      'line_translations.current_seq',
+      1,
+      (project, currentSeq) => insertTranslation(project, { currentSeq }),
+    ],
+    [
+      'line_translations.source_revision',
+      1,
+      (project, sourceRevision) => insertTranslation(project, { sourceRevision }),
+    ],
+    ['line_translation_versions.seq', 1, (project, seq) => insertVersion(project, { seq })],
+    [
+      'line_translation_versions.source_revision',
+      1,
+      (project, sourceRevision) => insertVersion(project, { sourceRevision }),
+    ],
+  ])('%s: %d', async (_name, least, insertWith) => {
+    const project = await newFilled();
+    expect(await sqlState(insertWith(project, least - 1))).toBe(CHECK_VIOLATION);
+    expect(await sqlState(insertWith(project, least))).toBe('ok');
+  });
+});
+
 describe('a key is held by one row, and another language takes the same', () => {
   test.each<[string, (project: Filled, language: string) => PromiseLike<unknown>]>([
     [

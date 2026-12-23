@@ -39,6 +39,8 @@ export const lineTranslations = pgTable(
   (table) => [
     primaryKey({ columns: [table.lineId, table.language] }),
     check('line_translations_last_changed_by_check', oneOf(table.lastChangedBy, changedBy.options)),
+    check('line_translations_current_seq_check', sql`${table.currentSeq} >= 1`),
+    check('line_translations_source_revision_check', sql`${table.sourceRevision} >= 1`),
     index('line_translations_project_language').on(table.projectId, table.language),
     // For the reads that want only the lines whose last change is not a model's.
     index('line_translations_not_by_model')
@@ -89,6 +91,8 @@ export const lineTranslationVersions = pgTable(
       'line_translation_versions_author_check',
       sql`(${table.changedBy} = 'model') = (${table.authorId} is null)`,
     ),
+    check('line_translation_versions_seq_check', sql`${table.seq} >= 1`),
+    check('line_translation_versions_source_revision_check', sql`${table.sourceRevision} >= 1`),
     unique('line_translation_versions_line_id_language_seq_unique').on(
       table.lineId,
       table.language,
