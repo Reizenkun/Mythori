@@ -1,0 +1,94 @@
+import { randomUUIDv7 } from 'node:crypto';
+import { and, eq, ne, sql } from 'drizzle-orm';
+import type { Transaction } from '../../database/index.ts';
+import { decisionLines, decisions } from '../../database/index.ts';
+import { decisionKey, standing, standingKey } from '../tools/standing.ts';
+import type { Found } from '../types/decisions.ts';
+import { readCheckFactsIn } from './check-facts.ts';
+import { insertRows } from './create.ts';
+
+// The caller of each function here holds the project's lock, as every write of its facts and of its
+// decisions does: nothing changes between what a function reads and what it writes.
+
+/**
+ * Opens a decision, with its lines, for each question found that has none, and gives one that is
+ * open the lines found now in place of its own. A question a human answered by keeping the facts as
+ * they are is not asked again, and its decision stays as it is. Gives how many were opened.
+ */
+export async function openDecisionsIn(
+  transaction: Transaction,
+  projectId: string,
+  found: readonly Found[],
+): Promise<number> {
+  // Copied before any wait: a caller that changes its list meanwhile changes nothing here.
+  const asked = structuredClone(found);
+  const present = await transaction
+    .select({
+      id: decisions.id,
+      question: decisions.question,
+      subjectId: decisions.subjectId,
+      language: decisions.language,
+      state: decisions.state,
+    })
+    .from(decisions)
+    .where(and(eq(decisions.projectId, projectId), ne(decisions.state, 'settled')));
+  const presentByKey = new Map(present.map((decision) => [decisionKey(decision), decision]));
+  const opened: (typeof decisions.$inferInsert)[] = [];
+  const lines: (typeof decisionLines.$inferInsert)[] = [];
+  const openIds: string[] = [];
+  for (const { question, subject, language, lineIds } of asked) {
+    const decision = presentByKey.get(standingKey({ question, subject, language }));
+    if (decision?.state === 'kept') {
+      continue;
+    }
+    const decisionId = decision?.id ?? randomUUIDv7();
+    if (decision === undefined) {
+      opened.push({ id: decisionId, projectId, question, ...subject, language });
+    } else {
+      openIds.push(decisionId);
+    }
+    for (const lineId of lineIds) {
+      lines.push({ projectId, decisionId, lineId });
+    }
+  }
+  await insertRows(transaction, decisions, opened);
+  await transaction
+    .delete(decisionLines)
+    .where(sql`${decisionLines.decisionId} = any(${sql.param(openIds)}::uuid[])`);
+  await insertRows(transaction, decisionLines, lines);
+  return opened.length;
+}
+
+/**
+ * Settles every open decision whose question the facts no longer leave open, under the version of
+ * the facts that answered it. It opens none, though the facts may leave a new question open. Gives
+ * how many were settled.
+ */
+export async function settleDecisionsIn(
+  transaction: Transaction,
+  projectId: string,
+  version: number,
+): Promise<number> {
+  const open = await transaction
+    .select({
+      id: decisions.id,
+      question: decisions.question,
+      subjectId: decisions.subjectId,
+      language: decisions.language,
+    })
+    .from(decisions)
+    .where(and(eq(decisions.projectId, projectId), eq(decisions.state, 'open')));
+  if (open.length === 0) {
+    return 0;
+  }
+  const facts = await readCheckFactsIn(transaction, projectId);
+  const standingKeys = new Set(standing(facts).map(standingKey));
+  const answered = open.filter((decision) => !standingKeys.has(decisionKey(decision)));
+  const ids = answered.map(({ id }) => id);
+  const settled = await transaction
+    .update(decisions)
+    .set({ state: 'settled', closedAt: sql`now()`, settledVersion: version })
+    .where(sql`${decisions.id} = any(${sql.param(ids)}::uuid[])`)
+    .returning({ id: decisions.id });
+  return settled.length;
+}

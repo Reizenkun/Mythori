@@ -14,6 +14,7 @@ import { isLockTimeout } from '../../line-write/index.ts';
 import { checkedChange } from '../tools/checked-change.ts';
 import type { AppliedChange, FactChange, FactChanged, FactWrite } from '../types/facts.ts';
 import { FACTS_LOCK_WAIT_LIMIT_MS, hasLanguage, lockProject, raiseVersion } from './create.ts';
+import { settleDecisionsIn } from './decisions.ts';
 import { recordTouchedIn } from './touched-lines.ts';
 
 type Refusal = Extract<FactChanged, { kind: 'refused' }>['reason'];
@@ -93,7 +94,9 @@ export async function changeFactIn(
   }
   const changes = await keepChanges(transaction, asked, version, rows);
   const lines = await recordTouchedIn(transaction, asked.projectId, changes);
-  return { kind: 'changed', version, changes, lines };
+  // Last: which questions are answered is told by the facts as the change leaves them.
+  const settled = await settleDecisionsIn(transaction, asked.projectId, version);
+  return { kind: 'changed', version, changes, lines, settled };
 }
 
 function refused(reason: Refusal): FactChanged {

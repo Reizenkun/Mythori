@@ -175,7 +175,7 @@ async function insertTranslations(transaction: Transaction, asked: NewFacts): Pr
 }
 
 /** Inserts the rows, as many statements as they need; no row, no statement. */
-async function insertRows<Table extends PgTable>(
+export async function insertRows<Table extends PgTable>(
   transaction: Transaction,
   table: Table,
   rows: readonly PgInsertValue<Table>[],

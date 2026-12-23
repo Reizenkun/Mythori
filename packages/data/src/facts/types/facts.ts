@@ -161,13 +161,13 @@ export interface AppliedChange {
 
 /**
  * What became of a change. `changed` gives the version the project's facts have since, a change
- * for each row, the original's first, and how many different lines they touch, whatever the number
- * of languages. `unchanged`: every field sent holds the value and is the human's already, so
- * nothing is written. `not_found`: the project has no such fact of the kind. Nothing is written
- * with a refusal.
+ * for each row, the original's first, how many different lines they touch, whatever the number of
+ * languages, and how many open questions about the facts they answered. `unchanged`: every field
+ * sent holds the value and is the human's already, so nothing is written. `not_found`: the project
+ * has no such fact of the kind. Nothing is written with a refusal.
  */
 export type FactChanged =
-  | { kind: 'changed'; version: number; changes: AppliedChange[]; lines: number }
+  | { kind: 'changed'; version: number; changes: AppliedChange[]; lines: number; settled: number }
   | { kind: 'unchanged' }
   | {
       kind: 'refused';

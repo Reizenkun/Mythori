@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
-import { projects } from '../../../database/index.ts';
+import { characters, decisions, projects } from '../../../database/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import {
   HELD_TEST_TIMEOUT_MS,
@@ -11,6 +11,7 @@ import {
   untilWaiting,
 } from '../../../test-database/index.ts';
 import { changeFact, changeFactIn } from '../../store/change.ts';
+import { openDecisionsIn } from '../../store/decisions.ts';
 import type { FactChange } from '../../types/facts.ts';
 import { factRows } from '../fact-rows.ts';
 import { humanChange, projectWithFacts } from '../human-changes.ts';
@@ -37,7 +38,7 @@ async function cardToChange(language: string) {
   const source = { changedBy: 'human', authorId: userId } as const;
   const changeOf = (set: Card): FactChange =>
     humanChange({ fact: 'character', id, set }, { projectId, source, language });
-  return { projectId, changeOf };
+  return { projectId, cardId: id, changeOf };
 }
 
 /**
@@ -101,6 +102,34 @@ describe('two changes of the facts of one project at once', {
     const { projects: held, changes } = await factRows(db, projectId);
     expect({ held, changes: changes.length }).toEqual({ held: [{ version: 2 }], changes: 1 });
   });
+});
+
+// The second begins while the first has settled its question and has not said so to anyone yet.
+test('two changes at once settle a question each, and none twice', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const { projectId, cardId, changeOf } = await cardToChange(OTHER_LANGUAGE);
+  const isTheCard = eq(characters.id, cardId);
+  await db.update(characters).set({ gender: null, humanFields: [] }).where(isTheCard);
+  const ofCard = { subject: { factId: cardId }, lineIds: [] };
+  const opened = await db.transaction((transaction) =>
+    openDecisionsIn(transaction, projectId, [
+      { question: 'character_gender', ...ofCard, language: null },
+      { question: 'character_name', ...ofCard, language: OTHER_LANGUAGE },
+    ]),
+  );
+  expect(opened).toBe(2);
+  const outcome = await secondOf(changeOf({ gender: 'female' }), changeOf({ name: 'Mina' }));
+  expect(outcome).toMatchObject({ kind: 'changed', version: 3, settled: 1 });
+  const settled = await db
+    .select({ question: decisions.question, version: decisions.settledVersion })
+    .from(decisions)
+    .where(eq(decisions.projectId, projectId))
+    .orderBy(asc(decisions.settledVersion));
+  expect(settled).toEqual([
+    { question: 'character_gender', version: 2 },
+    { question: 'character_name', version: 3 },
+  ]);
 });
 
 // The hold outlasts the limit: a change with no limit would get the project and be made.
