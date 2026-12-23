@@ -27,6 +27,7 @@ export interface PromptLanguages {
   styleGuide: string;
 }
 
+/** A character as a request lists it, with the one of its two notes that fits the request. */
 export type ListedCharacter = Pick<PromptName, 'source' | 'target' | 'note'>;
 
 export interface ListedTerm {

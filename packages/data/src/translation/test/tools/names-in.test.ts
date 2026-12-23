@@ -42,10 +42,18 @@ function found(names: PromptName[], lines: NamedLine[]) {
 }
 
 describe('namesIn', () => {
-  test('gives a character found with its translation and its note', () => {
-    const mira = aCharacter('Mira', { target: 'Mira-target', note: 'female' });
-    expect(namesIn([mira], [aLine('Hello.', { speaker: 'Mira' })])).toEqual({
-      characters: [{ source: 'Mira', target: 'Mira-target', note: 'female' }],
+  test('tells of a character who speaks more than of one the lines only name', () => {
+    const notes = { note: 'female; short sentences', mentionNote: 'female' };
+    const names = [
+      aCharacter('Mira', { target: 'Mira-target', ...notes }),
+      aCharacter('Oren', { target: 'Oren-target', aliases: ['Captain'], ...notes }),
+    ];
+    const lines = [aLine('Mira is here, Captain.', { speaker: 'Mira' })];
+    expect(namesIn(names, lines)).toEqual({
+      characters: [
+        { source: 'Mira', target: 'Mira-target', note: 'female; short sentences' },
+        { source: 'Oren', target: 'Oren-target', note: 'female' },
+      ],
       glossary: [],
     });
   });
