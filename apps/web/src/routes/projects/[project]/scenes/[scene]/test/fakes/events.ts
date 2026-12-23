@@ -1,3 +1,4 @@
+import { TRANSLATE_SCENE_KIND } from '@mythori/shared/contract/projects-api.ts';
 import type { ServerEvent } from '../../../../../../../lib/types/events.ts';
 import { PROJECT_ID } from './scene-lines.ts';
 
@@ -12,6 +13,17 @@ export function linesChanged(sceneId: string): ServerEvent {
     channel: 'lines',
     type: 'lines.changed',
     payload: { projectId: PROJECT_ID, sceneId, language: 'pt-BR' },
+    createdAt: CREATED_AT,
+  };
+}
+
+/** The event that tells that a job with this scope began. */
+export function jobStarted(scope: string, kind: string = TRANSLATE_SCENE_KIND): ServerEvent {
+  return {
+    id: null,
+    channel: 'work',
+    type: 'job.started',
+    payload: { id: 7, kind, scope },
     createdAt: CREATED_AT,
   };
 }

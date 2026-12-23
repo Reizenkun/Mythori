@@ -8,6 +8,7 @@
   import type { PageProps } from './$types';
   import LineRow from './components/line-row.svelte';
   import LinesPager from './components/lines-pager.svelte';
+  import TranslationState from './components/translation-state.svelte';
   import { keptDrafts } from './tools/drafts.svelte.ts';
   import { createScene } from './tools/scene.svelte.ts';
   import { windowSceneDoors } from './tools/scene-doors.ts';
@@ -41,6 +42,8 @@
   handOverFocus(() => {
     void scene.lines;
     void scene.stream;
+    void scene.translation.state;
+    void scene.translation.note;
   });
 
   $effect(() => {
@@ -93,6 +96,16 @@
       onretry={readAgain}
     />
   {:else if shown.step === 'shown'}
+    {#if shown.answer.scene.lines > 0}
+      <TranslationState
+        translation={scene.translation}
+        language={shown.answer.language}
+        total={shown.answer.scene.lines}
+        hasTexts={shown.answer.lines.some(
+          ({ translation }) => (translation?.text ?? null) !== null,
+        )}
+      />
+    {/if}
     {#if shown.stale !== null}
       <ReadingFailure
         words={t('What is shown may be out of date')}

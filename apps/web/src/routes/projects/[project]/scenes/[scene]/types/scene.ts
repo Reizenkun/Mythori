@@ -11,6 +11,7 @@ import type {
 } from '../../../../../../lib/types/events.ts';
 import type { Trouble } from '../../../../../../lib/types/trouble.ts';
 import type { Drafts } from './drafts.ts';
+import type { Translation, TranslationDoors } from './translation.ts';
 
 /** The lines from the position `from` up to `to`, which is not among them. */
 export interface LinesWindow {
@@ -29,7 +30,7 @@ export type LinesState =
   | { step: 'shown'; from: number; answer: LinesAnswer; stale: Trouble | null };
 
 /** All the logic of the scene reaches outside itself: the backend. None rejects. */
-export interface SceneDoors {
+export interface SceneDoors extends TranslationDoors {
   /** In the first language the project is translated into; the answer names it. */
   lines(window: LinesWindow, signal: AbortSignal): Promise<ApiAnswer<LinesAnswer>>;
   /**
@@ -49,7 +50,12 @@ export interface Scene {
   readonly isMoving: boolean;
   /** The lines that are open for editing. No reading and no event changes what the user typed. */
   readonly drafts: Drafts;
-  /** Follows the stream and reads the scene's first lines. Only the first call does. */
+  /** The translation of the scene by the program: how it goes, and its commands. */
+  readonly translation: Translation;
+  /**
+   * Follows the stream and reads the scene's first lines and the state of its translation. Only the
+   * first call does.
+   */
   start(): void;
   /**
    * Brings the window that holds the line at this position, counted from 0. Gives the trouble when

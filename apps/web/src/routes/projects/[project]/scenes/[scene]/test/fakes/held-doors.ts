@@ -2,7 +2,10 @@ import type {
   LineEdit,
   LineEditAnswer,
   LinesAnswer,
+  SceneTranslationAnswer,
+  TranslateAnswer,
 } from '@mythori/shared/types/project/projects-api.ts';
+import type { RunSnapshot, RunStateAnswer } from '@mythori/shared/types/runs.ts';
 import { vi } from 'vitest';
 import type { ApiAnswer } from '../../../../../../../lib/types/api.ts';
 import type { EventsHandlers } from '../../../../../../../lib/types/events.ts';
@@ -35,6 +38,10 @@ function heldCalls<Given, T>() {
 export function heldDoors() {
   const lines = { ...heldCalls<LinesWindow, LinesAnswer>(), signals: [] as AbortSignal[] };
   const saves = heldCalls<{ lineId: string; edit: LineEdit }, LineEditAnswer>();
+  const jobs = { ...heldCalls<null, SceneTranslationAnswer>(), signals: [] as AbortSignal[] };
+  const runs = { ...heldCalls<null, RunSnapshot>(), signals: [] as AbortSignal[] };
+  const translates = heldCalls<string, TranslateAnswer>();
+  const runStarts = heldCalls<null, RunStateAnswer>();
   const followed: EventsHandlers[] = [];
   const stop = vi.fn();
   const doors: SceneDoors = {
@@ -43,6 +50,16 @@ export function heldDoors() {
       return lines.ask(window);
     },
     save: (lineId, edit) => saves.ask({ lineId, edit }),
+    translation: (signal) => {
+      jobs.signals.push(signal);
+      return jobs.ask(null);
+    },
+    run: (signal) => {
+      runs.signals.push(signal);
+      return runs.ask(null);
+    },
+    translate: (language) => translates.ask(language),
+    startRun: () => runStarts.ask(null),
     follow: (handlers) => {
       followed.push(handlers);
       return {
@@ -59,6 +76,10 @@ export function heldDoors() {
     doors,
     lines,
     saves,
+    jobs,
+    runs,
+    translates,
+    runStarts,
     stop,
     followed,
     /** What the page does with the stream it follows. */

@@ -155,6 +155,23 @@
     "Show": "Показать",
     "The lines did not load": "Не получилось загрузить строки"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
+    "Kept as a human left them: {kept}": "Оставлено, как сделал человек: {kept}",
+    "Not written, the model gave no text: {missed}": "Не записано, модель не дала текста: {missed}",
+    "The last try failed. The translation will be tried again.": "Последняя попытка не удалась. Перевод будет повторён.",
+    "The translation failed": "Перевод не удался"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-standstill.svelte": {
+    "Open the work progress": "Открыть ход работы",
+    "Start work": "Начать работу"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-state.svelte": {
+    "Lines last changed or accepted by a human are kept. Lines written by a model are replaced.": "Строки, которые последним изменил или принял человек, останутся. Строки, которые написала модель, будут заменены.",
+    "The state of the translation did not load": "Не получилось загрузить состояние перевода",
+    "The state of the translation may be out of date": "Состояние перевода могло устареть",
+    "Translate again": "Перевести заново",
+    "Translate scene": "Перевести сцену"
+  },
   "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
     "Another change of this line is being written. Try again.": "Сейчас записывается другая правка этой строки. Повторите попытку.",
     "Changed by a human": "Изменено человеком",
@@ -168,6 +185,19 @@
     "The text may not have been saved": "Возможно, текст не сохранён",
     "The text was not saved": "Текст не сохранён",
     "This line is closed and takes no translation": "Эта строка закрыта и не принимает перевод"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
+    "In the queue": "В очереди",
+    "Lines not written: {numbers}": "Не записаны строки: {numbers}",
+    "Reading the state of the translation": "Загружаем состояние перевода",
+    "Sending the command": "Отправляем команду",
+    "The command may not have gone through": "Команда могла не пройти",
+    "The first lines not written: {numbers}": "Первые из незаписанных строк: {numbers}",
+    "The translation may not have started": "Возможно, перевод не начался",
+    "The translation was stopped": "Перевод остановлен",
+    "This scene is already being translated": "Эта сцена уже переводится",
+    "Translated: {written, plural, one {# line written} other {# lines written}}": "Переведено: {written, plural, one {записана # строка} few {записаны # строки} many {записано # строк} other {записано # строки}}",
+    "Translating: line {next} of {total}": "Переводим: строка {next} из {total}"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Настройки Mythori",

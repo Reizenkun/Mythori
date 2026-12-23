@@ -2,12 +2,14 @@ import type { LinesAnswer } from '@mythori/shared/types/project/projects-api.ts'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { REREAD_GAP_MS } from '../../../../../../../lib/tools/events/index.ts';
 import type { ApiAnswer } from '../../../../../../../lib/types/api.ts';
+import type { ServerEvent } from '../../../../../../../lib/types/events.ts';
 import type { Trouble } from '../../../../../../../lib/types/trouble.ts';
 import { createDrafts } from '../../tools/drafts.svelte.ts';
 import { createScene } from '../../tools/scene.svelte.ts';
 import { pass } from '../fakes/clock.ts';
-import { linesChanged } from '../fakes/events.ts';
+import { jobStarted, linesChanged } from '../fakes/events.ts';
 import { heldDoors } from '../fakes/held-doors.ts';
+import { workOf } from '../fakes/scene-job.ts';
 import { answerOf, linesUpTo, newSceneId } from '../fakes/scene-lines.ts';
 
 const TIMEOUT: Trouble = { status: 'failed', failure: { kind: 'timeout' } };
@@ -103,6 +105,85 @@ describe('a reading of the lines', () => {
     stream().onResync('connected');
 
     expect(lines.calls).toHaveLength(2);
+  });
+});
+
+describe('the state of the translation', () => {
+  // The number of the readings of the state that this event asks for.
+  async function askedBy(event: (sceneId: string) => ServerEvent): Promise<number> {
+    const { jobs, runs, stream, sceneId } = await shown();
+    await jobs.give(0, { status: 'ok', value: { job: null } });
+    await runs.give(0, { status: 'ok', value: workOf('running') });
+    expect(jobs.calls).toHaveLength(1);
+
+    stream().onEvent(event(sceneId));
+    await pass(REREAD_GAP_MS);
+
+    expect(runs.calls).toHaveLength(jobs.calls.length);
+    return jobs.calls.length - 1;
+  }
+
+  const stored = { id: 12, channel: 'work', createdAt: 1_796_185_571_949 };
+
+  test('is read at the start and at a resync', async () => {
+    const { jobs, runs, stream } = await shown();
+    expect(jobs.calls).toHaveLength(1);
+    await jobs.give(0, TIMEOUT);
+    await runs.give(0, TIMEOUT);
+
+    stream().onResync('connected');
+
+    expect(jobs.calls).toHaveLength(2);
+  });
+
+  test.each<[string, (sceneId: string) => ServerEvent]>([
+    ['its lines changed', linesChanged],
+    ['its job began', jobStarted],
+    [
+      'its job failed',
+      (scope) => ({
+        ...stored,
+        type: 'job.failed',
+        payload: { id: 7, kind: 'translate-scene', scope, code: 'timeout', isFinal: false },
+      }),
+    ],
+    [
+      'the run changed',
+      () => ({ ...stored, type: 'run.state', payload: { runId: 1, state: 'paused' } }),
+    ],
+    [
+      'its model waits',
+      () => ({ ...stored, type: 'role.hold', payload: { field: 'junior', reason: 'timeout' } }),
+    ],
+    [
+      'its model waits no more',
+      () => ({ ...stored, type: 'role.released', payload: { field: 'junior' } }),
+    ],
+  ])('is read again when %s', async (_, event) => {
+    expect(await askedBy(event)).toBe(1);
+  });
+
+  test.each<[string, (sceneId: string) => ServerEvent]>([
+    ['the lines of another scene changed', () => linesChanged(newSceneId())],
+    ['the job of another scene began', () => jobStarted(newSceneId())],
+    ['a job of another kind began', (scope) => jobStarted(scope, 'another-kind')],
+    [
+      'another model waits',
+      () => ({ ...stored, type: 'role.hold', payload: { field: 'strong', reason: 'timeout' } }),
+    ],
+  ])('is not read again when %s', async (_, event) => {
+    expect(await askedBy(event)).toBe(0);
+  });
+
+  test('is read no more after stop()', async () => {
+    const { scene, jobs, stream, sceneId } = await shown();
+
+    scene.stop();
+    stream().onEvent(jobStarted(sceneId));
+    await scene.translation.reread();
+
+    expect(jobs.calls).toHaveLength(1);
+    expect(jobs.signals[0]?.aborted).toBe(true);
   });
 });
 

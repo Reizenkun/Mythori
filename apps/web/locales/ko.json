@@ -155,6 +155,23 @@
     "Show": "보기",
     "The lines did not load": "줄을 불러오지 못했습니다"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
+    "Kept as a human left them: {kept}": "사람이 고친 그대로 둔 줄: {kept}",
+    "Not written, the model gave no text: {missed}": "모델이 텍스트를 주지 않아 저장하지 못한 줄: {missed}",
+    "The last try failed. The translation will be tried again.": "마지막 시도가 실패했습니다. 번역을 다시 시도합니다.",
+    "The translation failed": "번역에 실패했습니다"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-standstill.svelte": {
+    "Open the work progress": "작업 진행 열기",
+    "Start work": "작업 시작"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-state.svelte": {
+    "Lines last changed or accepted by a human are kept. Lines written by a model are replaced.": "사람이 마지막으로 바꾸었거나 승인한 줄은 유지됩니다. 모델이 쓴 줄은 교체됩니다.",
+    "The state of the translation did not load": "번역 상태를 불러오지 못했습니다",
+    "The state of the translation may be out of date": "번역 상태가 최신이 아닐 수 있습니다",
+    "Translate again": "다시 번역",
+    "Translate scene": "장면 번역"
+  },
   "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
     "Another change of this line is being written. Try again.": "이 줄의 다른 변경 사항을 기록하고 있습니다. 다시 시도하세요.",
     "Changed by a human": "사람이 바꿈",
@@ -168,6 +185,19 @@
     "The text may not have been saved": "텍스트가 저장되지 않았을 수 있습니다",
     "The text was not saved": "텍스트가 저장되지 않았습니다",
     "This line is closed and takes no translation": "이 줄은 닫혀 있어 번역을 받지 않습니다"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
+    "In the queue": "대기열에 있습니다",
+    "Lines not written: {numbers}": "저장하지 못한 줄 번호: {numbers}",
+    "Reading the state of the translation": "번역 상태를 불러오는 중입니다",
+    "Sending the command": "명령을 보내는 중입니다",
+    "The command may not have gone through": "명령이 처리되지 않았을 수 있습니다",
+    "The first lines not written: {numbers}": "저장하지 못한 줄 중 앞쪽 번호: {numbers}",
+    "The translation may not have started": "번역이 시작되지 않았을 수 있습니다",
+    "The translation was stopped": "번역이 중지되었습니다",
+    "This scene is already being translated": "이 장면은 이미 번역되고 있습니다",
+    "Translated: {written, plural, one {# line written} other {# lines written}}": "번역 결과: {written, plural, other {#줄을 저장했습니다}}",
+    "Translating: line {next} of {total}": "번역하는 중입니다: 전체 {total}줄 중 {next}번째 줄"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Mythori 설정",

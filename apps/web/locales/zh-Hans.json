@@ -155,6 +155,23 @@
     "Show": "显示",
     "The lines did not load": "无法加载文本行"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
+    "Kept as a human left them: {kept}": "保留人工处理结果的行：{kept}",
+    "Not written, the model gave no text: {missed}": "因模型未给出文本而未写入的行：{missed}",
+    "The last try failed. The translation will be tried again.": "上次尝试失败。将再次尝试翻译。",
+    "The translation failed": "翻译失败"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-standstill.svelte": {
+    "Open the work progress": "打开工作进度",
+    "Start work": "开始工作"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-state.svelte": {
+    "Lines last changed or accepted by a human are kept. Lines written by a model are replaced.": "最后由人工修改或认可的行会保留。由模型写入的行会被替换。",
+    "The state of the translation did not load": "无法加载翻译状态",
+    "The state of the translation may be out of date": "翻译状态可能已过时",
+    "Translate again": "重新翻译",
+    "Translate scene": "翻译场景"
+  },
   "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
     "Another change of this line is being written. Try again.": "正在写入对这一行的另一处更改。请重试。",
     "Changed by a human": "由人修改",
@@ -168,6 +185,19 @@
     "The text may not have been saved": "文本可能未保存",
     "The text was not saved": "文本未保存",
     "This line is closed and takes no translation": "这一行已关闭，不接受译文"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
+    "In the queue": "排队中",
+    "Lines not written: {numbers}": "未写入的行号：{numbers}",
+    "Reading the state of the translation": "正在加载翻译状态",
+    "Sending the command": "正在提交操作",
+    "The command may not have gone through": "操作可能未成功",
+    "The first lines not written: {numbers}": "未写入的行中最前面的行号：{numbers}",
+    "The translation may not have started": "翻译可能未开始",
+    "The translation was stopped": "翻译已停止",
+    "This scene is already being translated": "该场景已在翻译中",
+    "Translated: {written, plural, one {# line written} other {# lines written}}": "已翻译：{written, plural, other {写入 # 行}}",
+    "Translating: line {next} of {total}": "正在翻译：第 {next} 行，共 {total} 行"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Mythori 设置",

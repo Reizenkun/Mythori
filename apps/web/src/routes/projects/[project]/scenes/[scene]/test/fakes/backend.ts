@@ -3,12 +3,21 @@ import {
   LINE_CLOSED,
   LINE_ORIGINAL_CHANGED,
   lineEdit,
+  TRANSLATION_IN_PROGRESS,
 } from '@mythori/shared/contract/projects-api.ts';
-import type { LineEditAnswer, LineView } from '@mythori/shared/types/project/projects-api.ts';
+import type {
+  LineEditAnswer,
+  LineView,
+  SceneJob,
+  SceneTranslationAnswer,
+  TranslateAnswer,
+} from '@mythori/shared/types/project/projects-api.ts';
+import type { RunSnapshot, RunStateAnswer } from '@mythori/shared/types/runs.ts';
 import { fakeStream, stubFetch } from '../../../../../../../lib/test/fakes/fake-fetch.ts';
 import type { ServerEvent } from '../../../../../../../lib/types/events.ts';
 import { pass } from './clock.ts';
 import { frameOf, PING } from './events.ts';
+import { jobOf, workOf } from './scene-job.ts';
 import { answerOf, linesUpTo, newSceneId, PROJECT_ID } from './scene-lines.ts';
 
 const ORIGIN = 'http://127.0.0.1:4100';
@@ -44,9 +53,32 @@ function written(lines: LineView[], call: FetchCall): Response {
   return Response.json(answer);
 }
 
+// What the backend holds beside the lines: the scene's job and the run of the work.
+interface Held {
+  job: SceneJob | null;
+  run: RunSnapshot;
+}
+
+// Puts the scene in the queue, or refuses it as the backend does.
+function queued(held: Held): Response {
+  if (held.job?.status === 'queued' || held.job?.status === 'running') {
+    return refusal(409, TRANSLATION_IN_PROGRESS);
+  }
+  held.job = jobOf('queued');
+  const answer: TranslateAnswer = { jobId: held.job.id, runState: 'running' };
+  return Response.json(answer);
+}
+
+function started(held: Held): Response {
+  held.run = workOf('running');
+  const answer: RunStateAnswer = { runId: 1, state: 'running' };
+  return Response.json(answer);
+}
+
 /**
- * The backend behind the page, with one scene. It answers at once from `lines`, which a test may
- * change, and a test may put another answer in place of a route's own.
+ * The backend behind the page, with one scene whose translation was never asked for and a run that
+ * goes. It answers at once from `lines` and `held`, which a test may change, and a test may put
+ * another answer in place of a route's own.
  */
 export function backend(lineCount: number) {
   const sceneId = newSceneId();
@@ -60,7 +92,22 @@ export function backend(lineCount: number) {
     return Response.json(answerOf(sceneId, lines, window));
   };
   const ownSave: Route = (call) => written(lines, call);
-  const routes = { lines: ownLines, save: ownSave };
+  const held: Held = { job: null, run: workOf('running') };
+  const ownTranslation: Route = () => {
+    const answer: SceneTranslationAnswer = { job: held.job };
+    return Response.json(answer);
+  };
+  const ownRun: Route = () => Response.json(held.run);
+  const ownTranslate: Route = () => queued(held);
+  const ownStartRun: Route = () => started(held);
+  const routes = {
+    lines: ownLines,
+    save: ownSave,
+    translation: ownTranslation,
+    run: ownRun,
+    translate: ownTranslate,
+    startRun: ownStartRun,
+  };
 
   const calls = stubFetch((call) => {
     if (call.url === `${ORIGIN}/api/events`) {
@@ -77,12 +124,23 @@ export function backend(lineCount: number) {
     ) {
       return routes.save(call);
     }
+    switch (`${call.method} ${call.url}`) {
+      case `GET ${scenePath}/translation`:
+        return routes.translation(call);
+      case `POST ${scenePath}/translation`:
+        return routes.translate(call);
+      case `GET ${ORIGIN}/api/run`:
+        return routes.run(call);
+      case `POST ${ORIGIN}/api/run/start`:
+        return routes.startRun(call);
+    }
     throw new Error(`This backend has no route ${call.method} ${call.url}`);
   });
 
   return {
     sceneId,
     lines,
+    held,
     routes,
     ownLines,
     ownSave,

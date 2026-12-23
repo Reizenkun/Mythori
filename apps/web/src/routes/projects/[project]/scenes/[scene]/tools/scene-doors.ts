@@ -3,7 +3,11 @@ import {
   lineEditAnswer,
   linesAnswer,
   SCENE_LINES_PATH,
+  SCENE_TRANSLATION_PATH,
+  sceneTranslationAnswer,
+  translateAnswer,
 } from '@mythori/shared/contract/projects-api.ts';
+import { RUN_PATH, runSnapshot, runStateAnswer } from '@mythori/shared/contract/run-api.ts';
 import { request } from '../../../../../../lib/tools/api/index.ts';
 import { followEvents } from '../../../../../../lib/tools/events/index.ts';
 import type { SceneDoors } from '../types/scene.ts';
@@ -32,6 +36,22 @@ export function windowSceneDoors(projectId: string, sceneId: string): SceneDoors
         body: edit,
         answer: lineEditAnswer,
       }),
+    translation: (signal) =>
+      request({
+        method: 'GET',
+        path: ofScene(SCENE_TRANSLATION_PATH),
+        answer: sceneTranslationAnswer,
+        signal,
+      }),
+    run: (signal) => request({ method: 'GET', path: RUN_PATH, answer: runSnapshot, signal }),
+    translate: (language) =>
+      request({
+        method: 'POST',
+        path: ofScene(SCENE_TRANSLATION_PATH),
+        body: { language },
+        answer: translateAnswer,
+      }),
+    startRun: () => request({ method: 'POST', path: `${RUN_PATH}/start`, answer: runStateAnswer }),
     follow: followEvents,
   };
 }

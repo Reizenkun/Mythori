@@ -3,6 +3,7 @@ import {
   LINE_CHANGED,
   LINE_CLOSED,
   LINE_ORIGINAL_CHANGED,
+  TRANSLATE_SCENE_KIND,
 } from '@mythori/shared/contract/projects-api.ts';
 import type {
   LinesAnswer,
@@ -20,6 +21,8 @@ import type {
 import type { Trouble } from '../../../../../../lib/types/trouble.ts';
 import type { DraftNote, Drafts } from '../types/drafts.ts';
 import type { LinesState, Scene, SceneDoors } from '../types/scene.ts';
+import type { Translation } from '../types/translation.ts';
+import { createTranslation, TRANSLATOR_FIELD } from './translation.svelte.ts';
 
 /** How many lines the page shows at a time. */
 export const LINES_SHOWN = 200;
@@ -61,11 +64,32 @@ function isLineOld({ kind }: DraftNote): boolean {
   return kind === 'changed' || kind === 'original_changed' || kind === 'closed';
 }
 
+// The event can tell of a change in what the page shows of this scene's translation: its job, the
+// run that takes the job, or the model that does it.
+function touchesTranslation(event: ServerEvent, sceneId: string): boolean {
+  switch (event.type) {
+    case 'lines.changed':
+      return event.payload.sceneId === sceneId;
+    case 'job.started':
+    case 'job.ended':
+    case 'job.failed':
+      return event.payload.kind === TRANSLATE_SCENE_KIND && event.payload.scope === sceneId;
+    case 'run.state':
+      return true;
+    case 'role.hold':
+    case 'role.released':
+      return event.payload.field === TRANSLATOR_FIELD;
+    default:
+      return false;
+  }
+}
+
 class SceneState implements Scene {
   lines = $state.raw<LinesState>({ step: 'loading' });
   stream = $state.raw<StreamState>({ status: 'connecting' });
   isReading = $state.raw(false);
   readonly drafts: Drafts;
+  readonly translation: Translation;
   // Where the window that was asked for begins; null while the page does not move.
   #movingTo = $state.raw<number | null>(null);
   // Why the last move did not come through.
@@ -82,6 +106,7 @@ class SceneState implements Scene {
     this.#sceneId = sceneId;
     this.#doors = doors;
     this.drafts = drafts;
+    this.translation = createTranslation(doors);
     this.#linesReader = createRereader(() => this.#readLines());
   }
 
@@ -95,16 +120,14 @@ class SceneState implements Scene {
     }
     this.#follower = this.#doors.follow({
       onEvent: (event) => this.#take(event),
-      onResync: () => {
-        void this.#linesReader.ask();
-      },
+      onResync: () => this.#readAll(),
       onState: (state) => {
         if (!this.#stopped.signal.aborted) {
           this.stream = state;
         }
       },
     });
-    void this.#linesReader.ask();
+    this.#readAll();
   }
 
   async show(position: number): Promise<Trouble | null> {
@@ -155,12 +178,21 @@ class SceneState implements Scene {
     this.#stopped.abort();
     this.#follower?.stop();
     this.#linesReader.stop();
+    this.translation.stop();
   }
 
   #take(event: ServerEvent): void {
     if (event.type === 'lines.changed' && event.payload.sceneId === this.#sceneId) {
       void this.#linesReader.ask();
     }
+    if (touchesTranslation(event, this.#sceneId)) {
+      void this.translation.reread();
+    }
+  }
+
+  #readAll(): void {
+    void this.#linesReader.ask();
+    void this.translation.reread();
   }
 
   #shownLines(): LineView[] {
