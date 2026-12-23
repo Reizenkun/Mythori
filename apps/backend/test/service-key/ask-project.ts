@@ -1,4 +1,5 @@
 import { buildTestProject } from '@mythori/data/test-project/index.ts';
+import { FACTS_PATH } from '@mythori/shared/contract/facts-api.ts';
 import {
   LINE_TRANSLATION_PATH,
   PROJECTS_PATH,
@@ -31,6 +32,7 @@ export async function askProject(ask: Ask, program: RealProgram): Promise<AskedP
   const sceneId = scene?.id ?? '';
   await ask(200, 'GET', PROJECTS_PATH);
   await ask(200, 'GET', SCENES_PATH, { params: { projectId } });
+  await ask(200, 'GET', FACTS_PATH, { params: { projectId } });
   const params = { projectId, sceneId };
   await ask(200, 'GET', SCENE_LINES_PATH, { params, query: '?from=0&to=2' });
   await ask(200, 'PUT', LINE_TRANSLATION_PATH, {
