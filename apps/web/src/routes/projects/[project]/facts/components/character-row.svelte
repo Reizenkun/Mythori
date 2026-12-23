@@ -1,7 +1,12 @@
 <script lang="ts">
   import type { CharacterView } from '@mythori/shared/types/project/facts-api.ts';
   import { t } from 'yapyak';
-  import { factRowId, genderText } from '../../../../../lib/tools/fact-text/index.ts';
+  import {
+    factRowId,
+    fieldText,
+    genderText,
+    valueText,
+  } from '../../../../../lib/tools/fact-text/index.ts';
   import type { FactField, Facts } from '../types/facts.ts';
   import FactEditor from './fact-editor.svelte';
   import FactValue from './fact-value.svelte';
@@ -26,7 +31,7 @@
 
   // What the button beside a value does. An empty value has no button.
   function confirming(
-    field: 'name' | 'gender' | 'manner' | 'note' | 'description',
+    field: 'name' | 'isRole' | 'gender' | 'manner' | 'note' | 'description',
   ): (() => void) | undefined {
     const value = character[field];
     return value === null
@@ -35,9 +40,10 @@
   }
 
   function fields(): FactField[] {
-    const { name, gender, manner, note, description } = character;
+    const { name, isRole, gender, manner, note, description } = character;
     return [
       { name: 'name', label: t('Name'), value: name, input: 'line', language },
+      { name: 'isRole', label: fieldText('isRole'), value: isRole, input: 'role' },
       { name: 'gender', label: t('Gender'), value: gender, input: 'gender' },
       { name: 'manner', label: t('Manner of speech'), value: manner, input: 'text' },
       { name: 'note', label: t('Note to the translator'), value: note, input: 'text' },
@@ -71,14 +77,27 @@
       missing={t('No translation yet')}
       {language}
     />
-    <FactValue
-      label={t('Gender')}
-      value={character.gender === null ? null : genderText(character.gender)}
-      isHuman={isHuman('gender')}
-      onconfirm={confirming('gender')}
-      {isHeld}
-      missing={t('Not known')}
-    />
+    <!-- That a card is of one person goes without saying, unless a human said it. -->
+    {#if character.isRole || isHuman('isRole')}
+      <FactValue
+        label={fieldText('isRole')}
+        value={valueText('isRole', character.isRole)}
+        isHuman={isHuman('isRole')}
+        onconfirm={confirming('isRole')}
+        {isHeld}
+      />
+    {/if}
+    <!-- A role has no gender: "Not known" would ask for one. -->
+    {#if !character.isRole}
+      <FactValue
+        label={t('Gender')}
+        value={character.gender === null ? null : genderText(character.gender)}
+        isHuman={isHuman('gender')}
+        onconfirm={confirming('gender')}
+        {isHeld}
+        missing={t('Not known')}
+      />
+    {/if}
     <FactValue
       label={t('Manner of speech')}
       value={character.manner}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { decisionQuestion } from '../schemas/project/decisions.ts';
-import { gender } from '../schemas/project/facts.ts';
+import { formGender, gender } from '../schemas/project/facts.ts';
 import { FACTS_PATH, factsQuery } from './facts-api.ts';
 import { PROJECTS_PATH, projectSummary, queriedPosition } from './projects-api.ts';
 
@@ -59,8 +59,8 @@ export const decisionsAnswer = z.object({
 /**
  * The open decisions of the question from the place `from` up to `to`, which is not read itself. A
  * window past the last one reads none. For a question of one language, `language` says of which; for
- * one about the original, in which the names of the characters are given. Left out, it is the first
- * the project is translated into.
+ * one about the original, in which the names of the characters and the translations of the titles
+ * are given. Left out, it is the first the project is translated into.
  */
 export const rowsQuery = factsQuery
   .extend({ question: decisionQuestion, from: queriedPosition, to: queriedPosition })
@@ -78,7 +78,18 @@ const linesByLanguage = z.object({
   byHuman: count,
 });
 
-/** An open decision with whom it is about: a character, or a speaker who has no card. */
+/** Who bears a title in any scene. */
+const titleBearer = z.object({
+  characterId: z.string(),
+  /** As the original writes it. */
+  sourceName: z.string(),
+  gender: gender.nullable(),
+});
+
+/**
+ * An open decision with what it is about: a character, a speaker who has no card, a title (a term
+ * that names a person), or a scene.
+ */
 export const decisionRow = z.object({
   id: z.string(),
   question: decisionQuestion,
@@ -100,6 +111,21 @@ export const decisionRow = z.object({
     .optional(),
   /** The speaker as the project's files name him. */
   speaker: z.object({ id: z.string(), designation: z.string() }).optional(),
+  term: z
+    .object({
+      id: z.string(),
+      /** As the original writes it. */
+      source: z.string(),
+      /** Null when no translation is agreed. */
+      target: z.string().nullable(),
+      /** Each character once, by the names in the original. */
+      bearers: z.array(titleBearer),
+      /** The genders of the bearers for which the translation has no form of its own. */
+      missingForms: z.array(formGender),
+    })
+    .optional(),
+  /** The title is null for a scene without a name of its own: its key names it. */
+  scene: z.object({ id: z.string(), key: z.string(), title: z.string().nullable() }).optional(),
 });
 
 export const rowsAnswer = z.object({

@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import type { DecisionQuestion } from '@mythori/shared/types/project/decisions.ts';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { Database, Transaction } from '../../../../database/index.ts';
@@ -29,7 +30,9 @@ import type { FactWrite } from '../../../types/facts.ts';
 import { askedProject, keepTerm, storedDecisions } from '../../projects/asked-project.ts';
 import { projectWithLines } from '../../projects/project-with-lines.ts';
 
-const CHECKED_ALL = { kind: 'checked', opened: 4, settled: 0, open: 4 };
+type Ids = Awaited<ReturnType<typeof projectWithLines>>['ids'];
+
+const CHECKED_ALL = { kind: 'checked', opened: 5, settled: 0, open: 5 };
 
 let database: TestDatabase;
 let db: Database;
@@ -78,7 +81,7 @@ describe('a check of the facts', () => {
     expect(await checkFacts(db, projectId)).toEqual(CHECKED_ALL);
     const written = await writtenOf(projectId);
     expect(written.mark).toEqual({ version: 1, at: expect.any(Date) });
-    expect(written.decisions).toHaveLength(4);
+    expect(written.decisions).toHaveLength(5);
     for (const { question, subject, language, lineIds } of Object.values(questions)) {
       const row = { question, ...subject, language, state: 'open', lineIds: lineIds.toSorted() };
       expect(written.decisions).toContainEqual(expect.objectContaining(row));
@@ -99,7 +102,7 @@ describe('a check of the facts', () => {
     expect(mark?.at?.getTime()).toBeGreaterThan(0);
   });
 
-  test('leaves out removed and closed lines, and settles a question left with none', async () => {
+  test('leaves out removed and closed lines, and settles the questions left with none', async () => {
     const { projectId, lineIds, questions } = await askedProject(database);
     const [said = '', named = '', guests = ''] = lineIds;
     await checkFacts(db, projectId);
@@ -111,14 +114,13 @@ describe('a check of the facts', () => {
       .set({ removedInVersionId: lines.appearedInVersionId })
       .where(isLine(guests));
     const outcome = await checkFacts(db, projectId);
-    expect(outcome).toEqual({ kind: 'checked', opened: 0, settled: 1, open: 3 });
-    // No change of a fact answered it: it names no version.
+    expect(outcome).toEqual({ kind: 'checked', opened: 0, settled: 2, open: 3 });
+    // No change of a fact answered them: they name no version.
     const settled = { state: 'settled', closedAt: expect.any(Date), settledVersion: null };
+    const leftWithNone: string[] = [questions.guest.question, questions.narrator.question];
     expect(await storedDecisions(db, projectId)).toEqual(
       before.map((row) =>
-        row.question === questions.guest.question
-          ? { ...row, ...settled }
-          : { ...row, lineIds: [said] },
+        leftWithNone.includes(row.question) ? { ...row, ...settled } : { ...row, lineIds: [said] },
       ),
     );
   });
@@ -134,10 +136,10 @@ describe('a check of the facts', () => {
         .map(({ state, settledVersion }) => ({ state, settledVersion }));
     await checkFacts(db, projectId);
     await setGender('female');
-    expect(await checkFacts(db, projectId)).toMatchObject({ opened: 0, settled: 1, open: 3 });
+    expect(await checkFacts(db, projectId)).toMatchObject({ opened: 0, settled: 1, open: 4 });
     expect(await ofGender()).toEqual([{ state: 'settled', settledVersion: null }]);
     await setGender(null);
-    expect(await checkFacts(db, projectId)).toMatchObject({ opened: 1, settled: 0, open: 4 });
+    expect(await checkFacts(db, projectId)).toMatchObject({ opened: 1, settled: 0, open: 5 });
     expect(await ofGender()).toHaveLength(2);
     expect(await ofGender()).toContainEqual({ state: 'open', settledVersion: null });
   });
@@ -153,24 +155,53 @@ describe('a check of the facts', () => {
     expect(await storedDecisions(db, projectId)).toContainEqual(kept);
   });
 
-  test('counts for a gender the very lines its answer touches, titles and narration too', async () => {
-    const { projectId, ids, changeOf } = await projectWithLines(database);
-    const { otherCard, term, scene } = ids;
-    const writes: FactWrite[] = [
-      {
-        fact: 'term',
-        id: term,
-        set: { termKind: 'person', bearers: [{ characterId: otherCard }] },
+  test.each<{
+    name: string;
+    question: DecisionQuestion;
+    before: (ids: Ids) => FactWrite[];
+    answer: (ids: Ids) => Extract<FactWrite, { id: string }>;
+  }>([
+    {
+      name: 'the gender of one with a title who narrates',
+      question: 'character_gender',
+      before: ({ otherCard, term, scene }) => [
+        {
+          fact: 'term',
+          id: term,
+          set: { termKind: 'person', bearers: [{ characterId: otherCard }] },
+        },
+        { fact: 'narrator', sceneId: scene, set: { person: 'first', characterId: otherCard } },
+      ],
+      answer: ({ otherCard }) => ({ fact: 'character', id: otherCard, set: { gender: 'male' } }),
+    },
+    {
+      name: 'who bears a title',
+      question: 'term_bearer',
+      before: ({ term }) => [{ fact: 'term', id: term, set: { termKind: 'person' } }],
+      answer: ({ term, card }) => {
+        return { fact: 'term', id: term, set: { bearers: [{ characterId: card }] } };
       },
-      { fact: 'narrator', sceneId: scene, set: { person: 'first', characterId: otherCard } },
-    ];
+    },
+    {
+      name: 'the form of a title',
+      question: 'term_form',
+      before: ({ term, card }) => [
+        { fact: 'term', id: term, set: { termKind: 'person', bearers: [{ characterId: card }] } },
+      ],
+      answer: ({ term }) => ({ fact: 'term', id: term, set: { forms: { female: '여선장' } } }),
+    },
+  ])('counts for a question the very lines its answer touches: $name', async (row) => {
+    const { projectId, ids, changeOf } = await projectWithLines(database);
+    const writes = row.before(ids);
     for (const write of writes) {
       expect(await changeFact(db, changeOf(write))).toMatchObject({ kind: 'changed' });
     }
     await checkFacts(db, projectId);
+    const answer = row.answer(ids);
     const isAsked = and(
-      eq(decisions.factId, otherCard),
-      eq(decisions.question, 'character_gender'),
+      eq(decisions.projectId, projectId),
+      eq(decisions.subjectId, answer.id),
+      eq(decisions.question, row.question),
     );
     const asked = await db
       .select({ lineId: decisionLines.lineId })
@@ -178,14 +209,14 @@ describe('a check of the facts', () => {
       .innerJoin(decisions, eq(decisions.id, decisionLines.decisionId))
       .where(isAsked)
       .orderBy(asc(decisionLines.lineId));
-    const answer = { fact: 'character', id: otherCard, set: { gender: 'male' } } as const;
+    const version = writes.length + 2;
     const outcome = await changeFact(db, changeOf(answer));
-    expect(outcome).toMatchObject({ kind: 'changed', version: 4, lines: asked.length, settled: 1 });
+    expect(outcome).toMatchObject({ kind: 'changed', version, lines: asked.length, settled: 1 });
     const touched = await db
       .select({ lineId: factChangeLines.lineId })
       .from(factChangeLines)
       .innerJoin(factChanges, eq(factChanges.id, factChangeLines.changeId))
-      .where(and(eq(factChanges.projectId, projectId), eq(factChanges.version, 4)))
+      .where(and(eq(factChanges.projectId, projectId), eq(factChanges.version, version)))
       .orderBy(asc(factChangeLines.lineId));
     expect(asked.length).toBeGreaterThan(0);
     expect(asked).toEqual(touched);

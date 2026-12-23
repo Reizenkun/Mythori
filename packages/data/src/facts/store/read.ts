@@ -51,10 +51,14 @@ export async function readNarrator(
   projectId: string,
   sceneId: string,
 ): Promise<NarratorView | null> {
-  const { person, characterId, humanFields } = sceneNarrators;
   const [narrator] = await db
-    .select({ person, characterId, humanFields })
+    .select({
+      person: sceneNarrators.person,
+      character: { id: characters.id, sourceName: characters.sourceName },
+      humanFields: sceneNarrators.humanFields,
+    })
     .from(sceneNarrators)
+    .leftJoin(characters, eq(characters.id, sceneNarrators.characterId))
     .where(and(eq(sceneNarrators.projectId, projectId), eq(sceneNarrators.sceneId, sceneId)));
   return narrator ?? null;
 }

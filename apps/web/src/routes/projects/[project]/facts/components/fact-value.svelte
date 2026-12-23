@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { t } from 'yapyak';
 
   interface Props {
@@ -7,6 +8,8 @@
     value: string | null;
     /** A human set it, or left it empty. */
     isHuman: boolean;
+    /** Shows the value when more than its words is told. */
+    shownAs?: Snippet;
     /** What stands for a value nobody has given; without it the value is then left out. */
     missing?: string;
     /** What stands for a value a human left empty. */
@@ -23,6 +26,7 @@
     label,
     value,
     isHuman,
+    shownAs,
     missing,
     emptied,
     language,
@@ -37,7 +41,11 @@
 
 {#if shown !== undefined}
   <dt id="{uid}-label">{label}</dt>
-  <dd lang={value === null ? undefined : language} class="whitespace-pre-wrap">{shown}</dd>
+  {#if value !== null && shownAs !== undefined}
+    <dd>{@render shownAs()}</dd>
+  {:else}
+    <dd lang={value === null ? undefined : language} class="whitespace-pre-wrap">{shown}</dd>
+  {/if}
   {#if isHuman}
     <dd data-probe="set-by" data-value="human">{t('Set by a human')}</dd>
   {:else if value !== null}

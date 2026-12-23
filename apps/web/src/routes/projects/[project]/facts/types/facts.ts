@@ -1,19 +1,8 @@
-import type { FactKind } from '@mythori/shared/types/project/facts.ts';
+import type { Bearer } from '@mythori/shared/types/project/facts.ts';
 import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
+import type { FactEdit, FormNote, ListedKind } from '../../../../../lib/types/fact-edits.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
-
-/** The facts this page lists and edits: who narrates a scene is not among them. */
-export type ListedKind = Exclude<FactKind, 'narrator'>;
-
-/** A value of a fact by the name of its field; null for an empty one. */
-type FieldValues = Readonly<Record<string, string | null>>;
-
-/** A human's edit of one fact, as the backend takes it: only the fields he changed. */
-export interface FactEdit {
-  language: string;
-  set: FieldValues;
-}
 
 /** All the logic of the page reaches outside itself: the backend. None rejects. */
 export interface FactsDoors {
@@ -33,37 +22,33 @@ export type FactsState =
   | { step: 'failed'; trouble: Trouble }
   | { step: 'shown'; answer: FactsAnswer; stale: Trouble | null };
 
+/**
+ * What a field of a form holds: a text, empty for an empty field, whether a mark stands, or the
+ * characters a term is said of.
+ */
+export type FieldValue = string | boolean | readonly Bearer[];
+
+/** New values of a fact by the names of its fields; null for an emptied one. */
+export type Changes = Readonly<Record<string, FieldValue | null>>;
+
 /** A field of a fact that its form changes. */
 export interface FactField {
   name: string;
   label: string;
-  value: string | null;
-  input: 'line' | 'text' | 'gender';
+  value: FieldValue | null;
+  input: 'line' | 'text' | 'gender' | 'role' | 'kind' | 'bearers';
   /** The language of the value, when it is a text of the translation. */
   language?: string;
 }
 
-/**
- * What the form says of an edit that was not saved. Unchanged: the user changed no field.
- * Unsaved: he opened another fact, and this form holds changes of his. Refused: the program does
- * not keep the texts of these fields. Gone: the project has no such fact any more. Busy: another
- * write held the facts. Trouble: any other refusal, or a call that failed, after which the edit may
- * be saved or not.
- */
-export type FormNote =
-  | { kind: 'unchanged' }
-  | { kind: 'unsaved' | 'gone' | 'busy' }
-  | { kind: 'refused'; fields: string[] }
-  | { kind: 'trouble'; trouble: Trouble };
-
-/** A fact while the user edits it. An empty text stands for an empty field. */
+/** A fact while the user edits it. */
 export interface FactForm {
   kind: ListedKind;
   id: string;
   language: string;
   /** The fields as they were when the form opened: only those that differ now are sent. */
-  opened: Readonly<Record<string, string>>;
-  texts: Readonly<Record<string, string>>;
+  opened: Readonly<Record<string, FieldValue>>;
+  values: Readonly<Record<string, FieldValue>>;
   isSaving: boolean;
   note: FormNote | null;
 }
@@ -102,7 +87,7 @@ export interface Facts {
    */
   open(kind: ListedKind, id: string, fields: readonly FactField[]): boolean;
   /** Takes what the user typed or chose; nothing is taken while the form is being saved. */
-  type(field: string, text: string): void;
+  type(field: string, value: FieldValue): void;
   /** Closes the form and drops its changes, unless it is being saved. */
   cancel(): void;
   /** Sends the changed fields. The row shows them and the form closes, or the form says why not. */
@@ -111,7 +96,7 @@ export interface Facts {
    * Says that a model's value is right: sends it as it stands, and it becomes the human's. Nothing
    * is sent while a form is open or another value is being confirmed.
    */
-  confirm(kind: ListedKind, id: string, field: string, value: string): Promise<void>;
+  confirm(kind: ListedKind, id: string, field: string, value: FieldValue): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;
 }

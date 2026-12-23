@@ -1,7 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
-import { projectLanguages } from '../../../../database/index.ts';
+import { projectLanguages, scenes } from '../../../../database/index.ts';
 import type { TestDatabase } from '../../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { buildTestProject } from '../../../../test-project/index.ts';
@@ -10,8 +11,13 @@ import { createFactsIn } from '../../../store/create.ts';
 import { checkFacts } from '../../../store/decisions/check.ts';
 import { readDecisionGroups, readDecisionRows } from '../../../store/decisions/decisions-read.ts';
 import type { DecisionWindow } from '../../../types/decisions.ts';
+import type { FactWrite } from '../../../types/facts.ts';
 import { LANGUAGE, newCharacter, newFacts, OTHER_LANGUAGE } from '../../new-facts.ts';
 import { askedProject, keepTerm, storedDecisions } from '../../projects/asked-project.ts';
+import { projectWithLines } from '../../projects/project-with-lines.ts';
+
+type Ids = Awaited<ReturnType<typeof projectWithLines>>['ids'];
+type Term = Extract<FactWrite, { fact: 'term' }>['set'];
 
 const GUEST = '客';
 
@@ -88,6 +94,7 @@ describe('the groups of the open decisions', () => {
       checkedAt: expect.any(Date),
       groups: [
         { question: 'speaker_card', language: null, open: 1, lines: 1 },
+        { question: 'scene_narrator', language: null, open: 1, lines: 1 },
         { question: 'character_name', language: OTHER_LANGUAGE, open: 1, lines: 2 },
         { question: 'character_name', language: LANGUAGE, open: 1, lines: 2 },
       ],
@@ -157,6 +164,27 @@ describe('the decisions of a group', () => {
     expect(total).toBe(1);
   });
 
+  test('about who narrates tell the scene, with the title it was given before its own', async () => {
+    const { projectId, sceneId } = await askedProject(database);
+    await checkFacts(db, projectId);
+    const ofScene = eq(scenes.id, sceneId);
+    const [stored] = await db.select({ key: scenes.key }).from(scenes).where(ofScene);
+    const common = { id: expect.any(String), question: 'scene_narrator', language: null };
+    const window = windowOf(projectId, { question: 'scene_narrator' });
+    for (const [values, title] of [
+      [{ title: null }, null],
+      [{ title: 'At the lighthouse' }, 'At the lighthouse'],
+      [{ givenTitle: 'The first night' }, 'The first night'],
+    ] as const) {
+      await db.update(scenes).set(values).where(ofScene);
+      const scene = { id: sceneId, key: stored?.key, title };
+      expect(await readDecisionRows(db, window)).toEqual({
+        rows: [{ ...common, lines: 1, languages: BOTH, scene }],
+        total: 1,
+      });
+    }
+  });
+
   test('are read by the window, and the total is of all', async () => {
     const { projectId } = await checkedProject();
     const linesIn = async (from: number, to: number) => {
@@ -206,5 +234,76 @@ describe('the decisions of a group', () => {
     const { rows, total } = await reading;
     expect(rows.map(({ character }) => character?.id)).toEqual([haru.id]);
     expect(total).toBe(2);
+  });
+});
+
+describe('the decisions about a title', () => {
+  /**
+   * A project into two languages, checked after its term became a title with the bearers; with
+   * none given, nobody has said who bears it.
+   */
+  async function checkedTitle(bearersOf: (ids: Ids) => Term['bearers']) {
+    const project = await projectWithLines(database);
+    const { projectId, ids, changeOf } = project;
+    await project.addOtherLanguage();
+    const change = async (write: FactWrite, language?: string) => {
+      const outcome = await changeFact(db, changeOf(write, language));
+      expect(outcome).toMatchObject({ kind: 'changed' });
+    };
+    const bearers = bearersOf(ids);
+    await change({ fact: 'character', id: ids.otherCard, set: { gender: 'male' } });
+    await change({ fact: 'term', id: ids.term, set: { termKind: 'person', bearers } });
+    await checkFacts(db, projectId);
+    /** The one decision of the question, with the translation in the language of the view. */
+    const read = async (values: Partial<DecisionWindow>) => {
+      const { rows, total } = await readDecisionRows(db, windowOf(projectId, values));
+      expect(total).toBe(1);
+      return rows;
+    };
+    return { ids, change, read };
+  }
+
+  test('nobody bears tell it with its translation in the language of the view', async () => {
+    const { ids, read } = await checkedTitle(() => undefined);
+    const row = {
+      id: expect.any(String),
+      question: 'term_bearer',
+      language: null,
+      lines: 2,
+      languages: [
+        { language: LANGUAGE, translated: 0, byHuman: 0 },
+        { language: OTHER_LANGUAGE, translated: 0, byHuman: 0 },
+      ],
+    };
+    const term = { id: ids.term, source: '港', bearers: [], missingForms: [] };
+    for (const [viewLanguage, target] of [
+      [LANGUAGE, '항구'],
+      [OTHER_LANGUAGE, null],
+    ] as const) {
+      const rows = await read({ question: 'term_bearer', viewLanguage });
+      expect(rows).toEqual([{ ...row, term: { ...term, target } }]);
+    }
+  });
+
+  test('with no form tell who bears it, each once, and what the language lacks', async () => {
+    const { ids, change, read } = await checkedTitle(({ card, otherCard, scene }) => [
+      { characterId: otherCard },
+      { characterId: card },
+      { characterId: card, firstSceneId: scene, lastSceneId: scene },
+    ]);
+    const bearers = [
+      { characterId: ids.card, sourceName: 'ミナ', gender: 'female' },
+      { characterId: ids.otherCard, sourceName: 'ミナト', gender: 'male' },
+    ];
+    const ofForm = { question: 'term_form', language: LANGUAGE } as const;
+    const inOther = { ...ofForm, language: OTHER_LANGUAGE, viewLanguage: OTHER_LANGUAGE };
+    const languages = [{ language: LANGUAGE, translated: 0, byHuman: 0 }];
+    const term = { id: ids.term, source: '港', target: '항구', bearers };
+    const row = { ...ofForm, id: expect.any(String), lines: 2, languages };
+    const both = ['male', 'female'];
+    expect(await read(ofForm)).toEqual([{ ...row, term: { ...term, missingForms: both } }]);
+    await change({ fact: 'term', id: ids.term, set: { forms: { female: '여선장' } } });
+    expect(await read(ofForm)).toEqual([{ ...row, term: { ...term, missingForms: ['male'] } }]);
+    expect(await read(inOther)).toMatchObject([{ term: { target: null, missingForms: both } }]);
   });
 });

@@ -1,14 +1,29 @@
-import type {
-  LineIssue,
-  SceneHead,
-  TranslationView,
-} from '@mythori/shared/types/project/projects-api.ts';
+import type { NarratorAnswer } from '@mythori/shared/types/project/facts-api.ts';
+import type { LineIssue, TranslationView } from '@mythori/shared/types/project/projects-api.ts';
 import { t } from 'yapyak';
 import type { DraftNote } from '../types/drafts.ts';
 
-/** The scene's name: its key when it has no title, or a blank one. */
-export function sceneName({ title, key }: SceneHead): string {
-  return title === null || title.trim() === '' ? key : title;
+/** Who narrates the scene. */
+export function narratorText(narrator: NarratorAnswer['narrator']): string {
+  if (narrator === null || narrator.person === null) {
+    return t('Narrator: not said yet');
+  }
+  const { person, character, humanFields } = narrator;
+  switch (person) {
+    case 'first':
+      if (character !== null) {
+        return t('Narrator: first person, told by {name}', { name: character.sourceName });
+      }
+      return humanFields.includes('characterId')
+        ? t('Narrator: first person, not one of the characters')
+        : t('Narrator: first person, nobody has said who');
+    case 'second':
+      return t('Narrator: second person');
+    case 'third':
+      return t('Narrator: third person');
+    default:
+      return person satisfies never;
+  }
 }
 
 /** Who changed a line's translation last. */

@@ -5,15 +5,20 @@ import { characters, factChangeLines } from '../../../../database/index.ts';
 import type { TestDatabase } from '../../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { changeFact } from '../../../store/change.ts';
+import { checkFacts } from '../../../store/decisions/check.ts';
 import { openDecisionsIn } from '../../../store/decisions/decisions.ts';
 import type { Found } from '../../../types/decisions.ts';
 import type { FactChange, FactWrite } from '../../../types/facts.ts';
 import { factRows } from '../../fact-rows.ts';
 import { LANGUAGE, OTHER_LANGUAGE } from '../../new-facts.ts';
 import { askedProject, keepTerm, storedDecisions } from '../../projects/asked-project.ts';
+import { projectWithLines } from '../../projects/project-with-lines.ts';
 
 type Card = Extract<FactWrite, { fact: 'character' }>['set'];
+type Narrator = Extract<FactWrite, { fact: 'narrator' }>['set'];
+type Term = Extract<FactWrite, { fact: 'term' }>['set'];
 type Asked = Awaited<ReturnType<typeof askedProject>>;
+type Ids = Awaited<ReturnType<typeof projectWithLines>>['ids'];
 type DecisionRow = Awaited<ReturnType<typeof storedDecisions>>[number];
 
 let database: TestDatabase;
@@ -39,7 +44,7 @@ function open(projectId: string, found: readonly Found[]): Promise<number> {
 /** Such a project with a decision open for each of its questions. */
 async function newOpened(): Promise<Asked> {
   const asked = await newAsked();
-  expect(await open(asked.projectId, Object.values(asked.questions))).toBe(4);
+  expect(await open(asked.projectId, Object.values(asked.questions))).toBe(5);
   return asked;
 }
 
@@ -59,9 +64,9 @@ function settledBy(version: number, rows: DecisionRow[], answered: readonly Foun
 describe('questions a check found', () => {
   test('get an open decision each, with its lines; a name has one for each language', async () => {
     const { projectId, questions } = await newAsked();
-    expect(await open(projectId, Object.values(questions))).toBe(4);
+    expect(await open(projectId, Object.values(questions))).toBe(5);
     const rows = await decisionRows(projectId);
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     for (const { question, subject, language, lineIds } of Object.values(questions)) {
       expect(rows).toContainEqual({
         id: expect.any(String),
@@ -144,6 +149,8 @@ describe('questions a check found', () => {
 
 describe("a human's change of a fact", () => {
   const card = (set: Card, language?: string) => (asked: Asked) => asked.cardChange(set, language);
+  const narrator = (sent: (asked: Asked) => Narrator) => (asked: Asked) =>
+    asked.changeOf({ fact: 'narrator', sceneId: asked.sceneId, set: sent(asked) });
 
   test.each<[string, (asked: Asked) => FactChange, (keyof Asked['questions'])[]]>([
     ['a gender', card({ gender: 'female' }), ['gender']],
@@ -155,6 +162,19 @@ describe("a human's change of a fact", () => {
     ['a gender and a name', card({ gender: 'female', name: '미나' }), ['gender', 'name']],
     ['a description', card({ description: 'Sleeps late.' }), []],
     ['a gender he leaves empty', card({ gender: null }), []],
+    ['a narrator in the third person', narrator(() => ({ person: 'third' })), ['narrator']],
+    [
+      'a narrator who is a character',
+      narrator(({ cardId }) => ({ person: 'first', characterId: cardId })),
+      ['narrator'],
+    ],
+    [
+      'a narrator who is none of the characters',
+      narrator(() => ({ person: 'first', characterId: null })),
+      ['narrator'],
+    ],
+    ['a narrator of whom he says no more', narrator(() => ({ person: 'first' })), []],
+    ['a narrator he leaves open', narrator(() => ({ person: null })), []],
     [
       "a term's translation",
       ({ changeOf, termId }) => changeOf({ fact: 'term', id: termId, set: { target: '포구' } }),
@@ -260,5 +280,107 @@ describe("a human's change of a fact", () => {
       await db.execute(sql`drop function refuse_settling cascade`);
     }
     expect(await stateOf()).toEqual(before);
+  });
+});
+
+describe('the questions about a title', () => {
+  /** A project into two languages, checked after the changes of its title. */
+  async function checkedTitle(changes: (ids: Ids) => FactWrite[]) {
+    const project = await projectWithLines(database);
+    const { projectId, ids, changeOf } = project;
+    await project.addOtherLanguage();
+    for (const write of changes(ids)) {
+      expect(await changeFact(db, changeOf(write))).toMatchObject({ kind: 'changed' });
+    }
+    expect(await checkFacts(db, projectId)).toMatchObject({ kind: 'checked' });
+    return {
+      ids,
+      /** The user's change of the title: how many questions it settled. */
+      settledBy: async (set: Term, language = LANGUAGE) => {
+        const write: FactWrite = { fact: 'term', id: ids.term, set };
+        const outcome = await changeFact(db, changeOf(write, language));
+        return outcome.kind === 'changed' ? outcome.settled : outcome;
+      },
+      asked: async () =>
+        (await decisionRows(projectId))
+          .filter(({ factId }) => factId === ids.term)
+          .map(({ question, language, state }) => `${question} ${language}: ${state}`)
+          .sort(),
+    };
+  }
+
+  test('who bears it is settled by the first who does', async () => {
+    const { ids, settledBy, asked } = await checkedTitle(({ term }) => [
+      { fact: 'term', id: term, set: { termKind: 'person' } },
+    ]);
+    expect(await asked()).toEqual(['term_bearer null: open']);
+    expect(await settledBy({ bearers: [{ characterId: ids.card }] })).toBe(1);
+    expect(await asked()).toEqual(['term_bearer null: settled']);
+  });
+
+  test('who bears it is settled by the word that none of the characters does, for good', async () => {
+    const { projectId, ids, changeOf, keptLines } = await projectWithLines(database);
+    const change = (set: Term) => changeFact(db, changeOf({ fact: 'term', id: ids.term, set }));
+    const ofBearer = async () =>
+      (await decisionRows(projectId)).filter(({ question }) => question === 'term_bearer');
+    await change({ termKind: 'person' });
+    await checkFacts(db, projectId);
+    expect(await ofBearer()).toMatchObject([{ factId: ids.term, state: 'open' }]);
+    const linesBefore = await keptLines();
+
+    const none = { bearers: [] };
+    expect(await change(none)).toMatchObject({
+      kind: 'changed',
+      version: 3,
+      changes: [{ factId: ids.term, language: null, before: none, after: none }],
+      lines: 0,
+      settled: 1,
+    });
+    const settled = await ofBearer();
+    expect(settled).toMatchObject([{ state: 'settled', settledVersion: 3 }]);
+    expect(await keptLines()).toBe(linesBefore);
+    const { terms, changes } = await factRows(db, projectId);
+    const marked = { id: ids.term, humanFields: ['termKind', 'bearers'] };
+    expect(terms).toContainEqual(expect.objectContaining(marked));
+    expect(changes.at(-1)).toMatchObject({ version: 3, before: none, after: none });
+
+    expect(await change(none)).toEqual({ kind: 'unchanged' });
+    expect(await checkFacts(db, projectId)).toMatchObject({ kind: 'checked', opened: 0 });
+
+    const named = { bearers: [{ characterId: ids.card }] };
+    expect(await change(named)).toMatchObject({ kind: 'changed', version: 4, settled: 0 });
+    const { termBearers } = await factRows(db, projectId);
+    expect(termBearers).toMatchObject([{ termId: ids.term, characterId: ids.card }]);
+    expect(await checkFacts(db, projectId)).toMatchObject({ kind: 'checked' });
+    expect(await ofBearer()).toEqual(settled);
+  });
+
+  test('its forms are settled in each language by itself, once every gender has one', async () => {
+    const { settledBy, asked } = await checkedTitle(({ term, card, otherCard }) => {
+      const bearers = [{ characterId: card }, { characterId: otherCard }];
+      return [
+        { fact: 'character', id: otherCard, set: { gender: 'male' } },
+        { fact: 'term', id: term, set: { termKind: 'person', bearers } },
+      ];
+    });
+    expect(await asked()).toEqual(['term_form fr: open', 'term_form ko: open']);
+    expect(await settledBy({ forms: { female: '여선장' } })).toBe(0);
+    expect(await settledBy({ forms: { male: '선장' } })).toBe(1);
+    expect(await asked()).toEqual(['term_form fr: open', 'term_form ko: settled']);
+    const both = { female: 'la capitaine', male: 'le capitaine' };
+    expect(await settledBy({ forms: both }, OTHER_LANGUAGE)).toBe(1);
+    expect(await asked()).toEqual(['term_form fr: settled', 'term_form ko: settled']);
+  });
+
+  test('all are settled when it is a word for a person no more', async () => {
+    const { settledBy, asked } = await checkedTitle(({ term, card }) => [
+      {
+        fact: 'term',
+        id: term,
+        set: { termKind: 'person', bearers: [{ characterId: card }] },
+      },
+    ]);
+    expect(await settledBy({ termKind: 'place' })).toBe(2);
+    expect(await asked()).toEqual(['term_form fr: settled', 'term_form ko: settled']);
   });
 });

@@ -1,70 +1,24 @@
-import { FACT_NOT_FOUND, FACTS_BUSY } from '@mythori/shared/contract/facts-api.ts';
 import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
-import type { ApiAnswer, Refusal } from '../../../../../lib/types/api.ts';
+import { formNoteOf } from '../../../../../lib/tools/fact-edits/index.ts';
+import type { ApiAnswer } from '../../../../../lib/types/api.ts';
+import type { FormNote, ListedKind } from '../../../../../lib/types/fact-edits.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
 import type {
+  Changes,
   Confirmation,
-  FactEdit,
   FactField,
   FactForm,
   Facts,
   FactsDoors,
   FactsState,
-  FormNote,
-  ListedKind,
+  FieldValue,
 } from '../types/facts.ts';
+import { changedIn, editOf } from './form-values.ts';
+import { withSaved } from './saved-facts.ts';
 
-// Where the backend's refusal of an edit names one of its fields.
-const FIELD_PATH = 'set.';
-
-function heldBy(text: string | undefined): string | null {
-  return text === undefined || text.trim() === '' ? null : text;
-}
-
-// Only what the user changed: a field he left alone may hold another value by now, and the form
-// would write the old one back.
-function changedIn({ opened, texts }: FactForm): FactEdit['set'] {
-  const changed = Object.entries(texts).filter(
-    ([field, text]) => heldBy(text) !== heldBy(opened[field]),
-  );
-  return Object.fromEntries(changed.map(([field, text]) => [field, heldBy(text)]));
-}
-
-function refusedFields({ issues = [] }: Refusal): string[] {
-  const paths = issues.map(({ path }) => path).filter((path) => path.startsWith(FIELD_PATH));
-  return paths.map((path) => path.slice(FIELD_PATH.length));
-}
-
-function noteOf(trouble: Trouble): FormNote {
-  if (trouble.status === 'refused') {
-    const { refusal } = trouble;
-    if (refusal.code === FACT_NOT_FOUND) {
-      return { kind: 'gone' };
-    }
-    if (refusal.code === FACTS_BUSY) {
-      return { kind: 'busy' };
-    }
-    const fields = refusedFields(refusal);
-    if (fields.length > 0) {
-      return { kind: 'refused', fields };
-    }
-  }
-  return { kind: 'trouble', trouble };
-}
-
-// The facts with an edit of one of them in its place. An id is of one fact, whatever its kind.
-function withSaved(answer: FactsAnswer, id: string, set: FactEdit['set']): FactsAnswer {
-  const renewed = <Fact extends { id: string; humanFields: string[] }>(facts: Fact[]): Fact[] =>
-    facts.map((fact) => {
-      const humanFields = [...new Set([...fact.humanFields, ...Object.keys(set)])];
-      return fact.id === id ? { ...fact, ...set, humanFields } : fact;
-    });
-  return {
-    ...answer,
-    characters: renewed(answer.characters),
-    terms: renewed(answer.terms),
-    addresses: renewed(answer.addresses),
-  };
+// A refusal of the whole edit is about whom a term is said of: only that can be gone by now.
+function noteOf(trouble: Trouble, changes: Changes): FormNote {
+  return formNoteOf(trouble, 'bearers' in changes ? 'bearers' : undefined);
 }
 
 class PageFacts implements Facts {
@@ -99,18 +53,18 @@ class PageFacts implements Facts {
       this.form = { ...form, note: { kind: 'unsaved' } };
       return false;
     }
-    const texts = Object.fromEntries(fields.map(({ name, value }) => [name, value ?? '']));
+    const values = Object.fromEntries(fields.map(({ name, value }) => [name, value ?? '']));
     const { language } = state.answer;
     this.saved = null;
     this.confirmation = null;
-    this.form = { kind, id, language, opened: texts, texts, isSaving: false, note: null };
+    this.form = { kind, id, language, opened: values, values, isSaving: false, note: null };
     return true;
   }
 
-  type(field: string, text: string): void {
+  type(field: string, value: FieldValue): void {
     const form = this.#idleForm();
     if (form !== null) {
-      this.form = { ...form, texts: { ...form.texts, [field]: text }, note: null };
+      this.form = { ...form, values: { ...form.values, [field]: value }, note: null };
     }
   }
 
@@ -125,44 +79,45 @@ class PageFacts implements Facts {
     if (form === null) {
       return;
     }
-    const set = changedIn(form);
-    if (Object.keys(set).length === 0) {
+    const changes = changedIn(form);
+    if (Object.keys(changes).length === 0) {
       this.form = { ...form, note: { kind: 'unchanged' } };
       return;
     }
     // Nothing takes the form's place until the answer: it is being saved.
     this.form = { ...form, isSaving: true, note: null };
     const { kind, id, language } = form;
-    const answer = await this.#doors.save(kind, id, { language, set });
+    const answer = await this.#doors.save(kind, id, { language, set: editOf(changes) });
     if (this.#isStopped) {
       return;
     }
     if (answer.status !== 'ok') {
-      this.form = { ...form, note: noteOf(answer) };
+      this.form = { ...form, note: noteOf(answer, changes) };
       return;
     }
     this.form = null;
-    await this.#keep(id, set, answer.value);
+    await this.#keep(id, changes, answer.value);
   }
 
-  async confirm(kind: ListedKind, id: string, field: string, value: string): Promise<void> {
+  async confirm(kind: ListedKind, id: string, field: string, value: FieldValue): Promise<void> {
     const { state, form } = this;
     if (state.step !== 'shown' || form !== null || this.#isConfirming()) {
       return;
     }
     this.saved = null;
     this.confirmation = { id, field, note: null };
-    const set = { [field]: value };
-    const answer = await this.#doors.save(kind, id, { language: state.answer.language, set });
+    const changes = { [field]: value };
+    const { language } = state.answer;
+    const answer = await this.#doors.save(kind, id, { language, set: editOf(changes) });
     if (this.#isStopped) {
       return;
     }
     if (answer.status !== 'ok') {
-      this.confirmation = { id, field, note: noteOf(answer) };
+      this.confirmation = { id, field, note: noteOf(answer, changes) };
       return;
     }
     this.confirmation = null;
-    await this.#keep(id, set, answer.value);
+    await this.#keep(id, changes, answer.value);
   }
 
   stop(): void {
@@ -180,10 +135,10 @@ class PageFacts implements Facts {
   }
 
   // Shows what the backend has taken, and reads the facts again.
-  async #keep(id: string, set: FactEdit['set'], answer: FactEditAnswer): Promise<void> {
+  async #keep(id: string, changes: Changes, answer: FactEditAnswer): Promise<void> {
     if (answer.version !== null && this.state.step === 'shown') {
       // Told at once: the reading below may fail, and the row would show the value from before.
-      this.state = { ...this.state, answer: withSaved(this.state.answer, id, set) };
+      this.state = { ...this.state, answer: withSaved(this.state.answer, id, changes) };
     }
     this.saved = { id, ...answer };
     await this.#read();

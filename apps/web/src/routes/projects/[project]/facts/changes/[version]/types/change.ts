@@ -1,9 +1,15 @@
-import type { ChangeLine } from '@mythori/shared/types/project/facts-api.ts';
+import type { ChangeAnswer, ChangeLine } from '@mythori/shared/types/project/facts-api.ts';
+import type { CardNames } from '../../../../../../../lib/types/facts.ts';
 
 /** A correction as the page's address names it. */
 export interface ChangePlace {
   projectId: string;
   version: string;
+}
+
+/** A correction with the names of the characters it tells of. */
+export interface NamedChange extends ChangeAnswer {
+  names: CardNames;
 }
 
 /** Lines of one scene that follow each other. */

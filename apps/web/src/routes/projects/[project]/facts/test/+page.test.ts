@@ -101,6 +101,32 @@ describe('a character', () => {
     ]);
   });
 
+  test('that is a role says so and who said it, and tells of no gender', async () => {
+    const roles = [
+      characterOf(1, { isRole: true, humanFields: ['isRole', 'gender'] }),
+      characterOf(2, { isRole: true }),
+    ];
+
+    await openedWith(answerOf({ characters: roles }));
+
+    expect(rows('character').map(({ values }) => values)).toEqual([
+      ['Name: name 1: From a model', 'A role, not one person: Yes: Set by a human'],
+      ['Name: name 2: From a model', 'A role, not one person: Yes: From a model'],
+    ]);
+  });
+
+  test('that a human said is no role says so, and its gender is told', async () => {
+    const person = characterOf(1, { humanFields: ['isRole'] });
+
+    await openedWith(answerOf({ characters: [person] }));
+
+    expect(rows('character')[0]?.values).toEqual([
+      'Name: name 1: From a model',
+      'A role, not one person: No: Set by a human',
+      'Gender: Not known',
+    ]);
+  });
+
   test('who speaks no line is marked', async () => {
     const silent = characterOf(2, { isSpeaker: false });
 
@@ -139,19 +165,19 @@ describe('a term', () => {
         head: ['original term 1'],
         values: [
           'Translation: term 1: Set by a human',
-          'Kind: Place: From a model',
+          'What it names: Place: From a model',
           'Note to the translator: a town: From a model',
         ],
       },
       {
         head: ['original term 2'],
-        values: ['Translation: No translation yet', 'Kind: Item: Set by a human'],
+        values: ['Translation: No translation yet', 'What it names: Item: Set by a human'],
       },
       {
         head: ['original term 3'],
         values: [
           'Translation: term 3: From a model',
-          'Kind: Left empty: Set by a human',
+          'What it names: Left empty: Set by a human',
           'Note to the translator: as it sounds: Set by a human',
         ],
       },
@@ -167,11 +193,11 @@ describe('a term', () => {
     );
 
     expect(rows('term').map(({ values }) => values[1])).toEqual([
-      'Kind: Person: From a model',
-      'Kind: Item: From a model',
-      'Kind: Ability: From a model',
-      'Kind: Organization: From a model',
-      'Kind: Something else: From a model',
+      'What it names: Person: From a model',
+      'What it names: Item: From a model',
+      'What it names: Ability: From a model',
+      'What it names: Organization: From a model',
+      'What it names: Something else: From a model',
     ]);
   });
 });
@@ -351,6 +377,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
             humanFields: ['description', 'manner'],
           }),
           characterOf(2, { sourceName: '', name: null, gender: 'not_shown' }),
+          characterOf(5, { sourceName: '', isRole: true }),
         ],
         terms: [termOf(3, { source: '', termKind: 'item', target: null })],
         addresses: [addressOf(4, { lineKind: 'narration' }, { form: null })],

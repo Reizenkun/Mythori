@@ -6,6 +6,12 @@
     "The data service is stopped": "数据服务已停止",
     "The data service is stopping": "数据服务正在停止"
   },
+  "src/lib/components/facts/narrator-answer.svelte": {
+    "Choose a character": "请选择角色",
+    "Not said": "未说明",
+    "Reading the characters": "正在加载角色",
+    "The characters did not load": "无法加载角色"
+  },
   "src/lib/components/hold-advice.svelte": {
     "Change the model, replace the key or check the service": "更改模型、更换密钥或检查服务",
     "Open the settings": "打开设置"
@@ -29,25 +35,57 @@
   "src/lib/components/technical-details.svelte": {
     "Technical details": "技术详情"
   },
+  "src/lib/tools/fact-edits/form-note.ts": {
+    "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
+    "One of these characters is no longer in the project, or there are too many of them": "其中有角色已不在项目中，或角色过多",
+    "The change may not have been saved": "更改可能未保存",
+    "The change was not saved": "更改未保存",
+    "This character is no longer in the project": "此角色已不在项目中",
+    "This fact is no longer in the project": "此条目已不在项目中",
+    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。",
+    "This project has no facts yet": "此项目还没有游戏资料",
+    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
+  },
   "src/lib/tools/fact-text/fact-text.ts": {
+    "A role, not one person": "泛指某种身份，不是某一个人",
+    "Ability": "能力",
     "Choices": "选项",
     "Description": "描述",
     "Dialogue without a speaker": "没有说话人的对白",
     "Empty": "空",
     "Female": "女",
+    "First person": "第一人称",
     "Form of address": "称呼",
     "Gender": "性别",
+    "Item": "物品",
     "Male": "男",
     "Manner of speech": "说话方式",
     "Name": "名字",
     "Names": "名字",
     "Narration": "旁白",
+    "Narrator": "叙述者",
+    "No": "否",
+    "Not one of the characters": "不是任何角色",
     "Note to the translator": "给译者的备注",
+    "Organization": "组织",
     "Other": "其他",
+    "Person": "人物",
+    "Place": "地点",
+    "Second person": "第二人称",
+    "Something else": "其他",
     "Still translated by the earlier facts: {count}": "仍按旧资料翻译的行：{count}",
     "System text": "系统文本",
     "The game does not show it": "游戏中没有表明",
+    "Third person": "第三人称",
     "Translation": "译文",
+    "Translation for a man": "用于男性的译文",
+    "Translation for a woman": "用于女性的译文",
+    "Translation for another gender": "用于其他性别的译文",
+    "What it names": "所指",
+    "Who it is said of": "这样称呼的是谁",
+    "Who says “I”": "说“我”的人",
+    "Yes": "是",
+    "{lines, plural, one {# line of narration} other {# lines of narration}}": "{lines, plural, other {# 行旁白}}",
     "{lines, plural, one {# line says or names it} other {# lines say or name it}}": "{lines, plural, other {出现在 # 行中}}"
   },
   "src/lib/tools/failure-text/api-failure.ts": {
@@ -139,14 +177,82 @@
   "src/routes/projects/[project]/+page.svelte": {
     "Back to projects": "返回项目列表",
     "Changed by a human or on his word: {count}": "由人修改或按其要求修改的行：{count}",
+    "Decisions": "待确认事项",
     "Facts": "游戏资料",
+    "Questions without an answer: {count}": "未回答的问题：{count}",
+    "Reading the number of decisions": "正在加载待确认事项的数量",
     "Reading the scenes": "正在加载场景",
     "Scenes": "场景",
     "Scenes in Mythori": "Mythori 场景",
+    "The facts changed after the last check.": "上次检查后，游戏资料有变动。",
+    "The facts have not been checked yet": "尚未检查游戏资料",
+    "The number of decisions did not load": "无法加载待确认事项的数量",
     "The scenes did not load": "无法加载场景",
     "This project has no scenes": "此项目没有场景",
     "This project is not in the database": "数据库中没有此项目",
     "{translated} of {lines} lines translated": "共 {lines} 行，已翻译 {translated} 行"
+  },
+  "src/routes/projects/[project]/decisions/+page.svelte": {
+    "Back to the project": "返回项目",
+    "Decisions": "待确认事项",
+    "Decisions in Mythori": "Mythori 待确认事项",
+    "The decisions did not load": "无法加载待确认事项",
+    "This project is not in the database": "数据库中没有此项目",
+    "What is shown may be out of date": "显示的内容可能已过时"
+  },
+  "src/routes/projects/[project]/decisions/components/answer-form.svelte": {
+    "Give an answer first": "请先给出回答",
+    "Save": "保存",
+    "Saving": "正在保存"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
+    "Lines they are about: {count}": "涉及的行：{count}",
+    "Questions: {count}": "问题：{count}",
+    "Reading the questions": "正在加载问题",
+    "Show more": "显示更多",
+    "Shown: {shown} of {total}": "已显示 {shown} 个，共 {total} 个",
+    "The questions did not load": "无法加载问题"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
+    "Mythori cannot add a character yet, so this question has no answer here.": "Mythori 目前还不能添加角色，因此无法在此回答这个问题。",
+    "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}：已翻译 {translated} 行，由人修改或按其要求修改 {byHuman} 行"
+  },
+  "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
+    "Check again": "再次检查",
+    "Check the facts": "检查游戏资料",
+    "Last check: {moment}": "上次检查：{moment}"
+  },
+  "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
+    "Not known": "未知"
+  },
+  "src/routes/projects/[project]/decisions/components/titles/bearer-answer.svelte": {
+    "Say on the facts page who it is said of": "在游戏资料页面说明指的是谁"
+  },
+  "src/routes/projects/[project]/decisions/components/titles/form-answer.svelte": {
+    "Same as the translation": "与译文相同",
+    "The gender is not known": "性别未知"
+  },
+  "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
+    "Another change of the facts is being written. Check again.": "正在写入对游戏资料的另一处更改。请再次检查。",
+    "Characters whose gender is not known": "性别未知的角色",
+    "Characters without a name in the translation ({language})": "没有译名的角色（{language}）",
+    "Checking the facts": "正在检查游戏资料",
+    "No questions are left from the last check.": "上次检查提出的问题已全部处理。",
+    "Nothing is missing in the facts": "游戏资料没有缺失",
+    "Other questions": "其他问题",
+    "Reading the decisions": "正在加载待确认事项",
+    "Scenes whose narrator is not known": "叙述者未知的场景",
+    "Speakers who are not among the characters": "不在角色之列的说话人",
+    "The facts are checked. New questions: {count}": "游戏资料检查完毕。新问题：{count}",
+    "The facts changed after the last check.": "上次检查后，游戏资料有变动。",
+    "The facts have not been checked yet": "尚未检查游戏资料",
+    "The facts may not have been checked": "游戏资料可能未完成检查",
+    "The facts or the languages changed during the check. Check again.": "检查期间，游戏资料或语言有变动。请再次检查。",
+    "The facts were not checked": "未能检查游戏资料",
+    "This project has no facts yet": "此项目还没有游戏资料",
+    "Words for people that are said of nobody yet": "尚未说明指谁的人物称呼",
+    "Words for people without a form for the gender they are said of ({language})": "缺少与所指人物性别相应译文的称呼（{language}）",
+    "Your answers are saved. Check again to see if they raise new questions.": "您的回答已保存。请再次检查，看看是否产生了新问题。"
   },
   "src/routes/projects/[project]/facts/+page.svelte": {
     "Back to the project": "返回项目",
@@ -196,6 +302,16 @@
     "No fixed form": "无固定称呼",
     "Not set yet": "尚未设定"
   },
+  "src/routes/projects/[project]/facts/components/bearers/bearer-name.svelte": {
+    "from its first scene": "从第一个场景",
+    "to its last scene": "到最后一个场景"
+  },
+  "src/routes/projects/[project]/facts/components/bearers/bearers-field.svelte": {
+    "Add another": "再添加一个",
+    "Character": "角色",
+    "Choose a character": "请选择角色",
+    "Remove": "移除"
+  },
   "src/routes/projects/[project]/facts/components/character-row.svelte": {
     "Description": "描述",
     "Gender": "性别",
@@ -223,8 +339,8 @@
   "src/routes/projects/[project]/facts/components/fact-form.svelte": {
     "Cancel": "取消",
     "Not known": "未知",
-    "Save": "保存",
-    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
+    "Not said": "未说明",
+    "Save": "保存"
   },
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "由模型给出",
@@ -233,23 +349,10 @@
     "This is right": "正确"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
-    "Kind": "类别",
     "No translation yet": "尚无译文",
+    "Not said yet": "尚未说明",
     "Note to the translator": "给译者的备注",
     "Translation": "译文"
-  },
-  "src/routes/projects/[project]/facts/tools/fact-text.ts": {
-    "Ability": "能力",
-    "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
-    "Item": "物品",
-    "Organization": "组织",
-    "Person": "人物",
-    "Place": "地点",
-    "Something else": "其他",
-    "The change may not have been saved": "更改可能未保存",
-    "The change was not saved": "更改未保存",
-    "This fact is no longer in the project": "此条目已不在项目中",
-    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。"
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "返回项目",
@@ -281,6 +384,18 @@
     "Show": "显示",
     "The lines did not load": "无法加载文本行"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/narrator-line.svelte": {
+    "Cancel": "取消",
+    "Change": "更改",
+    "Give an answer first": "请先给出回答",
+    "Nothing was changed": "没有更改",
+    "Reading the narrator": "正在加载叙述者",
+    "Save": "保存",
+    "Saved": "已保存",
+    "Saving": "正在保存",
+    "Set by a human": "由人设定",
+    "The narrator did not load": "无法加载叙述者"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
     "Kept as a human left them: {kept}": "保留人工处理结果的行：{kept}",
     "The last try failed. The translation will be tried again.": "上次尝试失败。将再次尝试翻译。",
@@ -306,6 +421,12 @@
     "It holds a letter of the original: {found}": "其中含有原文字符：{found}",
     "It opens with a mark of the request: {found}": "开头是请求标记：{found}",
     "The checks did not take this text": "此文本未通过检查",
+    "Narrator: first person, nobody has said who": "叙述者：第一人称，尚未说明是谁",
+    "Narrator: first person, not one of the characters": "叙述者：第一人称，不是任何角色",
+    "Narrator: first person, told by {name}": "叙述者：第一人称，由 {name} 讲述",
+    "Narrator: not said yet": "叙述者：尚未说明",
+    "Narrator: second person": "叙述者：第二人称",
+    "Narrator: third person": "叙述者：第三人称",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "您编辑期间，这一行已被更改。新文本显示在上方。再次保存即可替换它。",
     "The line changed while you were editing. Read the lines again.": "您编辑期间，这一行已被更改。请重新加载文本行。",
     "The original of this line changed. Read the lines again.": "这一行的原文已更改。请重新加载文本行。",

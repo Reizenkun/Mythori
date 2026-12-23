@@ -96,14 +96,14 @@
       onretry={readAgain}
     />
   {:else if shown.step === 'shown'}
-    {@const { project, change } = shown.value}
+    {@const { project, change, names } = shown.value}
     {@const { sourceLanguage } = project}
     <p data-probe="project-name">{project.name}</p>
     <p data-probe="correction-moment">
       <time datetime={new Date(change.at).toISOString()}>{momentText(change.at)}</time>
     </p>
     {#each changedFacts(change.rows) as fact (fact.factId)}
-      <ChangedFact {fact} {projectId} {sourceLanguage} />
+      <ChangedFact {fact} {names} {projectId} {sourceLanguage} />
     {/each}
     <div data-probe="correction-counts">
       {#if change.lines === 0}

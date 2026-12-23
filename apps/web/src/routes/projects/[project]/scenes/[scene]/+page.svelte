@@ -5,14 +5,15 @@
   import ReadingFailure from '../../../../../lib/components/reading-failure.svelte';
   import StreamNote from '../../../../../lib/components/stream-note.svelte';
   import { handOverFocus, PAGE_HEAD } from '../../../../../lib/tools/focus/index.ts';
+  import { sceneName } from '../../../../../lib/tools/scenes/index.ts';
   import type { PageProps } from './$types';
   import LineRow from './components/line-row.svelte';
   import LinesPager from './components/lines-pager.svelte';
+  import NarratorLine from './components/narrator-line.svelte';
   import TranslationState from './components/translation-state.svelte';
   import { keptDrafts } from './tools/drafts.svelte.ts';
   import { createScene } from './tools/scene.svelte.ts';
   import { windowSceneDoors } from './tools/scene-doors.ts';
-  import { sceneName } from './tools/scene-text.ts';
 
   let { data }: PageProps = $props();
 
@@ -96,6 +97,7 @@
       onretry={readAgain}
     />
   {:else if shown.step === 'shown'}
+    <NarratorLine projectId={data.projectId} sceneId={data.sceneId} />
     {#if shown.answer.scene.lines > 0}
       <TranslationState
         translation={scene.translation}

@@ -6,6 +6,12 @@
     "The data service is stopped": "데이터 서비스가 중지되었습니다",
     "The data service is stopping": "데이터 서비스를 중지하고 있습니다"
   },
+  "src/lib/components/facts/narrator-answer.svelte": {
+    "Choose a character": "등장인물을 선택하세요",
+    "Not said": "정하지 않음",
+    "Reading the characters": "등장인물을 불러오는 중입니다",
+    "The characters did not load": "등장인물을 불러오지 못했습니다"
+  },
   "src/lib/components/hold-advice.svelte": {
     "Change the model, replace the key or check the service": "모델을 변경하거나 키를 교체하거나 서비스를 점검하세요",
     "Open the settings": "설정 열기"
@@ -29,25 +35,57 @@
   "src/lib/components/technical-details.svelte": {
     "Technical details": "기술 세부 정보"
   },
+  "src/lib/tools/fact-edits/form-note.ts": {
+    "Another change of the facts is being written. Try again.": "게임 정보의 다른 변경 사항을 기록하고 있습니다. 다시 시도하세요.",
+    "One of these characters is no longer in the project, or there are too many of them": "이 중 더 이상 프로젝트에 없는 등장인물이 있거나 등장인물이 너무 많습니다",
+    "The change may not have been saved": "변경 사항이 저장되지 않았을 수 있습니다",
+    "The change was not saved": "변경 사항이 저장되지 않았습니다",
+    "This character is no longer in the project": "이 등장인물은 더 이상 프로젝트에 없습니다",
+    "This fact is no longer in the project": "이 항목은 더 이상 프로젝트에 없습니다",
+    "This form has changes. Save or cancel them first.": "이 양식에 변경 사항이 있습니다. 먼저 저장하거나 취소하세요.",
+    "This project has no facts yet": "이 프로젝트에는 아직 게임 정보가 없습니다",
+    "This text is too long or holds a character Mythori cannot keep": "텍스트가 너무 길거나 Mythori가 저장할 수 없는 문자가 있습니다"
+  },
   "src/lib/tools/fact-text/fact-text.ts": {
+    "A role, not one person": "특정 인물이 아닌 역할",
+    "Ability": "능력",
     "Choices": "선택지",
     "Description": "설명",
     "Dialogue without a speaker": "화자가 없는 대사",
     "Empty": "비어 있음",
     "Female": "여성",
+    "First person": "1인칭",
     "Form of address": "호칭",
     "Gender": "성별",
+    "Item": "물건",
     "Male": "남성",
     "Manner of speech": "말투",
     "Name": "이름",
     "Names": "이름",
     "Narration": "내레이션",
+    "Narrator": "내레이터",
+    "No": "아니요",
+    "Not one of the characters": "등장인물이 아님",
     "Note to the translator": "번역 참고 사항",
+    "Organization": "조직",
     "Other": "기타",
+    "Person": "인물",
+    "Place": "장소",
+    "Second person": "2인칭",
+    "Something else": "기타",
     "Still translated by the earlier facts: {count}": "아직 이전 게임 정보로 번역된 줄: {count}",
     "System text": "시스템 텍스트",
     "The game does not show it": "게임에서 드러나지 않습니다",
+    "Third person": "3인칭",
     "Translation": "번역문",
+    "Translation for a man": "남성에게 쓰는 번역문",
+    "Translation for a woman": "여성에게 쓰는 번역문",
+    "Translation for another gender": "그 밖의 성별에 쓰는 번역문",
+    "What it names": "가리키는 대상",
+    "Who it is said of": "이렇게 불리는 인물",
+    "Who says “I”": "‘나’라고 말하는 인물",
+    "Yes": "예",
+    "{lines, plural, one {# line of narration} other {# lines of narration}}": "{lines, plural, other {내레이션 #줄}}",
     "{lines, plural, one {# line says or names it} other {# lines say or name it}}": "{lines, plural, other {#줄에 나옵니다}}"
   },
   "src/lib/tools/failure-text/api-failure.ts": {
@@ -139,14 +177,82 @@
   "src/routes/projects/[project]/+page.svelte": {
     "Back to projects": "프로젝트 목록으로 돌아가기",
     "Changed by a human or on his word: {count}": "사람이 직접 또는 사람의 지시로 바꾼 줄: {count}",
+    "Decisions": "결정할 사항",
     "Facts": "게임 정보",
+    "Questions without an answer: {count}": "답하지 않은 질문: {count}",
+    "Reading the number of decisions": "결정할 사항의 수를 불러오는 중입니다",
     "Reading the scenes": "장면을 불러오는 중입니다",
     "Scenes": "장면",
     "Scenes in Mythori": "Mythori 장면",
+    "The facts changed after the last check.": "마지막 점검 후 게임 정보가 변경되었습니다.",
+    "The facts have not been checked yet": "아직 게임 정보를 점검하지 않았습니다",
+    "The number of decisions did not load": "결정할 사항의 수를 불러오지 못했습니다",
     "The scenes did not load": "장면을 불러오지 못했습니다",
     "This project has no scenes": "이 프로젝트에는 장면이 없습니다",
     "This project is not in the database": "이 프로젝트는 데이터베이스에 없습니다",
     "{translated} of {lines} lines translated": "{lines}줄 중 {translated}줄 번역됨"
+  },
+  "src/routes/projects/[project]/decisions/+page.svelte": {
+    "Back to the project": "프로젝트로 돌아가기",
+    "Decisions": "결정할 사항",
+    "Decisions in Mythori": "Mythori 결정할 사항",
+    "The decisions did not load": "결정할 사항을 불러오지 못했습니다",
+    "This project is not in the database": "이 프로젝트는 데이터베이스에 없습니다",
+    "What is shown may be out of date": "표시된 내용이 최신이 아닐 수 있습니다"
+  },
+  "src/routes/projects/[project]/decisions/components/answer-form.svelte": {
+    "Give an answer first": "먼저 답을 입력하세요",
+    "Save": "저장",
+    "Saving": "저장하는 중입니다"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
+    "Lines they are about: {count}": "관련된 줄: {count}",
+    "Questions: {count}": "질문: {count}",
+    "Reading the questions": "질문을 불러오는 중입니다",
+    "Show more": "더 보기",
+    "Shown: {shown} of {total}": "{total}개 중 {shown}개 표시",
+    "The questions did not load": "질문을 불러오지 못했습니다"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
+    "Mythori cannot add a character yet, so this question has no answer here.": "Mythori는 아직 등장인물을 추가할 수 없으므로 여기서는 이 질문에 답할 수 없습니다.",
+    "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}: 번역된 줄 {translated}, 사람이 직접 또는 사람의 지시로 바꾼 줄 {byHuman}"
+  },
+  "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
+    "Check again": "다시 점검",
+    "Check the facts": "게임 정보 점검",
+    "Last check: {moment}": "마지막 점검: {moment}"
+  },
+  "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
+    "Not known": "알 수 없음"
+  },
+  "src/routes/projects/[project]/decisions/components/titles/bearer-answer.svelte": {
+    "Say on the facts page who it is said of": "게임 정보 페이지에서 누구를 가리키는지 정하기"
+  },
+  "src/routes/projects/[project]/decisions/components/titles/form-answer.svelte": {
+    "Same as the translation": "번역문과 동일",
+    "The gender is not known": "성별을 알 수 없음"
+  },
+  "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
+    "Another change of the facts is being written. Check again.": "게임 정보의 다른 변경 사항을 기록하고 있습니다. 다시 점검하세요.",
+    "Characters whose gender is not known": "성별을 알 수 없는 등장인물",
+    "Characters without a name in the translation ({language})": "번역된 이름이 없는 등장인물({language})",
+    "Checking the facts": "게임 정보를 점검하는 중입니다",
+    "No questions are left from the last check.": "마지막 점검에서 나온 질문이 남아 있지 않습니다.",
+    "Nothing is missing in the facts": "게임 정보에 빠진 내용이 없습니다",
+    "Other questions": "기타 질문",
+    "Reading the decisions": "결정할 사항을 불러오는 중입니다",
+    "Scenes whose narrator is not known": "내레이터를 알 수 없는 장면",
+    "Speakers who are not among the characters": "등장인물에 없는 화자",
+    "The facts are checked. New questions: {count}": "게임 정보 점검을 마쳤습니다. 새 질문: {count}",
+    "The facts changed after the last check.": "마지막 점검 후 게임 정보가 변경되었습니다.",
+    "The facts have not been checked yet": "아직 게임 정보를 점검하지 않았습니다",
+    "The facts may not have been checked": "게임 정보를 점검하지 못했을 수 있습니다",
+    "The facts or the languages changed during the check. Check again.": "점검하는 동안 게임 정보나 언어가 변경되었습니다. 다시 점검하세요.",
+    "The facts were not checked": "게임 정보를 점검하지 못했습니다",
+    "This project has no facts yet": "이 프로젝트에는 아직 게임 정보가 없습니다",
+    "Words for people that are said of nobody yet": "누구를 가리키는지 정하지 않은 인물 호칭",
+    "Words for people without a form for the gender they are said of ({language})": "가리키는 인물의 성별에 맞는 번역문이 없는 호칭({language})",
+    "Your answers are saved. Check again to see if they raise new questions.": "답변을 저장했습니다. 새 질문이 생겼는지 다시 점검하세요."
   },
   "src/routes/projects/[project]/facts/+page.svelte": {
     "Back to the project": "프로젝트로 돌아가기",
@@ -196,6 +302,16 @@
     "No fixed form": "정해진 호칭 없음",
     "Not set yet": "아직 정하지 않았습니다"
   },
+  "src/routes/projects/[project]/facts/components/bearers/bearer-name.svelte": {
+    "from its first scene": "첫 장면부터",
+    "to its last scene": "마지막 장면까지"
+  },
+  "src/routes/projects/[project]/facts/components/bearers/bearers-field.svelte": {
+    "Add another": "한 명 더 추가",
+    "Character": "등장인물",
+    "Choose a character": "등장인물을 선택하세요",
+    "Remove": "제거"
+  },
   "src/routes/projects/[project]/facts/components/character-row.svelte": {
     "Description": "설명",
     "Gender": "성별",
@@ -223,8 +339,8 @@
   "src/routes/projects/[project]/facts/components/fact-form.svelte": {
     "Cancel": "취소",
     "Not known": "알 수 없음",
-    "Save": "저장",
-    "This text is too long or holds a character Mythori cannot keep": "텍스트가 너무 길거나 Mythori가 저장할 수 없는 문자가 있습니다"
+    "Not said": "정하지 않음",
+    "Save": "저장"
   },
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "모델이 정함",
@@ -233,23 +349,10 @@
     "This is right": "맞습니다"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
-    "Kind": "종류",
     "No translation yet": "아직 번역이 없습니다",
+    "Not said yet": "아직 정하지 않았습니다",
     "Note to the translator": "번역 참고 사항",
     "Translation": "번역문"
-  },
-  "src/routes/projects/[project]/facts/tools/fact-text.ts": {
-    "Ability": "능력",
-    "Another change of the facts is being written. Try again.": "게임 정보의 다른 변경 사항을 기록하고 있습니다. 다시 시도하세요.",
-    "Item": "물건",
-    "Organization": "조직",
-    "Person": "인물",
-    "Place": "장소",
-    "Something else": "기타",
-    "The change may not have been saved": "변경 사항이 저장되지 않았을 수 있습니다",
-    "The change was not saved": "변경 사항이 저장되지 않았습니다",
-    "This fact is no longer in the project": "이 항목은 더 이상 프로젝트에 없습니다",
-    "This form has changes. Save or cancel them first.": "이 양식에 변경 사항이 있습니다. 먼저 저장하거나 취소하세요."
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "프로젝트로 돌아가기",
@@ -281,6 +384,18 @@
     "Show": "보기",
     "The lines did not load": "줄을 불러오지 못했습니다"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/narrator-line.svelte": {
+    "Cancel": "취소",
+    "Change": "변경",
+    "Give an answer first": "먼저 답을 입력하세요",
+    "Nothing was changed": "변경된 내용이 없습니다",
+    "Reading the narrator": "내레이터를 불러오는 중입니다",
+    "Save": "저장",
+    "Saved": "저장했습니다",
+    "Saving": "저장하는 중입니다",
+    "Set by a human": "사람이 정함",
+    "The narrator did not load": "내레이터를 불러오지 못했습니다"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
     "Kept as a human left them: {kept}": "사람이 고친 그대로 둔 줄: {kept}",
     "The last try failed. The translation will be tried again.": "마지막 시도가 실패했습니다. 번역을 다시 시도합니다.",
@@ -306,6 +421,12 @@
     "It holds a letter of the original: {found}": "원문 글자가 들어 있습니다: {found}",
     "It opens with a mark of the request: {found}": "요청 표시로 시작합니다: {found}",
     "The checks did not take this text": "이 텍스트는 검사를 통과하지 못했습니다",
+    "Narrator: first person, nobody has said who": "내레이터: 1인칭, 누구인지 아직 정하지 않았습니다",
+    "Narrator: first person, not one of the characters": "내레이터: 1인칭, 등장인물이 아님",
+    "Narrator: first person, told by {name}": "내레이터: 1인칭, 화자는 {name}",
+    "Narrator: not said yet": "내레이터: 아직 정하지 않았습니다",
+    "Narrator: second person": "내레이터: 2인칭",
+    "Narrator: third person": "내레이터: 3인칭",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "편집하는 동안 줄이 바뀌었습니다. 새 텍스트는 위에 표시되어 있습니다. 바꾸려면 다시 저장하세요.",
     "The line changed while you were editing. Read the lines again.": "편집하는 동안 줄이 바뀌었습니다. 줄을 다시 불러오세요.",
     "The original of this line changed. Read the lines again.": "이 줄의 원문이 바뀌었습니다. 줄을 다시 불러오세요.",

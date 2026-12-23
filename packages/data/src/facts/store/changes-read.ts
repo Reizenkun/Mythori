@@ -246,6 +246,7 @@ async function readRows(
       original: sql<string | null>`coalesce(${characters.sourceName}, ${terms.source},
         ${voices.sourceName}, ${scenes.givenTitle}, ${scenes.title}, ${scenes.key})`,
       lineKind: addresses.lineKind,
+      sceneId: sceneNarrators.sceneId,
       language: factChanges.language,
       before: factChanges.before,
       after: factChanges.after,

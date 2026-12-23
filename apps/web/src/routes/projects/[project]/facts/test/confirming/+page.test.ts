@@ -26,6 +26,7 @@ const TERM = factId(3);
 const FORM = factId(4);
 const HUMAN_FORM = factId(5);
 const NO_FORM = factId(6);
+const ROLE = factId(7);
 
 const FACTS = answerOf({
   characters: [
@@ -36,8 +37,9 @@ const FACTS = answerOf({
       humanFields: ['gender'],
     }),
     characterOf(2, { name: null, gender: 'female' }),
+    characterOf(7, { name: null, isRole: true }),
   ],
-  terms: [termOf(3, { termKind: 'place' })],
+  terms: [termOf(3)],
   addresses: [
     addressOf(4, { speakerId: CARD, sourceName: 'original name 1' }),
     addressOf(5, { speakerId: GIRL, sourceName: 'original name 2' }, { humanFields: ['form'] }),
@@ -89,7 +91,7 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-test("the button stands beside every value of a model but a term's kind, and nowhere else", async () => {
+test('the button stands beside every value of a model, and nowhere else', async () => {
   await served();
 
   expect(named(CARD)).toEqual([
@@ -132,6 +134,13 @@ describe('"This is right"', () => {
       label: 'Gender',
       path: `/characters/${GIRL}`,
       set: { gender: 'female' },
+    },
+    {
+      of: 'the mark of a role sends the mark',
+      id: ROLE,
+      label: 'A role, not one person',
+      path: `/characters/${ROLE}`,
+      set: { isRole: true },
     },
     {
       of: 'a term sends its translation',

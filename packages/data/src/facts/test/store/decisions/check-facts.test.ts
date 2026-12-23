@@ -10,6 +10,7 @@ import {
   scenes,
   speakers,
   termBearers,
+  terms,
   termTranslations,
 } from '../../../../database/index.ts';
 import type { TestDatabase } from '../../../../test-database/index.ts';
@@ -75,8 +76,13 @@ async function fullProject() {
     { ...inOther, characterId: minaId, name: 'Mina' },
     { ...inOther, characterId: crowdId, note: 'a voice' },
   ]);
-  const forms = { female: 'la capitaine' };
-  await db.insert(termTranslations).values({ ...inOther, termId: titleId, forms });
+  // The marks of the term's own row are read, and not those of a translation.
+  await db
+    .update(terms)
+    .set({ humanFields: ['bearers'] })
+    .where(eq(terms.id, titleId));
+  const translated = { forms: { female: 'la capitaine' }, humanFields: ['forms.female'] };
+  await db.insert(termTranslations).values({ ...inOther, termId: titleId, ...translated });
   const bearerIds = twoIds();
   const stretch = { firstSceneId: lateId, lastSceneId: earlyId };
   await db.insert(termBearers).values([
@@ -86,7 +92,8 @@ async function fullProject() {
   const narrator = { id: randomUUIDv7(), projectId };
   await db.insert(facts).values({ ...narrator, kind: 'narrator' });
   const told = { sceneId: earlyId, person: 'first', characterId: minaId } as const;
-  await db.insert(sceneNarrators).values({ ...narrator, ...told });
+  const marked = { ...told, humanFields: ['person'] };
+  await db.insert(sceneNarrators).values({ ...narrator, ...marked });
   return { projectId, sceneIds: [lateId, earlyId], speakerIds, minaId, crowdId, titleId, portId };
 }
 
@@ -131,10 +138,21 @@ test("the facts of a project are read whole, in all its languages, and no other 
         ],
         targets: { [LANGUAGE]: '선장', [OTHER_LANGUAGE]: null },
         forms: { [LANGUAGE]: {}, [OTHER_LANGUAGE]: { female: 'la capitaine' } },
+        humanFields: ['bearers'],
       },
-      { id: portId, source: '港', termKind: null, bearers: [], targets: {}, forms: {} },
+      {
+        id: portId,
+        source: '港',
+        termKind: null,
+        bearers: [],
+        targets: {},
+        forms: {},
+        humanFields: [],
+      },
     ],
-    narrators: [{ sceneId: sceneIds[1], person: 'first', characterId: minaId }],
+    narrators: [
+      { sceneId: sceneIds[1], person: 'first', characterId: minaId, humanFields: ['person'] },
+    ],
   });
 });
 

@@ -17,7 +17,15 @@ export type Subject = { factId: string } | { sceneId: string } | { speakerId: st
  * several terms share needs a key for its decision first.
  */
 export interface Standing {
-  question: Extract<DecisionQuestion, 'speaker_card' | 'character_gender' | 'character_name'>;
+  question: Extract<
+    DecisionQuestion,
+    | 'speaker_card'
+    | 'character_gender'
+    | 'term_bearer'
+    | 'scene_narrator'
+    | 'character_name'
+    | 'term_form'
+  >;
   subject: Subject;
   /** Null for a question about the original, which is one for every language. */
   language: string | null;
@@ -61,9 +69,20 @@ export interface CheckFacts {
     bearers: { characterId: string; firstSceneId: string | null; lastSceneId: string | null }[];
     targets: Record<string, string | null>;
     forms: Record<string, Partial<Record<FormGender, string>>>;
+    /**
+     * The marks of the term's own row: `bearers` among them says a human named who bears it, or
+     * that nobody of the characters does.
+     */
+    humanFields: string[];
   }[];
-  /** The character is null for a narrator who is none of them, or of whom nobody has said it. */
-  narrators: { sceneId: string; person: NarratorPerson | null; characterId: string | null }[];
+  /** A scene of which nobody has said anything is not among them. */
+  narrators: {
+    sceneId: string;
+    person: NarratorPerson | null;
+    /** Null for one who is none of the characters: `humanFields` names the field then. */
+    characterId: string | null;
+    humanFields: string[];
+  }[];
 }
 
 /** What a check goes by: the version of the facts, the facts and the lines, all of one moment. */
@@ -96,7 +115,10 @@ export interface DecisionGroup {
 /** What a project's facts lack: what the last check of them found, less what was answered since. */
 export interface DecisionGroups {
   factsVersion: number;
-  /** The version of the facts the last check read, and when; both null when none has yet. */
+  /**
+   * The version of the facts the last check read, and when. Both are null while no check has read
+   * them in every language of the project.
+   */
   checkedVersion: number | null;
   checkedAt: Date | null;
   groups: DecisionGroup[];
@@ -108,7 +130,7 @@ export interface DecisionWindow {
   question: DecisionQuestion;
   /** Null for a question about the original. */
   language: string | null;
-  /** The language whose name of a character is read with his decision. */
+  /** The language whose name of a character, or translation of a title, is read with a decision. */
   viewLanguage: string;
   from: number;
   to: number;
@@ -123,7 +145,17 @@ export interface LanguageLines {
   byHuman: number;
 }
 
-/** An open decision, with what it is asked about: a character, or a speaker who has no card. */
+/** A character who bears a title in any scene. */
+export interface TitleBearer {
+  characterId: string;
+  sourceName: string;
+  gender: Gender | null;
+}
+
+/**
+ * An open decision, with what it is asked about: a character, a speaker who has no card, a term
+ * that names a person, or a scene.
+ */
 export interface DecisionRow {
   id: string;
   question: DecisionQuestion;
@@ -140,4 +172,15 @@ export interface DecisionRow {
     name: string | null;
   };
   speaker?: { id: string; designation: string };
+  term?: {
+    id: string;
+    source: string;
+    /** The translation in the language of the window. */
+    target: string | null;
+    /** Each once, by their names, whatever the number of his stretches. */
+    bearers: TitleBearer[];
+    /** The genders of theirs that the translation has no form for. */
+    missingForms: FormGender[];
+  };
+  scene?: { id: string; key: string; title: string | null };
 }

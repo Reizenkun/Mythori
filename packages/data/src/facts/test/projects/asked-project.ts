@@ -16,20 +16,26 @@ type Card = Extract<FactWrite, { fact: 'character' }>['set'];
 const GUEST = '客';
 
 /** Every question the facts of the project below leave open, with the lines each is about. */
-function questionsOf(cardId: string, guestId: string, lineIds: readonly string[]) {
+function questionsOf(
+  { cardId, guestId, sceneId }: Record<'cardId' | 'guestId' | 'sceneId', string>,
+  lineIds: readonly string[],
+) {
   const ofCard = { subject: { factId: cardId }, lineIds: lineIds.slice(0, 2) };
   const ofGuest = { subject: { speakerId: guestId }, lineIds: lineIds.slice(2) };
+  const ofScene = { subject: { sceneId }, lineIds: lineIds.slice(1, 2) };
   return {
     gender: { question: 'character_gender', ...ofCard, language: null },
     name: { question: 'character_name', ...ofCard, language: LANGUAGE },
     otherName: { question: 'character_name', ...ofCard, language: OTHER_LANGUAGE },
     guest: { question: 'speaker_card', ...ofGuest, language: null },
+    narrator: { question: 'scene_narrator', ...ofScene, language: null },
   } satisfies Record<string, Found>;
 }
 
 /**
  * A project of the test's own into two languages, with three lines and facts of version 1: a card
- * that says neither a gender nor a name, and a term. One of the two who speak has no card.
+ * that says neither a gender nor a name, and a term. One of the two who speak has no card, and
+ * nobody has said who narrates the scene.
  */
 export async function askedProject(database: TestDatabase) {
   const { db, userId } = database;
@@ -47,10 +53,11 @@ export async function askedProject(database: TestDatabase) {
     .select({ id: speakers.id })
     .from(speakers)
     .where(and(eq(speakers.projectId, projectId), eq(speakers.designation, GUEST)));
-  const lineIds = scenes[0]?.lineIds;
-  if (guest === undefined || lineIds === undefined) {
-    throw new Error('the project of the test lacks its guest or its lines');
+  const [scene] = scenes;
+  if (guest === undefined || scene === undefined) {
+    throw new Error('the project of the test lacks its guest or its scene');
   }
+  const { id: sceneId, lineIds } = scene;
   const source = { changedBy: 'human', authorId: userId } as const;
   /** The user's change of a fact, sent with the first language when no other is given. */
   const changeOf = (write: FactWrite, language = LANGUAGE): FactChange =>
@@ -59,8 +66,9 @@ export async function askedProject(database: TestDatabase) {
     projectId,
     cardId: card.id,
     termId: term.id,
+    sceneId,
     lineIds,
-    questions: questionsOf(card.id, guest.id, lineIds),
+    questions: questionsOf({ cardId: card.id, guestId: guest.id, sceneId }, lineIds),
     changeOf,
     cardChange: (set: Card, language = LANGUAGE): FactChange =>
       changeOf({ fact: 'character', id: card.id, set }, language),

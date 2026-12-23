@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { DecisionsAnswer } from '@mythori/shared/types/project/decisions-api.ts';
 import type {
   ProjectSummary,
   SceneRow,
@@ -45,6 +46,27 @@ function answerOf(project: ProjectSummary, scenes: SceneRow[]): Response {
   return Response.json(answer);
 }
 
+/** The answer about open decisions, so many of each question, after a check unless it says none. */
+function decisionsOf(
+  open: number[],
+  checkedVersion: number | null = 1,
+  factsVersion = 1,
+): Response {
+  const answer: DecisionsAnswer = {
+    project: PROJECT,
+    factsVersion,
+    checkedVersion,
+    checkedAt: checkedVersion === null ? null : '2026-12-23T12:00:00.000Z',
+    groups: open.map((count) => ({
+      question: 'character_gender',
+      language: null,
+      open: count,
+      lines: count,
+    })),
+  };
+  return Response.json(answer);
+}
+
 function refusal(httpStatus: number, code: string): Response {
   return Response.json({ error: { code } }, { status: httpStatus });
 }
@@ -65,10 +87,16 @@ async function settle(): Promise<void> {
   flushSync();
 }
 
-// The page over a backend whose answers the test gives, the first request being out.
-async function opened() {
+// The page over a backend whose answers the test gives, the first request for the scenes being out.
+// A request for the number of decisions is answered by `decisions`, and is not among the calls.
+async function opened(decisions: () => Response | Promise<Response> = () => decisionsOf([])) {
   const answers: PromiseWithResolvers<Response>[] = [];
-  const calls = stubFetch(() => {
+  const calls: ReturnType<typeof stubFetch> = [];
+  stubFetch((call) => {
+    if (call.url.endsWith('/decisions')) {
+      return decisions();
+    }
+    calls.push(call);
     const answer = Promise.withResolvers<Response>();
     answers.push(answer);
     return answer.promise;
@@ -188,6 +216,70 @@ test("leads to the project's facts", async () => {
   expect(words(document.querySelector(`a[href="/projects/${PROJECT.id}/facts"]`))).toBe('Facts');
 });
 
+describe('the decisions', () => {
+  const count = () => words(document.querySelector('[data-probe=decisions-open]'));
+  const unchecked = () => words(document.querySelector('[data-probe=decisions-unchecked]'));
+
+  test('are led to, with how many of them are open in all', async () => {
+    const { give } = await opened(() => decisionsOf([137, 59]));
+
+    await give(0, answerOf(PROJECT, []));
+
+    const link = document.querySelector(`a[href="/projects/${PROJECT.id}/decisions"]`);
+    expect(words(link)).toBe('Decisions');
+    expect(count()).toBe('Questions without an answer: 196');
+    expect(unchecked()).toBeNull();
+  });
+
+  test('of facts nobody has checked are none, and that is said', async () => {
+    const { give } = await opened(() => decisionsOf([], null));
+
+    await give(0, answerOf(PROJECT, []));
+
+    expect(count()).toBe('Questions without an answer: 0');
+    expect(unchecked()).toBe('The facts have not been checked yet');
+  });
+
+  test('of facts that changed after the check are none, and that is said', async () => {
+    const { give } = await opened(() => decisionsOf([], 1, 2));
+
+    await give(0, answerOf(PROJECT, []));
+
+    expect(count()).toBe('Questions without an answer: 0');
+    expect(unchecked()).toBe('The facts changed after the last check.');
+  });
+
+  test('whose number did not come say so beside the scenes, and it can be asked for again', async () => {
+    let answer = refusal(500, 'server.unexpected');
+    const gate = Promise.withResolvers<void>();
+    let isHeld = false;
+    const { give } = await opened(async () => {
+      if (isHeld) {
+        await gate.promise;
+      }
+      return answer;
+    });
+    await give(0, answerOf(PROJECT, [sceneRow(1)]));
+    expect(alertLines()).toEqual([
+      'The number of decisions did not load',
+      'The data service ran into an error',
+    ]);
+    expect(rows()).toHaveLength(1);
+    answer = decisionsOf([3]);
+    isHeld = true;
+
+    await pressRetry();
+    expect(status()).toBe('Reading the number of decisions');
+    gate.resolve();
+    await settle();
+
+    expect(count()).toBe('Questions without an answer: 3');
+    expect(alertLines()).toEqual([]);
+    expect(status()).toBe('');
+    expect(document.activeElement).toBe(document.querySelector('h1'));
+  });
+});
+
 test.each([null, '', ' '])('a scene with the title %j is named by its key', async (title) => {
   const { give } = await opened();
 
@@ -292,8 +384,23 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     const again = await opened();
     await again.give(0, answerOf(PROJECT, [sceneRow(1)]));
     texts.push(...(rows()[0]?.counts ?? []));
+    await takeAway();
+    const unchecked = await opened(() => decisionsOf([1], null));
+    await unchecked.give(0, answerOf(PROJECT, []));
+    for (const name of ['decisions-open', 'decisions-unchecked']) {
+      texts.push(words(document.querySelector(`[data-probe=${name}]`)));
+    }
+    texts.push(words(document.querySelector('a[href$="/decisions"]')));
+    await takeAway();
+    const changed = await opened(() => decisionsOf([1], 1, 2));
+    await changed.give(0, answerOf(PROJECT, []));
+    texts.push(words(document.querySelector('[data-probe=decisions-unchecked]')));
+    await takeAway();
+    const failed = await opened(() => refusal(500, 'server.unexpected'));
+    await failed.give(0, answerOf(PROJECT, []));
+    texts.push(alertLines()[0] ?? null);
 
-    expect(new Set(texts).size).toBe(9);
+    expect(new Set(texts).size).toBe(14);
     for (const text of texts) {
       expect(isInScript(language, text ?? '')).toBe(true);
     }

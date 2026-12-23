@@ -1,3 +1,4 @@
+import { narratorEdit } from '@mythori/shared/contract/facts-api.ts';
 import {
   LINE_CHANGED,
   LINE_CLOSED,
@@ -6,6 +7,11 @@ import {
   lineEdit,
   TRANSLATION_IN_PROGRESS,
 } from '@mythori/shared/contract/projects-api.ts';
+import type {
+  FactEditAnswer,
+  FactsAnswer,
+  NarratorAnswer,
+} from '@mythori/shared/types/project/facts-api.ts';
 import type {
   LineEditAnswer,
   LineIssue,
@@ -59,10 +65,67 @@ function written(lines: LineView[], found: LineIssue[], call: FetchCall): Respon
   return Response.json(answer);
 }
 
-// What the backend holds beside the lines: the scene's job and the run of the work.
+// What the backend holds beside the lines: the scene's job, the run of the work and who narrates.
 interface Held {
   job: SceneJob | null;
   run: RunSnapshot;
+  narrator: NarratorAnswer['narrator'];
+}
+
+// The two characters of the project.
+function factsOf(): FactsAnswer {
+  const characters = [1, 2].map((number) => ({
+    id: characterId(number),
+    sourceName: `original name ${number}`,
+    aliases: [],
+    isSpeaker: true,
+    isRole: false,
+    gender: null,
+    description: null,
+    name: null,
+    manner: null,
+    note: null,
+    humanFields: [],
+  }));
+  return {
+    project: {
+      id: PROJECT_ID,
+      name: 'First game',
+      sourceLanguage: 'ja',
+      targetLanguages: ['pt-BR'],
+    },
+    language: 'pt-BR',
+    version: 1,
+    characters,
+    terms: [],
+    addresses: [],
+  };
+}
+
+/** The id of the character of this number: 1 and 2 have a card. */
+export function characterId(number: number): string {
+  return `019a4d6e-2f00-7000-b000-${String(number).padStart(12, '0')}`;
+}
+
+// Writes a human's word about the narrator, or refuses a character who has no card.
+function narrated(held: Held, call: FetchCall): Response {
+  const { person = null, characterId: tellerId = null } = narratorEdit.parse(
+    JSON.parse(call.body ?? ''),
+  ).set;
+  const card = factsOf().characters.find(({ id }) => id === tellerId);
+  if (tellerId !== null && card === undefined) {
+    const issues = [{ path: 'set', message: 'The program does not keep this value.' }];
+    return Response.json(
+      { error: { code: 'request.invalid', on: 'body', issues } },
+      { status: 422 },
+    );
+  }
+  const character = card === undefined ? null : { id: card.id, sourceName: card.sourceName };
+  const narrator = { person, character, humanFields: ['person', 'characterId'] };
+  const isSame = JSON.stringify(narrator) === JSON.stringify(held.narrator);
+  held.narrator = narrator;
+  const answer: FactEditAnswer = { version: isSame ? null : 2, lines: 0 };
+  return Response.json(answer);
 }
 
 // Puts the scene in the queue, or refuses it as the backend does.
@@ -98,6 +161,7 @@ function started(held: Held): Response {
 export function backend(lineCount: number) {
   const sceneId = newSceneId();
   const scenePath = `${ORIGIN}/api/projects/${PROJECT_ID}/scenes/${sceneId}`;
+  const factsPath = `${ORIGIN}/api/projects/${PROJECT_ID}/facts`;
   const lines: LineView[] = linesUpTo(lineCount);
   const streams: ReturnType<typeof fakeStream>[] = [];
 
@@ -109,7 +173,7 @@ export function backend(lineCount: number) {
   // What the checks find in whatever text is saved.
   const found: LineIssue[] = [];
   const ownSave: Route = (call) => written(lines, found, call);
-  const held: Held = { job: null, run: workOf('running') };
+  const held: Held = { job: null, run: workOf('running'), narrator: null };
   const ownTranslation: Route = () => {
     const answer: SceneTranslationAnswer = { job: held.job };
     return Response.json(answer);
@@ -118,6 +182,12 @@ export function backend(lineCount: number) {
   const ownTranslate: Route = () => queued(held);
   const ownStartRun: Route = () => started(held);
   const ownCancel: Route = () => cancelled(held);
+  const ownNarrator: Route = () => {
+    const answer: NarratorAnswer = { narrator: held.narrator };
+    return Response.json(answer);
+  };
+  const ownNarrate: Route = (call) => narrated(held, call);
+  const ownFacts: Route = () => Response.json(factsOf());
   const routes = {
     lines: ownLines,
     save: ownSave,
@@ -126,6 +196,9 @@ export function backend(lineCount: number) {
     translate: ownTranslate,
     startRun: ownStartRun,
     cancel: ownCancel,
+    narrator: ownNarrator,
+    narrate: ownNarrate,
+    facts: ownFacts,
   };
 
   const calls = stubFetch((call) => {
@@ -154,6 +227,12 @@ export function backend(lineCount: number) {
         return routes.run(call);
       case `POST ${ORIGIN}/api/run/start`:
         return routes.startRun(call);
+      case `GET ${factsPath}/narrators/${sceneId}`:
+        return routes.narrator(call);
+      case `PUT ${factsPath}/narrators/${sceneId}`:
+        return routes.narrate(call);
+      case `GET ${factsPath}`:
+        return routes.facts(call);
     }
     throw new Error(`This backend has no route ${call.method} ${call.url}`);
   });
@@ -166,6 +245,9 @@ export function backend(lineCount: number) {
     routes,
     ownLines,
     ownSave,
+    ownNarrator,
+    ownNarrate,
+    ownFacts,
     streams,
     calls,
     /** The calls to a path of the scene so far, by what follows its own path. */

@@ -102,7 +102,7 @@ describe('the lines a change of a fact touches', () => {
   });
 });
 
-describe('a card that is a role, its titles and the scenes it narrates', () => {
+describe('a card with titles', () => {
   const guard: ChangedFact = {
     fact: 'character',
     card: { source: 'Guard', aliases: [] },
@@ -111,7 +111,6 @@ describe('a card that is a role, its titles and the scenes it narrates', () => {
       ...['Watchman', 'Old One'].map((source) => ({ source, others: [] })),
       { source: '灯', others: ['灯台'] },
     ],
-    narrated: ['scene-1', 'scene-2'],
   };
   const LINES = [
     saidBy('Guard'),
@@ -119,24 +118,50 @@ describe('a card that is a role, its titles and the scenes it narrates', () => {
     aLine({ source: 'Ask the Watchman.' }),
     aLine({ source: 'The Old One knows.' }),
     aLine({ source: '灯が来た。' }),
-    aLine({ sceneId: 'scene-1' }),
-    aLine({ sceneId: 'scene-2' }),
-    aLine({ sceneId: 'scene-3' }),
     aLine({ source: '灯台へ行く。' }),
+    // The narration of a scene is none of its lines, whoever narrates it.
+    aLine({ sceneId: 'scene-1' }),
     aLine(),
   ];
 
+  const ONE = { isRole: false };
+  const ROLE = { isRole: true };
+
   test.each([
-    { name: 'made one, when no gender was known', before: false, after: true, touched: 7 },
-    { name: 'one no more', before: true, after: false, touched: 7 },
-    { name: 'confirmed', before: true, after: true, touched: 0 },
-  ])('$name: touches what it says, names it, holds a title or is narrated by it', (row) => {
-    const { before, after, touched } = row;
-    const change = { before: { isRole: before }, after: { isRole: after }, humanBefore: [] };
-    const touches = touchesOf(change, guard);
-    const lines = LINES.filter((line) => isTouched(line, touches));
-    expect(lines).toEqual(LINES.slice(0, touched));
+    { name: 'made a role, when no gender was known', before: ONE, after: ROLE },
+    { name: 'a role no more, with no gender given', before: ROLE, after: ONE },
+    { name: 'confirmed to be a role', before: ROLE, after: ROLE },
+  ])('$name: touches no line, for no request tells it', ({ before, after }) => {
+    expect(touchesOf({ before, after, humanBefore: [] }, guard)).toEqual([]);
   });
+
+  test.each([
+    { name: 'with another gender', before: { gender: 'male' }, after: { gender: 'female' } },
+    {
+      name: 'made a role, its gender emptied',
+      before: { ...ONE, gender: 'male' },
+      after: { ...ROLE, gender: null },
+    },
+    {
+      name: 'a role no more, with the gender of the one person',
+      before: { ...ROLE, gender: null },
+      after: { ...ONE, gender: 'female' },
+    },
+  ])('$name: touches what it says, names it or holds a title', (row) => {
+    const { before, after } = row;
+    const touches = touchesOf({ before, after, humanBefore: [] }, guard);
+    const lines = LINES.filter((line) => isTouched(line, touches));
+    expect(lines).toEqual(LINES.slice(0, 5));
+  });
+});
+
+test.each([
+  { name: 'the first word about it', before: null, after: { person: 'third' } },
+  { name: 'its person', before: { person: 'first' }, after: { person: 'third' } },
+  { name: 'its character', before: { characterId: 'mira' }, after: { characterId: 'oren' } },
+])('a change of who narrates a scene touches nothing: $name', ({ before, after }) => {
+  const narrator: ChangedFact = { fact: 'narrator', sceneId: 'scene-1' };
+  expect(touchesOf({ before, after, humanBefore: [] }, narrator)).toEqual([]);
 });
 
 test('whom a term is said of touches no line when the list says the same', () => {
@@ -162,7 +187,6 @@ describe('a changed note', () => {
     card: { source: 'Mira', aliases: [] },
     others: [],
     titles: [],
-    narrated: [],
   };
   const CONFIRMED: Row = ['x', false, 'x'];
   const EMPTIED: Row = ['x', false, null];

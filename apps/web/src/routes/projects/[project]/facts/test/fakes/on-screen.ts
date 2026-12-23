@@ -98,13 +98,29 @@ export function formFields(id: string): Field[] {
   return [...rowOf(id).querySelectorAll<Field>('form :is(input, textarea, select)')];
 }
 
-/** Types into a field of the row's form, or chooses in it. */
-export async function type(id: string, name: string, text: string): Promise<void> {
+/** What a field of a form holds: its text, or whether its mark stands. */
+export function heldIn(field: Field): string | boolean {
+  return field.type === 'checkbox' && 'checked' in field ? field.checked : field.value;
+}
+
+function fieldNamed(id: string, name: string): Field {
   const found = formFields(id).find((field) => field.name === name);
   if (found === undefined || found.matches(':disabled, [readonly]')) {
     throw new Error(`The field ${name} takes nothing.`);
   }
   found.focus();
+  return found;
+}
+
+/** Sets a mark of the row's form, or takes it off. */
+export async function turn(id: string, name: string): Promise<void> {
+  fieldNamed(id, name).click();
+  await settle();
+}
+
+/** Types into a field of the row's form, or chooses in it. */
+export async function type(id: string, name: string, text: string): Promise<void> {
+  const found = fieldNamed(id, name);
   found.value = text;
   const event = found instanceof HTMLSelectElement ? 'change' : 'input';
   found.dispatchEvent(new Event(event, { bubbles: true }));

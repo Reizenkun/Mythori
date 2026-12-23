@@ -1,8 +1,8 @@
 <script lang="ts">
-  import TechnicalDetails from '../../../../../lib/components/technical-details.svelte';
-  import { troubleDetail, troubleText } from '../../../../../lib/tools/failure-text/index.ts';
-  import { formNoteText } from '../tools/fact-text.ts';
-  import type { FormNote } from '../types/facts.ts';
+  import { formNoteText } from '../tools/fact-edits/index.ts';
+  import { troubleDetail, troubleText } from '../tools/failure-text/index.ts';
+  import type { FormNote } from '../types/fact-edits.ts';
+  import TechnicalDetails from './technical-details.svelte';
 
   interface Props {
     note: Exclude<FormNote, { kind: 'unchanged' }>;

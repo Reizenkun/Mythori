@@ -86,6 +86,7 @@ export function changeOf(version: number, fields: Partial<ChangeView> = {}): Cha
         factId: factId(version),
         fact: 'term',
         label: `original term ${version}`,
+        sceneId: null,
         language: 'pt-BR',
         before: { target: 'before' },
         after: { target: 'after' },
