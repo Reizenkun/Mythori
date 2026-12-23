@@ -1,21 +1,15 @@
-import { FACT_NOT_FOUND, FACTS_BUSY } from '@mythori/shared/contract/facts-api.ts';
 import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
-import type { ApiAnswer, Refusal } from '../../../../../lib/types/api.ts';
-import type { Trouble } from '../../../../../lib/types/trouble.ts';
+import { formNoteOf } from '../../../../../lib/tools/fact-edits/index.ts';
+import type { ApiAnswer } from '../../../../../lib/types/api.ts';
+import type { FactEdit, ListedKind } from '../../../../../lib/types/fact-edits.ts';
 import type {
   Confirmation,
-  FactEdit,
   FactField,
   FactForm,
   Facts,
   FactsDoors,
   FactsState,
-  FormNote,
-  ListedKind,
 } from '../types/facts.ts';
-
-// Where the backend's refusal of an edit names one of its fields.
-const FIELD_PATH = 'set.';
 
 function heldBy(text: string | undefined): string | null {
   return text === undefined || text.trim() === '' ? null : text;
@@ -28,28 +22,6 @@ function changedIn({ opened, texts }: FactForm): FactEdit['set'] {
     ([field, text]) => heldBy(text) !== heldBy(opened[field]),
   );
   return Object.fromEntries(changed.map(([field, text]) => [field, heldBy(text)]));
-}
-
-function refusedFields({ issues = [] }: Refusal): string[] {
-  const paths = issues.map(({ path }) => path).filter((path) => path.startsWith(FIELD_PATH));
-  return paths.map((path) => path.slice(FIELD_PATH.length));
-}
-
-function noteOf(trouble: Trouble): FormNote {
-  if (trouble.status === 'refused') {
-    const { refusal } = trouble;
-    if (refusal.code === FACT_NOT_FOUND) {
-      return { kind: 'gone' };
-    }
-    if (refusal.code === FACTS_BUSY) {
-      return { kind: 'busy' };
-    }
-    const fields = refusedFields(refusal);
-    if (fields.length > 0) {
-      return { kind: 'refused', fields };
-    }
-  }
-  return { kind: 'trouble', trouble };
 }
 
 // The facts with an edit of one of them in its place. An id is of one fact, whatever its kind.
@@ -138,7 +110,7 @@ class PageFacts implements Facts {
       return;
     }
     if (answer.status !== 'ok') {
-      this.form = { ...form, note: noteOf(answer) };
+      this.form = { ...form, note: formNoteOf(answer) };
       return;
     }
     this.form = null;
@@ -158,7 +130,7 @@ class PageFacts implements Facts {
       return;
     }
     if (answer.status !== 'ok') {
-      this.confirmation = { id, field, note: noteOf(answer) };
+      this.confirmation = { id, field, note: formNoteOf(answer) };
       return;
     }
     this.confirmation = null;

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { gender } from '@mythori/shared/schemas/project/facts.ts';
   import { t } from 'yapyak';
+  import FormNote from '../../../../../lib/components/form-note.svelte';
   import { genderText } from '../../../../../lib/tools/fact-text/index.ts';
   import type { FactField, FactForm, Facts } from '../types/facts.ts';
-  import FormNote from './form-note.svelte';
 
   interface Props {
     facts: Facts;

@@ -24,12 +24,12 @@
     {t('Last check: {moment}', { moment: momentText(Date.parse(checkedAt)) })}
   </p>
 {/if}
-<!-- Not disabled while the check runs: a disabled button loses the keyboard's focus. -->
+<!-- Not disabled while a check or an answer is out: a disabled button loses the keyboard's focus. -->
 <button
   type="button"
   id={buttonid}
   data-probe="check"
-  aria-disabled={decisions.isChecking ? 'true' : undefined}
+  aria-disabled={decisions.isBusy ? 'true' : undefined}
   onclick={() => void decisions.check()}
 >
   {checkedAt === null ? t('Check the facts') : t('Check again')}

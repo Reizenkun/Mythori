@@ -56,6 +56,8 @@ export function fieldText(field: string): string {
       return t('Translation');
     case 'form':
       return t('Form of address');
+    case 'isRole':
+      return t('A role, not one person');
     default:
       return field;
   }
@@ -65,6 +67,9 @@ export function fieldText(field: string): string {
 export function valueText(field: string, value: unknown): string {
   if (value === null) {
     return t('Empty');
+  }
+  if (field === 'isRole') {
+    return value === true ? t('Yes') : t('No');
   }
   const known = gender.safeParse(value);
   return field === 'gender' && known.success ? genderText(known.data) : String(value);

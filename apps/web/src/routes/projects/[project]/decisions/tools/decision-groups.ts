@@ -6,6 +6,11 @@ export function groupKey({ question, language }: Omit<DecisionGroup, 'open' | 'l
   return `${question} ${language ?? ''}`;
 }
 
+/** The id of the field that takes the answer to a decision. */
+export function answerFieldId(decisionId: string): string {
+  return `answer-${decisionId}`;
+}
+
 /**
  * The language of a question, or for one about the original the first the project is translated
  * into: the page names the characters in it. The backend refuses the blank one of a project that

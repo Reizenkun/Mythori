@@ -29,7 +29,15 @@
   "src/lib/components/technical-details.svelte": {
     "Technical details": "Технические подробности"
   },
+  "src/lib/tools/fact-edits/form-note.ts": {
+    "Another change of the facts is being written. Try again.": "Сейчас записывается другая правка фактов игры. Повторите попытку.",
+    "The change may not have been saved": "Возможно, правка не сохранена",
+    "The change was not saved": "Правка не сохранена",
+    "This fact is no longer in the project": "Этого факта в проекте больше нет",
+    "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их."
+  },
   "src/lib/tools/fact-text/fact-text.ts": {
+    "A role, not one person": "Роль, а не один человек",
     "Choices": "Варианты выбора",
     "Description": "Описание",
     "Dialogue without a speaker": "Диалог без говорящего",
@@ -42,12 +50,14 @@
     "Name": "Имя",
     "Names": "Имена",
     "Narration": "Повествование",
+    "No": "Нет",
     "Note to the translator": "Заметка переводчику",
     "Other": "Другой",
     "Still translated by the earlier facts: {count}": "Переведено ещё по прежним фактам игры: {count}",
     "System text": "Системный текст",
     "The game does not show it": "Игра его не показывает",
     "Translation": "Перевод",
+    "Yes": "Да",
     "{lines, plural, one {# line says or names it} other {# lines say or name it}}": "{lines, plural, one {Встречается в # строке} few {Встречается в # строках} many {Встречается в # строках} other {Встречается в # строки}}"
   },
   "src/lib/tools/failure-text/api-failure.ts": {
@@ -161,6 +171,12 @@
     "This project is not in the database": "Этого проекта нет в базе данных",
     "What is shown may be out of date": "Данные на экране могли устареть"
   },
+  "src/routes/projects/[project]/decisions/components/answer-form.svelte": {
+    "Give an answer first": "Сначала дайте ответ",
+    "Save": "Сохранить",
+    "Saving": "Сохраняем",
+    "This text is too long or holds a character Mythori cannot keep": "Текст слишком длинный, или в нём есть знак, который Mythori не может сохранить"
+  },
   "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
     "Lines they are about: {count}": "Строк, которых они касаются: {count}",
     "Questions: {count}": "Вопросы: {count}",
@@ -178,6 +194,9 @@
     "Check the facts": "Проверить факты игры",
     "Last check: {moment}": "Последняя проверка: {moment}"
   },
+  "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
+    "Not known": "Неизвестен"
+  },
   "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
     "Another change of the facts is being written. Check again.": "Сейчас записывается другая правка фактов игры. Проверьте ещё раз.",
     "Characters whose gender is not known": "Персонажи, чей пол неизвестен",
@@ -194,7 +213,8 @@
     "The facts may not have been checked": "Возможно, факты игры не проверены",
     "The facts or the languages changed during the check. Check again.": "Во время проверки изменились факты игры или языки. Проверьте ещё раз.",
     "The facts were not checked": "Факты игры не проверены",
-    "This project has no facts yet": "В этом проекте пока нет фактов игры"
+    "This project has no facts yet": "В этом проекте пока нет фактов игры",
+    "Your answers are saved. Check again to see if they raise new questions.": "Ответы сохранены. Проверьте ещё раз, не появились ли из-за них новые вопросы."
   },
   "src/routes/projects/[project]/facts/+page.svelte": {
     "Back to the project": "К проекту",
@@ -288,16 +308,11 @@
   },
   "src/routes/projects/[project]/facts/tools/fact-text.ts": {
     "Ability": "Способность",
-    "Another change of the facts is being written. Try again.": "Сейчас записывается другая правка фактов игры. Повторите попытку.",
     "Item": "Предмет",
     "Organization": "Организация",
     "Person": "Человек",
     "Place": "Место",
-    "Something else": "Другое",
-    "The change may not have been saved": "Возможно, правка не сохранена",
-    "The change was not saved": "Правка не сохранена",
-    "This fact is no longer in the project": "Этого факта в проекте больше нет",
-    "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их."
+    "Something else": "Другое"
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "К проекту",

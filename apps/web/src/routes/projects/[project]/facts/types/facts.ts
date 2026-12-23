@@ -1,19 +1,7 @@
-import type { FactKind } from '@mythori/shared/types/project/facts.ts';
 import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
+import type { FactEdit, FormNote, ListedKind } from '../../../../../lib/types/fact-edits.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
-
-/** The facts this page lists and edits: who narrates a scene is not among them. */
-export type ListedKind = Exclude<FactKind, 'narrator'>;
-
-/** A value of a fact by the name of its field; null for an empty one. */
-type FieldValues = Readonly<Record<string, string | null>>;
-
-/** A human's edit of one fact, as the backend takes it: only the fields he changed. */
-export interface FactEdit {
-  language: string;
-  set: FieldValues;
-}
 
 /** All the logic of the page reaches outside itself: the backend. None rejects. */
 export interface FactsDoors {
@@ -42,19 +30,6 @@ export interface FactField {
   /** The language of the value, when it is a text of the translation. */
   language?: string;
 }
-
-/**
- * What the form says of an edit that was not saved. Unchanged: the user changed no field.
- * Unsaved: he opened another fact, and this form holds changes of his. Refused: the program does
- * not keep the texts of these fields. Gone: the project has no such fact any more. Busy: another
- * write held the facts. Trouble: any other refusal, or a call that failed, after which the edit may
- * be saved or not.
- */
-export type FormNote =
-  | { kind: 'unchanged' }
-  | { kind: 'unsaved' | 'gone' | 'busy' }
-  | { kind: 'refused'; fields: string[] }
-  | { kind: 'trouble'; trouble: Trouble };
 
 /** A fact while the user edits it. An empty text stands for an empty field. */
 export interface FactForm {

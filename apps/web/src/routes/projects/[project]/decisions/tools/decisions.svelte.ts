@@ -4,9 +4,12 @@ import type {
   DecisionRow,
   DecisionsAnswer,
 } from '@mythori/shared/types/project/decisions-api.ts';
+import { formNoteOf } from '../../../../../lib/tools/fact-edits/index.ts';
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
+import type { FactEdit } from '../../../../../lib/types/fact-edits.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
 import type {
+  Answering,
   AskedRows,
   DecisionGroup,
   DecisionList,
@@ -28,6 +31,9 @@ class PageDecisions implements Decisions {
   state = $state.raw<DecisionsState>({ step: 'loading' });
   isReading = $state.raw(false);
   isChecking = $state.raw(false);
+  answering = $state.raw<Answering | null>(null);
+  isBusy = $derived(this.isChecking || this.answering?.note === null);
+  isOwnChange = $state.raw(false);
   lastCheck = $state.raw<CheckAnswer | null>(null);
   checkTrouble = $state.raw<Trouble | null>(null);
   lists = $state.raw<ReadonlyMap<string, DecisionList>>(new Map());
@@ -44,13 +50,13 @@ class PageDecisions implements Decisions {
   }
 
   async load(): Promise<void> {
-    if (!this.isReading && !this.isChecking && !this.#isStopped) {
+    if (!this.isReading && !this.isBusy && !this.#isStopped) {
       await this.#read();
     }
   }
 
   async check(): Promise<void> {
-    if (this.state.step !== 'shown' || this.isChecking) {
+    if (this.state.step !== 'shown' || this.isBusy) {
       return;
     }
     this.isChecking = true;
@@ -68,6 +74,39 @@ class PageDecisions implements Decisions {
     // After a failure too: the facts may have changed, or the check have ended with no answer.
     await this.#read();
     this.isChecking = false;
+  }
+
+  async answer(row: DecisionRow, set: FactEdit['set'] | null): Promise<void> {
+    const { state } = this;
+    const { id, character } = row;
+    const list = groupKey(row);
+    if (state.step !== 'shown' || this.isBusy || character === undefined) {
+      return;
+    }
+    if (set === null) {
+      this.answering = { id, note: { kind: 'unchanged' } };
+      return;
+    }
+    this.answering = { id, note: null };
+    this.lastCheck = null;
+    // A reading that is out could show the version this answer makes before the answer tells it,
+    // and the page would take it for a change of somebody else.
+    this.#reading.abort();
+    this.isReading = false;
+    const language = languageOf(row, state.answer.project);
+    const answer = await this.#doors.saveCharacter(character.id, { language, set });
+    if (this.#isStopped) {
+      return;
+    }
+    if (answer.status === 'ok') {
+      this.answering = null;
+      this.#takeOff(list, id);
+      this.#takeVersion(answer.value.version);
+    } else {
+      this.answering = { id, note: formNoteOf(answer) };
+    }
+    // After a failure too: the answer may be saved, or the decision closed elsewhere.
+    await this.#read();
   }
 
   open(group: DecisionGroup): void {
@@ -99,7 +138,7 @@ class PageDecisions implements Decisions {
   }
 
   async #read(): Promise<void> {
-    // A reading that left before a check would show the groups from before it.
+    // A reading that left before a check or an answer would show the groups from before it.
     this.#reading.abort();
     const reading = new AbortController();
     this.#reading = reading;
@@ -115,12 +154,36 @@ class PageDecisions implements Decisions {
   // A failed reading leaves the last good one on the screen.
   #take(answer: ApiAnswer<DecisionsAnswer>): void {
     if (answer.status === 'ok') {
+      const { factsVersion, checkedVersion } = answer.value;
+      const isKnown =
+        this.state.step === 'shown' && this.state.answer.factsVersion === factsVersion;
+      // A version the page did not get from an answer is somebody else's change, unless it is the
+      // checked one: then nothing changed since the check.
+      this.isOwnChange = factsVersion === checkedVersion || (isKnown && this.isOwnChange);
       this.state = { step: 'shown', answer: answer.value, stale: null };
       this.#renewLists(answer.value.groups);
     } else if (this.state.step === 'shown') {
       this.state = { ...this.state, stale: answer };
     } else {
       this.state = { step: 'failed', trouble: answer };
+    }
+  }
+
+  // Told at once: the reading that follows may fail, and the page would show the old version.
+  #takeVersion(version: number | null): void {
+    if (version !== null && this.state.step === 'shown') {
+      const { answer } = this.state;
+      this.isOwnChange = this.isOwnChange && version === answer.factsVersion + 1;
+      this.state = { ...this.state, answer: { ...answer, factsVersion: version } };
+    }
+  }
+
+  #takeOff(key: string, decisionId: string): void {
+    const list = this.lists.get(key);
+    if (list !== undefined) {
+      const rows = list.rows.filter(({ id }) => id !== decisionId);
+      const total = list.total - (list.rows.length - rows.length);
+      this.#setList(key, { ...list, rows, total });
     }
   }
 
@@ -196,7 +259,8 @@ class PageDecisions implements Decisions {
 }
 
 /**
- * The open decisions of one project as their page shows them. Nothing is asked before load().
+ * The open decisions of one project as their page shows and answers them. Nothing is asked before
+ * load().
  */
 export function createDecisions(doors: DecisionsDoors): Decisions {
   return new PageDecisions(doors);

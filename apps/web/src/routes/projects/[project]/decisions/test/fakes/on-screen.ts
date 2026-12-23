@@ -74,3 +74,43 @@ export async function press(name: string, within: ParentNode = document): Promis
   found.click();
   await settle();
 }
+
+/** The row about the character or the speaker of this name, which must be on the page. */
+export function rowAbout(name: string): HTMLElement {
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-probe=decision]')];
+  const found = rows.find((row) => wordsOf('subject', row) === name);
+  if (found === undefined) {
+    throw new Error(`The page has no question about ${name}.`);
+  }
+  return found;
+}
+
+/** The field that takes the answer about this name. */
+export function fieldAbout(name: string): HTMLInputElement | HTMLSelectElement | null {
+  return rowAbout(name).querySelector('input, select');
+}
+
+/** The button that saves the answer about this name. */
+export function saveButton(name: string): HTMLButtonElement | null {
+  return rowAbout(name).querySelector('button[type=submit]');
+}
+
+/** Types the answer about this name, or chooses it. */
+export async function give(name: string, text: string): Promise<void> {
+  const found = fieldAbout(name);
+  if (found === null || found.matches(':disabled, [readonly]')) {
+    throw new Error(`The answer about ${name} takes nothing.`);
+  }
+  found.focus();
+  found.value = text;
+  const event = found instanceof HTMLSelectElement ? 'change' : 'input';
+  found.dispatchEvent(new Event(event, { bubbles: true }));
+  await settle();
+}
+
+/** Puts the focus on the button that saves the answer about this name and presses it. */
+export async function save(name: string): Promise<void> {
+  saveButton(name)?.focus();
+  saveButton(name)?.click();
+  await settle();
+}

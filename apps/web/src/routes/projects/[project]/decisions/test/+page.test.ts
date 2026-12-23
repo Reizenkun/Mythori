@@ -11,6 +11,7 @@ import { settle, show, takeAway } from './fakes/decisions-page.svelte.ts';
 import {
   alertLines,
   control,
+  fieldAbout,
   groupOf,
   groups,
   headOf,
@@ -260,7 +261,8 @@ describe('the decisions', () => {
       genders(422).map(({ character }) => character?.sourceName),
     );
     expect(control('show-more')).toBeNull();
-    expect(document.activeElement).toBe(headOf('character_gender'));
+    // From the last of those shown before, the next key leads to the first of the new ones.
+    expect(document.activeElement).toBe(fieldAbout('original name 400'));
   });
 });
 
@@ -396,7 +398,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     await press('read-again');
     await turn('speaker_card');
     texts.push(wordsOf('list-shown'), words(control('show-more')), wordsOf('no-answer'));
-    texts.push(words(rowsOf('character_gender')[0]?.lastElementChild));
+    texts.push(words(rowsOf('character_gender')[0]?.querySelector('p:last-of-type')));
     const more = heldBack(ownRows);
     routes.rows = more.route;
     await press('show-more');

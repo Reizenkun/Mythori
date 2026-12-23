@@ -12,6 +12,11 @@ test('a gender is told in words, and the same word in another field as it is', (
   expect(valueText('note', 'other')).toBe('other');
 });
 
+test('the mark of a role is told in words, and so are both its values', () => {
+  expect(fieldText('isRole')).toBe('A role, not one person');
+  expect([false, true].map((value) => valueText('isRole', value))).toEqual(['No', 'Yes']);
+});
+
 test('a field and a value the page has no words for are told as they are', () => {
   expect(fieldText('forbidden')).toBe('forbidden');
   expect(valueText('forbidden', ['one', 'two'])).toBe('one,two');

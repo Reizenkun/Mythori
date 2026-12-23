@@ -6,6 +6,7 @@ import {
 } from '@mythori/shared/contract/decisions-api.ts';
 import { request } from '../../../../../lib/tools/api/index.ts';
 import { readDecisions } from '../../../../../lib/tools/decisions/index.ts';
+import { saveFact } from '../../../../../lib/tools/fact-edits/index.ts';
 import type { DecisionsDoors } from '../types/decisions.ts';
 
 /** The doors of the real window: the backend's routes of one project's decisions. */
@@ -21,5 +22,6 @@ export function windowDecisionsDoors(projectId: string): DecisionsDoors {
     },
     check: () =>
       request({ method: 'POST', path: ofProject(FACTS_CHECK_PATH), answer: checkAnswer }),
+    saveCharacter: (id, edit) => saveFact(projectId, { kind: 'character', id }, edit),
   };
 }

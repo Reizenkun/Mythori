@@ -2,7 +2,7 @@
   import type { ProjectSummary } from '@mythori/shared/types/project/projects-api.ts';
   import { t } from 'yapyak';
   import ReadingFailure from '../../../../../lib/components/reading-failure.svelte';
-  import { groupKey, languageOf } from '../tools/decision-groups.ts';
+  import { answerFieldId, groupKey, languageOf } from '../tools/decision-groups.ts';
   import { questionText } from '../tools/decision-text.ts';
   import type { DecisionGroup, Decisions } from '../types/decisions.ts';
   import DecisionRow from './decision-row.svelte';
@@ -48,8 +48,14 @@
   </div>
   {#if list !== undefined}
     <ul>
-      {#each list.rows as row (row.id)}
-        <DecisionRow {row} {language} sourceLanguage={project.sourceLanguage} />
+      {#each list.rows as row, index (row.id)}
+        <DecisionRow
+          {decisions}
+          {row}
+          nextId={list.rows[index + 1]?.id}
+          {language}
+          sourceLanguage={project.sourceLanguage}
+        />
       {/each}
     </ul>
     {#if list.trouble !== null}
@@ -60,17 +66,20 @@
         onretry={() => decisions.readAgain(group)}
       />
     {:else if list.rows.length > 0 && list.rows.length < list.total}
-      <p data-probe="list-shown">
-        {t('Shown: {shown} of {total}', { shown: list.rows.length, total: list.total })}
-      </p>
-      <button
-        type="button"
-        data-probe="show-more"
-        aria-disabled={list.isReading ? 'true' : undefined}
-        onclick={() => decisions.showMore(group)}
-      >
-        {t('Show more')}
-      </button>
+      <!-- The button leaves with the last decision: the keyboard goes on from the row above. -->
+      <div data-focus-to={answerFieldId(list.rows.at(-1)?.id ?? '')}>
+        <p data-probe="list-shown">
+          {t('Shown: {shown} of {total}', { shown: list.rows.length, total: list.total })}
+        </p>
+        <button
+          type="button"
+          data-probe="show-more"
+          aria-disabled={list.isReading ? 'true' : undefined}
+          onclick={() => decisions.showMore(group)}
+        >
+          {t('Show more')}
+        </button>
+      </div>
     {/if}
   {/if}
 </details>

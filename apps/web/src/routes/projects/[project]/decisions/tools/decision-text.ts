@@ -7,7 +7,8 @@ import type { Trouble } from '../../../../../lib/types/trouble.ts';
 import type { DecisionGroup, Decisions } from '../types/decisions.ts';
 
 /** What the page tells of its readings and of the check, each on a line of its own. */
-export function statusTexts({ state, isReading, isChecking, lastCheck }: Decisions): string[] {
+export function statusTexts(decisions: Decisions): string[] {
+  const { state, isReading, isChecking, lastCheck } = decisions;
   if (isChecking) {
     return [t('Checking the facts')];
   }
@@ -22,7 +23,7 @@ export function statusTexts({ state, isReading, isChecking, lastCheck }: Decisio
     return [t('The facts have not been checked yet')];
   }
   if (checkedVersion !== factsVersion) {
-    return changedTexts(state.answer);
+    return changedTexts(state.answer, decisions.isOwnChange);
   }
   const texts: string[] = [];
   if (lastCheck !== null) {
@@ -35,8 +36,10 @@ export function statusTexts({ state, isReading, isChecking, lastCheck }: Decisio
 }
 
 // That nothing is missing is not known then: the changed facts were not checked.
-function changedTexts({ groups }: DecisionsAnswer): string[] {
-  const changed = t('The facts changed after the last check.');
+function changedTexts({ groups }: DecisionsAnswer, isOwnChange: boolean): string[] {
+  const changed = isOwnChange
+    ? t('Your answers are saved. Check again to see if they raise new questions.')
+    : t('The facts changed after the last check.');
   return groups.length === 0
     ? [changed, t('No questions are left from the last check.')]
     : [changed];

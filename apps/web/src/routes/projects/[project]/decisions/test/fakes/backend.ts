@@ -1,3 +1,4 @@
+import { characterEdit } from '@mythori/shared/contract/facts-api.ts';
 import { decisionQuestion } from '@mythori/shared/schemas/project/decisions.ts';
 import type {
   CheckAnswer,
@@ -5,12 +6,14 @@ import type {
   DecisionsAnswer,
   RowsAnswer,
 } from '@mythori/shared/types/project/decisions-api.ts';
+import type { FactEditAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import { stubFetch } from '../../../../../../lib/test/fakes/fake-fetch.ts';
 import { PROJECT_ID } from './decisions.ts';
 
 const PROJECT_URL = `http://127.0.0.1:4100/api/projects/${PROJECT_ID}`;
 const DECISIONS_URL = `${PROJECT_URL}/decisions`;
 const CHECK_URL = `${PROJECT_URL}/facts/check`;
+const CHARACTERS_URL = `${PROJECT_URL}/facts/characters/`;
 
 type FetchCall = Parameters<Parameters<typeof stubFetch>[0]>[0];
 type Route = (call: FetchCall) => Response | Promise<Response>;
@@ -82,6 +85,22 @@ function checked(held: Held): Response {
   return Response.json(answer);
 }
 
+// Writes an answer into the card, which closes the decisions that asked for what it sets.
+function written(held: Held, call: FetchCall): Response {
+  const id = call.url.slice(CHARACTERS_URL.length);
+  const { language, set } = characterEdit.parse(JSON.parse(call.body ?? ''));
+  const isAnswered = (row: DecisionRow): boolean => {
+    const isOfGender = row.question === 'character_gender' && ('gender' in set || 'isRole' in set);
+    const isOfName =
+      row.question === 'character_name' && row.language === language && 'name' in set;
+    return row.character?.id === id && (isOfGender || isOfName);
+  };
+  held.rows = held.rows.filter((row) => !isAnswered(row));
+  held.factsVersion += 1;
+  const answer: FactEditAnswer = { version: held.factsVersion, lines: 3 };
+  return Response.json(answer);
+}
+
 /**
  * The backend behind the page, with the decisions of one project. The facts were checked as they
  * are unless the test says otherwise. It answers at once from `held`, which a test may change, and
@@ -100,7 +119,8 @@ export function backend(given: Partial<Held> = {}) {
   const ownRead: Route = () => answered(held);
   const ownRows: Route = (call) => windowOf(held, call);
   const ownCheck: Route = () => checked(held);
-  const routes = { read: ownRead, rows: ownRows, check: ownCheck };
+  const ownSave: Route = (call) => written(held, call);
+  const routes = { read: ownRead, rows: ownRows, check: ownCheck, save: ownSave };
   const calls = stubFetch((call) => {
     const { method, url } = call;
     if (method === 'GET' && url === DECISIONS_URL) {
@@ -112,6 +132,9 @@ export function backend(given: Partial<Held> = {}) {
     if (method === 'POST' && url === CHECK_URL) {
       return routes.check(call);
     }
+    if (method === 'PUT' && url.startsWith(CHARACTERS_URL)) {
+      return routes.save(call);
+    }
     throw new Error(`This backend has no route ${method} ${url}`);
   });
   return {
@@ -120,10 +143,19 @@ export function backend(given: Partial<Held> = {}) {
     ownRead,
     ownRows,
     ownCheck,
+    ownSave,
     calls,
     /** What was asked for so far: the method, and the path after that of the project. */
     asked: (): string[] =>
       calls.map(({ method, url }) => `${method} ${url.slice(PROJECT_URL.length)}`),
+    /** The answers sent so far: whose card each is about, and what was sent. */
+    answers: () =>
+      calls
+        .filter(({ method }) => method === 'PUT')
+        .map(({ url, body }) => ({
+          id: url.slice(CHARACTERS_URL.length),
+          body: JSON.parse(body ?? '') as unknown,
+        })),
   };
 }
 

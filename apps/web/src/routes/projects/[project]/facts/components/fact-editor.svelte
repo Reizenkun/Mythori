@@ -1,9 +1,10 @@
 <script lang="ts">
   import { t } from 'yapyak';
+  import FormNote from '../../../../../lib/components/form-note.svelte';
   import { touchedText } from '../../../../../lib/tools/fact-text/index.ts';
-  import type { FactField, Facts, ListedKind } from '../types/facts.ts';
+  import type { ListedKind } from '../../../../../lib/types/fact-edits.ts';
+  import type { FactField, Facts } from '../types/facts.ts';
   import FactForm from './fact-form.svelte';
-  import FormNote from './form-note.svelte';
 
   interface Props {
     facts: Facts;

@@ -28,7 +28,8 @@
   );
   const texts = $derived(statusTexts(decisions));
 
-  // A good reading takes "Try again" and "Show more" off the page, and a check a whole group.
+  // A good reading takes "Try again" and "Show more" off the page, an answer its row, and either a
+  // whole group.
   handOverFocus(() => {
     void decisions.state;
     void decisions.lists;
@@ -70,7 +71,7 @@
       <ReadingFailure
         words={t('What is shown may be out of date')}
         trouble={shown.stale}
-        isOut={decisions.isReading || decisions.isChecking}
+        isOut={decisions.isReading || decisions.isBusy}
         onretry={() => void decisions.load()}
       />
     {/if}

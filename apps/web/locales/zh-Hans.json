@@ -29,7 +29,15 @@
   "src/lib/components/technical-details.svelte": {
     "Technical details": "技术详情"
   },
+  "src/lib/tools/fact-edits/form-note.ts": {
+    "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
+    "The change may not have been saved": "更改可能未保存",
+    "The change was not saved": "更改未保存",
+    "This fact is no longer in the project": "此条目已不在项目中",
+    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。"
+  },
   "src/lib/tools/fact-text/fact-text.ts": {
+    "A role, not one person": "泛指某种身份，不是某一个人",
     "Choices": "选项",
     "Description": "描述",
     "Dialogue without a speaker": "没有说话人的对白",
@@ -42,12 +50,14 @@
     "Name": "名字",
     "Names": "名字",
     "Narration": "旁白",
+    "No": "否",
     "Note to the translator": "给译者的备注",
     "Other": "其他",
     "Still translated by the earlier facts: {count}": "仍按旧资料翻译的行：{count}",
     "System text": "系统文本",
     "The game does not show it": "游戏中没有表明",
     "Translation": "译文",
+    "Yes": "是",
     "{lines, plural, one {# line says or names it} other {# lines say or name it}}": "{lines, plural, other {出现在 # 行中}}"
   },
   "src/lib/tools/failure-text/api-failure.ts": {
@@ -161,6 +171,12 @@
     "This project is not in the database": "数据库中没有此项目",
     "What is shown may be out of date": "显示的内容可能已过时"
   },
+  "src/routes/projects/[project]/decisions/components/answer-form.svelte": {
+    "Give an answer first": "请先给出回答",
+    "Save": "保存",
+    "Saving": "正在保存",
+    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
+  },
   "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
     "Lines they are about: {count}": "涉及的行：{count}",
     "Questions: {count}": "问题：{count}",
@@ -178,6 +194,9 @@
     "Check the facts": "检查游戏资料",
     "Last check: {moment}": "上次检查：{moment}"
   },
+  "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
+    "Not known": "未知"
+  },
   "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
     "Another change of the facts is being written. Check again.": "正在写入对游戏资料的另一处更改。请再次检查。",
     "Characters whose gender is not known": "性别未知的角色",
@@ -194,7 +213,8 @@
     "The facts may not have been checked": "游戏资料可能未完成检查",
     "The facts or the languages changed during the check. Check again.": "检查期间，游戏资料或语言有变动。请再次检查。",
     "The facts were not checked": "未能检查游戏资料",
-    "This project has no facts yet": "此项目还没有游戏资料"
+    "This project has no facts yet": "此项目还没有游戏资料",
+    "Your answers are saved. Check again to see if they raise new questions.": "您的回答已保存。请再次检查，看看是否产生了新问题。"
   },
   "src/routes/projects/[project]/facts/+page.svelte": {
     "Back to the project": "返回项目",
@@ -288,16 +308,11 @@
   },
   "src/routes/projects/[project]/facts/tools/fact-text.ts": {
     "Ability": "能力",
-    "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
     "Item": "物品",
     "Organization": "组织",
     "Person": "人物",
     "Place": "地点",
-    "Something else": "其他",
-    "The change may not have been saved": "更改可能未保存",
-    "The change was not saved": "更改未保存",
-    "This fact is no longer in the project": "此条目已不在项目中",
-    "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。"
+    "Something else": "其他"
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "返回项目",
