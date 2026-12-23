@@ -86,3 +86,62 @@ export interface CheckRead {
 export type FactsChecked =
   | { kind: 'checked'; opened: number; settled: number; open: number }
   | { kind: 'refused'; reason: 'project_not_found' | 'no_facts' | 'facts_changed' };
+
+/** The open decisions of one question, and of one language when it is asked of one. */
+export interface DecisionGroup {
+  question: DecisionQuestion;
+  /** Null for a question about the original. */
+  language: string | null;
+  open: number;
+  /** The lines they are about: one that several of them share is counted once. */
+  lines: number;
+}
+
+/** What a project's facts lack: what the last check of them found, less what was answered since. */
+export interface DecisionGroups {
+  factsVersion: number;
+  /** The version of the facts the last check read, and when; both null when none has yet. */
+  checkedVersion: number | null;
+  checkedAt: Date | null;
+  groups: DecisionGroup[];
+}
+
+/** The open decisions of a group, from the place `from` up to `to`, which is not read itself. */
+export interface DecisionWindow {
+  projectId: string;
+  question: DecisionQuestion;
+  /** Null for a question about the original. */
+  language: string | null;
+  /** The language whose name of a character is read with his decision. */
+  viewLanguage: string;
+  from: number;
+  to: number;
+}
+
+/** How far the lines of a decision are translated into one language. */
+export interface LanguageLines {
+  language: string;
+  /** Those that have a translated text. */
+  translated: number;
+  /** Those a human changed last, or the program on his word. */
+  byHuman: number;
+}
+
+/** An open decision, with what it is asked about: a character, or a speaker who has no card. */
+export interface DecisionRow {
+  id: string;
+  question: DecisionQuestion;
+  language: string | null;
+  lines: number;
+  /** Every language of the project for a question about the original; else the decision's own. */
+  languages: LanguageLines[];
+  character?: {
+    id: string;
+    sourceName: string;
+    gender: Gender | null;
+    isRole: boolean;
+    /** The name in the language of the window. */
+    name: string | null;
+  };
+  speaker?: { id: string; designation: string };
+}
