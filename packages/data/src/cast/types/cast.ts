@@ -1,4 +1,5 @@
 import type { LineKind } from '@mythori/shared/schemas/project/normalized.ts';
+import type { CastOutput } from '@mythori/shared/types/project/cast.ts';
 
 /** A character as the reading of the game's lines needs it. */
 export interface CastCard {
@@ -39,4 +40,42 @@ export interface CastReading {
   id: string;
   names: string[];
   portions: { id: string; text: string }[][];
+}
+
+/**
+ * The ids of the lines that showed each gender of one character so far, one for a portion, and
+ * how many portions in a row showed nothing.
+ */
+export interface CastVotes {
+  m: string[];
+  f: string[];
+  silent: number;
+}
+
+/**
+ * How the reading of one character ended: a gender, lines for both genders, or nothing in the
+ * text. `m` and `f` are the ids of all the lines that voted, those against a gender that won too.
+ */
+export type CastVerdict =
+  | { state: 'fact'; gender: 'm' | 'f'; m: string[]; f: string[] }
+  | { state: 'contradiction'; m: string[]; f: string[] }
+  | { state: 'none' };
+
+/** What came of one question. */
+export type CastAnswer =
+  | { kind: 'answered'; output: CastOutput }
+  /** The model gave no answer that can be read: the question's characters leave this reading. */
+  | { kind: 'unread'; why: 'refused' | 'cutOff' | 'unreadable' }
+  /** The whole reading ends here. */
+  | { kind: 'stop' };
+
+/** What the reading asks its questions through and tells its results to. */
+export interface CastRounds {
+  ask(question: CastEvidence[]): Promise<CastAnswer>;
+  /**
+   * After each question: the verdicts it settled, and the names it left unread, each by the
+   * card's `source`. The next question waits for it. A question that stopped the reading tells
+   * nothing.
+   */
+  settled(verdicts: ReadonlyMap<string, CastVerdict>, unread: readonly string[]): Promise<void>;
 }
