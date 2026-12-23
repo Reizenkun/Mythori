@@ -20,7 +20,7 @@ import type {
  * PostgreSQL's error 55P03. Without a limit, a transaction that holds the line and never ends
  * would hold the write for ever, with nothing on the screen.
  */
-export const LINE_LOCK_WAIT_LIMIT_MS = 5000;
+const LINE_LOCK_WAIT_LIMIT_MS = 5000;
 
 /** The number of a line's first translation in a language. */
 const FIRST_SEQ = 1;

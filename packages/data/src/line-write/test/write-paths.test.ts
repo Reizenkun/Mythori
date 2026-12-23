@@ -5,8 +5,11 @@ import { expect, test } from 'vitest';
 
 // Every translation of a line is written through this part, but for the history a project is
 // imported with: that holds only while no other file writes the two tables. So every file that
-// names one is on a list here, and a new one stops at this test. Not read: a name put together
-// when the program runs.
+// names one is on a list here, and a new one stops at this test.
+//
+// Not seen: a name put together when the program runs; a table a listed file hands to a function of
+// another file, which writes it under a name of its own; the migrations
+// (packages/data/migrations), which lie outside the source folders and can write any table.
 
 const REPOSITORY = fileURLToPath(new URL('../../../../../', import.meta.url));
 const DATA = 'packages/data/src';
@@ -28,14 +31,14 @@ const TABLE_NAMES = ['linetranslation', 'line_translation'];
 /** LINE_TRANSLATION_PATH in lower case: the path of a route, and no table. */
 const ROUTE_PATH_NAME = 'line_translation_path';
 
-const WRITES = [
-  '.insert(',
-  '.update(',
-  '.delete(',
-  'insert into',
-  'delete from',
-  'update line_translation',
-];
+/**
+ * The words a write begins with, in drizzle and in SQL. A reader holds none of them anywhere, its
+ * comments included: SQL has more ways to write a statement than a search for its form would know.
+ */
+const WRITE_WORDS = /\b(?:update|insert|delete|merge|truncate|copy)\b/g;
+
+/** The endings of the files Node runs. */
+const PROGRAM_EXTENSIONS = ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'];
 
 /** Whether the text names one of the tables, in any letter case. */
 function namesTable(text: string): boolean {
@@ -43,9 +46,9 @@ function namesTable(text: string): boolean {
   return TABLE_NAMES.some((name) => searched.includes(name));
 }
 
-function writesIn(text: string): string[] {
-  const searched = text.toLowerCase();
-  return WRITES.filter((write) => searched.includes(write));
+/** The words of a write the text holds, in any letter case. */
+function writeWordsIn(text: string): string[] {
+  return text.toLowerCase().match(WRITE_WORDS) ?? [];
 }
 
 /** The source folders that can reach the database: a folder that cannot be read is an error. */
@@ -60,8 +63,8 @@ async function sourceFolders(): Promise<string[]> {
 }
 
 function isProgramFile(path: string): boolean {
-  const isTest = path.includes('/test/') || path.endsWith('.test.ts');
-  return path.endsWith('.ts') && !isTest;
+  const isTest = path.includes('/test/');
+  return !isTest && PROGRAM_EXTENSIONS.some((extension) => path.endsWith(extension));
 }
 
 /** Every file of the program that names one of the tables, by its path in the repository. */
@@ -88,9 +91,9 @@ test('only the files listed here name the tables of translations, and the reader
   const listed = [...WRITERS, ...READERS];
   expect(paths.filter((path) => !listed.includes(path))).toEqual([]);
   const writing = [...found]
-    .filter(([path]) => READERS.includes(path) && path !== SCHEMA_FILE)
-    .map(([path, text]) => ({ path, writes: writesIn(text) }))
-    .filter(({ writes }) => writes.length > 0);
+    .filter(([path]) => READERS.includes(path))
+    .map(([path, text]) => ({ path, words: writeWordsIn(text) }))
+    .filter(({ words }) => words.length > 0);
   expect(writing).toEqual([]);
 });
 
@@ -106,4 +109,33 @@ test.each<[string, string, boolean]>([
   ["the route's path beside a table in SQL", 'LINE_TRANSLATION_PATH line_translations', true],
 ])('a text with %s', (_, text, isFound) => {
   expect(namesTable(text)).toBe(isFound);
+});
+
+test.each<[string, string, string]>([
+  ['an update of a table given as a value', `update \${lineTranslations} set text`, 'update'],
+  ['an update of a quoted name', 'sql`update "line_translations" set text`', 'update'],
+  ['an update of the table only', 'update only line_translations set text', 'update'],
+  ['an update of a name with its schema', 'update public.line_translations set text', 'update'],
+  ['an insert broken over two lines', 'insert\n  into line_translations values', 'insert'],
+  ['a delete in capitals', 'DELETE FROM line_translations', 'delete'],
+  ['a merge', 'merge into line_translations using', 'merge'],
+  ['a truncate', 'truncate line_translations', 'truncate'],
+  ['a copy', 'copy line_translations from stdin', 'copy'],
+  ["drizzle's update broken over two lines", 'db.update\n  (lineTranslations)', 'update'],
+  ["drizzle's insert by a key", "db['insert'](lineTranslations)", 'insert'],
+  ['a comment', '// This never makes an update.', 'update'],
+])('a reader with %s is one that writes', (_, text, word) => {
+  expect(writeWordsIn(text)).toEqual([word]);
+});
+
+test('a word that only holds one of them is no write', () => {
+  const text = 'updatedAt, updated_at, onDelete, isInserted, copyOf, emerged, truncated';
+  expect(writeWordsIn(text)).toEqual([]);
+});
+
+test('every file Node runs is read, but for the tests', () => {
+  const files = ['a.ts', 'a.mts', 'a.cts', 'a.js', 'a.mjs', 'a.cjs'];
+  const others = ['a.md', 'a.json', 'test/a.ts', 'test/store/a.mjs'];
+  const paths = [...files, ...others].map((name) => `${DATA}/lines/${name}`);
+  expect(paths.filter(isProgramFile)).toEqual(files.map((name) => `${DATA}/lines/${name}`));
 });

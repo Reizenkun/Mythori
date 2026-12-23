@@ -5,7 +5,7 @@ import type { EventHub } from '../../events/index.ts';
 export type VersionSource =
   | {
       changedBy: 'model';
-      /** Null when the service did not tell which model answered. */
+      /** Null when no call of the job told its model. */
       modelId: string | null;
       jobId: number;
     }
@@ -61,6 +61,9 @@ export interface LineWriteAccess {
   workspaceId: string;
   /** The human who edits: the author of the versions he writes. */
   userId: string;
-  /** Told of an edit that was saved and of which no page was told. Returns at once and never throws. */
+  /**
+   * Told of an edit that was saved and of which not every page was told. Returns at once and never
+   * throws.
+   */
   onFault: (fault: { message: string }) => void;
 }
