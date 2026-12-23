@@ -1,13 +1,18 @@
 import type { Database } from '../../database/index.ts';
 import type { EventHub } from '../../events/index.ts';
 
-/** Who makes a change: a model in a job, or the human who wrote the text himself. */
+/**
+ * Who makes a change: a model in a job, or the human who wrote the text himself. A human's text
+ * goes by the facts as they stand when it is written.
+ */
 export type VersionSource =
   | {
       changedBy: 'model';
       /** Null when no call of the job told its model. */
       modelId: string | null;
       jobId: number;
+      /** The version of the project's facts the model was given, which may not be the last by now. */
+      factsVersion: number;
     }
   | { changedBy: 'human'; authorId: string };
 

@@ -1,5 +1,5 @@
 import type { LineKind } from '@mythori/shared/schemas/project/normalized.ts';
-import type { Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
+import type { FactKind, Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
 
 /**
  * A character's card to make, with what one language says of the character. In every new fact
@@ -110,3 +110,60 @@ export interface FactsView {
   terms: TermView[];
   addresses: AddressView[];
 }
+
+/** A human's change of one fact of the project. */
+export interface FactChange {
+  projectId: string;
+  /** The language of what the change says of a translation. */
+  language: string;
+  reason: string;
+  /** `on_human_word`: the program makes the change, because the human asked for it. */
+  source: { changedBy: 'human' | 'on_human_word'; authorId: string };
+  write: FactWrite;
+}
+
+/**
+ * The fact, and what its fields are to hold: null empties one, and one left out stays as it is. A
+ * card's gender and description are the same for every language. An emptied form of address says
+ * that the voice keeps no fixed one.
+ */
+export type FactWrite =
+  | {
+      fact: 'character';
+      id: string;
+      set: {
+        gender?: Gender | null;
+        description?: string | null;
+        name?: string | null;
+        manner?: string | null;
+        note?: string | null;
+      };
+    }
+  | { fact: 'term'; id: string; set: { target?: string | null; note?: string | null } }
+  | { fact: 'address'; id: string; set: { form?: string | null } };
+
+/** What was changed in one row of a fact: only the fields that hold another value since. */
+export interface AppliedChange {
+  changeId: string;
+  factId: string;
+  fact: FactKind;
+  /** Null for what the original says of the fact. */
+  language: string | null;
+  /** Null when the language said nothing of the fact yet. */
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown>;
+}
+
+/**
+ * What became of a change. `changed` gives the version the project's facts have since, and a
+ * change for each row, the original's first. `unchanged`: every field holds the value already, so
+ * nothing is written. `not_found`: the project has no such fact of the kind. Nothing is written
+ * with a refusal.
+ */
+export type FactChanged =
+  | { kind: 'changed'; version: number; changes: AppliedChange[] }
+  | { kind: 'unchanged' }
+  | {
+      kind: 'refused';
+      reason: 'project_not_found' | 'not_found' | 'language_not_in_project' | 'value_refused';
+    };

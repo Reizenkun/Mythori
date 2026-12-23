@@ -64,6 +64,8 @@ interface Attempt extends ScenePlace {
   workspaceId: string;
   /** How many lines the scene has. */
   lines: number;
+  /** The version of the project's facts every line of the attempt is written with. */
+  factsVersion: number;
   names: readonly PromptName[];
   /** The rules, the same for every request. */
   system: string;
@@ -150,7 +152,7 @@ async function translateScene(
 async function sceneOf(
   db: Database,
   { workspaceId, projectId, scope: sceneId, basis }: Job,
-): Promise<ScenePlace & Pick<Attempt, 'lines' | 'names' | 'system'>> {
+): Promise<ScenePlace & Pick<Attempt, 'lines' | 'factsVersion' | 'names' | 'system'>> {
   const { language } = jobBasis.parse(basis);
   if (projectId === null) {
     throw new Error('the job names no project');
@@ -168,7 +170,8 @@ async function sceneOf(
     targetTag: language,
     styleGuide: '',
   });
-  return { projectId, sceneId, language, lines: scene.lines, names, system };
+  const { factsVersion } = project;
+  return { projectId, sceneId, language, lines: scene.lines, factsVersion, names, system };
 }
 
 /**
@@ -280,10 +283,11 @@ async function writeChunk(
   { asked, kept, until: next }: Chunk,
   items: readonly TranslatedItem[],
 ): Promise<SceneProgress | null> {
-  const { context, calls, jobId, projectId, language } = attempt;
+  const { context, calls, jobId, projectId, language, factsVersion } = attempt;
   const { texts, missed } = answeredLines(asked, items);
   const planned = progressAfter(progress, { next, written: texts.length, kept, missed });
-  const source = { changedBy: 'model', modelId: calls.usage().modelId ?? null, jobId } as const;
+  const { modelId = null } = calls.usage();
+  const source = { changedBy: 'model', modelId, jobId, factsVersion } as const;
   const refused: RefusedLine[] = [];
   const isWritten = await context.checkpoint(checkpointOf(planned), async (transaction) => {
     for (const { line, text } of texts) {
