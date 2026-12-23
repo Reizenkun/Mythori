@@ -1,4 +1,4 @@
-import { characterEdit } from '@mythori/shared/contract/facts-api.ts';
+import { characterEdit, narratorEdit, termEdit } from '@mythori/shared/contract/facts-api.ts';
 import { decisionQuestion } from '@mythori/shared/schemas/project/decisions.ts';
 import type {
   CheckAnswer,
@@ -8,12 +8,15 @@ import type {
 } from '@mythori/shared/types/project/decisions-api.ts';
 import type { FactEditAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import { stubFetch } from '../../../../../../lib/test/fakes/fake-fetch.ts';
-import { PROJECT_ID } from './decisions.ts';
+import { castOf, PROJECT_ID } from './decisions.ts';
 
 const PROJECT_URL = `http://127.0.0.1:4100/api/projects/${PROJECT_ID}`;
 const DECISIONS_URL = `${PROJECT_URL}/decisions`;
 const CHECK_URL = `${PROJECT_URL}/facts/check`;
-const CHARACTERS_URL = `${PROJECT_URL}/facts/characters/`;
+const FACTS_URL = `${PROJECT_URL}/facts`;
+const CHARACTERS_URL = `${FACTS_URL}/characters/`;
+const TERMS_URL = `${FACTS_URL}/terms/`;
+const NARRATORS_URL = `${FACTS_URL}/narrators/`;
 
 type FetchCall = Parameters<Parameters<typeof stubFetch>[0]>[0];
 type Route = (call: FetchCall) => Response | Promise<Response>;
@@ -85,17 +88,59 @@ function checked(held: Held): Response {
   return Response.json(answer);
 }
 
-// Writes an answer into the card, which closes the decisions that asked for what it sets.
-function written(held: Held, call: FetchCall): Response {
-  const id = call.url.slice(CHARACTERS_URL.length);
-  const { language, set } = characterEdit.parse(JSON.parse(call.body ?? ''));
-  const isAnswered = (row: DecisionRow): boolean => {
+// What the answer leaves of the decision: the decision itself when it asks for something else, null
+// when nothing is left of it.
+type Left = (row: DecisionRow) => DecisionRow | null;
+
+function leftByCard(id: string, body: unknown): Left {
+  const { language, set } = characterEdit.parse(body);
+  return (row) => {
     const isOfGender = row.question === 'character_gender' && ('gender' in set || 'isRole' in set);
     const isOfName =
       row.question === 'character_name' && row.language === language && 'name' in set;
-    return row.character?.id === id && (isOfGender || isOfName);
+    return row.character?.id === id && (isOfGender || isOfName) ? null : row;
   };
-  held.rows = held.rows.filter((row) => !isAnswered(row));
+}
+
+function leftByTerm(id: string, body: unknown): Left {
+  const { language, set } = termEdit.parse(body);
+  return (row) => {
+    const { term } = row;
+    if (term?.id !== id) {
+      return row;
+    }
+    if (row.question === 'term_bearer') {
+      return set.bearers === undefined ? row : null;
+    }
+    if (row.language !== language) {
+      return row;
+    }
+    const given = Object.keys(set.forms ?? {});
+    const missingForms = term.missingForms.filter((gender) => !given.includes(gender));
+    return missingForms.length === 0 ? null : { ...row, term: { ...term, missingForms } };
+  };
+}
+
+function leftByNarrator(sceneId: string, body: unknown): Left {
+  const { set } = narratorEdit.parse(body);
+  const isTold = set.person !== null && (set.person !== 'first' || set.characterId !== undefined);
+  return (row) => (row.scene?.id === sceneId && isTold ? null : row);
+}
+
+const LEFT_BY = [
+  { url: CHARACTERS_URL, left: leftByCard },
+  { url: TERMS_URL, left: leftByTerm },
+  { url: NARRATORS_URL, left: leftByNarrator },
+];
+
+// Writes an answer into the facts, which closes the decisions that asked for what it sets.
+function written(held: Held, call: FetchCall): Response {
+  for (const { url, left } of LEFT_BY) {
+    if (call.url.startsWith(url)) {
+      const leaves = left(call.url.slice(url.length), JSON.parse(call.body ?? ''));
+      held.rows = held.rows.map(leaves).filter((row) => row !== null);
+    }
+  }
   held.factsVersion += 1;
   const answer: FactEditAnswer = { version: held.factsVersion, lines: 3 };
   return Response.json(answer);
@@ -120,7 +165,8 @@ export function backend(given: Partial<Held> = {}) {
   const ownRows: Route = (call) => windowOf(held, call);
   const ownCheck: Route = () => checked(held);
   const ownSave: Route = (call) => written(held, call);
-  const routes = { read: ownRead, rows: ownRows, check: ownCheck, save: ownSave };
+  const ownFacts: Route = () => Response.json(castOf(held.targetLanguages));
+  const routes = { read: ownRead, rows: ownRows, check: ownCheck, save: ownSave, facts: ownFacts };
   const calls = stubFetch((call) => {
     const { method, url } = call;
     if (method === 'GET' && url === DECISIONS_URL) {
@@ -132,7 +178,10 @@ export function backend(given: Partial<Held> = {}) {
     if (method === 'POST' && url === CHECK_URL) {
       return routes.check(call);
     }
-    if (method === 'PUT' && url.startsWith(CHARACTERS_URL)) {
+    if (method === 'GET' && url === FACTS_URL) {
+      return routes.facts(call);
+    }
+    if (method === 'PUT' && LEFT_BY.some((kind) => url.startsWith(kind.url))) {
       return routes.save(call);
     }
     throw new Error(`This backend has no route ${method} ${url}`);
@@ -144,16 +193,17 @@ export function backend(given: Partial<Held> = {}) {
     ownRows,
     ownCheck,
     ownSave,
+    ownFacts,
     calls,
     /** What was asked for so far: the method, and the path after that of the project. */
     asked: (): string[] =>
       calls.map(({ method, url }) => `${method} ${url.slice(PROJECT_URL.length)}`),
-    /** The answers sent so far: whose card each is about, and what was sent. */
+    /** The answers sent so far: the id of what each is about, and what was sent. */
     answers: () =>
       calls
         .filter(({ method }) => method === 'PUT')
         .map(({ url, body }) => ({
-          id: url.slice(CHARACTERS_URL.length),
+          id: url.slice(url.lastIndexOf('/') + 1),
           body: JSON.parse(body ?? '') as unknown,
         })),
   };

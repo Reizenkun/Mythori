@@ -85,9 +85,16 @@ export function rowAbout(name: string): HTMLElement {
   return found;
 }
 
-/** The field that takes the answer about this name. */
-export function fieldAbout(name: string): HTMLInputElement | HTMLSelectElement | null {
-  return rowAbout(name).querySelector('input, select');
+type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+/** The fields that take the answer about this name, in order. */
+export function fieldsAbout(name: string): Field[] {
+  return [...rowAbout(name).querySelectorAll<Field>('input, select, textarea')];
+}
+
+/** The field that takes the answer about this name: the first, or the one called so. */
+export function fieldAbout(name: string, field?: string): Field | null {
+  return fieldsAbout(name).find((found) => field === undefined || found.name === field) ?? null;
 }
 
 /** The button that saves the answer about this name. */
@@ -95,9 +102,9 @@ export function saveButton(name: string): HTMLButtonElement | null {
   return rowAbout(name).querySelector('button[type=submit]');
 }
 
-/** Types the answer about this name, or chooses it. */
-export async function give(name: string, text: string): Promise<void> {
-  const found = fieldAbout(name);
+/** Types the answer about this name, or chooses it, in its first field or in the one called so. */
+export async function give(name: string, text: string, field?: string): Promise<void> {
+  const found = fieldAbout(name, field);
   if (found === null || found.matches(':disabled, [readonly]')) {
     throw new Error(`The answer about ${name} takes nothing.`);
   }

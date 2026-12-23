@@ -2,6 +2,8 @@
   import type { ProjectSummary } from '@mythori/shared/types/project/projects-api.ts';
   import { t } from 'yapyak';
   import ReadingFailure from '../../../../../lib/components/reading-failure.svelte';
+  import { readFacts } from '../../../../../lib/tools/facts/index.ts';
+  import { createReading } from '../../../../../lib/tools/reading/index.ts';
   import { answerFieldId, groupKey, languageOf } from '../tools/decision-groups.ts';
   import { questionText } from '../tools/decision-text.ts';
   import type { DecisionGroup, Decisions } from '../types/decisions.ts';
@@ -19,6 +21,19 @@
 
   const language = $derived(languageOf(group, project));
   const list = $derived(decisions.lists.get(groupKey(group)));
+
+  // By the id alone: the groups are read again after every answer, and the characters are not. The
+  // first answer that needs them asks for them.
+  const projectId = $derived(project.id);
+  const cast = $derived.by(() => {
+    const ofProject = projectId;
+    return createReading((signal) => readFacts(ofProject, signal));
+  });
+
+  $effect(() => {
+    const opened = cast;
+    return () => opened.stop();
+  });
 
   function toggle(event: Event & { currentTarget: HTMLDetailsElement }): void {
     if (event.currentTarget.open) {
@@ -54,7 +69,8 @@
           {row}
           nextId={list.rows[index + 1]?.id}
           {language}
-          sourceLanguage={project.sourceLanguage}
+          {project}
+          {cast}
         />
       {/each}
     </ul>

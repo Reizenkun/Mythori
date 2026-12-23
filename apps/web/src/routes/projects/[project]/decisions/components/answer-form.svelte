@@ -2,6 +2,7 @@
   import type { DecisionRow } from '@mythori/shared/types/project/decisions-api.ts';
   import type { Snippet } from 'svelte';
   import { t } from 'yapyak';
+  import FieldRefused from '../../../../../lib/components/facts/field-refused.svelte';
   import FormNote from '../../../../../lib/components/form-note.svelte';
   import type { FactEdit } from '../../../../../lib/types/fact-edits.ts';
   import type { Decisions } from '../types/decisions.ts';
@@ -11,19 +12,22 @@
     row: DecisionRow;
     /** The id of the element that names whom the decision is about. */
     subjectid: string;
-    /** The fields of the card the answer sets; null while the user has given none. */
+    /** The fields the answer sets; null while the user has given none. */
     set: () => FactEdit['set'] | null;
-    /** The field that takes the answer; its argument says that the answer is being saved. */
-    field: Snippet<[boolean]>;
+    /** The names of the fields of an answer that takes more than one. */
+    names?: readonly string[];
+    /** A field that takes the answer: whether that is being saved, and the field's name. */
+    field: Snippet<[boolean, string]>;
   }
 
-  let { decisions, row, subjectid, set, field }: Props = $props();
+  let { decisions, row, subjectid, set, names = ['answer'], field }: Props = $props();
 
   const uid = $props.id();
 
   const answering = $derived(decisions.answering?.id === row.id ? decisions.answering : null);
   const note = $derived(answering?.note ?? null);
   const isSaving = $derived(answering !== null && note === null);
+  const refused = $derived(note?.kind === 'refused' ? note.fields : []);
 
   function save(event: SubmitEvent): void {
     event.preventDefault();
@@ -32,12 +36,16 @@
 </script>
 
 <form data-probe="answer" onsubmit={save}>
-  {@render field(isSaving)}
-  {#if note?.kind === 'refused'}
-    <p role="alert" data-probe="field-refused">
-      {t('This text is too long or holds a character Mythori cannot keep')}
-    </p>
-  {:else if note !== null && note.kind !== 'unchanged'}
+  {#each names as name (name)}
+    {@render field(isSaving, name)}
+    {#if refused.includes(name)}
+      <FieldRefused field={name} />
+    {/if}
+  {/each}
+  {#each refused.filter((name) => !names.includes(name)) as name (name)}
+    <FieldRefused field={name} />
+  {/each}
+  {#if note !== null && note.kind !== 'unchanged' && note.kind !== 'refused'}
     <FormNote {note} />
   {/if}
   <!-- There before its words: a screen reader tells what changes inside a region. -->

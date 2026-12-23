@@ -77,6 +77,14 @@ export function questionText(question: DecisionGroup['question'], language: stri
       return t('Characters without a name in the translation ({language})', {
         language: languageName(language),
       });
+    case 'term_bearer':
+      return t('Words for people that are said of nobody yet');
+    case 'term_form':
+      return t('Words for people without a form for the gender they are said of ({language})', {
+        language: languageName(language),
+      });
+    case 'scene_narrator':
+      return t('Scenes whose narrator is not known');
     // One the page has no words for yet is still listed and counted.
     default:
       return t('Other questions');

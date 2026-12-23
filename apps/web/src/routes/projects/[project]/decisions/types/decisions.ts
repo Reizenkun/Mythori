@@ -6,7 +6,7 @@ import type {
 } from '@mythori/shared/types/project/decisions-api.ts';
 import type { FactEditAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
-import type { FactEdit, FormNote } from '../../../../../lib/types/fact-edits.ts';
+import type { FactEdit, FormNote, ListedKind } from '../../../../../lib/types/fact-edits.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
 
 /** The open decisions of one question, in one language when the question is asked of each. */
@@ -15,7 +15,7 @@ export type DecisionGroup = DecisionsAnswer['groups'][number];
 /** A window of the decisions of one question. */
 export interface AskedRows {
   question: DecisionGroup['question'];
-  /** Of which language the question is, or in which the characters are named. */
+  /** Of which language the question is, or in which the characters and titles are named. */
   language: string;
   from: number;
   to: number;
@@ -27,8 +27,10 @@ export interface DecisionsDoors {
   readRows(asked: AskedRows, signal: AbortSignal): Promise<ApiAnswer<RowsAnswer>>;
   /** Takes no signal: a check the user started goes to its end also when the page is left. */
   check(): Promise<ApiAnswer<CheckAnswer>>;
-  /** An answer about a character: an edit of the card, sent to its end as the check is. */
-  saveCharacter(id: string, edit: FactEdit): Promise<ApiAnswer<FactEditAnswer>>;
+  /** An answer about a character or a title: an edit of it, sent to its end as the check is. */
+  saveFact(kind: ListedKind, id: string, edit: FactEdit): Promise<ApiAnswer<FactEditAnswer>>;
+  /** An answer about who narrates a scene, the same for every language. */
+  saveNarrator(sceneId: string, set: FactEdit['set']): Promise<ApiAnswer<FactEditAnswer>>;
 }
 
 /**
@@ -86,9 +88,9 @@ export interface Decisions {
   /** Checks the facts and reads the groups again, unless a check or an answer is out. */
   check(): Promise<void>;
   /**
-   * Saves the answer to a decision about a character: the fields of the card it sets, null when the
-   * user gave none. A saved one takes the decision off its list, and the groups are read again
-   * either way. Nothing is sent while a check or another answer is out.
+   * Saves the answer to a decision about a character, a title or a scene: the fields it sets, null
+   * when the user gave none. One that leaves nothing of the question takes it off its list, and the
+   * groups are read again either way. Nothing is sent while a check or another answer is out.
    */
   answer(row: DecisionRow, set: FactEdit['set'] | null): Promise<void>;
   /** Reads the first decisions of a group that was not opened yet. */

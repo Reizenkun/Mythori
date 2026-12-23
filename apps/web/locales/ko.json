@@ -6,6 +6,13 @@
     "The data service is stopped": "데이터 서비스가 중지되었습니다",
     "The data service is stopping": "데이터 서비스를 중지하고 있습니다"
   },
+  "src/lib/components/facts/narrator-answer.svelte": {
+    "Choose a character": "등장인물을 선택하세요",
+    "Not one of the characters": "등장인물이 아님",
+    "Not said": "정하지 않음",
+    "Reading the characters": "등장인물을 불러오는 중입니다",
+    "The characters did not load": "등장인물을 불러오지 못했습니다"
+  },
   "src/lib/components/hold-advice.svelte": {
     "Change the model, replace the key or check the service": "모델을 변경하거나 키를 교체하거나 서비스를 점검하세요",
     "Open the settings": "설정 열기"
@@ -196,8 +203,7 @@
   "src/routes/projects/[project]/decisions/components/answer-form.svelte": {
     "Give an answer first": "먼저 답을 입력하세요",
     "Save": "저장",
-    "Saving": "저장하는 중입니다",
-    "This text is too long or holds a character Mythori cannot keep": "텍스트가 너무 길거나 Mythori가 저장할 수 없는 문자가 있습니다"
+    "Saving": "저장하는 중입니다"
   },
   "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
     "Lines they are about: {count}": "관련된 줄: {count}",
@@ -209,6 +215,7 @@
   },
   "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
     "Mythori cannot add a character yet, so this question has no answer here.": "Mythori는 아직 등장인물을 추가할 수 없으므로 여기서는 이 질문에 답할 수 없습니다.",
+    "Say on the facts page who it is said of": "게임 정보 페이지에서 누구를 가리키는지 정하기",
     "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}: 번역된 줄 {translated}, 사람이 직접 또는 사람의 지시로 바꾼 줄 {byHuman}"
   },
   "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
@@ -219,6 +226,10 @@
   "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
     "Not known": "알 수 없음"
   },
+  "src/routes/projects/[project]/decisions/components/titles/form-answer.svelte": {
+    "Same as the translation": "번역문과 동일",
+    "The gender is not known": "성별을 알 수 없음"
+  },
   "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
     "Another change of the facts is being written. Check again.": "게임 정보의 다른 변경 사항을 기록하고 있습니다. 다시 점검하세요.",
     "Characters whose gender is not known": "성별을 알 수 없는 등장인물",
@@ -228,6 +239,7 @@
     "Nothing is missing in the facts": "게임 정보에 빠진 내용이 없습니다",
     "Other questions": "기타 질문",
     "Reading the decisions": "결정할 사항을 불러오는 중입니다",
+    "Scenes whose narrator is not known": "내레이터를 알 수 없는 장면",
     "Speakers who are not among the characters": "등장인물에 없는 화자",
     "The facts are checked. New questions: {count}": "게임 정보 점검을 마쳤습니다. 새 질문: {count}",
     "The facts changed after the last check.": "마지막 점검 후 게임 정보가 변경되었습니다.",
@@ -236,6 +248,8 @@
     "The facts or the languages changed during the check. Check again.": "점검하는 동안 게임 정보나 언어가 변경되었습니다. 다시 점검하세요.",
     "The facts were not checked": "게임 정보를 점검하지 못했습니다",
     "This project has no facts yet": "이 프로젝트에는 아직 게임 정보가 없습니다",
+    "Words for people that are said of nobody yet": "누구를 가리키는지 정하지 않은 인물 호칭",
+    "Words for people without a form for the gender they are said of ({language})": "가리키는 인물의 성별에 맞는 번역문이 없는 호칭({language})",
     "Your answers are saved. Check again to see if they raise new questions.": "답변을 저장했습니다. 새 질문이 생겼는지 다시 점검하세요."
   },
   "src/routes/projects/[project]/facts/+page.svelte": {

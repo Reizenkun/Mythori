@@ -1,4 +1,10 @@
-import type { Bearer, FactKind, TermForms } from '@mythori/shared/types/project/facts.ts';
+import type {
+  Bearer,
+  FactKind,
+  NarratorPerson,
+  TermForms,
+} from '@mythori/shared/types/project/facts.ts';
+import type { NarratorEdit } from '@mythori/shared/types/project/facts-api.ts';
 import type { Trouble } from './trouble.ts';
 
 /** The facts the pages list and edit: who narrates a scene is not among them. */
@@ -13,6 +19,23 @@ type FieldValues = Readonly<
 export interface FactEdit {
   language: string;
   set: FieldValues;
+}
+
+/**
+ * Who narrates a scene, as an edit tells it. Both fields: the backend holds one that is left out
+ * against its stored value, and refuses a third person beside the character of a first one.
+ */
+export type NarratorSet = Required<NarratorEdit['set']>;
+
+/** Who narrates a scene, as the user has chosen it so far. */
+export interface NarratorChoice {
+  /** Empty while nothing is said. */
+  person: NarratorPerson | '';
+  /**
+   * Who says «I», for the first person: the id of a character's card, or NO_CHARACTER for none of
+   * them. Empty while nobody is chosen.
+   */
+  teller: string;
 }
 
 /**

@@ -4,6 +4,7 @@ import type {
   DecisionRow,
   DecisionsAnswer,
 } from '@mythori/shared/types/project/decisions-api.ts';
+import type { FactEditAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import { formNoteOf } from '../../../../../lib/tools/fact-edits/index.ts';
 import type { ApiAnswer } from '../../../../../lib/types/api.ts';
 import type { FactEdit } from '../../../../../lib/types/fact-edits.ts';
@@ -17,7 +18,9 @@ import type {
   DecisionsDoors,
   DecisionsState,
 } from '../types/decisions.ts';
-import { groupKey, languageOf } from './decision-groups.ts';
+import { groupKey, isWhole, languageOf } from './decision-groups.ts';
+
+type Save = (edit: FactEdit) => Promise<ApiAnswer<FactEditAnswer>>;
 
 const EMPTY_LIST: DecisionList = {
   rows: [],
@@ -78,15 +81,18 @@ class PageDecisions implements Decisions {
 
   async answer(row: DecisionRow, set: FactEdit['set'] | null): Promise<void> {
     const { state } = this;
-    const { id, character } = row;
+    const { id } = row;
     const list = groupKey(row);
-    if (state.step !== 'shown' || this.isBusy || character === undefined) {
+    const save = this.#saveOf(row);
+    if (state.step !== 'shown' || this.isBusy || save === null) {
       return;
     }
     if (set === null) {
       this.answering = { id, note: { kind: 'unchanged' } };
       return;
     }
+    const isLast = isWhole(row, set);
+    const whole = row.scene === undefined ? undefined : 'characterId';
     this.answering = { id, note: null };
     this.lastCheck = null;
     // A reading that is out could show the version this answer makes before the answer tells it,
@@ -94,16 +100,18 @@ class PageDecisions implements Decisions {
     this.#reading.abort();
     this.isReading = false;
     const language = languageOf(row, state.answer.project);
-    const answer = await this.#doors.saveCharacter(character.id, { language, set });
+    const answer = await save({ language, set });
     if (this.#isStopped) {
       return;
     }
     if (answer.status === 'ok') {
       this.answering = null;
-      this.#takeOff(list, id);
+      if (isLast) {
+        this.#takeOff(list, id);
+      }
       this.#takeVersion(answer.value.version);
     } else {
-      this.answering = { id, note: formNoteOf(answer) };
+      this.answering = { id, note: formNoteOf(answer, whole) };
     }
     // After a failure too: the answer may be saved, or the decision closed elsewhere.
     await this.#read();
@@ -135,6 +143,17 @@ class PageDecisions implements Decisions {
     for (const reading of this.#listReadings.values()) {
       reading.abort();
     }
+  }
+
+  // Sends an answer to what the decision is about; null when the page can change nothing of it.
+  #saveOf({ character, term, scene }: DecisionRow): Save | null {
+    if (character !== undefined) {
+      return (edit) => this.#doors.saveFact('character', character.id, edit);
+    }
+    if (term !== undefined) {
+      return (edit) => this.#doors.saveFact('term', term.id, edit);
+    }
+    return scene === undefined ? null : ({ set }) => this.#doors.saveNarrator(scene.id, set);
   }
 
   async #read(): Promise<void> {

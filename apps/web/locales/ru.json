@@ -6,6 +6,13 @@
     "The data service is stopped": "Служба данных остановлена",
     "The data service is stopping": "Служба данных останавливается"
   },
+  "src/lib/components/facts/narrator-answer.svelte": {
+    "Choose a character": "Выберите персонажа",
+    "Not one of the characters": "Никто из персонажей",
+    "Not said": "Не указано",
+    "Reading the characters": "Загружаем персонажей",
+    "The characters did not load": "Не получилось загрузить персонажей"
+  },
   "src/lib/components/hold-advice.svelte": {
     "Change the model, replace the key or check the service": "Измените модель, замените ключ или проверьте сервис",
     "Open the settings": "Открыть настройки"
@@ -196,8 +203,7 @@
   "src/routes/projects/[project]/decisions/components/answer-form.svelte": {
     "Give an answer first": "Сначала дайте ответ",
     "Save": "Сохранить",
-    "Saving": "Сохраняем",
-    "This text is too long or holds a character Mythori cannot keep": "Текст слишком длинный, или в нём есть знак, который Mythori не может сохранить"
+    "Saving": "Сохраняем"
   },
   "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
     "Lines they are about: {count}": "Строк, которых они касаются: {count}",
@@ -209,6 +215,7 @@
   },
   "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
     "Mythori cannot add a character yet, so this question has no answer here.": "Добавлять персонажей Mythori пока не умеет, поэтому ответить на этот вопрос здесь нельзя.",
+    "Say on the facts page who it is said of": "Указать на странице фактов, кого так называют",
     "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}: переведено {translated}, изменено человеком или по его слову {byHuman}"
   },
   "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
@@ -219,6 +226,10 @@
   "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
     "Not known": "Неизвестен"
   },
+  "src/routes/projects/[project]/decisions/components/titles/form-answer.svelte": {
+    "Same as the translation": "Как в переводе",
+    "The gender is not known": "Пол неизвестен"
+  },
   "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
     "Another change of the facts is being written. Check again.": "Сейчас записывается другая правка фактов игры. Проверьте ещё раз.",
     "Characters whose gender is not known": "Персонажи, чей пол неизвестен",
@@ -228,6 +239,7 @@
     "Nothing is missing in the facts": "В фактах игры всего хватает",
     "Other questions": "Другие вопросы",
     "Reading the decisions": "Загружаем решения",
+    "Scenes whose narrator is not known": "Сцены, где неизвестен рассказчик",
     "Speakers who are not among the characters": "Говорящие, которых нет среди персонажей",
     "The facts are checked. New questions: {count}": "Факты игры проверены. Новых вопросов: {count}",
     "The facts changed after the last check.": "Факты игры изменились после последней проверки.",
@@ -236,6 +248,8 @@
     "The facts or the languages changed during the check. Check again.": "Во время проверки изменились факты игры или языки. Проверьте ещё раз.",
     "The facts were not checked": "Факты игры не проверены",
     "This project has no facts yet": "В этом проекте пока нет фактов игры",
+    "Words for people that are said of nobody yet": "Слова о людях, для которых не указано, кого так называют",
+    "Words for people without a form for the gender they are said of ({language})": "Слова о людях без перевода для пола того, кого так называют ({language})",
     "Your answers are saved. Check again to see if they raise new questions.": "Ответы сохранены. Проверьте ещё раз, не появились ли из-за них новые вопросы."
   },
   "src/routes/projects/[project]/facts/+page.svelte": {

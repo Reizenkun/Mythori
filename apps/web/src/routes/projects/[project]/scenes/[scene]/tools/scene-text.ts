@@ -1,11 +1,6 @@
-import type { SceneHead, TranslationView } from '@mythori/shared/types/project/projects-api.ts';
+import type { TranslationView } from '@mythori/shared/types/project/projects-api.ts';
 import { t } from 'yapyak';
 import type { DraftNote } from '../types/drafts.ts';
-
-/** The scene's name: its key when it has no title, or a blank one. */
-export function sceneName({ title, key }: SceneHead): string {
-  return title === null || title.trim() === '' ? key : title;
-}
 
 /** Who changed a line's translation last. */
 export function changedByText(changedBy: TranslationView['lastChangedBy']): string {

@@ -5,6 +5,7 @@
   import ReadingFailure from '../../../../../lib/components/reading-failure.svelte';
   import StreamNote from '../../../../../lib/components/stream-note.svelte';
   import { handOverFocus, PAGE_HEAD } from '../../../../../lib/tools/focus/index.ts';
+  import { sceneName } from '../../../../../lib/tools/scenes/index.ts';
   import type { PageProps } from './$types';
   import LineRow from './components/line-row.svelte';
   import LinesPager from './components/lines-pager.svelte';
@@ -12,7 +13,6 @@
   import { keptDrafts } from './tools/drafts.svelte.ts';
   import { createScene } from './tools/scene.svelte.ts';
   import { windowSceneDoors } from './tools/scene-doors.ts';
-  import { sceneName } from './tools/scene-text.ts';
 
   let { data }: PageProps = $props();
 

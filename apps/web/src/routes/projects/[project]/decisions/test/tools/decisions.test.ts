@@ -3,8 +3,8 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { fakeShell, removeFakeShell } from '../../../../../../lib/test/fakes/fake-shell.ts';
 import { createDecisions } from '../../tools/decisions.svelte.ts';
 import { windowDecisionsDoors } from '../../tools/decisions-doors.ts';
-import { backend } from '../fakes/backend.ts';
-import { genderRow, idOf, PROJECT_ID } from '../fakes/decisions.ts';
+import { backend, heldBack } from '../fakes/backend.ts';
+import { formRow, genderRow, idOf, PROJECT_ID } from '../fakes/decisions.ts';
 
 beforeEach(() => {
   fakeShell(() => ({ port: 4100, token: '0123456789abcdef'.repeat(4) }));
@@ -34,4 +34,24 @@ test('an answer is what it was when it was given, whatever becomes of it while i
   ]);
   const [list] = decisions.lists.values();
   expect(list?.rows.map(({ id }) => id)).toEqual([genderRow(2).id]);
+});
+
+test('a title that misses one form more stays, whatever becomes of its row while it is sent', async () => {
+  const { answers, routes, ownRows } = backend({ rows: [formRow(1)] });
+  const decisions = createDecisions(windowDecisionsDoors(PROJECT_ID));
+  await decisions.load();
+  decisions.open({ question: 'term_form', language: 'pt-BR', open: 1, lines: 3 });
+  await expect.poll(() => [...decisions.lists.values()][0]?.rows.length).toBe(1);
+  // The list keeps what the page itself made of the answer.
+  const { route } = heldBack(ownRows);
+  routes.rows = route;
+  const row = formRow(1);
+
+  const saving = decisions.answer(row, { forms: { female: 'for her' } });
+  row.term?.missingForms.splice(0, 1);
+  await saving;
+
+  expect(answers()).toHaveLength(1);
+  const [list] = decisions.lists.values();
+  expect(list?.rows.map(({ id }) => id)).toEqual([row.id]);
 });

@@ -6,6 +6,13 @@
     "The data service is stopped": "数据服务已停止",
     "The data service is stopping": "数据服务正在停止"
   },
+  "src/lib/components/facts/narrator-answer.svelte": {
+    "Choose a character": "请选择角色",
+    "Not one of the characters": "不是任何角色",
+    "Not said": "未说明",
+    "Reading the characters": "正在加载角色",
+    "The characters did not load": "无法加载角色"
+  },
   "src/lib/components/hold-advice.svelte": {
     "Change the model, replace the key or check the service": "更改模型、更换密钥或检查服务",
     "Open the settings": "打开设置"
@@ -196,8 +203,7 @@
   "src/routes/projects/[project]/decisions/components/answer-form.svelte": {
     "Give an answer first": "请先给出回答",
     "Save": "保存",
-    "Saving": "正在保存",
-    "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
+    "Saving": "正在保存"
   },
   "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
     "Lines they are about: {count}": "涉及的行：{count}",
@@ -209,6 +215,7 @@
   },
   "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
     "Mythori cannot add a character yet, so this question has no answer here.": "Mythori 目前还不能添加角色，因此无法在此回答这个问题。",
+    "Say on the facts page who it is said of": "在游戏资料页面说明指的是谁",
     "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}：已翻译 {translated} 行，由人修改或按其要求修改 {byHuman} 行"
   },
   "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
@@ -219,6 +226,10 @@
   "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
     "Not known": "未知"
   },
+  "src/routes/projects/[project]/decisions/components/titles/form-answer.svelte": {
+    "Same as the translation": "与译文相同",
+    "The gender is not known": "性别未知"
+  },
   "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
     "Another change of the facts is being written. Check again.": "正在写入对游戏资料的另一处更改。请再次检查。",
     "Characters whose gender is not known": "性别未知的角色",
@@ -228,6 +239,7 @@
     "Nothing is missing in the facts": "游戏资料没有缺失",
     "Other questions": "其他问题",
     "Reading the decisions": "正在加载待确认事项",
+    "Scenes whose narrator is not known": "叙述者未知的场景",
     "Speakers who are not among the characters": "不在角色之列的说话人",
     "The facts are checked. New questions: {count}": "游戏资料检查完毕。新问题：{count}",
     "The facts changed after the last check.": "上次检查后，游戏资料有变动。",
@@ -236,6 +248,8 @@
     "The facts or the languages changed during the check. Check again.": "检查期间，游戏资料或语言有变动。请再次检查。",
     "The facts were not checked": "未能检查游戏资料",
     "This project has no facts yet": "此项目还没有游戏资料",
+    "Words for people that are said of nobody yet": "尚未说明指谁的人物称呼",
+    "Words for people without a form for the gender they are said of ({language})": "缺少与所指人物性别相应译文的称呼（{language}）",
     "Your answers are saved. Check again to see if they raise new questions.": "您的回答已保存。请再次检查，看看是否产生了新问题。"
   },
   "src/routes/projects/[project]/facts/+page.svelte": {

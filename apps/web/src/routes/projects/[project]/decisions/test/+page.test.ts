@@ -6,7 +6,15 @@ import { isInScript } from '../../../../../lib/test/languages/is-in-script.ts';
 import { momentText } from '../../../../../lib/tools/moments/index.ts';
 import { load } from '../+page.ts';
 import { backend, heldBack, refusal } from './fakes/backend.ts';
-import { genderRow, nameRow, PROJECT_ID, speakerRow } from './fakes/decisions.ts';
+import {
+  bearerRow,
+  formRow,
+  genderRow,
+  nameRow,
+  narratorRow,
+  PROJECT_ID,
+  speakerRow,
+} from './fakes/decisions.ts';
 import { settle, show, takeAway } from './fakes/decisions-page.svelte.ts';
 import {
   alertLines,
@@ -160,7 +168,7 @@ describe('the decisions', () => {
   });
 
   test('of a question the page has no words for are counted all the same', async () => {
-    backend({ rows: [{ ...speakerRow(1), question: 'scene_narrator' }] });
+    backend({ rows: [{ ...speakerRow(1), question: 'term_translations' }] });
 
     await show();
 
@@ -385,7 +393,10 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
       await takeAway();
     }
     held.rows = [
-      { ...speakerRow(2), question: 'scene_narrator' },
+      { ...speakerRow(2), question: 'term_translations' },
+      bearerRow(1),
+      formRow(1),
+      narratorRow(1),
       speakerRow(1),
       ...genders(201),
       nameRow(1),
