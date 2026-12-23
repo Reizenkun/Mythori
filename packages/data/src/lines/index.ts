@@ -1,3 +1,4 @@
+export { linesRoutes } from './routes.ts';
 export { countProject } from './store/counts.ts';
 export { writeHistory } from './store/history.ts';
 export { writeFirstLines } from './store/load.ts';

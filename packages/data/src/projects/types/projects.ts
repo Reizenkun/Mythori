@@ -1,4 +1,12 @@
 import type { ProjectKind } from '@mythori/shared/types/projects.ts';
+import type { Database } from '../../database/index.ts';
+
+/** What the routes of a workspace's projects work with, and the user who asks. */
+export interface ProjectsAccess {
+  db: Database;
+  workspaceId: string;
+  userId: string;
+}
 
 /** A project to make. A language is given in any spelling of its tag, and kept in the canonical one. */
 export interface NewProject {
