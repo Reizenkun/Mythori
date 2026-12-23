@@ -162,7 +162,8 @@ const version = z.strictObject({
  * and leaves four things to the writer. Every scene, place and line that is named is in the
  * bundle: whoever makes it leaves out an edge of a scene that is gone, and counts it. No key stands
  * twice in one list. The way from one scene to another has one human's answer at most, and the way
- * back may have its own. The translation of a line is the text of its last version.
+ * back may have its own. The translation of a line is the text of its last version; a line with no
+ * version has none.
  */
 export const linesBundle = z.strictObject({
   format: z.literal(LINES_BUNDLE_FORMAT),
