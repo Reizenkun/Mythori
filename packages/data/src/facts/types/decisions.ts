@@ -9,11 +9,21 @@ import type {
 /** What a question is asked about. */
 export type Subject = { factId: string } | { sceneId: string } | { speakerId: string };
 
-/** A question the facts leave open. */
+/**
+ * A question the facts leave open. Not among them: the one about a word that several terms share.
+ * The key of its decision is still to come, and until then no code may write one.
+ */
 export interface Standing {
-  question: DecisionQuestion;
+  question: Exclude<DecisionQuestion, 'term_translations'>;
   subject: Subject;
   /** Null for a question about the original, which is one for every language. */
+  language: string | null;
+}
+
+/** What tells the question of a decision from every other of its project. */
+export interface DecisionKey {
+  question: DecisionQuestion;
+  subjectId: string;
   language: string | null;
 }
 

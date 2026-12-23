@@ -83,6 +83,21 @@ describe('the name of a character', () => {
   });
 });
 
+test('every question is asked of a thing of its own kind, whatever else the project has', () => {
+  const speakers = [{ id: 'speaker', designation: '客' }];
+  const card = { id: 'card', sourceName: 'ミナ', ...FULL, gender: null, names: {} };
+  const term = { id: 'term', source: '船長', termKind: 'person' } as const;
+  const terms = [{ ...term, bearers: [], targets: {}, forms: {} }];
+  const narrators = [{ sceneId: 'scene', person: null }];
+  const full = { scenes: ['scene'], speakers, characters: [card], terms, narrators };
+  expect(standing(factsOf(full))).toEqual([
+    { question: 'speaker_card', subject: { speakerId: 'speaker' }, language: null },
+    { question: 'character_gender', subject: { factId: 'card' }, language: null },
+    { question: 'character_name', subject: { factId: 'card' }, language: 'fr' },
+    { question: 'character_name', subject: { factId: 'card' }, language: 'ko' },
+  ]);
+});
+
 test('the key of a question is that of its decision, and of no other', () => {
   const asked: [Standing, string][] = [
     [{ question: 'speaker_card', subject: { speakerId: 'a' }, language: null }, 'a'],

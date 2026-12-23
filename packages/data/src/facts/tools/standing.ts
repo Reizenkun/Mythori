@@ -1,4 +1,4 @@
-import type { CheckFacts, Standing, Subject } from '../types/decisions.ts';
+import type { CheckFacts, DecisionKey, Standing, Subject } from '../types/decisions.ts';
 
 /**
  * The questions the facts leave open, whether or not a line needs the answer: a speaker who has no
@@ -8,17 +8,13 @@ export function standing(facts: CheckFacts): Standing[] {
   return [...withoutCard(facts), ...withoutGender(facts), ...withoutName(facts)];
 }
 
-/** What tells a question from every other of its project. */
+/** The key of a question: at most one decision of it stands in the project. */
 export function standingKey({ question, subject, language }: Standing): string {
   return decisionKey({ question, subjectId: subjectIdOf(subject), language });
 }
 
-/** The key of the question a decision asks. */
-export function decisionKey({
-  question,
-  subjectId,
-  language,
-}: Omit<Standing, 'subject'> & { subjectId: string }): string {
+/** The key of the question a decision asks, the same as the question's own. */
+export function decisionKey({ question, subjectId, language }: DecisionKey): string {
   return [question, subjectId, language ?? 'original'].join(' ');
 }
 
