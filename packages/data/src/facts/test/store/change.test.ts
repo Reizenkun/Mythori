@@ -77,7 +77,7 @@ async function changed(change: FactChange, rows: readonly RowChanged[]): Promise
   const version = (before.projects[0]?.version ?? 0) + 1;
   const { told, kept } = changesOf(change, version, rows);
   const outcome = await changeFact(db, change);
-  expect(outcome).toEqual({ kind: 'changed', version, changes: told });
+  expect(outcome).toEqual({ kind: 'changed', version, changes: told, lines: 0 });
   const expected: Rows = {
     ...before,
     projects: [{ version }],
@@ -405,7 +405,12 @@ describe('a change in a language that said nothing of the fact', () => {
     const { told, kept } = changesOf(change, 2, [
       { table, before: null, after: { ...after }, humanFields: [] },
     ]);
-    expect(await changeFact(db, change)).toEqual({ kind: 'changed', version: 2, changes: told });
+    expect(await changeFact(db, change)).toEqual({
+      kind: 'changed',
+      version: 2,
+      changes: told,
+      lines: 0,
+    });
     const { [table]: rows, ...others } = await factRows(db, facts.projectId);
     const isNew = (row: object) => Object.values(row).includes(language);
     expect(rows.filter(isNew)).toEqual([expect.objectContaining({ ...after, ...rest })]);

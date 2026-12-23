@@ -1,5 +1,7 @@
 import type { LineKind } from '@mythori/shared/schemas/project/normalized.ts';
+import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 import type { SpeakerState } from '@mythori/shared/types/projects.ts';
+import type { AddressView } from './facts.ts';
 
 /** A line as the search for the lines of a changed fact reads it. */
 export interface TouchLine {
@@ -14,6 +16,15 @@ export interface TouchLine {
   /** The speaker's name as the player sees it, when it differs. */
   speakerDisplay: string | null;
 }
+
+type CardNames = Pick<PromptName, 'source' | 'aliases'>;
+
+/** What the lines say or name of a changed fact, as the original writes it. */
+export type ChangedFact =
+  /** A character's card, and those of all the other characters. */
+  | { fact: 'character'; card: CardNames; others: readonly CardNames[] }
+  | { fact: 'term'; source: string }
+  | { fact: 'address'; voice: AddressView['voice'] };
 
 /** Which lines say or name a fact themselves. */
 export type Touch =
