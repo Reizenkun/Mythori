@@ -14,6 +14,8 @@ export type ToolRequest =
 
 /** One thing counted on both sides. */
 export interface NumberRow {
+  /** The part of the project it is of: each part is kept or not by its own numbers. */
+  part: 'lines' | 'facts';
   what: string;
   inFile: number;
   inDatabase: number;
@@ -22,11 +24,30 @@ export interface NumberRow {
 }
 
 /**
- * What became of a project read. `already_differs`: it was imported before from other contents of
- * the file. `not_kept`: its numbers are not the file's, so nothing of it was left in the database.
+ * What became of the characters, the terms and the forms of address of a project whose lines stand
+ * in the database. The words are those of the lines below. `failed`: the writing ended with an
+ * error, a stop of the tool among them, and left nothing of them.
+ */
+export type FactsWritten =
+  | { kind: 'imported' | 'already_imported' | 'already_differs' | 'not_kept' }
+  | { kind: 'refused'; issues: BundleIssue[] }
+  | { kind: 'failed'; reason: string };
+
+/**
+ * What became of a project read, by its lines, and then of its facts. `already_differs`: they were
+ * imported before from other contents of the file. `not_kept`: their numbers are not the file's,
+ * so nothing of them was left in the database. The facts are written only where the lines stand.
  */
 export type ProjectWritten =
-  | { kind: 'imported' | 'already_imported' | 'already_differs' | 'not_kept'; rows: NumberRow[] }
+  | {
+      kind: 'imported' | 'already_imported' | 'already_differs';
+      /** Those of the facts are among them unless the facts were refused or failed. */
+      rows: NumberRow[];
+      /** What was read of the file, each part by its digest. */
+      digests: { lines: string; facts: string };
+      facts: FactsWritten;
+    }
+  | { kind: 'not_kept'; rows: NumberRow[] }
   | { kind: 'refused'; issues: BundleIssue[] };
 
 /** What the tool works with besides its arguments. */
@@ -42,7 +63,10 @@ export interface ToolSurroundings {
 }
 
 export interface ToolEnd {
-  /** 1 when a project was not imported or its numbers differ, 2 for a wrong argument. */
+  /**
+   * 1 when a part of a project was refused or not kept, or the tool failed; 2 for a wrong argument.
+   * A part that was imported before is no failure, whatever stands in the file or in it by now.
+   */
   exitCode: 0 | 1 | 2;
   /** False when a thread that reads the file still runs: the process cannot end by itself then. */
   readerEnded: boolean;

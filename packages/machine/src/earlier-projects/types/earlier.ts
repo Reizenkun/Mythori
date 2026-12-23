@@ -208,9 +208,6 @@ export interface EarlierNotCarried {
   mergeGroups: number;
   /** Windows whose width was measured in the game. */
   measuredWindows: number;
-  /** Who addresses whom in which form, those a human set among them. */
-  addressForms: number;
-  addressFormsByHuman: number;
   /** One when the settings hold a style guide for the translator, none when they do not. */
   styleGuides: number;
   /**
@@ -247,6 +244,9 @@ export interface EarlierCounts {
   characters: number;
   /** Terms of the glossary. */
   terms: number;
+  /** Who addresses whom in which form, those a human set among them. */
+  addressForms: number;
+  addressFormsByHuman: number;
   lastChangeByOrigin: EarlierLastChange[];
   notCarried: EarlierNotCarried;
 }

@@ -1,35 +1,40 @@
 import type { ProjectCounts } from '@mythori/data/lines/index.ts';
+import type { FactsCounts } from '@mythori/data/project-import/index.ts';
 import type {
   EarlierCounts,
   MappedCounts,
-  MappedNames,
+  MappedFacts,
 } from '@mythori/machine/src/earlier-projects/index.ts';
-import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 import type { NumberRow } from '../types/import.ts';
 
-/** What the reader counted in the file, and what it made of the project. */
-interface FileNumbers {
+/** What the reader counted of the lines in the file, and what it made of them. */
+interface LinesInFile {
   counts: EarlierCounts;
-  mapped: MappedCounts & MappedNames;
+  mapped: MappedCounts;
 }
 
-/** What the database holds of the project in its one language. */
-interface DatabaseNumbers {
+/** The same of the facts. */
+interface FactsInFile {
+  counts: Pick<EarlierCounts, 'characters' | 'terms' | 'addressForms' | 'addressFormsByHuman'>;
+  mapped: MappedFacts;
+}
+
+type CountedRow = Omit<NumberRow, 'part'>;
+
+/** What the database holds of the project's lines in its one language. */
+interface LinesInDatabase {
   counts: ProjectCounts;
   language: string;
-  names: readonly PromptName[];
 }
 
 const NO_NUMBERS = { translations: 0, versions: 0, human: 0, onHumanWord: 0 };
 
-/** Everything the import carries, counted in the file and in the database. */
-export function numberRows(file: FileNumbers, database: DatabaseNumbers): NumberRow[] {
+/** What the import carries of the lines and around them, counted in the file and in the database. */
+export function lineRows(file: LinesInFile, { counts, language }: LinesInDatabase): NumberRow[] {
   const { counts: earlier, mapped } = file;
-  const { counts, language, names } = database;
   const translated = counts.byLanguage[language] ?? NO_NUMBERS;
   const marks = marksInFile(file);
-  const named = (kind: PromptName['kind']) => names.filter((name) => name.kind === kind).length;
-  return [
+  const rows = [
     row('Lines', earlier.lines, counts.lines),
     row('Closed lines', earlier.skippedLines, counts.closedLines),
     row('Translations', earlier.translations, translated.translations),
@@ -47,15 +52,39 @@ export function numberRows(file: FileNumbers, database: DatabaseNumbers): Number
         why: 'made for kinds of lines the adapter has no window for',
       },
     ]),
-    row('Characters', earlier.characters, named('character')),
-    row('Terms', earlier.terms, named('term'), [
+  ];
+  return rows.map((counted) => ({ part: 'lines', ...counted }));
+}
+
+/** What the import carries of the facts, counted in the file and in the database. */
+export function factRows(
+  { counts: earlier, mapped }: FactsInFile,
+  counts: FactsCounts,
+): NumberRow[] {
+  const { towardOne, withoutCard, ofUnknownKind } = mapped.addresses;
+  const leftOut = (by: 'all' | 'byHuman') => [
+    { by: -towardOne[by], why: 'they are towards one person alone' },
+    { by: -withoutCard[by], why: 'who speaks has no card' },
+    { by: -ofUnknownKind[by], why: 'they are for a kind of line there is not' },
+  ];
+  const rows = [
+    row('Characters', earlier.characters, counts.characters),
+    row('Terms', earlier.terms, counts.terms, [
       { by: -mapped.termsWithoutSource, why: 'they do not say what they translate' },
       {
         by: -mapped.termsWithOtherName,
         why: "they write a character's name otherwise than its card",
       },
     ]),
+    row('Forms of address', earlier.addressForms, counts.addresses, leftOut('all')),
+    row(
+      'Forms of address set by a human',
+      earlier.addressFormsByHuman,
+      counts.humanAddresses,
+      leftOut('byHuman'),
+    ),
   ];
+  return rows.map((counted) => ({ part: 'facts', ...counted }));
 }
 
 /** Whether the two numbers differ by anything the import does not tell of. */
@@ -68,7 +97,7 @@ function row(
   inFile: number,
   inDatabase: number,
   told: NumberRow['told'] = [],
-): NumberRow {
+): CountedRow {
   return { what, inFile, inDatabase, told: told.filter(({ by }) => by !== 0) };
 }
 
@@ -77,7 +106,10 @@ function row(
  * and some of those entries are not what their origin says: a join a human made, an instruction
  * the run gave itself, a text the assistant put back.
  */
-function marksInFile({ counts, mapped }: FileNumbers): { human: number; onHumanWord: number } {
+function marksInFile({ counts, mapped }: LinesInFile): {
+  human: number;
+  onHumanWord: number;
+} {
   const lastBy = (origins: readonly string[], isWanted = (_hasJob: boolean) => true) =>
     counts.lastChangeByOrigin
       .filter(({ origin, hasJob }) => origins.includes(origin) && isWanted(hasJob === 1))
