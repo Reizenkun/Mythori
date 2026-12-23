@@ -17,6 +17,14 @@ export function humanChange(write: FactWrite, values: Partial<FactChange> = {}):
   };
 }
 
+/** The id of the fact the write names. A narrator's names a scene in its place. */
+export function idOf(write: FactWrite): string {
+  if (write.fact === 'narrator') {
+    throw new Error('the write names no fact, but a scene');
+  }
+  return write.id;
+}
+
 /** The ids of a project of the test's own and of its facts, one of each kind: version 1. */
 interface ProjectFacts {
   projectId: string;

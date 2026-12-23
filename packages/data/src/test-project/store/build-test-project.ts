@@ -18,7 +18,7 @@ export async function buildTestProject(
   account: FirstAccount,
   shape: TestShape,
 ): Promise<TestProject> {
-  const { language = LANGUAGE } = shape;
+  const { language = LANGUAGE, kind = 'game_extraction' } = shape;
   const { userId } = account;
   const versions: NewVersion[] = [];
   const newLines: NewLine[] = [];
@@ -31,7 +31,7 @@ export async function buildTestProject(
     versions.push(...made.flatMap(({ id }, position) => versionsOf(id, sceneLines[position])));
     return { ...scene, lineIds: made.map((line) => line.id) };
   });
-  const project = await newProject(db, account, language);
+  const project = await newProject(db, account, { kind, language });
   const { id: projectId, currentSourceVersionId: versionId } = project;
   if (versionId === null) {
     throw new Error('the test project has no version of its source');
@@ -47,13 +47,13 @@ export async function buildTestProject(
 async function newProject(
   db: Database,
   { userId, workspaceId }: FirstAccount,
-  language: string,
+  { kind, language }: Required<Pick<TestShape, 'kind' | 'language'>>,
 ): Promise<ProjectView> {
   const outcome = await createProject(db, {
     workspaceId,
     createdBy: userId,
     name: 'test project',
-    kind: 'game_extraction',
+    kind,
     sourceLanguage: SOURCE_LANGUAGE,
     notesLanguage: 'en',
     targetLanguages: [language],

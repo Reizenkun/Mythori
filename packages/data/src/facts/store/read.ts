@@ -172,7 +172,7 @@ async function readAddresses(
   }));
 }
 
-function voiceOf({
+export function voiceOf({
   speakerId,
   sourceName,
   lineKind,

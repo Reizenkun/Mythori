@@ -9,7 +9,7 @@ import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-databa
 import { changeFact, changeFactIn } from '../../store/change.ts';
 import type { FactChange, FactWrite } from '../../types/facts.ts';
 import { factRows } from '../fact-rows.ts';
-import { humanChange, projectWithFacts } from '../human-changes.ts';
+import { humanChange, idOf, projectWithFacts } from '../human-changes.ts';
 import { LANGUAGE, newProject, OTHER_LANGUAGE } from '../new-facts.ts';
 
 type Facts = Awaited<ReturnType<typeof projectWithFacts>>;
@@ -51,26 +51,32 @@ function changeOf(
   return humanChange(write, { projectId, source, ...values });
 }
 
-/** The id of the fact the change names: every one here does, a narrator's alone names a scene. */
-function idOf({ write }: FactChange): string {
-  return 'id' in write ? write.id : '';
-}
+/** Whether a row of the table is the one the change is of. */
+const isRowOf = (change: FactChange, table: FactTable) => (row: object) => {
+  const values = Object.values(row);
+  return (
+    values.includes(idOf(change.write)) &&
+    (table === 'characters' || values.includes(change.language))
+  );
+};
 
-/** What the outcome tells of each row, and the row kept for it. */
-function changesOf(change: FactChange, version: number, rows: readonly RowChanged[]) {
+/** What the outcome tells of each row, given how all stood before, and the row kept for it. */
+function changesOf(change: FactChange, held: Rows, rows: readonly RowChanged[]) {
   const { projectId, reason, source, write } = change;
+  const version = (held.projects[0]?.version ?? 0) + 1;
   const told = rows.map(({ table, before, after }) => ({
     changeId: expect.any(String),
-    factId: idOf(change),
+    factId: idOf(change.write),
     fact: write.fact,
     language: table === 'characters' ? null : change.language,
     before,
     after,
+    humanBefore: held[table].find(isRowOf(change, table))?.humanFields ?? [],
   }));
-  const kept = told.map(({ changeId: id, fact: _, ...row }) => {
+  const kept = told.map(({ changeId: id, fact: _, humanBefore: _marks, ...row }) => {
     return { id, projectId, version, ...row, reason, ...source, createdAt: expect.any(Date) };
   });
-  return { told, kept };
+  return { version, told, kept };
 }
 
 /**
@@ -79,23 +85,16 @@ function changesOf(change: FactChange, version: number, rows: readonly RowChange
  */
 async function changed(change: FactChange, rows: readonly RowChanged[]): Promise<void> {
   const before = await factRows(db, change.projectId);
-  const version = (before.projects[0]?.version ?? 0) + 1;
-  const { told, kept } = changesOf(change, version, rows);
+  const { version, told, kept } = changesOf(change, before, rows);
   const outcome = await changeFact(db, change);
-  expect(outcome).toEqual({ kind: 'changed', version, changes: told });
+  expect(outcome).toEqual({ kind: 'changed', version, changes: told, lines: 0 });
   const expected: Rows = {
     ...before,
     projects: [{ version }],
     changes: [...before.changes, ...kept],
   };
   for (const { table, after, humanFields } of rows) {
-    const isChanged = (row: object) => {
-      const values = Object.values(row);
-      return (
-        values.includes(idOf(change)) &&
-        (table === 'characters' || values.includes(change.language))
-      );
-    };
+    const isChanged = isRowOf(change, table);
     expect(before[table].filter(isChanged)).toHaveLength(1);
     const present = before[table].map((row) =>
       isChanged(row) ? { ...row, ...after, humanFields } : row,
@@ -407,10 +406,15 @@ describe('a change in a language that said nothing of the fact', () => {
     const facts = await projectWithFacts(database);
     const before = await factRows(db, facts.projectId);
     const change = changeOf(facts, writeOf(facts), { language });
-    const { told, kept } = changesOf(change, 2, [
+    const { told, kept } = changesOf(change, before, [
       { table, before: null, after: { ...after }, humanFields: [] },
     ]);
-    expect(await changeFact(db, change)).toEqual({ kind: 'changed', version: 2, changes: told });
+    expect(await changeFact(db, change)).toEqual({
+      kind: 'changed',
+      version: 2,
+      changes: told,
+      lines: 0,
+    });
     const { [table]: rows, ...others } = await factRows(db, facts.projectId);
     const isNew = (row: object) => Object.values(row).includes(language);
     expect(rows.filter(isNew)).toEqual([expect.objectContaining({ ...after, ...rest })]);

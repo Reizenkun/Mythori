@@ -28,6 +28,7 @@ import {
   lockProject,
   raiseVersion,
 } from './create.ts';
+import { recordTouchedIn } from './touched-lines.ts';
 
 type Refusal = Extract<FactChanged, { kind: 'refused' }>['reason'];
 type WriteOf<Fact extends FactWrite['fact']> = Extract<FactWrite, { fact: Fact }>;
@@ -36,7 +37,8 @@ type WriteOf<Fact extends FactWrite['fact']> = Extract<FactWrite, { fact: Fact }
 type StoredRow = Record<string, unknown> & { humanFields: string[] };
 
 /** What a change does to one row of its fact: never made for a row it leaves as it is. */
-interface RowChange extends Pick<AppliedChange, 'factId' | 'language' | 'before' | 'after'> {
+interface RowChange
+  extends Pick<AppliedChange, 'factId' | 'language' | 'before' | 'after' | 'humanBefore'> {
   write: () => PromiseLike<unknown>;
 }
 
@@ -67,8 +69,8 @@ export async function changeFact(
 /**
  * Makes a human's change of one fact and raises the version of the project's facts by one. The
  * fields he sent become his, one whose value he only confirmed among them; the others keep their
- * values and their marks. The change is kept with what the fields held before it. Every refusal is
- * decided before the first write.
+ * values and their marks. The change is kept with what the fields held before it, and with the
+ * lines it touches. Every refusal is decided before the first write.
  *
  * Each wait for a lock is limited from here to the end of the transaction, the caller's own later
  * statements included: the limit is not put back. A lock not had in time, like every error, passes
@@ -104,11 +106,9 @@ export async function changeFactIn(
   for (const { write } of rows) {
     await write();
   }
-  return {
-    kind: 'changed',
-    version,
-    changes: await keepChanges(transaction, asked, version, rows),
-  };
+  const changes = await keepChanges(transaction, asked, version, rows);
+  const lines = await recordTouchedIn(transaction, asked.projectId, changes);
+  return { kind: 'changed', version, changes, lines };
 }
 
 function refused(reason: Refusal): FactChanged {
@@ -305,7 +305,7 @@ function rowChange<Fields extends object>(
   const after = Object.fromEntries(changed);
   const humanFields = [...new Set([...marks, ...fields])];
   const values = { ...after, humanFields } as Fields & { humanFields: string[] };
-  return [{ ...ofRow, before, after, write: () => write(values) }];
+  return [{ ...ofRow, before, after, humanBefore: marks, write: () => write(values) }];
 }
 
 /** Keeps what the change did to each row, under the version it made. */
@@ -315,8 +315,8 @@ async function keepChanges(
   version: number,
   rows: readonly RowChange[],
 ): Promise<AppliedChange[]> {
-  const changes = rows.map(({ factId, language, before, after }) => {
-    return { changeId: randomUUIDv7(), factId, fact, language, before, after };
+  const changes = rows.map(({ factId, language, before, after, humanBefore }) => {
+    return { changeId: randomUUIDv7(), factId, fact, language, before, after, humanBefore };
   });
   await transaction.insert(factChanges).values(
     changes.map(({ changeId: id, factId, language, before, after }) => {

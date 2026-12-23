@@ -124,6 +124,9 @@ export interface AddressView {
   humanFields: string[];
 }
 
+/** A form of a term's translation as a field of its own, in a change and among a human's marks. */
+export type FormField = `forms.${FormGender}`;
+
 /** A project's facts as one language of its translation has them. */
 export interface FactsView {
   /** Raised by one with every change; 0 while the project has never had a fact. */
@@ -210,19 +213,22 @@ export interface AppliedChange {
   /** Null when the language said nothing of the fact yet, or the fact was not there. */
   before: Record<string, unknown> | null;
   after: Record<string, unknown>;
+  /** The fields of the row a human had set before this change; none when the row was not there. */
+  humanBefore: readonly string[];
 }
 
 /**
- * What became of a change. `changed` gives the version the project's facts have since, and a
- * change for each row, the original's first. `unchanged`: every field sent holds the value and is
- * the human's already, so nothing is written. `not_found`: the project has no such fact of the
- * kind, or no such scene. `no_facts`: the project has never had a fact, and a narrator is none to
- * begin with. `value_refused`: a value is none the program keeps, or none this project can: a bearer whose
- * card or scenes are not its own, a role with a gender, a character who narrates in a person other
- * than the first. Nothing is written with a refusal.
+ * What became of a change. `changed` gives the version the project's facts have since, a change
+ * for each row, the original's first, and how many different lines they touch, whatever the number
+ * of languages. `unchanged`: every field sent holds the value and is the human's already, so
+ * nothing is written. Nothing is written with a refusal either. `not_found`: the project has no
+ * such fact of the kind, or no such scene. `no_facts`: the project has never had a fact, and a
+ * narrator is none to begin with. `value_refused`: a value is none the program keeps, or none this
+ * project can: a bearer whose card or scenes are not its own, a role with a gender, a character who
+ * narrates in a person other than the first.
  */
 export type FactChanged =
-  | { kind: 'changed'; version: number; changes: AppliedChange[] }
+  | { kind: 'changed'; version: number; changes: AppliedChange[]; lines: number }
   | { kind: 'unchanged' }
   | {
       kind: 'refused';

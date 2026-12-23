@@ -22,9 +22,10 @@ export async function expectChanged(
   const version = (before.projects[0]?.version ?? 0) + 1;
   const outcome = await changeFact(db, change);
   const changes = told.map((row) => {
-    return { changeId: expect.any(String), fact: write.fact, ...row };
+    const humanBefore = expect.any(Array);
+    return { changeId: expect.any(String), fact: write.fact, humanBefore, ...row };
   });
-  expect(outcome).toEqual({ kind: 'changed', version, changes });
+  expect(outcome).toEqual({ kind: 'changed', version, changes, lines: 0 });
   const kept = told.map((row) => {
     const id = expect.any(String);
     return { id, projectId, version, ...row, reason, ...source, createdAt: expect.any(Date) };

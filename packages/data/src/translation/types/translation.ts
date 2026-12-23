@@ -1,6 +1,8 @@
+import type { LineKind } from '@mythori/shared/schemas/project/normalized.ts';
 import type { TranslationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { LineView } from '@mythori/shared/types/project/projects-api.ts';
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
+import type { SpeakerState } from '@mythori/shared/types/projects.ts';
 
 /** A line of a scene as a request is made from it. */
 export interface RequestLine
@@ -8,10 +10,18 @@ export interface RequestLine
     LineView,
     'id' | 'position' | 'kind' | 'source' | 'sourceRevision' | 'isClosed' | 'translation'
   > {
+  speakerState: SpeakerState;
   /** The speaker as the files name him; null for none. */
   speaker: string | null;
   /** The speaker's name as the player sees it, when it differs. */
   speakerDisplay: string | null;
+}
+
+/** What the game's facts tell a request. */
+export interface PromptFacts {
+  names: PromptName[];
+  /** The form of address each kind of lines keeps where nobody speaks them. */
+  unspoken: Partial<Record<LineKind, string>>;
 }
 
 /** What the rules for the translator depend on. */

@@ -76,7 +76,8 @@ describe('the first word about who narrates a scene', () => {
     expect(outcome).toEqual({
       kind: 'changed',
       version: 3,
-      changes: [{ changeId: expect.any(String), fact: 'narrator', ...told }],
+      changes: [{ changeId: expect.any(String), fact: 'narrator', humanBefore: [], ...told }],
+      lines: 0,
     });
     const head = { id, projectId, kind: 'narrator' };
     expect(rows).toEqual({
