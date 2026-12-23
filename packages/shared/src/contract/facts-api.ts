@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import {
+  bearer,
+  FACT_LIST_LIMIT,
   factKind,
   factName,
   factText,
   formGender,
   gender,
+  narratorPerson,
+  termForms,
   termKind,
 } from '../schemas/project/facts.ts';
 import { languageTag } from '../schemas/project/languages.ts';
@@ -24,6 +28,11 @@ export const CHARACTER_PATH = `${FACTS_PATH}/characters/:factId` as const;
 export const TERM_PATH = `${FACTS_PATH}/terms/:factId` as const;
 /** PUT: a human's edit of a form of address. */
 export const ADDRESS_PATH = `${FACTS_PATH}/addresses/:factId` as const;
+/**
+ * GET: who narrates a scene, the same for every language. PUT: a human's word about it. 404 with
+ * the code of a scene when the project has no such one.
+ */
+export const NARRATOR_PATH = `${FACTS_PATH}/narrators/:sceneId` as const;
 /** GET: the changes of a project's facts that touch lines of one language of its translation. */
 export const FACT_CHANGES_PATH = `${FACTS_PATH}/changes` as const;
 /** GET: one of them, by the version it gave the facts. */
@@ -136,6 +145,23 @@ export const factsAnswer = z.object({
   addresses: z.array(addressView),
 });
 
+export const narratorAnswer = z.object({
+  /** Null while nobody has said anything of the scene. */
+  narrator: z
+    .object({
+      /** Null when a human took his word back: `humanFields` names it then. */
+      person: narratorPerson.nullable(),
+      /**
+       * The card of the one who says «I», with its name in the original. Null too when he is none of
+       * the characters, and when nobody has said who he is: `humanFields` names `characterId` in the
+       * first case alone.
+       */
+      character: z.object({ id: z.string(), sourceName: z.string() }).nullable(),
+      humanFields,
+    })
+    .nullable(),
+});
+
 function namesField(set: object): boolean {
   return Object.keys(set).length > 0;
 }
@@ -166,10 +192,16 @@ export const characterEdit = z.strictObject({
 });
 
 export const termEdit = z.strictObject({
+  /** The language of the translation, its forms and the note; the other fields are the same for all. */
   language: languageTag,
   set: z
     .strictObject({
+      termKind: termKind.nullable().optional(),
+      /** All it is said of from now on: whoever is left out is said of no more. */
+      bearers: z.array(bearer).max(FACT_LIST_LIMIT).optional(),
       target: factText.nullable().optional(),
+      /** A gender left out keeps its form, and null takes one away. */
+      forms: termForms.optional(),
       note: factText.nullable().optional(),
     })
     .refine(namesField, NO_FIELD),
@@ -179,6 +211,20 @@ export const addressEdit = z.strictObject({
   language: languageTag,
   /** Null says that the voice keeps no fixed form. */
   set: z.strictObject({ form: factText.nullable() }),
+});
+
+/** It names no language: who narrates is the same for all. */
+export const narratorEdit = z.strictObject({
+  set: z
+    .strictObject({
+      person: narratorPerson.nullable().optional(),
+      /**
+       * The card of the one who says «I»: only the first person has one. Null says that he is none
+       * of the characters; until one of the two is sent, who says «I» stays an open question.
+       */
+      characterId: z.uuid().nullable().optional(),
+    })
+    .refine(namesField, NO_FIELD),
 });
 
 /**
@@ -205,6 +251,8 @@ export const changedRow = z.object({
    * narrates a scene, the scene's title, or its key when it has none.
    */
   label: z.union([z.string(), z.object({ lineKind })]),
+  /** The scene, for who narrates it; null for every other fact. */
+  sceneId: z.string().nullable(),
   /** Null for what the original says of the fact. */
   language: z.string().nullable(),
   /** As they were; null when the language said nothing of the fact yet. */

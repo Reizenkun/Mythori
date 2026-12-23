@@ -51,6 +51,7 @@ export function changeOf(fields: Partial<ChangeDetails> = {}): ChangeDetails {
         factId: idOf(2),
         fact: 'term',
         label: 'original term',
+        sceneId: null,
         language: 'pt-BR',
         before: { target: 'before' },
         after: { target: 'after' },

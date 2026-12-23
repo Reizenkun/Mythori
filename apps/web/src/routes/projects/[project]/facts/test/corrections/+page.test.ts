@@ -35,7 +35,12 @@ afterEach(async () => {
 describe('the corrections', () => {
   test('are told by their facts, what was changed, when, and the lines, each with a link', async () => {
     const { held } = backend(FACTS);
-    const card = { factId: factId(1), fact: 'character', label: 'original name 1' } as const;
+    const card = {
+      factId: factId(1),
+      fact: 'character',
+      label: 'original name 1',
+      sceneId: null,
+    } as const;
     const narration = { fact: 'address', label: { lineKind: 'narration' } } as const;
     const [ofTerm] = changeOf(5).rows;
     held.changes = [

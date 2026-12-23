@@ -88,6 +88,7 @@ describe('GET the decisions of a project', () => {
         checkedAt: expect.any(String),
         groups: [
           { question: 'speaker_card', language: null, open: 1, lines: 1 },
+          { question: 'scene_narrator', language: null, open: 1, lines: 1 },
           { question: 'character_name', language: OTHER_LANGUAGE, open: 1, lines: 2 },
           { question: 'character_name', language: LANGUAGE, open: 1, lines: 2 },
         ],

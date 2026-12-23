@@ -16,10 +16,13 @@ import {
   factParams,
   factsAnswer,
   factsQuery,
+  NARRATOR_PATH,
+  narratorAnswer,
+  narratorEdit,
   TERM_PATH,
   termEdit,
 } from '../../src/contract/facts-api.ts';
-import { FACT_TEXT_MAX_CHARACTERS } from '../../src/schemas/project/facts.ts';
+import { FACT_LIST_LIMIT, FACT_TEXT_MAX_CHARACTERS } from '../../src/schemas/project/facts.ts';
 import { KEY_MAX_CHARACTERS } from '../../src/schemas/project/projects.ts';
 import type {
   AddressView,
@@ -27,11 +30,15 @@ import type {
   ChangeView,
   CharacterView,
   FactsAnswer,
+  NarratorAnswer,
   TermView,
 } from '../../src/types/project/facts-api.ts';
 
+const CARD_ID = '019a4d6e-2f00-7000-8000-000000000011';
+const SCENE_ID = '019a4d6e-2f00-7000-8000-000000000071';
+
 const character: CharacterView = {
-  id: '019a4d6e-2f00-7000-8000-000000000011',
+  id: CARD_ID,
   sourceName: 'アキ',
   aliases: ['アキちゃん'],
   isSpeaker: true,
@@ -108,11 +115,12 @@ const answer: FactsAnswer = {
 };
 
 test('the paths of the routes', () => {
-  expect([FACTS_PATH, CHARACTER_PATH, TERM_PATH, ADDRESS_PATH]).toEqual([
+  expect([FACTS_PATH, CHARACTER_PATH, TERM_PATH, ADDRESS_PATH, NARRATOR_PATH]).toEqual([
     '/api/projects/:projectId/facts',
     '/api/projects/:projectId/facts/characters/:factId',
     '/api/projects/:projectId/facts/terms/:factId',
     '/api/projects/:projectId/facts/addresses/:factId',
+    '/api/projects/:projectId/facts/narrators/:sceneId',
   ]);
 });
 
@@ -220,13 +228,35 @@ describe('an edit', () => {
     for (const set of [character, none]) {
       expect(characterEdit.parse({ language, set }).set).toEqual(set);
     }
+    const inScene = { firstSceneId: SCENE_ID, lastSceneId: SCENE_ID };
+    const forms = { male: 'capitão', female: 'capitã', other: 'capitane' };
     for (const set of [
-      { target: 'chave', note: 'As it sounds.' },
-      { target: null, note: null },
+      {
+        termKind: 'person',
+        bearers: [{ characterId: CARD_ID }, { characterId: CARD_ID, ...inScene }],
+        target: 'chave',
+        forms,
+        note: 'As it sounds.',
+      },
+      { termKind: null, bearers: [], target: null, forms: { female: null }, note: null },
     ]) {
       expect(termEdit.parse({ language, set }).set).toEqual(set);
     }
     expect(addressEdit.parse({ language, set: { form: null } }).set).toEqual({ form: null });
+  });
+
+  test('of who narrates a scene names no language', () => {
+    for (const set of [
+      { person: 'first', characterId: CARD_ID },
+      { person: null, characterId: null },
+      { person: 'third' },
+    ]) {
+      expect(narratorEdit.parse({ set })).toEqual({ set });
+    }
+    for (const edit of [{}, { set: {} }, { language, set: { person: 'third' } }]) {
+      expect(narratorEdit.safeParse(edit).success).toBe(false);
+    }
+    expect(narratorEdit.safeParse({ set: { person: 'fourth' } }).success).toBe(false);
   });
 
   test.each(NAMES)('of $of that changes nothing, or names another field, is refused', (row) => {
@@ -250,6 +280,18 @@ describe('an edit', () => {
       set: { name: 'a'.repeat(KEY_MAX_CHARACTERS + 1) },
       path: 'name',
     },
+    {
+      name: 'too many bearers',
+      schema: termEdit,
+      set: { bearers: Array(FACT_LIST_LIMIT + 1).fill({ characterId: CARD_ID }) },
+      path: 'bearers',
+    },
+    {
+      name: 'a form for no gender of a bearer',
+      schema: termEdit,
+      set: { forms: { not_shown: 'capitão' } },
+      path: 'forms',
+    },
     { name: 'an unknown gender', schema: characterEdit, set: { gender: '' }, path: 'gender' },
     { name: 'an empty role', schema: characterEdit, set: { isRole: null }, path: 'isRole' },
     { name: 'a null character', schema: addressEdit, set: { form: 'a\u0000' }, path: 'form' },
@@ -270,6 +312,35 @@ describe('an edit', () => {
   });
 });
 
+describe('the answer about who narrates a scene', () => {
+  const narrator = {
+    person: 'first' as const,
+    character: { id: CARD_ID, sourceName: character.sourceName },
+    humanFields: ['person', 'characterId'],
+  };
+
+  test('tells the person and the character, each empty too, or that nobody has said it', () => {
+    const answers: NarratorAnswer[] = [
+      { narrator },
+      { narrator: { ...narrator, character: null } },
+      { narrator: { ...narrator, person: null, character: null } },
+      { narrator: null },
+    ];
+    for (const answered of answers) {
+      expect(narratorAnswer.parse(answered)).toEqual(answered);
+    }
+  });
+
+  test.each([
+    { name: 'an unknown person', changed: { person: 'fourth' } },
+    { name: 'a character with no name', changed: { character: { id: CARD_ID } } },
+    { name: 'no marks of a human', changed: { humanFields: undefined } },
+  ])('is refused with $name', ({ changed }) => {
+    const answered = { narrator: { ...narrator, ...changed } };
+    expect(narratorAnswer.safeParse(answered).success).toBe(false);
+  });
+});
+
 describe('the answer with the changes', () => {
   const { project, language } = answer;
   const change: ChangeView = {
@@ -282,6 +353,7 @@ describe('the answer with the changes', () => {
         factId: character.id,
         fact: 'character',
         label: character.sourceName,
+        sceneId: null,
         language: null,
         before: { gender: null },
         after: { gender: 'female' },
@@ -291,6 +363,7 @@ describe('the answer with the changes', () => {
         factId: unspoken.id,
         fact: 'address',
         label: { lineKind: 'narration' },
+        sceneId: null,
         language,
         before: null,
         after: { form: 'você' },

@@ -141,11 +141,11 @@ export interface NarratorView {
   /** Empty too when a human said that he leaves it open: `humanFields` names it then. */
   person: NarratorPerson | null;
   /**
-   * The card of the one who says «I». Empty when he is none of the characters, and also when only
-   * the person was said and nobody has said who: `humanFields` names the field in the first case
-   * alone.
+   * The one who says «I», with the name of his card. Empty when he is none of the characters, and
+   * also when only the person was said and nobody has said who: `humanFields` names `characterId`
+   * in the first case alone.
    */
-  characterId: string | null;
+  character: { id: string; sourceName: string } | null;
   humanFields: string[];
 }
 

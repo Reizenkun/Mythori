@@ -21,6 +21,8 @@ import {
   FACTS_PATH,
   factEditAnswer,
   factsAnswer,
+  NARRATOR_PATH,
+  narratorAnswer,
   TERM_PATH,
 } from '@mythori/shared/contract/facts-api.ts';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -166,6 +168,69 @@ test(
     expect(answered).toMatchObject({ factsVersion: 2, checkedVersion: 1, groups: [] });
     const second = checkAnswer.parse(await ask('POST', checkPath));
     expect(second).toEqual({ opened: 0, settled: 0, open: 0 });
+    expect(backend.journal).toEqual([]);
+  },
+  SOCKET_TEST_TIMEOUT_MS,
+);
+
+test(
+  'a title, its bearer, its form and the narrator of a scene are asked for and answered',
+  async () => {
+    const { db } = backend.data;
+    const lines = [{ speaker: '灯台守', source: '船長はどこだ。' }, { source: '夜だった。' }];
+    const project = await buildTestProject(db, database, { scenes: [lines] });
+    const { id: projectId, language, scenes } = project;
+    const unsaid = { description: null, manner: null, note: null, humanFields: [] };
+    const card = {
+      id: randomUUIDv7(),
+      sourceName: '灯台守',
+      aliases: [],
+      gender: 'female' as const,
+      name: 'keeper',
+      ...unsaid,
+    };
+    const term = { id: randomUUIDv7(), source: '船長', termKind: null, target: 'captain' };
+    const terms = [{ ...term, forbidden: [], note: null, humanFields: [] }];
+    const facts = { projectId, language, characters: [card], terms, addresses: [] };
+    await db.transaction((transaction) => createFactsIn(transaction, facts));
+    const pathOf = (path: string) => path.replace(':projectId', projectId);
+    const check = async () => checkAnswer.parse(await ask('POST', pathOf(FACTS_CHECK_PATH)));
+    const rowsOf = async (question: string) => {
+      const window = `question=${question}&language=${language}&from=0&to=200`;
+      const answer = await ask('GET', `${pathOf(DECISION_ROWS_PATH)}?${window}`);
+      return rowsAnswer.parse(answer).rows;
+    };
+    const editTerm = (set: object) =>
+      ask('PUT', pathOf(TERM_PATH).replace(':factId', term.id), { language, set });
+
+    await editTerm({ termKind: 'person' });
+    expect(await check()).toEqual({ opened: 2, settled: 0, open: 2 });
+    const ofTitle = { id: term.id, source: '船長', target: 'captain' };
+    expect(await rowsOf('term_bearer')).toMatchObject([
+      { lines: 1, term: { ...ofTitle, bearers: [], missingForms: [] } },
+    ]);
+    const [scene] = scenes;
+    expect(await rowsOf('scene_narrator')).toMatchObject([
+      { lines: 1, scene: { id: scene?.id, key: scene?.key } },
+    ]);
+
+    await editTerm({ bearers: [{ characterId: card.id }] });
+    expect(await check()).toEqual({ opened: 1, settled: 0, open: 2 });
+    const bearers = [{ characterId: card.id, sourceName: '灯台守', gender: 'female' }];
+    expect(await rowsOf('term_form')).toMatchObject([
+      { language, lines: 1, term: { ...ofTitle, bearers, missingForms: ['female'] } },
+    ]);
+
+    await editTerm({ forms: { female: 'captain 𠮷' } });
+    const narratorPath = pathOf(NARRATOR_PATH).replace(':sceneId', scene?.id ?? '');
+    const narrator = { set: { person: 'first', characterId: null } };
+    const told = factEditAnswer.parse(await ask('PUT', narratorPath, narrator));
+    expect(told).toEqual({ version: 5, lines: 1 });
+    expect(narratorAnswer.parse(await ask('GET', narratorPath))).toEqual({
+      narrator: { person: 'first', character: null, humanFields: ['person', 'characterId'] },
+    });
+    const answered = decisionsAnswer.parse(await ask('GET', pathOf(DECISIONS_PATH)));
+    expect(answered).toMatchObject({ factsVersion: 5, groups: [] });
     expect(backend.journal).toEqual([]);
   },
   SOCKET_TEST_TIMEOUT_MS,

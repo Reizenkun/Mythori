@@ -40,6 +40,7 @@ export async function readCheckFactsIn(querier: Querier, projectId: string): Pro
         sceneId: sceneNarrators.sceneId,
         person: sceneNarrators.person,
         characterId: sceneNarrators.characterId,
+        humanFields: sceneNarrators.humanFields,
       })
       .from(sceneNarrators)
       .where(eq(sceneNarrators.projectId, projectId))

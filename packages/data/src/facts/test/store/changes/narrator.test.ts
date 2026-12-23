@@ -12,7 +12,7 @@ import { expectChanged, expectNoChange } from '../../changed-facts.ts';
 import { factRows } from '../../fact-rows.ts';
 import { humanChange } from '../../human-changes.ts';
 import { newProject, OTHER_LANGUAGE } from '../../new-facts.ts';
-import { titledProject } from '../../projects/titled-project.ts';
+import { OTHER_CARD_NAME, titledProject } from '../../projects/titled-project.ts';
 
 type NarratorSet = Extract<FactWrite, { fact: 'narrator' }>['set'];
 type Titled = Awaited<ReturnType<typeof titledProject>>;
@@ -290,12 +290,13 @@ describe('a refused word about who narrates leaves every row as it was', () => {
 describe('readNarrator', () => {
   test('gives who narrates the scene, the same whichever language the word was given in', async () => {
     const project = await titledProject(database);
-    const { projectId, first, last, cardId: characterId } = project;
+    const { projectId, first, last, otherCardId: characterId } = project;
     const set = { person: 'first', characterId } as const;
     const change = { ...narratorChange(project, set), language: OTHER_LANGUAGE };
     expect(await changeFact(db, change)).toMatchObject({ kind: 'changed' });
     expect(await readNarrator(db, projectId, first)).toEqual({
-      ...set,
+      person: 'first',
+      character: { id: characterId, sourceName: OTHER_CARD_NAME },
       humanFields: ['person', 'characterId'],
     });
     expect(await readNarrator(db, projectId, last)).toBeNull();
