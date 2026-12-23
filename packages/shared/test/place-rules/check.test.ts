@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { glyphLimit, placeRuleIssues, uncheckedRules } from '../../src/place-rules/check.ts';
+import {
+  checkedCodes,
+  glyphLimit,
+  placeRuleIssues,
+  uncheckedRules,
+} from '../../src/place-rules/check.ts';
 import type { PlacedText, PlaceRuleIssue } from '../../src/types/project/place-rules.ts';
 import type { PlaceRules } from '../../src/types/projects.ts';
 
@@ -19,6 +24,22 @@ const ALL_RULES: PlaceRules = {
 };
 const BREAKS_ALL = placed('7 ~a#~', { kind: 'name' });
 
+/** Every such rule told to be absent. */
+const NO_SUCH_RULES: PlaceRules = {
+  forbiddenCharacters: [],
+  forbiddenFirstCharacters: [],
+  leadingDigitMeaning: null,
+  nameMayHoldSpace: true,
+  capacity: { perMessage: { glyphs: null } },
+};
+
+const UNREAD_RULES: PlaceRules = {
+  capacity: { perMessage: { bytes: 1 }, perLogRecord: { glyphs: 1 } },
+  joinRule: 'a space',
+};
+
+const codeOf = (issue: PlaceRuleIssue) => issue.code;
+
 describe('placeRuleIssues', () => {
   test('names all that a text breaks, in one order', () => {
     expect(placeRuleIssues(BREAKS_ALL, ALL_RULES)).toEqual([
@@ -33,21 +54,9 @@ describe('placeRuleIssues', () => {
 
   test.each<[string, PlaceRules]>([
     ['no rule is established', {}],
-    [
-      'the engine has no such rule',
-      {
-        forbiddenCharacters: [],
-        forbiddenFirstCharacters: [],
-        leadingDigitMeaning: null,
-        nameMayHoldSpace: true,
-        capacity: { perMessage: { glyphs: null } },
-      },
-    ],
+    ['the engine has no such rule', NO_SUCH_RULES],
     ['no measure of a capacity is established', { capacity: { perMessage: {} } }],
-    [
-      'the rules are ones no check reads',
-      { capacity: { perMessage: { bytes: 1 }, perLogRecord: { glyphs: 1 } }, joinRule: 'a space' },
-    ],
+    ['the rules are ones no check reads', UNREAD_RULES],
   ])('names nothing when %s', (_, rules) => {
     expect(placeRuleIssues(BREAKS_ALL, rules)).toEqual([]);
   });
@@ -178,6 +187,22 @@ describe('glyphLimit', () => {
     ],
   ])('gives %s', (_, rules, limit) => {
     expect(glyphLimit(rules)).toBe(limit);
+  });
+});
+
+describe('checkedCodes', () => {
+  test('gives the code of every issue a text can have under the rules', () => {
+    const codes = checkedCodes(ALL_RULES);
+    expect(codes).toEqual([...new Set(placeRuleIssues(BREAKS_ALL, ALL_RULES).map(codeOf))]);
+    expect(codes).toHaveLength(5);
+  });
+
+  test.each<[string, PlaceRules]>([
+    ['no rule is established', {}],
+    ['the engine has no such rule', NO_SUCH_RULES],
+    ['the rules are ones no check reads', UNREAD_RULES],
+  ])('gives none when %s', (_, rules) => {
+    expect(checkedCodes(rules)).toEqual([]);
   });
 });
 

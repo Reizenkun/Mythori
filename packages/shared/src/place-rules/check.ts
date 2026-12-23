@@ -1,5 +1,6 @@
 import type {
   PlacedText,
+  PlaceRuleCode,
   PlaceRuleIssue,
   TextPiece,
   UncheckedRule,
@@ -34,6 +35,19 @@ export function placeRuleIssues(placed: PlacedText, rules: PlaceRules): PlaceRul
 /** The most glyphs a message takes: null when there is no limit, undefined when nobody knows. */
 export function glyphLimit(rules: PlaceRules): number | null | undefined {
   return rules.capacity?.perMessage?.glyphs;
+}
+
+/** The codes `placeRuleIssues` can give under these rules: each stands for a rule the place has. */
+export function checkedCodes(rules: PlaceRules): PlaceRuleCode[] {
+  const { forbiddenCharacters = [], forbiddenFirstCharacters = [] } = rules;
+  const present: [PlaceRuleCode, boolean][] = [
+    ['place.forbidden_character', forbiddenCharacters.length > 0],
+    ['place.forbidden_first_character', forbiddenFirstCharacters.length > 0],
+    ['place.leading_digit', typeof rules.leadingDigitMeaning === 'string'],
+    ['place.name_space', rules.nameMayHoldSpace === false],
+    ['place.over_capacity', typeof glyphLimit(rules) === 'number'],
+  ];
+  return present.filter(([, isPresent]) => isPresent).map(([code]) => code);
 }
 
 /** The rules a place has that `placeRuleIssues` says nothing of. */

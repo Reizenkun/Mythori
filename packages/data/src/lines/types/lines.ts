@@ -1,3 +1,8 @@
+import type {
+  PlacedText,
+  PlaceRuleCode,
+  UncheckedRule,
+} from '@mythori/shared/types/project/place-rules.ts';
 import type { TranslationView } from '@mythori/shared/types/project/projects-api.ts';
 import type { ChangedBy } from '@mythori/shared/types/projects.ts';
 import type { lines, outputPlaces, sceneEdges, scenes } from '../../database/index.ts';
@@ -139,4 +144,43 @@ export interface LanguageCounts {
   human: number;
   /** The lines the program changed last on a human's word. */
   onHumanWord: number;
+}
+
+/** A place where the game shows text, with the engine's rules for it. */
+export interface PlaceOfProject extends Pick<PlaceRow, 'id' | 'name' | 'rules'> {
+  /** What the engine reads as a line break there; null when the window names none. */
+  lineBreak: string | null;
+}
+
+/** A line's present translation into one language, as the place that shows it gets it. */
+export interface PlacedTranslation {
+  lineId: string;
+  language: string;
+  /** Null for a line no place is known for. */
+  placeId: string | null;
+  placed: PlacedText;
+}
+
+/** What became of the rules given for a project's places; nothing is written with a refusal. */
+export type RulesWritten =
+  | { kind: 'written'; places: number }
+  /** With the names the project has no place for. */
+  | { kind: 'refused'; reason: 'unknown_places'; names: string[] };
+
+/** The translated lines of one place in one language, counted by the rules of the place. */
+export interface PlaceRuleCounts {
+  /** Null for the lines no place is known for. */
+  place: string | null;
+  language: string;
+  lines: number;
+  /** The lines that break each rule as they stand; no number for a rule the place does not have. */
+  byCode: Partial<Record<PlaceRuleCode, number>>;
+  /** The lines the replacements of the place would change. */
+  replaced: number;
+  /** The lines that would still break a rule after the replacements. */
+  left: number;
+  /** Null when the place has no limit, undefined when nobody knows. */
+  glyphLimit: number | null | undefined;
+  /** The rules of the place that no check reads yet. */
+  unchecked: UncheckedRule[];
 }
