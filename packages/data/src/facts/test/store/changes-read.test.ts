@@ -10,11 +10,21 @@ import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import type { TestLine } from '../../../test-project/index.ts';
 import { buildTestProject } from '../../../test-project/index.ts';
+import { changeFact } from '../../store/change.ts';
 import { listChanges, readChange, readChangeLines } from '../../store/changes-read.ts';
 import { createFactsIn } from '../../store/create.ts';
 import type { ChangeLineRow, ChangeView } from '../../types/changes.ts';
+import type { FactWrite } from '../../types/facts.ts';
+import { humanChange } from '../human-changes.ts';
 import { keepChange } from '../kept-changes.ts';
-import { fullFacts, LANGUAGE, OTHER_LANGUAGE } from '../new-facts.ts';
+import {
+  fullFacts,
+  LANGUAGE,
+  newCharacter,
+  newFacts,
+  newTerm,
+  OTHER_LANGUAGE,
+} from '../new-facts.ts';
 
 let database: TestDatabase;
 let db: Database;
@@ -99,7 +109,7 @@ describe('the lines a change touches', () => {
     const numbers = async () => {
       const [listed] = await listChanges(db, projectId, LANGUAGE);
       const read = await readChange(db, projectId, LANGUAGE, 2);
-      expect(read).toEqual(listed);
+      expect(read).toEqual({ ...listed, severalBearers: 0 });
       return numbersOf(read);
     };
 
@@ -154,6 +164,52 @@ describe('the lines a change touches', () => {
       { ...made, rows: [{ ...fact, ...original }], lines: 2, waiting: 0, waitingKept: 0 },
     ]);
   });
+});
+
+test('a change tells how many of its lines hold its title where several bear it', async () => {
+  const {
+    projectId,
+    card,
+    term,
+    scenes: made,
+  } = await projectOf(
+    [{ source: '館長が来た。' }, { source: 'やあ。' }],
+    [
+      { source: '館長が港へ行く。' },
+      { speaker: 'A', speakerDisplay: '館長', source: 'やあ。' },
+      { source: '港は静かだ。' },
+      { speaker: 'アキ', source: 'うん。' },
+    ],
+  );
+  const other = newCharacter({ sourceName: 'アキ' });
+  const title = newTerm({ source: '館長' });
+  const facts = newFacts(projectId, { characters: [other], terms: [title] });
+  await db.transaction((transaction) => createFactsIn(transaction, facts));
+  const source = { changedBy: 'human', authorId: database.userId } as const;
+  /** The lines of the human's change, and those of them where several bear the title. */
+  const numbersAfter = async (write: FactWrite) => {
+    const outcome = await changeFact(db, humanChange(write, { projectId, source }));
+    const version = outcome.kind === 'changed' ? outcome.version : 0;
+    const change = await readChange(db, projectId, LANGUAGE, version);
+    return change && [change.lines, change.severalBearers];
+  };
+  const sceneId = made[1]?.id ?? '';
+  // The other bears it in the second scene alone.
+  const bearers = [
+    { characterId: card },
+    { characterId: other.id, firstSceneId: sceneId, lastSceneId: sceneId },
+  ];
+  const ofTitle = { fact: 'term', id: title.id } as const;
+
+  const named = await numbersAfter({ ...ofTitle, set: { termKind: 'person', bearers } });
+  expect(named).toEqual([3, 2]);
+  const ofBearer = { fact: 'character', id: other.id, set: { gender: 'female' } } as const;
+  // What she says herself, with no title in it, is among her lines and is not counted.
+  expect(await numbersAfter(ofBearer)).toEqual([4, 2]);
+  // Another term, though one of its lines holds the title too.
+  const ofTerm = { fact: 'term', id: term, set: { target: '부두' } } as const;
+  expect(await numbersAfter(ofTerm)).toEqual([2, 0]);
+  expect(await numbersAfter({ ...ofTitle, set: { termKind: 'place' } })).toEqual([3, 0]);
 });
 
 describe('the changes', () => {

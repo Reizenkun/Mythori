@@ -359,7 +359,8 @@ describe('GET the changes of the facts', () => {
 
     // The project's first language, when none is asked for.
     const one = await get(projectId, '/changes/2');
-    expect(one).toMatchObject({ status: 200, body: { ...common, change } });
+    const alone = { ...change, severalBearers: 0 };
+    expect(one).toMatchObject({ status: 200, body: { ...common, change: alone } });
     expect(changeAnswer.parse(one.body)).toEqual(one.body);
 
     const lines = await get(projectId, '/changes/2/lines?from=0&to=200');

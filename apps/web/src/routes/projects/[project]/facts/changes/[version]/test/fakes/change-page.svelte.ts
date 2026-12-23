@@ -1,8 +1,8 @@
 import type {
   ChangeAnswer,
+  ChangeDetails,
   ChangeLine,
   ChangeLinesAnswer,
-  ChangeView,
 } from '@mythori/shared/types/project/facts-api.ts';
 import { flushSync, mount, unmount } from 'svelte';
 import { stubFetch } from '../../../../../../../../lib/test/fakes/fake-fetch.ts';
@@ -40,7 +40,7 @@ export function idOf(number: number): string {
 }
 
 /** A human's change of a term, which touches three lines. */
-export function changeOf(fields: Partial<ChangeView> = {}): ChangeView {
+export function changeOf(fields: Partial<ChangeDetails> = {}): ChangeDetails {
   return {
     version: 5,
     at: Date.UTC(2026, 11, 23, 12),
@@ -59,6 +59,7 @@ export function changeOf(fields: Partial<ChangeView> = {}): ChangeView {
     lines: 3,
     waiting: 2,
     waitingKept: 1,
+    severalBearers: 0,
     ...fields,
   };
 }
@@ -89,7 +90,7 @@ export function refusal(httpStatus: number, code: string): Response {
  * another answer in place of a route's own. A change of the props reaches the page, as SvelteKit's
  * do when the address changes.
  */
-export async function show(change: ChangeView, lines: readonly ChangeLine[]) {
+export async function show(change: ChangeDetails, lines: readonly ChangeLine[]) {
   const project = {
     id: PROJECT_ID,
     name: 'First game',

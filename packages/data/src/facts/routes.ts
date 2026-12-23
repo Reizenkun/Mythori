@@ -28,7 +28,6 @@ import type {
   ChangesAnswer,
   FactEditAnswer,
   FactsAnswer,
-  ChangeView as ShownChange,
 } from '@mythori/shared/types/project/facts-api.ts';
 import { Elysia, status } from 'elysia';
 import { invalidRequestBody } from '../invalid-request/index.ts';
@@ -110,7 +109,7 @@ function answerFacts(access: ProjectsAccess, asked: Asked) {
   });
 }
 
-function shownChange({ at, ...change }: ChangeView): ShownChange {
+function shownChange<View extends ChangeView>({ at, ...change }: View) {
   return { ...change, at: at.getTime() };
 }
 

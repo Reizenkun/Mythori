@@ -166,6 +166,7 @@
     "Back to the facts": "게임 정보로 돌아가기",
     "Correction": "수정 내용",
     "Correction in Mythori": "Mythori 수정 내용",
+    "Lines where several characters bear the title: {count}": "이 칭호를 가진 인물이 여럿인 줄: {count}",
     "No line says or names it": "나오는 줄이 없습니다",
     "Of these, changed last by a human or on his word: {count}. A new translation keeps them.": "이 중 사람이 직접 또는 요청하여 마지막으로 변경한 줄: {count}. 새로 번역해도 그대로 유지됩니다.",
     "Reading the correction": "수정 내용을 불러오는 중입니다",

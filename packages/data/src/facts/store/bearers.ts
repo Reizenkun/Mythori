@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
-import { characters, scenes, termBearers } from '../../database/index.ts';
+import { characters, scenes, termBearers, terms } from '../../database/index.ts';
 import type { TermBearer, TermView } from '../types/facts.ts';
 import { hasCards } from './create.ts';
 
@@ -38,6 +38,30 @@ export async function readBearers(
       asc(termBearers.firstSceneId),
       asc(termBearers.lastSceneId),
     );
+}
+
+/**
+ * The titles among the facts, and those one of the facts bears, a character, in any scene: each is
+ * a term that names a person, as the original writes it, with all its bearers.
+ */
+export async function readTitlesOf(
+  transaction: Transaction,
+  projectId: string,
+  factIds: readonly string[],
+): Promise<{ source: string; bearers: BearerOfTerm[] }[]> {
+  const ofPersons = await transaction
+    .select({ id: terms.id, source: terms.source })
+    .from(terms)
+    .where(and(eq(terms.projectId, projectId), eq(terms.termKind, 'person')));
+  const ofTerms = Map.groupBy(
+    await readBearers(transaction, { projectId }),
+    ({ termId }) => termId,
+  );
+  return ofPersons.flatMap(({ id, source }) => {
+    const bearers = ofTerms.get(id) ?? [];
+    const named = [id, ...bearers.map(({ characterId }) => characterId)];
+    return factIds.some((factId) => named.includes(factId)) ? [{ source, bearers }] : [];
+  });
 }
 
 /**

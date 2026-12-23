@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import {
   addresses,
@@ -52,6 +52,21 @@ export async function readTouchLines(
   transaction: Transaction,
   projectId: string,
 ): Promise<TouchLine[]> {
+  return await touchLinesOf(
+    transaction,
+    and(
+      eq(lines.projectId, projectId),
+      isNull(lines.removedInVersionId),
+      isNull(lines.notTranslatedReason),
+    ),
+  );
+}
+
+/** The lines of the condition, as the search for the lines of a fact reads them. */
+export async function touchLinesOf(
+  transaction: Transaction,
+  condition: SQL | undefined,
+): Promise<TouchLine[]> {
   return await transaction
     .select({
       id: lines.id,
@@ -64,13 +79,7 @@ export async function readTouchLines(
     })
     .from(lines)
     .leftJoin(speakers, eq(speakers.id, lines.speakerId))
-    .where(
-      and(
-        eq(lines.projectId, projectId),
-        isNull(lines.removedInVersionId),
-        isNull(lines.notTranslatedReason),
-      ),
-    );
+    .where(condition);
 }
 
 async function readLanguages(transaction: Transaction, projectId: string): Promise<string[]> {

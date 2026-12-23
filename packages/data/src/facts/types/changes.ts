@@ -37,6 +37,15 @@ export interface ChangeView {
   waitingKept: number;
 }
 
+/** A change as it is told alone. */
+export interface ChangeDetails extends ChangeView {
+  /**
+   * Of its lines, those with a title that several characters bear in the line's scene: the changed
+   * term, or one the changed character bears.
+   */
+  severalBearers: number;
+}
+
 /** The lines a change touches in the language, from the place `from` up to `to`, not read itself. */
 export interface ChangeLinesWindow {
   projectId: string;
