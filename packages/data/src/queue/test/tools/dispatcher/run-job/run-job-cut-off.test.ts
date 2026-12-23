@@ -4,7 +4,10 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
 import { jobs } from '../../../../../database/index.ts';
 import type { EventHub, NewEvent } from '../../../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import {
   ABORT_LIMIT_MS,
@@ -55,7 +58,7 @@ beforeEach(async () => {
   queue = createQueue(db);
   ({ hub, stored } = recordingHub());
   ({ faults, onFault } = faultList());
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** A job of the kind claimed at the attempt given. */
 async function claimedAt(attempt: number): Promise<Claimed> {

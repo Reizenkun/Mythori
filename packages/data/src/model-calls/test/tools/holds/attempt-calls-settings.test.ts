@@ -50,14 +50,14 @@ const SECOND_MS = 1_000;
 /** How long a call under way may take to reach the stand-in. */
 const STAND_IN_CALLED = { timeout: 20_000 };
 const TEST_TIMEOUT_MS = 60_000;
-/** How long a hold's write may take to come to a save under way: its call asks the stand-in first. */
+/** How long a hold's write may take to come to a save under way: the stand-in is asked first. */
 const WRITE_COMES_LIMIT_MS = 2 * STAND_IN_CALLED.timeout;
 
 const TRANSIENT = { kind: 'waits', reason: 'transient' };
 const REQUEST: RoleCall<typeof translationChunkOutput> = {
   field: 'strong',
   system: 'Translate each line.',
-  user: '1. one',
+  user: '1. αβγ жзи 字',
   schema: translationChunkOutput,
 };
 
@@ -65,7 +65,7 @@ type CallResult = StructuredCallResult<unknown>;
 
 const READ: CallResult = {
   kind: 'ok',
-  data: { items: [{ n: 1, text: 'first' }] },
+  data: { items: [{ n: 1, text: '字 жзи αβγ' }] },
   usage: { ms: 1 },
 };
 const FAILED: CallResult = {

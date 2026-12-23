@@ -114,7 +114,7 @@ function callingKind(name: string, pointNow: () => ModelCalls | null): JobKind {
       const result = await attempt.call({
         field: 'junior',
         system: 'Translate each line.',
-        user: '1. one',
+        user: '1. αβγ жзи 字',
         schema: translationChunkOutput,
         signal,
       });
