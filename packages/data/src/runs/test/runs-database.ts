@@ -1,17 +1,12 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import type { Database, Transaction } from '../../database/index.ts';
+import type { Database } from '../../database/index.ts';
 import { jobs, roleHolds, runs, workspaces } from '../../database/index.ts';
 import type { EventStore, NewEvent } from '../../events/index.ts';
 import { EventHub } from '../../events/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
-import { openTestDatabase } from '../../test-database/index.ts';
+import { heldLock, openTestDatabase } from '../../test-database/index.ts';
 import type { HeldRow, RunsDatabase } from '../types/runs-database.ts';
-
-// The longest a held row stays held: past the runs' own limit on a wait for a row, so that the
-// limit ends the wait first, and short of a held test's timeout, so that a wait the runs do not
-// end fails with its own reason instead of holding the row from the tests after it.
-const ROW_HOLD_LIMIT_MS = 10_000;
 
 let opened: TestDatabase | undefined;
 
@@ -69,43 +64,24 @@ export function failingHub(error: Error): EventHub {
 
 /**
  * The workspace's row locked as a start locks it, by a transaction of another connection, until
- * released and for ROW_HOLD_LIMIT_MS at most.
+ * released: heldLock says for how long at most.
  */
 export function heldWorkspace(db: Database, workspaceId: string): HeldRow {
-  return heldBy(db, (transaction) =>
-    transaction
+  return heldLock(db, async (transaction) => {
+    await transaction
       .select({ id: workspaces.id })
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId))
-      .for('no key update'),
-  );
+      .for('no key update');
+  });
 }
 
 /**
- * The run's row locked as an end locks it, by a transaction of another connection, until released
- * and for ROW_HOLD_LIMIT_MS at most.
+ * The run's row locked as an end locks it, by a transaction of another connection, until released:
+ * heldLock says for how long at most.
  */
 export function heldRun(db: Database, runId: number): HeldRow {
-  return heldBy(db, (transaction) =>
-    transaction.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).for('update'),
-  );
-}
-
-/** The row the lock takes, held by a transaction of its own until released. */
-function heldBy(db: Database, lock: (transaction: Transaction) => Promise<unknown>): HeldRow {
-  const locked = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
-  const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
-  const done = db.transaction(async (transaction) => {
-    await lock(transaction);
-    locked.resolve();
-    await released.promise;
+  return heldLock(db, async (transaction) => {
+    await transaction.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).for('update');
   });
-  // A failed lock ends the wait for it with its own error, not with the test's timeout.
-  done.catch((error: unknown) => locked.reject(error));
-  const release = (): void => {
-    clearTimeout(holdLimit);
-    released.resolve();
-  };
-  return { locked: locked.promise, release, done };
 }

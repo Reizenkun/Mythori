@@ -2,7 +2,10 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
 import { jobs } from '../../../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { aloneTurn } from '../../../../tools/dispatcher/pass/alone-turn.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import type { RoleWait } from '../../../../types/dispatcher.ts';
@@ -54,7 +57,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   held = gate();
   await emptyWork(db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // Every loop stops, and every job's run ends, before the next test empties the tables.
 afterEach(async () => {

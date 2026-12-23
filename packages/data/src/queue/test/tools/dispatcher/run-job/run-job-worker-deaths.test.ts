@@ -2,7 +2,10 @@ import { WORK_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
 import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import { MAX_ATTEMPTS, MAX_WORKER_DEATHS, runJob } from '../../../../tools/dispatcher/run-job.ts';
 import type { Fault } from '../../../../types/dispatcher.ts';
@@ -224,7 +227,7 @@ describe('on the database', { timeout: ON_DATABASE_TIMEOUT_MS }, () => {
   beforeEach(async () => {
     await emptyQueue(db);
     queue = createQueue(db);
-  });
+  }, TEST_ROWS_TIMEOUT_MS);
 
   /** A new job whose worker died the times given in a row; gives its id. */
   async function jobAfterDeaths(deaths: number): Promise<number> {
