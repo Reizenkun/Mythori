@@ -1,9 +1,17 @@
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
-import type { AskedLine, ContextLine, RequestLine, SceneRequest } from '../types/translation.ts';
+import type {
+  AskedLine,
+  ContextLine,
+  LineSpan,
+  RequestLine,
+  SceneRequest,
+} from '../types/translation.ts';
 import { namesIn } from './names-in.ts';
 
 /** How many positions of a scene one request goes through. */
 export const CHUNK_LINES = 40;
+/** How many of them a request goes through when the model failed to answer the whole chunk. */
+export const PART_LINES = 10;
 /** The most translated lines before the chunk a request shows. */
 export const PREVIOUS_LINES = 5;
 /** The most lines after the chunk a request shows. */
@@ -12,17 +20,15 @@ export const FOLLOWING_LINES = 3;
 type LineWithText = RequestLine & { translation: { text: string } };
 
 /**
- * The request for the scene's lines at the positions from `from` up to `from + CHUNK_LINES`, which
- * is not among them. `rows` are the scene's lines by position: the chunk, and as many around it as
- * the request may show. It asks for each open line that has no translation, or one a model changed
+ * The request for the scene's lines of the span, its chunk. `rows` are the scene's lines by
+ * position: the chunk, and as many around it as the request may show. It asks for each open line that has no translation, or one a model changed
  * last.
  */
 export function sceneRequest(
   rows: readonly RequestLine[],
-  from: number,
+  { from, until }: LineSpan,
   names: readonly PromptName[],
 ): SceneRequest {
-  const until = from + CHUNK_LINES;
   const chunk = rows.filter(({ position }) => position >= from && position < until);
   const open = chunk.filter(({ isClosed }) => !isClosed);
   const forModel = open.filter(isLeftToModel);

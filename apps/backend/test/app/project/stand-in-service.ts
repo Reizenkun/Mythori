@@ -15,7 +15,8 @@ import { answerWith, numberedLines } from './numbered-lines.ts';
 //   whole    a text for every line asked for, with the time of the answer; also when left out
 //   fewer    no text for every fifth line
 //   slow     as whole, each answer after 15 s: time to pause the run or to edit a line meanwhile
-//   refusal  every request is refused as by a model that will not answer: the job fails
+//   refusal  every request is refused as by a model that will not answer: no line is written, and
+//            each is counted as refused
 //   outage   every request is answered 503: the role waits for its service
 
 const PORT = 15_180;

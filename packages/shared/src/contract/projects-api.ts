@@ -165,8 +165,17 @@ export const sceneProgress = z.object({
   written: count,
   /** Left as they were: a human changed them last, or the program on his word. */
   kept: count,
-  /** Asked for and not written: the model gave no text the program can keep. */
+  /**
+   * Asked for and not written. The three counts after it are parts of it, by the failure of the
+   * whole request; of the rest the model gave no text the program can keep.
+   */
   missed: count,
+  /** Asked for in a request the model refused. */
+  refused: count,
+  /** Asked for in a request whose answer was cut off. */
+  cutOff: count,
+  /** Asked for in a request whose answer could not be read. */
+  unreadable: count,
   /** The numbers of the first missed lines as a page shows them, counted from 1. */
   missedAt: z.array(z.number().int().positive()).max(MISSED_AT_LIMIT),
 });

@@ -22,6 +22,7 @@ import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../test-database/
 import type { TestProject } from '../../test-project/index.ts';
 import { buildTestProject } from '../../test-project/index.ts';
 import { translationRoutes } from '../routes.ts';
+import { NO_PROGRESS } from '../tools/scene-progress.ts';
 import { answerTo, sceneWork } from './scene-work.ts';
 
 interface Answer {
@@ -203,17 +204,32 @@ describe('GET the job of a scene', () => {
       { shouldHandBack: () => isPaused },
     );
     const { status, body } = await get(work);
-    const progress = { next: 40, written: 38, kept: 1, missed: 1, missedAt: [40] };
+    const counts = { next: 40, written: 38, kept: 1, missed: 1, missedAt: [40] };
+    const progress = { ...NO_PROGRESS, ...counts };
     const job = { id: work.jobId, status: 'queued', errorClass: null, reason: null, progress };
+    expect({ status, body }).toEqual({ status: 200, body: { job } });
+    expect(sceneTranslationAnswer.parse(body)).toEqual(body);
+  });
+
+  test.each([
+    ['refusal', 'refused'],
+    ['truncated', 'cutOff'],
+    ['invalid_json', 'unreadable'],
+  ] as const)('counts the lines of a request that ended as %s', async (errorClass, reason) => {
+    const work = await sceneWork(database, [{}, {}]);
+    await work.pass(() => ({ kind: 'failed', classified: { errorClass, detail: 'a detail' } }));
+    const { status, body } = await get(work);
+    const progress = { ...NO_PROGRESS, next: 40, missed: 2, [reason]: 2, missedAt: [1, 2] };
+    const job = { id: work.jobId, status: 'done', errorClass: null, reason: null, progress };
     expect({ status, body }).toEqual({ status: 200, body: { job } });
     expect(sceneTranslationAnswer.parse(body)).toEqual(body);
   });
 
   test('tells why the job failed', async () => {
     const work = await sceneWork(database, [{}]);
-    const classified = { errorClass: 'refusal', detail: 'a detail' } as const;
+    const classified = { errorClass: 'transient', detail: 'a detail' } as const;
     await work.pass(() => ({ kind: 'failed', classified, reason: 'the words of the service' }));
-    const job = { status: 'failed', errorClass: 'refusal', reason: 'the words of the service' };
+    const job = { status: 'failed', errorClass: 'transient', reason: 'the words of the service' };
     expect(await get(work)).toMatchObject({ status: 200, body: { job } });
   });
 

@@ -131,7 +131,7 @@ export type RoleCallResult<T> =
    * service gave another job of the workspace, under the same settings, between this failure and the
    * job's earlier one; the role's hold is written all the same, and `reason` is the service's words
    * as the hold keeps them. A job kind hands the class, the reason and `usage()` on in its failed
-   * outcome.
+   * outcome; one that makes many requests may go on after an answer class (ANSWER_CLASSES).
    */
   | { kind: 'failed'; classified: Classified; reason?: string }
   /** The caller stopped it. */
