@@ -27,14 +27,22 @@ describe('storableText', () => {
 describe('placeRules', () => {
   test.each([
     ['no rule', {}],
-    ['the forbidden characters', { forbiddenCharacters: ['[', '%'] }],
-    ['the forbidden first characters', { forbiddenFirstCharacters: ['@'] }],
+    ['the forbidden characters', { forbiddenCharacters: ['[', '%', '「'] }],
+    ['no forbidden character', { forbiddenCharacters: [] }],
+    ['a forbidden character of two halves', { forbiddenCharacters: ['𠀋'] }],
+    ['a forbidden character given twice', { forbiddenCharacters: ['[', '['] }],
+    ['the forbidden first characters', { forbiddenFirstCharacters: ['@', '𠀋'] }],
     ['the meaning of a leading digit', { leadingDigitMeaning: 'seconds until the choice closes' }],
     ['a leading digit without a meaning', { leadingDigitMeaning: null }],
     ['a name that may hold a space', { nameMayHoldSpace: true }],
     ['a name that may not hold a space', { nameMayHoldSpace: false }],
-    ['a capacity in glyphs', { capacity: { unit: 'glyphs', perMessage: 80, perLogRecord: null } }],
-    ['a capacity in bytes', { capacity: { unit: 'bytes', perMessage: null, perLogRecord: 255 } }],
+    ['a capacity nobody measured', { capacity: {} }],
+    ['a capacity in glyphs', { capacity: { perMessage: { glyphs: 80 } } }],
+    ['a capacity in bytes', { capacity: { perLogRecord: { bytes: 255 } } }],
+    [
+      'a capacity in both, with no limit of one kind',
+      { capacity: { perMessage: { glyphs: 80, bytes: 255 }, perLogRecord: { glyphs: null } } },
+    ],
     ['the rule of joining', { joinRule: 'one space' }],
     ['no joining', { joinRule: null }],
   ])('takes %s alone', (_, rules) => {
@@ -43,21 +51,23 @@ describe('placeRules', () => {
 
   test.each([
     ['a rule it does not know', { forbiddenLetters: ['['] }],
-    ['a single text in place of a list', { forbiddenCharacters: '[%' }],
+    ['a single text in place of a list', { forbiddenCharacters: '[' }],
+    ['a forbidden character that is empty', { forbiddenCharacters: [''] }],
+    ['two forbidden characters in one', { forbiddenCharacters: ['ab'] }],
+    ['a letter with a combining mark', { forbiddenCharacters: ['e\u0301'] }],
     ['a character the database cannot keep', { forbiddenCharacters: [NULL_CHARACTER] }],
+    ['a first character that is empty', { forbiddenFirstCharacters: [''] }],
+    ['two first characters in one', { forbiddenFirstCharacters: ['ab'] }],
     ['a first character the database cannot keep', { forbiddenFirstCharacters: [NULL_CHARACTER] }],
+    ['an empty meaning', { leadingDigitMeaning: '' }],
     ['a meaning the database cannot keep', { leadingDigitMeaning: LONE_HIGH_SURROGATE }],
+    ['an empty rule of joining', { joinRule: '' }],
     ['a rule of joining the database cannot keep', { joinRule: LONE_LOW_SURROGATE }],
-    [
-      'a unit it does not know',
-      { capacity: { unit: 'pixels', perMessage: 80, perLogRecord: null } },
-    ],
-    ['a capacity of nothing', { capacity: { unit: 'glyphs', perMessage: 0, perLogRecord: null } }],
-    ['a capacity that leaves out the log', { capacity: { unit: 'glyphs', perMessage: 80 } }],
-    [
-      'a number of a capacity it does not know',
-      { capacity: { unit: 'glyphs', perMessage: 80, perLogRecord: null, perChoice: 20 } },
-    ],
+    ['a capacity it does not know', { capacity: { perChoice: { glyphs: 20 } } }],
+    ['a measure it does not know', { capacity: { perMessage: { pixels: 640 } } }],
+    ['a capacity of nothing', { capacity: { perMessage: { glyphs: 0 } } }],
+    ['a capacity that is not whole', { capacity: { perLogRecord: { bytes: 1.5 } } }],
+    ['a capacity with no measure', { capacity: { perMessage: 80 } }],
   ])('refuses %s', (_, rules) => {
     expect(placeRules.safeParse(rules).success).toBe(false);
   });
