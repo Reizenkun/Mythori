@@ -33,7 +33,7 @@ function stored(fields: Partial<Stored> = {}): Stored {
 
 /** What a call that failed for the same reason writes. */
 function written(fields: Partial<Written> = {}): Written {
-  const least = { now: T, leastPauseMs: 10 * SECOND_MS };
+  const least = { now: T, leastPauseMs: 10 * SECOND_MS, generation: 0 };
   return { reason: 'transient', detail: 'the new detail', ...least, ...fields };
 }
 
@@ -233,6 +233,7 @@ test('a hold changed by its caller while it is written is stored as it was given
   hold.reason = 'timeout';
   hold.detail = null;
   hold.leastPauseMs = 1;
+  hold.generation = 1;
   const row = { ...role, ...stored({ detail: 'the new detail', retryAt: at(50 * SECOND_MS) }) };
   expect(await placed).toEqual(row);
   expect(await allHolds(db)).toEqual([row]);

@@ -147,7 +147,8 @@ describe('the trial of a hold', () => {
 
   test('is kept by a call longer than the pause: no other call tries the role, and its answer releases it', async () => {
     const why = { reason: 'timeout', detail: null } as const;
-    await placeHold(db, { ...role, ...why, now: T, leastPauseMs: FIRST_PAUSE_MS });
+    const hold = { ...role, ...why, now: T, leastPauseMs: FIRST_PAUSE_MS, generation: 0 };
+    await placeHold(db, hold);
     const trialAt = await trialTaken(DUE);
     for (const seconds of [20, 40, 70]) {
       const now = at(seconds * SECOND_MS);
@@ -300,7 +301,7 @@ test('a renewal by a trial after which another call took the next one leaves the
   const trialAt = await trialTaken(DUE);
   const nextAt = await trialTaken(trialAt);
   const now = new Date(trialAt.getTime() + SECOND_MS);
-  const why = { reason: 'timeout', detail: null } as const;
+  const why = { reason: 'timeout', detail: null, generation: 0 } as const;
   const late = { ...role, ...why, now, leastPauseMs: FIRST_PAUSE_MS, trialAt };
   expect(await placeHold(db, late)).toBeNull();
   expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: nextAt }) }]);
@@ -430,7 +431,7 @@ test.each<{ name: string; write: () => Promise<unknown> }>([
   {
     name: 'a renewal',
     write: () => {
-      const why = { reason: 'timeout', detail: null } as const;
+      const why = { reason: 'timeout', detail: null, generation: 0 } as const;
       return placeHold(db, { ...role, ...why, now: DUE, leastPauseMs: 10 * SECOND_MS });
     },
   },

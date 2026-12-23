@@ -85,10 +85,17 @@ let ending = new AbortController();
 
 // Made once: a list decrypts nothing, but the routes' access holds a key.
 const masterKey = randomMasterKey();
+// Only the list is asked, which removes no hold: a call answers 500, and the ask fails with it.
+const holdsLifted = (): never => {
+  throw new Error('the list of model services removed a hold');
+};
 // The routes of the model services on the bench's own database object: the route and the loop
 // share one pool. The access is read at each request, after beforeAll.
 const app = new Elysia().use(
-  modelServicesRoutes(() => ({ db: database.db, workspaceId: database.workspaceId, masterKey })),
+  modelServicesRoutes(() => {
+    const { db, workspaceId } = database;
+    return { db, workspaceId, masterKey, holdsLifted };
+  }),
 );
 
 beforeAll(async () => {

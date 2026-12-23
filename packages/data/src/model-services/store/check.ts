@@ -1,10 +1,16 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
-import { modelServiceModels, modelServices } from '../../database/index.ts';
+import { modelChoices, modelServiceModels, modelServices } from '../../database/index.ts';
 import type { ModelInfo } from '../../model-layer/index.ts';
 import { MODEL_LIST_VERSION } from '../../model-layer/index.ts';
 import type { CheckOutcome, SaveCheckOutcome, ServiceRow } from '../types/model-services.ts';
-import { findService, serviceOfWorkspace } from './services.ts';
+import {
+  findService,
+  removeHolds,
+  SERVICE_LOCK_WAIT_LIMIT_MS,
+  serviceOfWorkspace,
+} from './services.ts';
 
 // A statement takes at most 65,535 parameters, four for each model: a chunk stays far below
 // that however long a service's list is.
@@ -59,11 +65,33 @@ function statusOf(outcome: CheckOutcome) {
   return { status: 'error' as const, statusDetail: outcome.failure, checkedAt };
 }
 
+/** Removes the holds of the fields that chose the service. Gives the fields that had one, by field. */
+async function removeHoldsOf(transaction: Transaction, service: ServiceRow): Promise<ModelField[]> {
+  const { workspaceId } = service;
+  const choices = await transaction
+    .select({ field: modelChoices.field })
+    .from(modelChoices)
+    .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.serviceId, service.id)))
+    .orderBy(asc(modelChoices.field))
+    .for('share');
+  const fields = choices.map((choice) => choice.field);
+  return await removeHolds(transaction, workspaceId, fields);
+}
+
 /**
  * Saves what a check of the service found, with the row read again under a lock: a service
  * removed meanwhile is not found, and one whose kind, address or key changed since the check
  * read it is changed. Neither gets anything written. A good check replaces the list of models;
  * a failed one keeps the last good list.
+ *
+ * A check that passes also removes the holds of the fields that chose the service, of any reason,
+ * in the same transaction: someone who set a thing right at the service itself says so by the
+ * check. The choices are read `for share`, so a field cannot be moved to another service between
+ * the reading and the removal, and no hold of another service's failure is removed. The calls of
+ * those fields go again, as many at once as the role allows and each after its turn at the
+ * service's gate, which keeps its pause; the first that fails writes the hold again. The check
+ * counts no save: an attempt under way keeps the model it read, though the list it was read from
+ * was replaced, and a call under way may still write its hold.
  */
 export function saveCheck(
   db: Database,
@@ -94,7 +122,13 @@ export function saveCheck(
     if (saved === undefined) {
       throw new Error('the model service locked for the check was not updated');
     }
-    return { kind: 'saved', service: saved };
+    if (saved.status !== 'ok') {
+      return { kind: 'saved', service: saved, lifted: [] };
+    }
+    // From here on the save waits for rows that calls and saves of a choice lock: each wait is
+    // limited. The wait for the service's row above is as it was.
+    await transaction.execute(sql.raw(`set local lock_timeout = ${SERVICE_LOCK_WAIT_LIMIT_MS}`));
+    return { kind: 'saved', service: saved, lifted: await removeHoldsOf(transaction, saved) };
   });
 }
 
