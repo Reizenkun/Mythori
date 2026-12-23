@@ -27,13 +27,13 @@ interface StubAnswer {
 /** What a chat request needs of its stub once its body came. */
 interface ChatStub {
   setup: ServiceStubSetup;
-  chat: (request: StubRequest) => StubChatAnswer;
+  chat: NonNullable<ServiceStubSetup['chat']>;
   requests: StubRequest[];
 }
 
 /**
- * A model service on a free port of 127.0.0.1 that lists the setup's models and, with a script,
- * answers chat requests as the script says, for tests.
+ * A model service on 127.0.0.1 that lists the setup's models and, with a script, answers chat
+ * requests as the script says, for tests.
  */
 export function startServiceStub(setup: ServiceStubSetup): Promise<ServiceStub> {
   const requests: StubRequest[] = [];
@@ -51,7 +51,7 @@ export function startServiceStub(setup: ServiceStubSetup): Promise<ServiceStub> 
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen({ port: 0, host: LOOPBACK_HOST }, () => {
+    server.listen({ port: setup.port ?? 0, host: LOOPBACK_HOST }, () => {
       server.off('error', reject);
       // A server listening on a TCP port always gives its address as an object.
       const { port } = server.address() as AddressInfo;
@@ -119,7 +119,11 @@ async function answerChat(
   const body = jsonObjectOf(text);
   const record = body === undefined ? stubRequestOf(request) : { ...stubRequestOf(request), body };
   stub.requests.push(record);
-  play(response, chatAnswerTo(record, stub));
+  const answer = await chatAnswerTo(record, stub);
+  // A client that gave up during the wait has nobody left to answer.
+  if (!response.destroyed) {
+    play(response, answer);
+  }
 }
 
 /** The body as text once it came whole; undefined when the request was cut off first. */
@@ -150,7 +154,10 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** The stub's own refusal of a chat request, or else the script's answer. */
-function chatAnswerTo(record: StubRequest, stub: ChatStub): StubChatAnswer {
+function chatAnswerTo(
+  record: StubRequest,
+  stub: ChatStub,
+): StubChatAnswer | Promise<StubChatAnswer> {
   if (record.body === undefined) {
     return { kind: 'error', status: 400, message: 'the request body is not a JSON object' };
   }

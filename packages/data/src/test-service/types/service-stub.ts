@@ -27,9 +27,12 @@ export interface ServiceStubSetup {
   isListPublic?: boolean;
   /**
    * Asked once per chat request that came whole, with the right key, asking for a stream.
-   * Absent: the chat path answers 404, as any unknown path does.
+   * Absent: the chat path answers 404, as any unknown path does. A promise makes the client wait
+   * for its answer; one that rejects is an error nobody handles.
    */
-  chat?: (request: StubRequest) => StubChatAnswer;
+  chat?: (request: StubRequest) => StubChatAnswer | Promise<StubChatAnswer>;
+  /** The port to listen on; a free one when left out. */
+  port?: number;
 }
 
 /**
