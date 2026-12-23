@@ -1,6 +1,18 @@
 import type { LineView } from '@mythori/shared/types/project/projects-api.ts';
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 
+/** A line of a scene as a request is made from it. */
+export interface RequestLine
+  extends Pick<
+    LineView,
+    'id' | 'position' | 'kind' | 'source' | 'sourceRevision' | 'isClosed' | 'translation'
+  > {
+  /** The speaker as the files name him; null for none. */
+  speaker: string | null;
+  /** The speaker's name as the player sees it, when it differs. */
+  speakerDisplay: string | null;
+}
+
 /** What the rules for the translator depend on. */
 export interface PromptLanguages {
   /** The original's language by its English name, as the prompt names it. */
@@ -52,4 +64,29 @@ export interface TranslatePromptInput extends NamesInChunk {
   chunk: ChunkLine[];
   /** The lines after the chunk. */
   following: ContextLine[];
+}
+
+/** The translation and the original a line had when the request was made. */
+export interface ExpectedLine {
+  /** Null when the line had no translation. */
+  seq: number | null;
+  sourceRevision: number;
+}
+
+/** A line a request asks for, and what a write of its answer goes by. */
+export interface AskedLine {
+  /** Its number in the request, from 1. */
+  n: number;
+  lineId: string;
+  position: number;
+  expected: ExpectedLine;
+}
+
+export interface SceneRequest {
+  /** The lines the prompt asks for, in the order of their numbers. */
+  asked: AskedLine[];
+  /** The chunk's lines left as they are: a human changed them last, or the program on his word. */
+  kept: number;
+  /** Null when the chunk has nothing to ask for. */
+  prompt: TranslatePromptInput | null;
 }
