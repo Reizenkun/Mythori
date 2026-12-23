@@ -108,3 +108,14 @@ export function refusalFrom(work: () => unknown): { reason: unknown; message: st
   }
   throw new Error('the rows were taken, and a refusal was expected');
 }
+
+/** Puts two whole windows into the adapter of the built file, with a field more in the first. */
+export function windowsWritten(field: string): string {
+  const measures = '"widthPx":600,"maxLines":3,"source":"x"';
+  return `update app_adapter_versions set manifest = '{"windows":{
+    "talk":{${field}"kinds":["dialogue","narration"],${measures}},
+    "menu":{"kinds":["choice"],${measures}}}}';`;
+}
+
+/** The change of the built file after which its first project can be mapped. */
+export const DESCRIBED_WINDOWS = windowsWritten('');

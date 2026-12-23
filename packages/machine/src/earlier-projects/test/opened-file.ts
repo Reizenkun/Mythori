@@ -8,7 +8,7 @@ import { buildEarlierFile, changeFile } from './earlier-file.ts';
 const databases: DatabaseSync[] = [];
 
 /** The bytes of a file of the earlier generation, after a change of the test's own if any. */
-export async function bytesOfFile(change?: string): Promise<Uint8Array> {
+export async function bytesOfFile(change?: string): Promise<Uint8Array<ArrayBuffer>> {
   const file = join(await temporaryFolder(), 'app.db');
   buildEarlierFile(file);
   if (change !== undefined) {

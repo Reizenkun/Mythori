@@ -113,7 +113,7 @@ const LINE_ROWS = `
       '[]', 'Ja', 'Ja', 'translated', 'none', '[]', '[]', 5000);
   update app_lines set speaker_id = 'Bob' where uid = 'x1';
   update app_lines set speaker_id = 'Ann', speaker_display = '???', voice = 'ann_001',
-    label = 'intro', cmd_sig = 'face', mergeable_with_next = 1, barrier_after = 'wait',
+    label = 'intro', cmd_sig = 'face', mergeable_with_next = 1, barrier_after = 'voice',
     can_blank = 1, max_bytes = 40 where uid = 'l1';`;
 
 // The first line has two entries of one time. The newest entry of the second line has an earlier

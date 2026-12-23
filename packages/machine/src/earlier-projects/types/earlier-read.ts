@@ -1,4 +1,5 @@
-import type { HeldRefusal } from './earlier.ts';
+import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
+import type { EarlierCounts, HeldRefusal } from './earlier.ts';
 
 /** Why a project of the earlier generation was not read. */
 export type EarlierReadRefusal =
@@ -53,3 +54,23 @@ export interface MappedCounts {
   /** Whether the file names the scene the game starts at, and the project has it. */
   entryScene: 'named' | 'not_named' | 'no_such_scene';
 }
+
+/** What the reading thread hands over. */
+export type ReaderAnswer =
+  | { kind: 'read'; bundle: LinesBundle; counts: EarlierCounts; mapped: MappedCounts }
+  | { kind: 'refused'; reason: EarlierReadRefusal; detail: string };
+
+/**
+ * One project of the earlier generation, with the numbers of both sides from the same bytes; or
+ * why there is none, with a sentence a person can act on.
+ */
+export type EarlierRead =
+  | {
+      kind: 'read';
+      bundle: LinesBundle;
+      counts: EarlierCounts;
+      mapped: MappedCounts;
+      /** False when the thread that read did not end in its time: it holds memory only. */
+      readerEnded: boolean;
+    }
+  | { kind: 'refused'; reason: EarlierReadRefusal; detail: string };

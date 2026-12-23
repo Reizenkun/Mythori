@@ -80,7 +80,7 @@ describe('readRows', () => {
         source: 'Hello{n}there',
         tokens: '["{n}"]',
         mergeableWithNext: 1,
-        barrierAfter: 'wait',
+        barrierAfter: 'voice',
         canBlank: 1,
         maxBytes: 40,
         translation: 'Hallo',
