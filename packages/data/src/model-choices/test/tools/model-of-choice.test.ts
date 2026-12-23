@@ -1,10 +1,12 @@
 import { randomUUIDv7 } from 'node:crypto';
 import type { ModelChoiceParams } from '@mythori/shared/types/model-choices.ts';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { z } from 'zod';
 import { encryptServiceKey, KeyUnreadableError, randomMasterKey } from '../../../keys/index.ts';
 import type { ModelInfo } from '../../../model-layer/index.ts';
-import { gateOf } from '../../../model-layer/index.ts';
+import { gateOf, structuredCall } from '../../../model-layer/index.ts';
 import type { ServiceRow } from '../../../model-services/index.ts';
+import { startServiceStub } from '../../../test-service/index.ts';
 import { modelOfChoice } from '../../tools/model-of-choice.ts';
 
 const SERVICE_KEY = 'sk-test-0123456789abcdefghij-wxyz';
@@ -215,6 +217,28 @@ describe('the reasoning effort', () => {
     expect(listed.providerOptions).toEqual(expected);
     expect(resolved({ ...claude, params }).providerOptions).not.toEqual(expected);
   });
+});
+
+// A model of OpenRouter reasons unasked, and its thinking counts against the answer's limit.
+test.each([
+  ['says it reasons', anEntry({ reasons: true }), 20_000],
+  ['does not hold it', null, 8000],
+])('a model with nothing set, whose list %s, is asked with the limit it needs', async (...row) => {
+  const [, info, limit] = row;
+  const stub = await startServiceStub({
+    apiKey: SERVICE_KEY,
+    models: [{ id: 'model-a' }],
+    chat: () => ({ kind: 'text', content: '{"n":1}' }),
+  });
+  onTestFinished(() => stub.close());
+  const { model, structured, providerOptions } = resolved({
+    service: { kind: 'openrouter', baseUrl: stub.baseUrl },
+    info,
+  });
+  const asked = { model, structured, providerOptions, system: 'Count.', user: '1' };
+  const result = await structuredCall({ ...asked, schema: z.object({ n: z.number() }) });
+  expect(result).toMatchObject({ kind: 'ok', data: { n: 1 } });
+  expect(stub.requests.map(({ body }) => body?.max_tokens)).toEqual([limit]);
 });
 
 describe('the price', () => {

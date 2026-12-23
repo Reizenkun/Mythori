@@ -9,6 +9,7 @@ export {
   DEFAULT_BASE_URLS,
   defaultStructuredMode,
   providerOptionsFor,
+  rememberListed,
 } from './clients/provider-factory.ts';
 export { structuredCall } from './clients/structured-call.ts';
 export { linesRead } from './tools/answer-lines.ts';

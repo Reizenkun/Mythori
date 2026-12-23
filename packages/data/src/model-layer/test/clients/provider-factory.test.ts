@@ -4,10 +4,12 @@ import { z } from 'zod';
 import {
   createLanguageModel,
   providerOptionsFor,
+  rememberListed,
   thinkingRoom,
   withoutOption,
 } from '../../clients/provider-factory.ts';
 import { structuredCall } from '../../clients/structured-call.ts';
+import type { ModelInfo } from '../../types/model-list.ts';
 import type { ProviderConfig } from '../../types/provider-factory.ts';
 
 afterEach(() => {
@@ -211,16 +213,23 @@ test.each([
 describe('the room for thinking through a service that speaks OpenAI’s protocol', () => {
   const COMPATIBLE_URL = 'https://example.invalid/v1';
 
-  /** The room of a call of a model made for a service of `kind`. */
-  function roomAt(
-    kind: 'openrouter' | 'openai-compatible',
-    reasoning: (typeof LEVELS)[number] | null,
-    isReasoningRefused = false,
-  ): number {
+  type Listed = Pick<ModelInfo, 'reasons' | 'maxOutputTokens'>;
+
+  interface Asked {
+    reasoning?: (typeof LEVELS)[number] | null;
+    isReasoningRefused?: boolean;
+    /** What the service's list says of the model; left out: nothing was remembered. */
+    listed?: Listed | null;
+  }
+
+  /** The room beside an answer of 8,000 tokens, for a model made for a service of `kind`. */
+  function roomAt(kind: 'openrouter' | 'openai-compatible', asked: Asked): number {
+    const { reasoning = null, isReasoningRefused = false, listed } = asked;
     const provider = { kind, name: kind, apiKey: 'k', baseUrl: COMPATIBLE_URL };
     const model = createLanguageModel(randomUUID(), provider, 'some/model');
+    if (listed !== undefined) rememberListed(model, listed);
     const options = providerOptionsFor(provider, 'some/model', { reasoning });
-    return thinkingRoom(options, { model, isReasoningRefused });
+    return thinkingRoom(options, { model, isReasoningRefused, answerLimit: 8000 });
   }
 
   test.each([
@@ -229,22 +238,48 @@ describe('the room for thinking through a service that speaks OpenAI’s protoco
     ['medium', 4800],
     ['high', 12_000],
     ['none', 0],
-    [null, 0],
   ] as const)(
     'OpenRouter counts the thinking, and the effort %s has the room %i',
-    (effort, room) => {
-      expect(roomAt('openrouter', effort)).toBe(room);
+    (reasoning, room) => {
+      expect(roomAt('openrouter', { reasoning })).toBe(room);
     },
   );
 
   test('a model of OpenRouter that turned its reasoning option down has the room of the highest level', () => {
-    expect(roomAt('openrouter', null, true)).toBe(12_000);
+    expect(roomAt('openrouter', { isReasoningRefused: true })).toBe(12_000);
   });
 
+  test.each<[string, Listed | null | undefined, number]>([
+    ['says it reasons', { reasons: true, maxOutputTokens: null }, 12_000],
+    ['says it does not reason', { reasons: false, maxOutputTokens: null }, 0],
+    ['does not say whether it reasons', { reasons: null, maxOutputTokens: null }, 0],
+    ['does not hold it', null, 0],
+    ['was not read', undefined, 0],
+  ])('a model of OpenRouter asked no effort, whose list %s, has its room', (_, listed, room) => {
+    expect(roomAt('openrouter', { listed })).toBe(room);
+  });
+
+  test.each<[string, Asked, number, number]>([
+    ['at its own default', {}, 16_384, 8384],
+    ['with an answer as long as the step’s', {}, 8000, 0],
+    ['with an answer shorter than the step’s', {}, 4096, 0],
+    ['at a high effort', { reasoning: 'high' }, 16_384, 8384],
+    ['that turned its option down', { isReasoningRefused: true }, 16_384, 8384],
+  ])(
+    'the room of a model of OpenRouter %s ends at the length its list gives',
+    (_, asked, maxOutputTokens, room) => {
+      expect(roomAt('openrouter', { ...asked, listed: { reasons: true, maxOutputTokens } })).toBe(
+        room,
+      );
+    },
+  );
+
   test('a service whose count of the thinking is not known has none', () => {
-    const rooms = [...LEVELS, null].flatMap((effort) => [
-      roomAt('openai-compatible', effort),
-      roomAt('openai-compatible', effort, true),
+    const listed = { reasons: true, maxOutputTokens: null };
+    const rooms = [...LEVELS, null].flatMap((reasoning) => [
+      roomAt('openai-compatible', { reasoning }),
+      roomAt('openai-compatible', { reasoning, isReasoningRefused: true }),
+      roomAt('openai-compatible', { reasoning, listed }),
     ]);
     expect(new Set(rooms)).toEqual(new Set([0]));
   });

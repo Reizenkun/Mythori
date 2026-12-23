@@ -36,6 +36,11 @@ export interface ThinkingCall {
   model: unknown;
   /** The service turned the model's reasoning option down, and the call goes without it. */
   isReasoningRefused: boolean;
+  /**
+   * The answer's own limit, which the room is added to: the room never lifts the sum above the
+   * length the list gives for the model.
+   */
+  answerLimit: number;
 }
 
 /**
