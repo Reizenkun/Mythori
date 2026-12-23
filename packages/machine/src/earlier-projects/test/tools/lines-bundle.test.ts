@@ -1,8 +1,11 @@
 import { linesBundle } from '@mythori/shared/contract/project-bundle.ts';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { linesBundleOf } from '../../tools/lines-bundle.ts';
+import { sourcesOf } from '../../tools/version-source.ts';
 import type { EarlierRevision, EarlierRows } from '../../types/earlier.ts';
 import { edgeRow, entryRow, lineRow, projectRows, refusalFrom, sceneRow } from '../project-rows.ts';
+
+vi.mock('../../tools/version-source.ts', { spy: true });
 
 const NO_JOB = { jobId: null, attemptId: null };
 const HUMAN = { origin: 'user', ...NO_JOB };
@@ -332,6 +335,7 @@ describe('the counts of lines by their newest entry', () => {
     acceptedProposal: 0,
     otherOnHumanWord: 0,
     userLastOnWord: 0,
+    putBackInDoubt: 0,
     madeByRun: 0,
     undoneToModel: 0,
     undoneToHuman: 0,
@@ -357,6 +361,7 @@ describe('the counts of lines by their newest entry', () => {
     ['his edit the assistant gave back', [human, ...byAssistant], { human: 1, undoneToHuman: 1 }],
     ['a join', [join], joined],
     ['a join put back', [join, edit, { ...join, ...undo }], joined],
+    ['a text put back in doubt', [human, edit, { ...model, ...undo }], { putBackInDoubt: 1 }],
     ['a proposal put back', [proposal, edit, { ...proposal, ...undo }], { acceptedProposal: 1 }],
     ['a proposal the assistant gave back', [proposal, ...byAssistant], { otherOnHumanWord: 1 }],
     ['an instruction of the run put back', [run, edit, { ...run, ...undo }], { madeByRun: 1 }],
@@ -376,6 +381,20 @@ describe('the counts of lines by their newest entry', () => {
     });
     expect(mapped).toMatchObject({ ...NONE, ...counts });
   });
+
+  const edits = ['assistant #1', 'redo #1'].map((reason) => ({ ...ASSISTANT, reason }));
+
+  test.each([...edits, human, join])(
+    "have none for $origin and $reason taken for a model's",
+    (entry) => {
+      const source = { changedBy: 'model', modelId: null, making: 'model', reason: null } as const;
+      const counts = { modelUnknown: 0, jobGone: 0, undoneToUnknown: 0 };
+      vi.mocked(sourcesOf).mockReturnValueOnce({ sources: [source], counts });
+      const lines = [lineRow({ translation: 'A' })];
+      const { mapped } = mappedFrom({ lines, revisions: [entryRow({ ...entry, text: 'A' })] });
+      expect(mapped).toMatchObject(NONE);
+    },
+  );
 });
 
 describe('a project is refused', () => {
@@ -437,7 +456,7 @@ describe('a project is refused', () => {
 
   test('with what to do for a line whose translation is gone', () => {
     const wayOut =
-      'Translate the lines without a translation again in the program the file belongs to';
+      'return those of them that are closed as keys to translation, translate the lines without a translation again';
     const rows = projectRows({ revisions: [entryRow()] });
     expect(refusalFrom(() => linesBundleOf(rows)).message).toContain(wayOut);
     const lines = [lineRow({ sceneId: 'gone', translation: 'секрет' })];

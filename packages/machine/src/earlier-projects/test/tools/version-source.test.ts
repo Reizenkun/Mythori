@@ -5,6 +5,8 @@ import { entryRow, projectRows, refusalFrom } from '../project-rows.ts';
 
 const NO_JOB = { jobId: null, attemptId: null };
 const WORD = { changedBy: 'on_human_word', making: 'word', modelId: null };
+const JOIN = { ...WORD, making: 'join' };
+const DOUBT = { ...WORD, making: 'doubt' };
 const PROPOSAL = { changedBy: 'on_human_word', making: 'proposal', modelId: null };
 const MODEL = { changedBy: 'model', making: 'model', modelId: 'model-a' };
 const RUN = { changedBy: 'model', making: 'run', modelId: 'model-a' };
@@ -39,7 +41,7 @@ describe('who made an entry', () => {
     { entry: { origin: 'translator', reason: 'conflict: job', ...NO_JOB }, made: PROPOSAL },
     { entry: { origin: 'user', ...NO_JOB }, made: HUMAN },
     { entry: { origin: 'user', reason: 'review: edit', ...NO_JOB }, made: HUMAN },
-    { entry: { origin: 'user', reason: 'merge', ...NO_JOB }, made: WORD },
+    { entry: { origin: 'user', reason: 'merge', ...NO_JOB }, made: JOIN },
     { entry: { origin: 'bulk', reason: 'replace: あ → い', ...NO_JOB }, made: WORD },
     { entry: byJob, made: { ...WORD, modelId: 'model-a' } },
     { entry: { ...byJob, jobId: 8, attemptId: 'try-8' }, made: RUN },
@@ -103,23 +105,24 @@ describe('a text put back', () => {
     { attemptId: 'try-9', model: 'model-b' },
   ];
 
-  // Each origin with its usual reason, and what an entry with that reason is.
-  const ORIGINS: { usual: Partial<EarlierRevision>; made: object }[] = [
+  // Each origin with its usual reason, what an entry with that reason is, and what a text put back
+  // is when that entry is not found, where the two differ.
+  const ORIGINS: { usual: Partial<EarlierRevision>; made: object; lost?: object }[] = [
     { usual: { origin: 'user', ...NO_JOB }, made: HUMAN },
     { usual: { origin: 'assistant', reason: 'assistant #1', ...NO_JOB }, made: WORD },
     { usual: { origin: 'bulk', reason: 'replace: a', ...NO_JOB }, made: WORD },
     { usual: { ...instruction, jobId: 9 }, made: WORD },
-    { usual: { ...instruction, jobId: 8 }, made: RUN },
+    { usual: { ...instruction, jobId: 8 }, made: RUN, lost: WORD },
     { usual: { origin: 'qa', reason: 'length', ...NO_JOB }, made: PROPOSAL },
     { usual: { origin: 'translator', reason: 'conflict: job', ...NO_JOB }, made: PROPOSAL },
-    { usual: { origin: 'qa', reason: 'length' }, made: MODEL },
-    { usual: { origin: 'translator' }, made: MODEL },
-    { usual: { origin: 'typography' }, made: MODEL },
+    { usual: { origin: 'qa', reason: 'length' }, made: MODEL, lost: DOUBT },
+    { usual: { origin: 'translator' }, made: MODEL, lost: DOUBT },
+    { usual: { origin: 'typography' }, made: MODEL, lost: DOUBT },
   ];
-  const PUT_BACK = ORIGINS.flatMap(({ usual, made }) =>
+  const PUT_BACK = ORIGINS.flatMap(({ usual, made, lost = made }) =>
     ['undo', 'unmerge'].map((reason) => {
       const written = { ...usual, text: 'A' };
-      return { written, back: { ...written, attemptId: null, reason }, made };
+      return { written, back: { ...written, attemptId: null, reason }, made, lost };
     }),
   );
 
@@ -130,9 +133,9 @@ describe('a text put back', () => {
     expect(counts).toEqual({ modelUnknown: 0, jobGone: 0, undoneToUnknown: 0 });
   });
 
-  test.each(PUT_BACK)('as $back is as $written though no such entry is there', (row) => {
+  test.each(PUT_BACK)("as $back is never a model's with no such entry before it", (row) => {
     const { sources, counts } = sourcesOfEntries(history(edit, row.back));
-    expect(sources[1]).toMatchObject({ ...row.made, modelId: null });
+    expect(sources[1]).toMatchObject(row.lost);
     const modelUnknown = row.written.jobId === null ? 0 : 1;
     expect(counts).toEqual({ modelUnknown, jobGone: 0, undoneToUnknown: 1 });
   });
@@ -155,8 +158,19 @@ describe('a text put back', () => {
     const others = [{ jobId: 9, text: 'A' }, { origin: 'typography', text: 'A' }, edit];
     const undo = { attemptId: null, reason: 'undo', text: 'A' };
     const { sources, counts } = sourcesOfEntries(history(...others, undo));
-    expect(sources[3]).toMatchObject({ ...MODEL, modelId: null });
+    expect(sources[3]).toMatchObject(DOUBT);
     expect(counts).toEqual({ modelUnknown: 1, jobGone: 0, undoneToUnknown: 1 });
+  });
+
+  test("is not a model's when a human wrote it and the model another text", () => {
+    const human = { ...edit, text: 'A' };
+    const undo = { attemptId: null, reason: 'undo', text: 'A' };
+    const { sources, counts } = sourcesOfEntries(
+      history({ text: 'M' }, human, { ...edit, reason: 'review: edit' }, undo, edit, undo),
+    );
+    expect(sources[3]).toMatchObject(DOUBT);
+    expect(sources[5]).toMatchObject(DOUBT);
+    expect(counts.undoneToUnknown).toBe(1);
   });
 
   test('has the model its own attempt names before the one of the entry it is from', () => {
@@ -195,7 +209,7 @@ describe('a text put back', () => {
       const { sources } = sourcesOfEntries(history({ text: 'A' }, { ...join, text: 'AB' }, back));
       expect(sources).toEqual([
         { ...MODEL, reason: null },
-        { ...WORD, reason: 'merge' },
+        { ...JOIN, reason: 'merge' },
         { ...MODEL, reason: 'unmerge' },
       ]);
     });
@@ -212,7 +226,7 @@ describe('a text put back', () => {
     test("is the join's when a later decision on the joined text is undone", () => {
       const joined = { ...join, text: 'AB' };
       const { sources } = sourcesOfEntries(history(joined, edit, { ...joined, reason: 'undo' }));
-      expect(sources[2]).toMatchObject(WORD);
+      expect(sources[2]).toMatchObject(JOIN);
     });
   });
 });
