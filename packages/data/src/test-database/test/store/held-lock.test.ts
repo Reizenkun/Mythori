@@ -152,6 +152,26 @@ describe('heldLock', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
     }
   });
 
+  test('looks for its whole limit from the lock on, also when the lock comes late', async () => {
+    const first = heldWorkspace(firstId);
+    let second: HeldLock<unknown> | undefined;
+    try {
+      await first.locked;
+      second = heldWorkspace(firstId, { waiterLimitMs: SHORT_WAITER_LIMIT_MS });
+      await untilWaiting(first, second.done);
+      // Past the second's whole limit: a look counted from its transaction's start would be over.
+      await delay(LATE_START_MS);
+      const beforeLockMs = performance.now();
+      first.release();
+      await expect(second.waitedFor).rejects.toThrow('no statement came to wait for the lock');
+      expect(performance.now() - beforeLockMs).toBeGreaterThanOrEqual(SHORT_WAITER_LIMIT_MS);
+    } finally {
+      first.release();
+      second?.release();
+      await Promise.all([first.done, second?.done]);
+    }
+  });
+
   test('a taking that fails is told by done alone, when nobody reads the lock', async () => {
     const failure = new Error('the taking failed on purpose');
     const held = heldLock(db, () => Promise.reject(failure));

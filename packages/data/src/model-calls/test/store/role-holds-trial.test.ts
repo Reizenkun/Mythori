@@ -2,7 +2,11 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import {
   extendTrial,
   holdOf,
@@ -17,7 +21,6 @@ import type { Role, RoleHold } from '../../types/role-holds.ts';
 import {
   allHolds,
   closeCallsDatabase,
-  HELD_TEST_TIMEOUT_MS,
   heldHold,
   openCallsDatabase,
   otherWorkspace,

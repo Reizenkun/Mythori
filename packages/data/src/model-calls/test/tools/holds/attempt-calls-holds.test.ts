@@ -6,7 +6,7 @@ import { randomMasterKey } from '../../../../keys/index.ts';
 import { setChoice } from '../../../../model-choices/index.ts';
 import type { StructuredCallResult, structuredCall } from '../../../../model-layer/index.ts';
 import { resetGates } from '../../../../model-layer/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer, StubRequest } from '../../../../test-service/index.ts';
 import { startServiceStub } from '../../../../test-service/index.ts';
@@ -14,7 +14,7 @@ import { placeHold, roleWaits } from '../../../store/role-holds.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
-import { HELD_TEST_TIMEOUT_MS, heldHold } from '../../calls-database.ts';
+import { BOTH_WAITS_HOLD_MS, BOTH_WAITS_TEST_TIMEOUT_MS, heldHold } from '../../calls-database.ts';
 
 // The waits of a role whose service is asked over real HTTP: the stub answers as a test orders,
 // the clock moves only when a test moves it, and the hold is read back from the database.
@@ -28,8 +28,6 @@ const SECOND_MS = 1_000;
 const PATIENT_CALL_LIMIT_MS = 30 * SECOND_MS;
 const SILENT_LIMIT_MS = 300;
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
 
 const GOOD_DATA = { items: [{ n: 1, text: 'first' }] };
 const GOOD: StubChatAnswer = { kind: 'text', content: JSON.stringify(GOOD_DATA) };
@@ -63,7 +61,7 @@ beforeEach(async () => {
   jobId = claimed.job.id;
   attemptId = claimed.attemptId;
   point = bench.calls().ofAttempt(claimed);
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(async () => {
   await Promise.all(started.splice(0).map((stub) => stub.close()));
@@ -382,7 +380,7 @@ describe('a job whose call the service fails again', { timeout: TEST_TIMEOUT_MS 
   });
 
   test('after it answered another job, with a hold that cannot be written: the job waits', {
-    timeout: HELD_TEST_TIMEOUT_MS,
+    timeout: BOTH_WAITS_TEST_TIMEOUT_MS,
   }, async () => {
     const work = await twoJobs();
     await refusedThenAnswered(work);
@@ -391,7 +389,7 @@ describe('a job whose call the service fails again', { timeout: TEST_TIMEOUT_MS 
     const now = new Date(bench.clock.now - 10 * SECOND_MS);
     await placeHold(bench.db, { ...role, ...why, now, generation: 0 });
     const call = await work.begun(work.refused);
-    const held = heldHold(bench.db, role);
+    const held = heldHold(bench.db, role, { heldAfterWaitMs: BOTH_WAITS_HOLD_MS });
     try {
       await held.locked;
       call.answer(REFUSED);

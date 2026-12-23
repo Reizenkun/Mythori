@@ -3,16 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { Database } from '../../../database/index.ts';
 import { modelChoices, modelServices, roleHolds } from '../../../database/index.ts';
 import { setChoice } from '../../../model-choices/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { placeHold, takeTrial } from '../../store/role-holds.ts';
 import type { NewHold, Role, RoleHold } from '../../types/role-holds.ts';
-import {
-  allHolds,
-  closeCallsDatabase,
-  HELD_TEST_TIMEOUT_MS,
-  heldChoice,
-  openCallsDatabase,
-} from '../calls-database.ts';
+import { allHolds, closeCallsDatabase, heldChoice, openCallsDatabase } from '../calls-database.ts';
 
 // The hold of a call that read its field's settings before the user saved them anew.
 
@@ -52,7 +50,7 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   await db.delete(roleHolds);
   await db.delete(modelChoices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** Saves the field's choice, as the user does. */
 async function save(modelId: string | null = 'model-a'): Promise<void> {

@@ -12,9 +12,12 @@ import {
 import type { EncryptedServiceKey } from '../../../keys/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
   openTestDatabase,
   TEST_DATABASE_TIMEOUT_MS,
   TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
 } from '../../../test-database/index.ts';
 import {
   addService,
@@ -29,14 +32,7 @@ import type {
   ServiceChange,
   ServiceRow,
 } from '../../types/model-services.ts';
-import {
-  counts,
-  HELD_TEST_TIMEOUT_MS,
-  heldNow,
-  holder,
-  openConnections,
-  waitForLockWaiter,
-} from '../services-database.ts';
+import { counts, heldNow } from '../services-database.ts';
 
 // The character of a UUID's text that names its version.
 const UUID_VERSION_INDEX = 14;
@@ -268,29 +264,21 @@ describe('changeService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
 
   test('a change of address waits for a key being set meanwhile, and is then refused', async () => {
     const keyless = await addService(db, workspaceId, { ...aService('first'), key: null });
-    const isRowLocked = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const keySetter = db.transaction(async (transaction) => {
+    const keySetter = heldLock(db, async (transaction) => {
       const ofService = eq(modelServices.id, keyless.id);
       await transaction.select().from(modelServices).where(ofService).for('update');
       const key = { keyCipher: FIRST_KEY.cipher, keyHint: FIRST_KEY.hint };
       await transaction.update(modelServices).set(key).where(ofService);
-      isRowLocked.resolve();
-      await release.promise;
     });
-    await isRowLocked.promise;
-    let isChangeSettled = false;
     let change: Promise<ChangeOutcome>;
     try {
-      await openConnections(db);
-      change = changeService(db, workspaceId, keyless.id, { baseUrl: NEW_ADDRESS }).finally(() => {
-        isChangeSettled = true;
-      });
-      await waitForLockWaiter(db);
-      expect(isChangeSettled).toBe(false);
+      await keySetter.locked;
+      change = changeService(db, workspaceId, keyless.id, { baseUrl: NEW_ADDRESS });
+      // Rejects when the change ends without a wait for the key.
+      await untilWaiting(keySetter, change);
     } finally {
-      release.resolve();
-      await keySetter;
+      keySetter.release();
+      await keySetter.done;
     }
     expect(await change).toEqual({ kind: 'key_needed' });
     const row = await findService(db, workspaceId, keyless.id);
@@ -364,7 +352,7 @@ describe('what a change does to the fields that chose the service', () => {
   }, async () => {
     const service = await addService(db, workspaceId, { ...aService('first'), key: null });
     await heldFields(service.id);
-    const held = holder(db, (transaction) =>
+    const held = heldLock(db, (transaction) =>
       transaction
         .select({ field: roleHolds.field })
         .from(roleHolds)
