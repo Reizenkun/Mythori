@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import {
@@ -11,8 +12,11 @@ import {
   termTranslations,
 } from '../../database/index.ts';
 import { isLockTimeout } from '../../line-write/index.ts';
+import { bearerList } from '../tools/bearers.ts';
 import { checkedChange } from '../tools/checked-change.ts';
+import { formFields, formsAfter } from '../tools/term-forms.ts';
 import type { AppliedChange, FactChange, FactChanged, FactWrite } from '../types/facts.ts';
+import { areOfProject, readBearers, replaceBearers } from './bearers.ts';
 import { FACTS_LOCK_WAIT_LIMIT_MS, hasLanguage, lockProject, raiseVersion } from './create.ts';
 
 type Refusal = Extract<FactChanged, { kind: 'refused' }>['reason'];
@@ -156,19 +160,45 @@ async function termChanges(
 ): Promise<RowChange[] | Refusal> {
   const table = termTranslations;
   const [term] = await transaction
-    .select({ id: terms.id, ofLanguage: table })
+    .select({ original: terms, ofLanguage: table })
     .from(terms)
     .leftJoin(table, and(eq(table.termId, terms.id), eq(table.language, language)))
     .where(and(eq(terms.projectId, projectId), eq(terms.id, id)));
   if (term === undefined) {
     return 'not_found';
   }
-  return rowChange(language, term.ofLanguage, set, (values) =>
-    transaction
-      .insert(table)
-      .values({ projectId, termId: id, language, ...values })
-      .onConflictDoUpdate({ target: [table.termId, table.language], set: values }),
+  const { termKind, bearers: named, forms: sent, ...translated } = set;
+  const bearers = named === undefined ? undefined : bearerList(named);
+  if (bearers !== undefined && !(await areOfProject(transaction, projectId, bearers))) {
+    return 'value_refused';
+  }
+  const held = bearerList(await readBearers(transaction, { projectId, termId: id }));
+  const original = rowChange(
+    null,
+    { ...term.original, bearers: held },
+    { termKind, bearers },
+    async ({ bearers: after, ...values }) => {
+      await transaction.update(terms).set(values).where(eq(terms.id, id));
+      if (after !== undefined) {
+        await replaceBearers(transaction, { projectId, termId: id }, after);
+      }
+    },
   );
+  const { ofLanguage: row } = term;
+  const forms = formsAfter(row?.forms, sent);
+  const ofLanguage = rowChange(
+    language,
+    row === null ? null : { ...row, ...formFields(row.forms) },
+    { ...translated, ...formFields(sent) },
+    ({ target, note, humanFields }) => {
+      const values = { target, forms, note, humanFields };
+      return transaction
+        .insert(table)
+        .values({ projectId, termId: id, language, ...values })
+        .onConflictDoUpdate({ target: [table.termId, table.language], set: values });
+    },
+  );
+  return [...original, ...ofLanguage];
 }
 
 async function addressChanges(
@@ -208,7 +238,8 @@ function rowChange<Fields extends object>(
   const held = (field: string): unknown => row?.[field] ?? null;
   const marks = row?.humanFields ?? [];
   const changed = Object.entries(set).filter(
-    ([field, value]) => value !== undefined && (value !== held(field) || !marks.includes(field)),
+    ([field, value]) =>
+      value !== undefined && (!isDeepStrictEqual(value, held(field)) || !marks.includes(field)),
   );
   if (changed.length === 0) {
     return [];

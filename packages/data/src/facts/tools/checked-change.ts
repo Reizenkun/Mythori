@@ -1,11 +1,25 @@
-import { factName, factText, gender } from '@mythori/shared/schemas/project/facts.ts';
+import {
+  bearer,
+  FACT_LIST_LIMIT,
+  factName,
+  factText,
+  gender,
+  termForms,
+  termKind,
+} from '@mythori/shared/schemas/project/facts.ts';
 import { languageTag } from '@mythori/shared/schemas/project/languages.ts';
 import { changedBy } from '@mythori/shared/schemas/project/projects.ts';
 import { z } from 'zod';
 import type { FactChange } from '../types/facts.ts';
+import { isBearerTwice } from './bearers.ts';
 
 // In small letters, as the database gives an id back: the change tells the fact by it.
 const factId = z.guid().toLowerCase();
+
+const bearers = z
+  .array(bearer)
+  .max(FACT_LIST_LIMIT)
+  .refine((given) => !isBearerTwice(given), { error: 'A term is said of each of them once.' });
 
 // Strict: a field under a wrong name is refused, or the human would be told that nothing changed.
 const factChange = z.strictObject({
@@ -30,7 +44,10 @@ const factChange = z.strictObject({
       fact: z.literal('term'),
       id: factId,
       set: z.strictObject({
+        termKind: termKind.nullable().optional(),
+        bearers: bearers.optional(),
         target: factText.nullable().optional(),
+        forms: termForms.optional(),
         note: factText.nullable().optional(),
       }),
     }),

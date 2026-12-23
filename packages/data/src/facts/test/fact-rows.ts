@@ -8,13 +8,15 @@ import {
   factChanges,
   facts,
   projects,
+  termBearers,
   terms,
   termTranslations,
 } from '../../database/index.ts';
 
 /**
  * Every row that is of the project's facts, by their ids and languages, and the version the
- * project holds. The changes stand by their versions, the original's before a language's.
+ * project holds. The changes stand by their versions, the original's before a language's. A bearer
+ * has no id here: nothing names him by it, and a change of a term's bearers writes them anew.
  */
 export async function factRows(db: Database, projectId: string) {
   const cardRows = characterTranslations;
@@ -39,6 +41,21 @@ export async function factRows(db: Database, projectId: string) {
       .from(terms)
       .where(eq(terms.projectId, projectId))
       .orderBy(asc(terms.id)),
+    termBearers: await db
+      .select({
+        termId: termBearers.termId,
+        characterId: termBearers.characterId,
+        firstSceneId: termBearers.firstSceneId,
+        lastSceneId: termBearers.lastSceneId,
+      })
+      .from(termBearers)
+      .where(eq(termBearers.projectId, projectId))
+      .orderBy(
+        asc(termBearers.termId),
+        asc(termBearers.characterId),
+        sql`${termBearers.firstSceneId} nulls first`,
+        asc(termBearers.lastSceneId),
+      ),
     addresses: await db
       .select()
       .from(addresses)

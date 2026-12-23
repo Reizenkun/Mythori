@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { factName, factText, gender, termKind } from '../schemas/project/facts.ts';
+import { factName, factText, formGender, gender, termKind } from '../schemas/project/facts.ts';
 import { languageTag } from '../schemas/project/languages.ts';
 import { lineKind } from '../schemas/project/normalized.ts';
 import { PROJECTS_PATH, projectParams, projectSummary } from './projects-api.ts';
@@ -53,14 +53,28 @@ export const characterView = z.object({
   humanFields,
 });
 
+/** A character a term is said of. */
+const bearerView = z.object({
+  characterId: z.string(),
+  /** The character's name in the original. */
+  sourceName: z.string(),
+  /** The first scene and the last of the stretch he bears it in; both null for the whole game. */
+  firstSceneId: z.string().nullable(),
+  lastSceneId: z.string().nullable(),
+});
+
 export const termView = z.object({
   id: z.string(),
   /** As the original writes it. */
   source: z.string(),
   /** Null while nobody has said it. */
   termKind: termKind.nullable(),
+  /** Whom it is said of, by their names in the original; none while nobody has said it. */
+  bearers: z.array(bearerView),
   /** Null when no translation is agreed. */
   target: z.string().nullable(),
+  /** The translations by the gender of the bearer; for a gender left out the target stands. */
+  forms: z.partialRecord(formGender, z.string()),
   note: z.string().nullable(),
   humanFields,
 });

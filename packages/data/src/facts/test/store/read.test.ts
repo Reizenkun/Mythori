@@ -11,6 +11,7 @@ import {
   TEST_DATABASE_TIMEOUT_MS,
   untilWaiting,
 } from '../../../test-database/index.ts';
+import { changeFact } from '../../store/change.ts';
 import { createFactsIn } from '../../store/create.ts';
 import { readFacts } from '../../store/read.ts';
 import type { FactsView, NewFacts } from '../../types/facts.ts';
@@ -24,6 +25,7 @@ import {
   newTerm,
   OTHER_LANGUAGE,
 } from '../new-facts.ts';
+import { OTHER_CARD_NAME, titledProject } from '../titled-project.ts';
 
 const NO_FACTS: FactsView = { version: 0, characters: [], terms: [], addresses: [] };
 
@@ -70,7 +72,9 @@ describe('the facts of a project', () => {
           id: term?.id,
           source: '港',
           termKind: 'place',
+          bearers: [],
           target: '항구',
+          forms: {},
           note: 'the old one',
           humanFields: ['termKind', 'target', 'note'],
         },
@@ -115,7 +119,9 @@ describe('the facts of a project', () => {
           id: term?.id,
           source: '港',
           termKind: 'place',
+          bearers: [],
           target: null,
+          forms: {},
           note: null,
           humanFields: ['termKind'],
         },
@@ -164,6 +170,46 @@ describe('the facts of a project', () => {
       { speakerId: cy.id, sourceName: 'Cy' },
       { lineKind: 'choice' },
       { lineKind: 'system' },
+    ]);
+  });
+
+  test("tell a term's bearers by name, and the forms and marks of the language asked for", async () => {
+    const project = await titledProject(database);
+    const { projectId, termId, cardId, otherCardId, first, middle, last } = project;
+    const bearers = [
+      { characterId: cardId, firstSceneId: middle, lastSceneId: last },
+      { characterId: cardId, firstSceneId: first, lastSceneId: first },
+      { characterId: cardId },
+      { characterId: otherCardId, firstSceneId: middle, lastSceneId: middle },
+    ];
+    const forms = { female: '여선장', male: '선장' };
+    const change = project.changeOf({ fact: 'term', id: termId, set: { bearers, forms } });
+    expect(await changeFact(db, change)).toMatchObject({ kind: 'changed' });
+    // By the names of the cards; a card's whole game first, then in the order of the scenes.
+    const shown = [
+      {
+        characterId: otherCardId,
+        sourceName: OTHER_CARD_NAME,
+        firstSceneId: middle,
+        lastSceneId: middle,
+      },
+      ...[
+        [null, null],
+        [first, first],
+        [middle, last],
+      ].map(([firstSceneId, lastSceneId]) => {
+        return { characterId: cardId, sourceName: '灯台守', firstSceneId, lastSceneId };
+      }),
+    ];
+    expect((await readFacts(db, projectId, LANGUAGE)).terms).toEqual([
+      expect.objectContaining({
+        bearers: shown,
+        forms,
+        humanFields: ['bearers', 'forbidden', 'forms.male', 'forms.female'],
+      }),
+    ]);
+    expect((await readFacts(db, projectId, OTHER_LANGUAGE)).terms).toEqual([
+      expect.objectContaining({ bearers: shown, forms: {}, humanFields: ['bearers'] }),
     ]);
   });
 

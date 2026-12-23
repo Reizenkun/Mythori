@@ -1,5 +1,12 @@
 import type { LineKind } from '@mythori/shared/schemas/project/normalized.ts';
-import type { FactKind, Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
+import type {
+  Bearer,
+  FactKind,
+  FormGender,
+  Gender,
+  TermForms,
+  TermKind,
+} from '@mythori/shared/types/project/facts.ts';
 
 /**
  * A character's card to make, with what one language says of the character. In every new fact
@@ -87,11 +94,23 @@ export interface CharacterView {
   humanFields: string[];
 }
 
+/** A character a term is said of, as the project keeps it. */
+export interface TermBearer {
+  characterId: string;
+  /** From this scene to the last, both included; both empty for the whole game. */
+  firstSceneId: string | null;
+  lastSceneId: string | null;
+}
+
 export interface TermView {
   id: string;
   source: string;
   termKind: TermKind | null;
+  /** By the names of their cards, and a card's stretches in the order of the scenes. */
+  bearers: (TermBearer & { sourceName: string })[];
   target: string | null;
+  /** The translations by the gender of the bearer; for one that is not there the target stands. */
+  forms: Partial<Record<FormGender, string>>;
   note: string | null;
   humanFields: string[];
 }
@@ -129,6 +148,10 @@ export interface FactChange {
  * Whether a card is a role, its gender and its description are the same for every language. A role
  * has no gender: the change that makes a card one empties its gender, and one that would leave it a
  * gender is refused. An emptied form of address says that the voice keeps no fixed one.
+ *
+ * What a term names and whom it is said of are the same for every language too. `bearers` takes the
+ * place of the whole list, whose order says nothing. Of `forms`, each gender is a field of its own,
+ * `forms.female` in a change and among a human's marks.
  */
 export type FactWrite =
   | {
@@ -143,7 +166,17 @@ export type FactWrite =
         note?: string | null;
       };
     }
-  | { fact: 'term'; id: string; set: { target?: string | null; note?: string | null } }
+  | {
+      fact: 'term';
+      id: string;
+      set: {
+        termKind?: TermKind | null;
+        bearers?: Bearer[];
+        target?: string | null;
+        forms?: TermForms;
+        note?: string | null;
+      };
+    }
   | { fact: 'address'; id: string; set: { form?: string | null } };
 
 /**
@@ -165,7 +198,8 @@ export interface AppliedChange {
  * What became of a change. `changed` gives the version the project's facts have since, and a
  * change for each row, the original's first. `unchanged`: every field sent holds the value and is
  * the human's already, so nothing is written. `not_found`: the project has no such fact of the
- * kind. Nothing is written with a refusal.
+ * kind. `value_refused`: a value is none the program keeps, or none this project can: a bearer whose
+ * card or scenes are not its own, a role with a gender. Nothing is written with a refusal.
  */
 export type FactChanged =
   | { kind: 'changed'; version: number; changes: AppliedChange[] }

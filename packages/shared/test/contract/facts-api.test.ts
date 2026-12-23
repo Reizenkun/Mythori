@@ -39,9 +39,35 @@ const term: TermView = {
   id: '019a4d6e-2f00-7000-8000-000000000021',
   source: '青い鍵',
   termKind: 'item',
+  bearers: [],
   target: 'chave azul',
+  forms: {},
   note: null,
   humanFields: [],
+};
+
+const title: TermView = {
+  id: '019a4d6e-2f00-7000-8000-000000000022',
+  source: '隊長',
+  termKind: 'person',
+  bearers: [
+    {
+      characterId: character.id,
+      sourceName: character.sourceName,
+      firstSceneId: null,
+      lastSceneId: null,
+    },
+    {
+      characterId: '019a4d6e-2f00-7000-8000-000000000012',
+      sourceName: 'ハル',
+      firstSceneId: '019a4d6e-2f00-7000-8000-000000000041',
+      lastSceneId: '019a4d6e-2f00-7000-8000-000000000042',
+    },
+  ],
+  target: 'capitão',
+  forms: { female: 'capitã' },
+  note: null,
+  humanFields: ['bearers', 'forms.female'],
 };
 
 const spoken: AddressView = {
@@ -68,7 +94,7 @@ const answer: FactsAnswer = {
   language: 'pt-BR',
   version: 3,
   characters: [character],
-  terms: [term],
+  terms: [term, title],
   addresses: [spoken, unspoken],
 };
 
@@ -125,6 +151,7 @@ describe('the answer', () => {
   test.each([
     { name: 'a gender', changed: { characters: [{ ...character, gender: 'unknown' }] } },
     { name: 'a kind of term', changed: { terms: [{ ...term, termKind: 'song' }] } },
+    { name: 'a form', changed: { terms: [{ ...title, forms: { not_shown: 'capitã' } }] } },
     {
       name: 'a kind of lines',
       changed: { addresses: [{ ...unspoken, voice: { lineKind: 'song' } }] },

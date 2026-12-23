@@ -11,6 +11,7 @@ import {
   termTranslations,
 } from '../../database/index.ts';
 import type { AddressView, CharacterView, FactsView, TermView } from '../types/facts.ts';
+import { readBearers } from './bearers.ts';
 
 /**
  * The project's facts as the language has them, with their version: the cards by their names in
@@ -92,6 +93,7 @@ async function readTerms(
       source: terms.source,
       termKind: terms.termKind,
       target: termTranslations.target,
+      forms: termTranslations.forms,
       note: termTranslations.note,
       ofOriginal: terms.humanFields,
       ofLanguage: termTranslations.humanFields,
@@ -103,8 +105,14 @@ async function readTerms(
     )
     .where(eq(terms.projectId, projectId))
     .orderBy(asc(terms.source), asc(terms.id));
-  return rows.map(({ ofOriginal, ofLanguage, ...term }) => ({
+  const ofTerms = Map.groupBy(
+    await readBearers(transaction, { projectId }),
+    ({ termId }) => termId,
+  );
+  return rows.map(({ ofOriginal, ofLanguage, forms, ...term }) => ({
     ...term,
+    bearers: (ofTerms.get(term.id) ?? []).map(({ termId: _, ...bearer }) => bearer),
+    forms: forms ?? {},
     humanFields: [...ofOriginal, ...(ofLanguage ?? [])],
   }));
 }
