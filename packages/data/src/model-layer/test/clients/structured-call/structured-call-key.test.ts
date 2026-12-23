@@ -63,7 +63,7 @@ function callOptions(model: unknown): StructuredCallOptions<typeof translationCh
   return {
     model,
     system: 'Translate each line.',
-    user: '1. one',
+    user: '1. αβγ жзи 字',
     schema: translationChunkOutput,
     structured: 'prompt',
     timeoutMs: CALL_LIMIT_MS,

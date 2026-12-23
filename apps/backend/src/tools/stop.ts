@@ -4,6 +4,7 @@ import type { LocalData } from '../location/types/location.ts';
 import type { ListeningServer } from '../types/launch.ts';
 import type { JournalStream } from '../types/process-faults.ts';
 import type { StopEnd, StopStep } from '../types/stop.ts';
+import { LOOP_STOP_LIMIT_MS } from './open-data/open-data.ts';
 import { JOURNAL_LOST_EXIT_CODE } from './process-faults.ts';
 
 // The shell's own limit for the whole stop, its STOP_LIMIT, is to hold the sum of the steps'
@@ -15,11 +16,11 @@ export const LISTENER_CLOSE_LIMIT_MS = 5_000;
 
 /**
  * How long the local data may take to close. By itself it may take about two minutes, and has no
- * end while a database is still being opened. When the limit runs out the process exits while the
- * close is still under way. On Windows a PostgreSQL still stopping is then cut off together with
- * the process, because Node holds the children it starts in a job object that ends them with it,
- * and the next start begins with a recovery. Elsewhere it goes on, left to whoever holds the
- * process tree.
+ * end while a database is still being opened; the queue's loop of such a database is stopped in
+ * this step too. When the limit runs out the process exits while the close is still under way. On
+ * Windows a PostgreSQL still stopping is then cut off together with the process, because Node
+ * holds the children it starts in a job object that ends them with it, and the next start begins
+ * with a recovery. Elsewhere it goes on, left to whoever holds the process tree.
  */
 export const DATABASE_CLOSE_LIMIT_MS = 20_000;
 
@@ -43,11 +44,13 @@ interface StepEnding {
 
 /**
  * What the backend closes when it stops, in this order: the listener first, so that no request
- * comes for a database that is closing.
+ * comes for a database that is closing; then the queue's loop, whose jobs in hand go back to the
+ * queue while the database is still open.
  */
 export function stopSteps(server: ListeningServer, data: LocalData): StopStep[] {
   return [
     { name: 'the listener', limitMs: LISTENER_CLOSE_LIMIT_MS, run: () => server.close() },
+    { name: "the queue's loop", limitMs: LOOP_STOP_LIMIT_MS, run: () => data.stopLoop() },
     { name: 'the database', limitMs: DATABASE_CLOSE_LIMIT_MS, run: () => data.close() },
   ];
 }

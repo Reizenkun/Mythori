@@ -1,0 +1,69 @@
+import type { Database } from '../../database/index.ts';
+import type { EventHub } from '../../events/index.ts';
+
+/** Who makes a change: a model in a job, or the human who wrote the text himself. */
+export type VersionSource =
+  | {
+      changedBy: 'model';
+      /** Null when no call of the job told its model. */
+      modelId: string | null;
+      jobId: number;
+    }
+  | { changedBy: 'human'; authorId: string };
+
+/** A translation of a line to write, with what the line held when its text was made. */
+export interface TranslationWrite {
+  projectId: string;
+  lineId: string;
+  /** The tag in its canonical form, as the project keeps it. */
+  language: string;
+  text: string;
+  expected: {
+    /** The number of the translation's version; null when the line had no translation. */
+    seq: number | null;
+    /** The number of the original's version. */
+    sourceRevision: number;
+  };
+  source: VersionSource;
+}
+
+/** What became of a translation to write; nothing is written with a refusal. */
+export type TranslationWritten =
+  /** `seq`: the number of the version written. `sceneId`: null for a line without a scene. */
+  | { kind: 'written'; seq: number; sceneId: string | null }
+  | { kind: 'refused'; reason: TranslationRefusal };
+
+/**
+ * Why a translation is not written:
+ * - `text_refused`: the text is blank, too long or no text the database keeps;
+ * - `not_found`: the project has no such line;
+ * - `language_not_in_project`: the project is not translated into the language;
+ * - `removed`: the line is no longer in the project's files;
+ * - `closed_for_translation`: the line is one that is not translated;
+ * - `original_changed`: the original is not the one the text was made from;
+ * - `human_line`: a model would replace what a human wrote or asked for;
+ * - `stale`: the translation is not the one the writer saw.
+ */
+export type TranslationRefusal =
+  | 'text_refused'
+  | 'not_found'
+  | 'language_not_in_project'
+  | 'removed'
+  | 'closed_for_translation'
+  | 'original_changed'
+  | 'human_line'
+  | 'stale';
+
+/** What the route of a human's edit serves a request from. */
+export interface LineWriteAccess {
+  db: Database;
+  hub: Pick<EventHub, 'transient'>;
+  workspaceId: string;
+  /** The human who edits: the author of the versions he writes. */
+  userId: string;
+  /**
+   * Told of an edit that was saved and of which not every page was told. Returns at once and never
+   * throws.
+   */
+  onFault: (fault: { message: string }) => void;
+}

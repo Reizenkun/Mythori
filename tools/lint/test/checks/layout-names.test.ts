@@ -16,6 +16,10 @@ const BACKEND_TOP_MESSAGE =
   'apps/backend/src holds at its top only folders and main.ts, app.ts: any other file goes into a folder named after its role.';
 const LINT_TOP_MESSAGE =
   'tools/lint/src holds at its top only folders and repository.ts: any other file goes into a folder named after its role.';
+const INSTALLER_TOP_MESSAGE =
+  'tools/installer/src holds at its top only folders and build.ts: any other file goes into a folder named after its role.';
+const IMPORT_TOP_MESSAGE =
+  'tools/project-import/src holds at its top only folders and run.ts: any other file goes into a folder named after its role.';
 const SHELL_TOP_MESSAGE =
   'apps/shell/src holds at its top only folders and main.rs, lib.rs: any other file goes into a folder named after its role.';
 const SHARED_TOP_MESSAGE =
@@ -32,6 +36,8 @@ const CAUGHT: Violation[] = [
   { path: 'apps/backend/src/.gitkeep', message: BACKEND_TOP_MESSAGE },
   { path: 'packages/shared/src/app.ts', message: SHARED_TOP_MESSAGE },
   { path: 'tools/lint/src/main.ts', message: LINT_TOP_MESSAGE },
+  { path: 'tools/installer/src/stray.ts', message: INSTALLER_TOP_MESSAGE },
+  { path: 'tools/project-import/src/main.ts', message: IMPORT_TOP_MESSAGE },
   { path: 'apps/shell/src/job.rs', message: SHELL_TOP_MESSAGE },
   { path: 'packages/system/src/start.ts', message: SYSTEM_TOP_MESSAGE },
   { path: 'packages/data/src/index.ts', message: DATA_TOP_MESSAGE },
@@ -77,6 +83,8 @@ const BREAKING = [
   'apps/backend/src/.gitkeep',
   'packages/shared/src/app.ts',
   'tools/lint/src/main.ts',
+  'tools/installer/src/stray.ts',
+  'tools/project-import/src/main.ts',
   'apps/shell/src/job.rs',
   // A package of parts holds parts only, not even an index.ts.
   'packages/system/src/start.ts',
@@ -126,6 +134,9 @@ const PASSES = [
   'apps/backend/src/tools/main.ts',
   'apps/backend/test/start-entry.ts',
   'tools/lint/src/repository.ts',
+  'tools/installer/src/build.ts',
+  'tools/project-import/src/run.ts',
+  'tools/installer/src/system/x.ts',
   'apps/shell/src/lib.rs',
   'apps/shell/src/system/mod.rs',
   'apps/shell/build.rs',

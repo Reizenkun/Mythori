@@ -1,10 +1,9 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { asc, eq, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Database } from '../../database/index.ts';
-import { jobAttempts, jobs, workspaces } from '../../database/index.ts';
-import type { TestDatabase } from '../../test-database/index.ts';
-import { openTestDatabase } from '../../test-database/index.ts';
+import { jobAttempts, jobs, runs, workspaces } from '../../database/index.ts';
+import type { HeldLock, TestDatabase } from '../../test-database/index.ts';
+import { heldLock, openTestDatabase } from '../../test-database/index.ts';
 import { LEAD_LOCK_KEY } from '../store/lead/lead-lock.ts';
 import type { Claimed, Job, NewJob, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
@@ -12,17 +11,8 @@ import type { QueueDatabase } from '../types/queue-database.ts';
 /** A lease no test outlives unless it moves the clock past it. */
 export const LEASE_MS = 60_000;
 
-// How often the wait for a lock looks, and how long it looks before it gives up.
-const LOCK_WAIT_POLL_MS = 5;
-const LOCK_WAIT_LIMIT_MS = 5000;
-
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 export const LOCK_NOT_AVAILABLE = '55P03';
-
-// The longest a held row stays held: past the queue's own limit on a wait for a row, so that the
-// limit ends the wait first, and short of a held test's timeout, so that a wait the queue does
-// not end fails with its own reason instead of holding the row from the tests after it.
-const ROW_HOLD_LIMIT_MS = 10_000;
 
 /** A node of a plan as PostgreSQL's explain writes it in JSON, with the nodes under it. */
 interface ExplainedNode {
@@ -46,7 +36,7 @@ export async function openQueueDatabase(): Promise<QueueDatabase> {
     scope,
     ...more,
   });
-  return { db, workspaceId, otherWorkspaceId, job };
+  return { db, userId, workspaceId, otherWorkspaceId, job };
 }
 
 /** For afterAll: stops the server and removes its folder. */
@@ -54,7 +44,7 @@ export async function closeQueueDatabase(): Promise<void> {
   await opened?.close();
 }
 
-/** For beforeEach: no job and no attempt is left; the user and both workspaces stay. */
+/** For beforeEach: no job and no attempt is left; the user, both workspaces and projects stay. */
 export async function emptyQueue(db: Database): Promise<void> {
   await db.execute(sql`truncate ${jobs} restart identity cascade`);
 }
@@ -86,30 +76,49 @@ export async function attemptOf(
 
 /**
  * The job's row locked by a transaction of another connection, for update unless another strength
- * is given, until released and for the hold limit at most: ROW_HOLD_LIMIT_MS, or a longer one from
- * a test whose code waits for the row more than once. Release it in a finally.
+ * is given, until released: heldLock says for how long at most, and a test whose code waits for
+ * the row more than once gives a longer hold. Release it in a finally.
  */
 export function heldRow(
   db: Database,
   jobId: number,
-  holdLimitMs = ROW_HOLD_LIMIT_MS,
-  strength: 'update' | 'key share' = 'update',
-): { locked: Promise<void>; release: () => void; done: Promise<void> } {
-  const locked = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
-  const holdLimit = setTimeout(() => released.resolve(), holdLimitMs);
-  const done = db.transaction(async (transaction) => {
-    await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for(strength);
-    locked.resolve();
-    await released.promise;
-  });
-  // A failed lock ends the wait for it with its own error, not with the test's timeout.
-  done.catch((error: unknown) => locked.reject(error));
-  const release = (): void => {
-    clearTimeout(holdLimit);
-    released.resolve();
+  options: { strength?: 'update' | 'key share'; heldAfterWaitMs?: number } = {},
+): HeldLock<void> {
+  const { strength = 'update', heldAfterWaitMs } = options;
+  return heldLock(
+    db,
+    async (transaction) => {
+      await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for(strength);
+    },
+    { heldAfterWaitMs },
+  );
+}
+
+/**
+ * The run's row locked for update, as an end locks it, by a transaction of another connection,
+ * until released or ended. `release` lets the holder commit with nothing written; `end` lets it
+ * write the run ended, then commit. Release it in a finally.
+ */
+export function heldRun(db: Database, runId: number): HeldLock<void> & { end: () => void } {
+  let isEnded = false;
+  const held = heldLock(
+    db,
+    async (transaction) => {
+      await transaction.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).for('update');
+    },
+    {
+      beforeCommit: async (transaction) => {
+        if (isEnded) {
+          await transaction.update(runs).set({ state: 'ended' }).where(eq(runs.id, runId));
+        }
+      },
+    },
+  );
+  const end = (): void => {
+    isEnded = true;
+    held.release();
   };
-  return { locked: locked.promise, release, done };
+  return { ...held, end };
 }
 
 /** A claim of any job with the usual lease that the test counts on: no job taken is an error. */
@@ -123,8 +132,8 @@ export async function claimOne(queue: Queue, worker = 'w'): Promise<Claimed> {
 
 /**
  * Returns the jobs left running as the next leader does: takes the lead, returns every running job
- * but those left out, and gives the lead up, also when the return failed. Throws when the lead is
- * not free.
+ * but those left out, and gives the lead up, also when the return failed. Gives how many jobs were
+ * returned. Throws when the lead is not free.
  */
 export async function returnedByLead(
   queue: Queue,
@@ -137,7 +146,8 @@ export async function returnedByLead(
     throw new Error('the lead was not free');
   }
   try {
-    return await lead.returnAbandoned(leftOut);
+    const returned = await lead.returnAbandoned(leftOut);
+    return returned.length;
   } finally {
     await lead.release();
   }
@@ -172,25 +182,6 @@ export function planOf(
     }
     return nodesOf(explained.Plan);
   });
-}
-
-/**
- * Resolves once a statement on the test's server waits for a lock; throws when none does within
- * 5 s.
- */
-export async function untilLockWait(db: Database): Promise<void> {
-  const deadline = Date.now() + LOCK_WAIT_LIMIT_MS;
-  while (Date.now() < deadline) {
-    const result = await db.execute<{ waiting: number }>(
-      sql`select count(*)::int as waiting from pg_locks where not granted`,
-    );
-    const waiting = result.rows[0]?.waiting ?? 0;
-    if (waiting > 0) {
-      return;
-    }
-    await delay(LOCK_WAIT_POLL_MS);
-  }
-  throw new Error(`no statement came to wait for a lock within ${LOCK_WAIT_LIMIT_MS} ms`);
 }
 
 /** What PostgreSQL says to a session that pg_terminate_backend ends. */

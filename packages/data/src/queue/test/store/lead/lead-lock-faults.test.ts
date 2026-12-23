@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { LEAD_QUERY_LIMIT_MS, RETURN_LIMIT_MS } from '../../../store/lead/lead-lock.ts';
-import type { LeadLock, Returning } from '../../../types/lead.ts';
+import type { LeadLock, ReturnedJob, Returning } from '../../../types/lead.ts';
 import { unhandledDuring } from '../../tools/dispatcher/work-bench.ts';
 import {
   failed,
@@ -165,6 +165,12 @@ describe('the lead on a connection of its own', () => {
   });
 });
 
+/** What a held return answers with: two jobs of two workspaces. */
+const RETURNED: ReturnedJob[] = [
+  { id: 3, workspaceId: 'workspace-a', kind: 'translate', scope: 'scope-1' },
+  { id: 5, workspaceId: 'workspace-b', kind: 'check', scope: 'scope-2' },
+];
+
 describe("the lead's return of the jobs left running", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -174,13 +180,13 @@ describe("the lead's return of the jobs left running", () => {
     vi.useRealTimers();
   });
 
-  test("a return that answers runs on the lead's own connection, gives the count and keeps the lead, which a release then unlocks", async () => {
+  test("a return that answers runs on the lead's own connection, gives the jobs returned and keeps the lead, which a release then unlocks", async () => {
     const held = heldReturning();
     const connection = new StandInConnection([lockGiven, unlocked]);
     const lead = await heldOn(connection, noLoss, held.returning);
     const returning = lead.returnAbandoned();
-    held.answer(2);
-    expect(await returning).toBe(2);
+    held.answer(RETURNED);
+    expect(await returning).toEqual(RETURNED);
     expect(held.calls).toHaveLength(1);
     expect(held.calls[0]?.client).toBe(connection);
     expect(lead.isHeld()).toBe(true);
@@ -200,7 +206,7 @@ describe("the lead's return of the jobs left running", () => {
     const returning = lead.returnAbandoned(ids);
     // Changed while the return is out.
     ids.push(7);
-    held.answer(0);
+    held.answer([]);
     await returning;
     await lead.returnAbandoned();
     expect(held.calls.map((call) => call.exceptIds)).toEqual([[3, 5], []]);
@@ -299,7 +305,7 @@ describe("the lead's return of the jobs left running", () => {
         await end(lead, connection);
         await refused;
         if (late === 'fulfils') {
-          held.answer(1);
+          held.answer(RETURNED);
         } else {
           held.fail(new Error('the transaction failed late'));
         }
@@ -338,9 +344,9 @@ describe("the lead's return of the jobs left running", () => {
     const first = lead.returnAbandoned();
     await expect(lead.returnAbandoned()).rejects.toThrow('a return is already under way');
     expect(held.calls).toHaveLength(1);
-    held.answer(3);
-    expect(await first).toBe(3);
-    expect(await lead.returnAbandoned()).toBe(3);
+    held.answer(RETURNED);
+    expect(await first).toEqual(RETURNED);
+    expect(await lead.returnAbandoned()).toEqual(RETURNED);
     expect(held.calls).toHaveLength(2);
     expect(lead.isHeld()).toBe(true);
   });

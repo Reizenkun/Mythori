@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { insertTestProject, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { openServerDatabase } from '../../store/open.ts';
 import { users, workspaces } from '../../store/schema/accounts.ts';
 import { events } from '../../store/schema/events.ts';
@@ -52,7 +53,6 @@ let place: Place;
 let callNumber = 0;
 
 // Each insert below gives only the fields its table requires, and takes others to change.
-
 async function newUser(email: string | null = null): Promise<string> {
   const id = randomUUIDv7();
   await db.insert(users).values({ id, name: '', email });
@@ -227,14 +227,10 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
   test('model_choices', async () => {
     const [row] = await insertChoice({ field: 'strong' }).returning();
     const given = { workspaceId: place.workspaceId, field: 'strong' };
-    expect(row).toEqual({ ...given, serviceId: null, modelId: null, params: {} });
+    expect(row).toEqual({ ...given, serviceId: null, modelId: null, params: {}, generation: 0 });
   });
 
-  test('role_holds', async () => {
-    const [row] = await insertHold({ field: 'strong' }).returning();
-    const given = { workspaceId: place.workspaceId, field: 'strong', reason: 'reason' };
-    expect(row).toEqual({ ...given, detail: null, since: expect.any(Date), retryAt: null });
-  });
+  // The row of role_holds is in migrations.test.ts: this file has no room for it.
 
   test('runs', async () => {
     const [row] = await insertRun().returning();
@@ -305,17 +301,17 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
 
   test('model_calls, whose time the database fills', async () => {
     const values = callValues(place.attemptId);
+    const unset = { response: null, errorDetail: null, generation: null };
     const [row] = await db.insert(modelCalls).values(values).returning();
     expect(row).toEqual({
       ...values,
+      ...unset,
       id: expect.any(Number),
       repaired: false,
       inputTokens: 0,
       cachedInputTokens: 0,
       outputTokens: 0,
       costUsd: 0,
-      response: null,
-      errorDetail: null,
       createdAt: expect.any(Date),
     });
   });
@@ -501,7 +497,7 @@ describe('one standing job per scope', () => {
 
   beforeAll(async () => {
     workspaceId = await newWorkspace();
-  });
+  }, TEST_ROWS_TIMEOUT_MS);
 
   test('refuses a second queued job with an empty project', async () => {
     expect(await addJob({ kind: 'empty project' })).toBe('ok');
@@ -514,14 +510,15 @@ describe('one standing job per scope', () => {
   });
 
   test('refuses the same project twice', async () => {
-    const projectId = randomUUIDv7();
+    const projectId = await insertTestProject(db, { workspaceId, userId: place.userId });
     expect(await addJob({ kind: 'same project', projectId })).toBe('ok');
     expect(await addJob({ kind: 'same project', projectId })).toBe(UNIQUE_VIOLATION);
   });
 
   test('takes another project, another kind, another scope and another workspace', async () => {
     expect(await addJob({ kind: 'beside' })).toBe('ok');
-    expect(await addJob({ kind: 'beside', projectId: randomUUIDv7() })).toBe('ok');
+    const projectId = await insertTestProject(db, { workspaceId, userId: place.userId });
+    expect(await addJob({ kind: 'beside', projectId })).toBe('ok');
     expect(await addJob({ kind: 'beside, another kind' })).toBe('ok');
     expect(await addJob({ kind: 'beside', scope: 'another scope' })).toBe('ok');
     const otherWorkspace = await newWorkspace();

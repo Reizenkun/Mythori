@@ -52,6 +52,7 @@ function fakeDatabase() {
   return {
     db,
     account: { userId: 'user', workspaceId: 'workspace' },
+    stopLoop: vi.fn<() => Promise<void>>(async () => undefined),
     close: vi.fn<() => Promise<void>>(async () => undefined),
     hub,
     control: createRunControl({ db, hub }),

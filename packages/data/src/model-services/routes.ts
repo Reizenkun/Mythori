@@ -66,7 +66,8 @@ async function answerAdd(access: ModelServicesAccess, input: ModelServiceInput) 
 }
 
 async function answerChange(access: ModelServicesAccess, id: string, update: ModelServiceUpdate) {
-  const stored = await findService(access.db, access.workspaceId, id);
+  const { db, workspaceId, masterKey, holdsLifted } = access;
+  const stored = await findService(db, workspaceId, id);
   if (stored === null) {
     return status(404, NOT_FOUND);
   }
@@ -76,14 +77,17 @@ async function answerChange(access: ModelServicesAccess, id: string, update: Mod
     const issue = { path: 'baseUrl', message: NEEDS_ADDRESS_MESSAGE };
     return status(422, invalidRequestBody('body', [issue]));
   }
-  const change = changeOf(access.masterKey, update);
-  const outcome = await changeService(access.db, access.workspaceId, id, change);
+  const change = changeOf(masterKey, update);
+  const outcome = await changeService(db, workspaceId, id, change);
   if (outcome.kind === 'not_found') {
     return status(404, NOT_FOUND);
   }
   if (outcome.kind === 'key_needed') {
     const issue = { path: 'apiKey', message: KEY_FOR_NEW_ADDRESS_MESSAGE };
     return status(422, invalidRequestBody('body', [issue]));
+  }
+  if (outcome.lifted.length > 0) {
+    holdsLifted(workspaceId, outcome.lifted);
   }
   return cardOf(outcome.service);
 }
@@ -101,18 +105,22 @@ async function answerRemove(access: ModelServicesAccess, id: string) {
 
 /** A failed check is a service whose status says so, not a failed request. */
 async function answerCheck(access: ModelServicesAccess, id: string) {
-  const service = await findService(access.db, access.workspaceId, id);
+  const { db, workspaceId, masterKey, holdsLifted } = access;
+  const service = await findService(db, workspaceId, id);
   if (service === null) {
     return status(404, NOT_FOUND);
   }
   // No transaction is open while the service is asked: saveCheck reads the row again.
-  const outcome = await checkService(service, access.masterKey, fetch);
-  const saved = await saveCheck(access.db, access.workspaceId, service, outcome);
+  const outcome = await checkService(service, masterKey, fetch);
+  const saved = await saveCheck(db, workspaceId, service, outcome);
   if (saved.kind === 'not_found') {
     return status(404, NOT_FOUND);
   }
   if (saved.kind === 'changed') {
     return status(409, CHANGED);
+  }
+  if (saved.lifted.length > 0) {
+    holdsLifted(workspaceId, saved.lifted);
   }
   return cardOf(saved.service);
 }

@@ -59,14 +59,15 @@ async function liveRuns(setup: PassSetup): Promise<Run[] | null> {
  * oldest first, as the places of its workspace allow, and ends the runs that have nothing more to
  * do. A run's turn to claim ends once a job of the term has ended since the turn began: a place
  * freed during the turn is filled by the next pass, which that end asks for. A job that must run
- * alone comes first: while one is in hand, or can be claimed, no other job is claimed, and it is
- * claimed once nothing is in hand. After every wait it reads whether the term is aborted and whether
- * this program still leads: once either says no, it claims nothing more, ends no run and returns. A
- * failure in one run's part is a fault, that run is not ended in this pass, and the pass goes on
- * with the next run; a failed look for a job that must run alone claims nothing more in the pass. A
- * run whose waiting roles could not be read is not served and not ended in that pass. Never rejects.
- * Passes of one term must not overlap: the caller awaits one before it starts the next, because a
- * place is read before the claim that takes it.
+ * alone comes first: while one is in hand, or one can be claimed that does not step aside for
+ * another job of its role on trial, no other job is claimed, and it is claimed once nothing is in
+ * hand. After every wait it reads whether the term is aborted and whether this program still leads:
+ * once either says no, it claims nothing more, ends no run and returns. A failure in one run's part
+ * is a fault, that run is not ended in this pass, and the pass goes on with the next run; a failed
+ * look for a job that must run alone claims nothing more in the pass. A run whose waiting roles
+ * could not be read is not served and not ended in that pass. Never rejects. Passes of one term must
+ * not overlap: the caller awaits one before it starts the next, because a place is read before the
+ * claim that takes it.
  */
 export async function pass(setup: PassSetup, term: Term): Promise<void> {
   const isOn = (): boolean => goesOn(setup, term);

@@ -1,4 +1,6 @@
 import { openLocalDatabase } from '@mythori/data/database/index.ts';
+import { removeOldEvents } from '@mythori/data/events/index.ts';
+import { startLoop } from '@mythori/data/queue/index.ts';
 import {
   checkDataFolder,
   lookAtFolder,
@@ -15,6 +17,7 @@ import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
 import { linkJournal } from './tools/link-journal.ts';
+import { jobKinds } from './tools/open-data/job-kinds.ts';
 import { dataOpener } from './tools/open-data/open-data.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
@@ -59,7 +62,15 @@ async function start(): Promise<StartedBackend> {
     serviceFolder: launch.serviceFolder,
     programFolder: launch.programFolder,
     journal: writeJournal,
-    open: dataOpener({ open: openLocalDatabase }),
+    open: dataOpener({
+      open: openLocalDatabase,
+      removeOldEvents,
+      startLoop,
+      kinds: jobKinds(launch.masterKey, writeJournal),
+      // Nobody sets a role's own number of calls at once yet: each role has the loop's default.
+      limits: async () => ({}),
+      journal: writeJournal,
+    }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   const backing = { data, masterKey: launch.masterKey };

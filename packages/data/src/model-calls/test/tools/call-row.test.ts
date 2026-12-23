@@ -42,7 +42,7 @@ type Details = Partial<Pick<CallFacts, 'model' | 'usage' | 'raw' | 'errorBody' |
 
 /** A call with the answer and a detail given: the row decides what it keeps. */
 function someFacts(end: End = READ, details: Details = {}): CallFacts {
-  const call = { attemptId: randomUUIDv7(), seq: 1, field: 'junior' } as const;
+  const call = { attemptId: randomUUIDv7(), seq: 1, field: 'junior', generation: 3 } as const;
   return {
     ...call,
     model: { serviceId: randomUUIDv7(), modelId: 'vendor/model-a', pricing: PRICING },
@@ -255,6 +255,7 @@ describe("a call's row", () => {
       attemptId: facts.attemptId,
       seq: 1,
       field: 'junior',
+      generation: 3,
       serviceId: facts.model.serviceId,
       modelId: 'vendor/model-a',
       outcome: 'ok',
@@ -409,8 +410,8 @@ describe("a call's row", () => {
   });
 
   test('is repaired only of a call that was read, whatever its facts were made from', () => {
-    const { attemptId, seq, field, model, usage } = someFacts();
-    const call = { attemptId, seq, field, model, usage };
+    const { attemptId, seq, field, generation, model, usage } = someFacts();
+    const call = { attemptId, seq, field, generation, model, usage };
     const repaired = { ...call, ...REPAIRED };
     // @ts-expect-error a failed call was not repaired
     const literal: CallFacts = { ...call, outcome: 'transient', isRepaired: true };

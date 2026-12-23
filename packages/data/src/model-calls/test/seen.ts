@@ -4,16 +4,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 const LOOK_EVERY_MS = 20;
 
 /**
- * Looks every LOOK_EVERY_MS by the real clock until the look passes, for limitMs at most; then
- * throws the look's own failure. For a test that fakes the interval: vi.waitFor would move the
- * faked timers on at every look, and the beat of a trial with them.
+ * Looks every LOOK_EVERY_MS by the real clock until the look passes, and gives what it gave; after
+ * limitMs throws the look's own failure. For a test that fakes the interval: vi.waitFor would move
+ * the faked timers on at every look, and the beat of a trial with them.
  */
-export async function seen(look: () => void | Promise<void>, limitMs: number): Promise<void> {
+export async function seen<T>(look: () => T | Promise<T>, limitMs: number): Promise<T> {
   const endsAt = performance.now() + limitMs;
   for (;;) {
     try {
-      await look();
-      return;
+      return await look();
     } catch (error) {
       if (performance.now() >= endsAt) {
         throw error;

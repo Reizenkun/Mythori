@@ -1,5 +1,7 @@
-export { waitingRoles } from './store/role-holds.ts';
+export { roleWaits } from './store/role-holds.ts';
 export { createModelCalls } from './tools/attempt-calls.ts';
+export { tellReleased } from './tools/hold-changes.ts';
+export { ANSWER_CLASSES } from './tools/hold-rule.ts';
 export type {
   AttemptCalls,
   CallFault,

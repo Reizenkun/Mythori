@@ -13,6 +13,9 @@ import type { EchoMode, EchoRequest, EchoService } from './types/echo-service.ts
 // A stand-in for a model service that writes the key it was sent back into its refusal in three
 // forms: as a JSON string, as it is, and percent-encoded.
 
+/** The words of a refusal whose mode gives none. */
+export const REFUSED = 'refused';
+
 const KEY_HEADERS = ['authorization', 'x-api-key', 'x-goog-api-key'] as const;
 const BEARER = 'Bearer ';
 const NO_KEY = 'NO KEY HEADER';
@@ -78,7 +81,7 @@ function keyOf(headers: IncomingHttpHeaders): Pick<EchoRequest, 'header' | 'key'
 function answerOf(mode: EchoMode, asked: string, key: string | null): EchoAnswer | null {
   switch (mode.kind) {
     case 'fail':
-      return { status: mode.status, body: refusalOf(key ?? NO_KEY) };
+      return { status: mode.status, body: refusalOf(mode.words ?? REFUSED, key ?? NO_KEY) };
     case 'redirect':
       return { status: 302, location: mode.to, body: '' };
     case 'models': {
@@ -90,8 +93,8 @@ function answerOf(mode: EchoMode, asked: string, key: string | null): EchoAnswer
   }
 }
 
-function refusalOf(value: string): string {
-  const error = { error: { message: `refused: ${value}` } };
+function refusalOf(words: string, value: string): string {
+  const error = { error: { message: `${words}: ${value}` } };
   return [JSON.stringify(error), value, encodeURIComponent(value)].join('\n');
 }
 

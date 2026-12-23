@@ -324,6 +324,14 @@ function readAnswer<S extends z.ZodType>(
 }
 
 /**
+ * The whole milliseconds since `started`, a reading of `performance.now()`: the wall clock may be
+ * set back during a call, and the log keeps a time that is negative or no whole number as 0.
+ */
+function msSince(started: number): number {
+  return Math.round(performance.now() - started);
+}
+
+/**
  * `gate`: the call went through the gate of its service and model, which waits
  * out a 429 for every call to that model of the service and hears what each
  * answer says of the limit. The SDK's own retries would ask again behind the
@@ -337,7 +345,7 @@ async function callOnce<S extends z.ZodType>(
   // Stopped before it began, or while it waited at the gate: nothing is sent.
   if (opts.signal?.aborted) return stoppedResult(0, '');
   const providerOptions = withoutTurnedDown(opts.model, opts.providerOptions);
-  const started = Date.now();
+  const started = performance.now();
   // The model's thinking counts against the limit (provider-factory.ts): with its room on top, the answer keeps the step's.
   const maxOutputTokens =
     (opts.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) + thinkingRoom(providerOptions);
@@ -354,7 +362,7 @@ async function callOnce<S extends z.ZodType>(
             detail: `no answer in ${Math.round(limitMs / 1000)} s`,
             waitedMs: limitMs,
           },
-          usage: { ms: Date.now() - started },
+          usage: { ms: msSince(started) },
           ...keptText(heard.text),
           ...(heard.failure ? keptBody(opts.model, heard.failure.error) : {}),
         }
@@ -376,12 +384,12 @@ async function callOnce<S extends z.ZodType>(
     if (late) return late;
     // A service tells how much is left with every answer, not only when it refuses.
     gate?.heard(rateHeaders(result.headers));
-    const usage = { ...result.tokens, ms: Date.now() - started };
+    const usage = { ...result.tokens, ms: msSince(started) };
     return readAnswer(result, opts.schema, usage);
   } catch (error) {
     const late = timedOut();
     if (late) return late;
-    if (isStopOf(error, opts.signal)) return stoppedResult(Date.now() - started, heard.text);
+    if (isStopOf(error, opts.signal)) return stoppedResult(msSince(started), heard.text);
     // Flex turned down for this model or for now, or a reasoning effort the
     // model does not take: the same call without that option, a request like
     // any other at the gate. Flex with no room now (a 429) may have room for
@@ -391,7 +399,7 @@ async function callOnce<S extends z.ZodType>(
     if (refused && plainer !== providerOptions) {
       const isNoRoomNow = (error as { statusCode?: unknown }).statusCode === 429;
       if (!isNoRoomNow) turnDown(opts.model, refused);
-      const refusedMs = Date.now() - started;
+      const refusedMs = msSince(started);
       await gate?.pass(opts.signal);
       const again = await callOnce({ ...opts, providerOptions: plainer }, gate);
       return { ...again, usage: { ...again.usage, ms: refusedMs + again.usage.ms } };
@@ -408,7 +416,7 @@ async function callOnce<S extends z.ZodType>(
     const tellsLimit = told.waitMs !== undefined || told.gapMs !== undefined;
     const isOverRate = classified.errorClass === 'rate_limit';
     if (tellsLimit && !isOverRate) gate?.heard(told);
-    const ms = Date.now() - started;
+    const ms = msSince(started);
     return {
       kind: 'failed',
       classified:

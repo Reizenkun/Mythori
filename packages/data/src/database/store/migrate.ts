@@ -3,12 +3,22 @@ import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool, PoolClient, QueryResult } from 'pg';
 import { reasonOf } from '../../errors/index.ts';
-import type { LogSink } from '../types/database.ts';
+import type { LogSink, TimedQuery } from '../types/database.ts';
+import { QUICK_READ_LIMIT_MS } from './connect.ts';
+
+// Set by the build that puts the backend into one file: the migrations' place, seen from that
+// file. From the sources it is not declared.
+declare const MYTHORI_MIGRATIONS_PLACE: string | undefined;
 
 /** The program's own migrations, which come with it. */
-export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../migrations', import.meta.url));
+export const MIGRATIONS_FOLDER = fileURLToPath(
+  new URL(
+    typeof MYTHORI_MIGRATIONS_PLACE === 'string' ? MYTHORI_MIGRATIONS_PLACE : '../../../migrations',
+    import.meta.url,
+  ),
+);
 
 /**
  * The advisory lock under which a program brings the tables up to date. Measured: of four
@@ -29,11 +39,12 @@ const MIGRATIONS_TABLE = '__drizzle_migrations';
 /** The record of applied migrations, as SQL names it. */
 export const MIGRATIONS_RECORD = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
 
+const NEWEST_APPLIED = `select max(created_at) as newest from ${MIGRATIONS_RECORD}`;
+
 const WAITING_LINE =
   "waiting for another program to finish bringing the database's tables up to date\n";
 
-/** The moment of the newest migration in the folder, or null when it holds none. */
-function newestMigrationIn(migrationsFolder: string): number | null {
+function migrationMomentsIn(migrationsFolder: string): number[] {
   let migrations: MigrationMeta[];
   try {
     migrations = readMigrationFiles({ migrationsFolder });
@@ -43,13 +54,11 @@ function newestMigrationIn(migrationsFolder: string): number | null {
       cause: error,
     });
   }
-  let newest: number | null = null;
-  for (const migration of migrations) {
-    if (newest === null || migration.folderMillis > newest) {
-      newest = migration.folderMillis;
-    }
-  }
-  return newest;
+  return migrations.map((migration) => migration.folderMillis);
+}
+
+function newestOf(moments: readonly number[]): number | null {
+  return moments.length === 0 ? null : Math.max(...moments);
 }
 
 async function takeLock(client: PoolClient, onLog: LogSink): Promise<void> {
@@ -96,22 +105,22 @@ function momentText(moment: number | null): string {
   return moment === null ? 'none' : new Date(moment).toISOString();
 }
 
+/** The moment the answer to NEWEST_APPLIED holds, or null when no migration was applied. */
+function newestAppliedIn(result: QueryResult): number | null {
+  const newest: unknown = result.rows[0]?.newest ?? null;
+  return newest === null ? null : Number(newest);
+}
+
 // drizzle applies only migrations newer than the newest one the database has, and says nothing
 // when there are none: a database changed by a newer program would be used as it is.
-async function refuseNewerDatabase(
-  client: PoolClient,
-  newestInFolder: number | null,
-): Promise<void> {
-  const result = await client.query(`select max(created_at) as newest from ${MIGRATIONS_RECORD}`);
-  const newestApplied: unknown = result.rows[0]?.newest ?? null;
+function refuseNewerDatabase(newestApplied: number | null, newestInFolder: number | null): void {
   if (newestApplied === null) {
     return;
   }
-  const applied = Number(newestApplied);
-  const isNewer = newestInFolder === null || applied > newestInFolder;
+  const isNewer = newestInFolder === null || newestApplied > newestInFolder;
   if (isNewer) {
     throw new Error(
-      `this database was changed by a newer version of the program: its newest change is ${momentText(applied)}, this program's newest is ${momentText(newestInFolder)}`,
+      `this database was changed by a newer version of the program: its newest change is ${momentText(newestApplied)}, this program's newest is ${momentText(newestInFolder)}`,
     );
   }
 }
@@ -125,14 +134,55 @@ export async function applyMigrations(
   migrationsFolder: string,
   onLog: LogSink,
 ): Promise<void> {
-  const newestInFolder = newestMigrationIn(migrationsFolder);
+  const newestInFolder = newestOf(migrationMomentsIn(migrationsFolder));
   const client = await pool.connect();
   try {
     // The lock and the migration share one session; closing it frees the lock.
     await takeLock(client, onLog);
     await migrateOn(client, migrationsFolder);
-    await refuseNewerDatabase(client, newestInFolder);
+    refuseNewerDatabase(newestAppliedIn(await client.query(NEWEST_APPLIED)), newestInFolder);
   } finally {
     client.release(true);
   }
+}
+
+/** The moment of the newest migration the database has, or null when it has none. Only reads. */
+async function readNewestApplied(pool: Pool, limitMs: number): Promise<number | null> {
+  const recordQuery: TimedQuery = {
+    text: 'select to_regclass($1) as found',
+    values: [MIGRATIONS_RECORD],
+    query_timeout: limitMs,
+  };
+  const newestQuery: TimedQuery = { text: NEWEST_APPLIED, query_timeout: limitMs };
+  try {
+    const record = await pool.query(recordQuery);
+    // A program killed between making the cluster and its first tables leaves no record.
+    if (record.rows[0]?.found === null) {
+      return null;
+    }
+    return newestAppliedIn(await pool.query(newestQuery));
+  } catch (error) {
+    throw new Error(`could not read which migrations the database has: ${reasonOf(error)}`, {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * How many of the folder's migrations applyMigrations would apply: those newer than the newest
+ * one the database has, drizzle's own rule. It changes nothing in the database, and refuses one a
+ * newer program changed.
+ */
+export async function pendingMigrations(
+  pool: Pool,
+  migrationsFolder: string,
+  limitMs = QUICK_READ_LIMIT_MS,
+): Promise<number> {
+  const moments = migrationMomentsIn(migrationsFolder);
+  const newestApplied = await readNewestApplied(pool, limitMs);
+  refuseNewerDatabase(newestApplied, newestOf(moments));
+  if (newestApplied === null) {
+    return moments.length;
+  }
+  return moments.filter((moment) => moment > newestApplied).length;
 }

@@ -1,0 +1,101 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import type { Database } from '../../../database/index.ts';
+import type { TestDatabase } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
+import { writeTranslation, writeTranslationIn } from '../../store/translation.ts';
+import type { TranslationWrite } from '../../types/translation.ts';
+import {
+  expectWritten,
+  humanWrite,
+  LANGUAGE,
+  modelWrite,
+  newLine,
+  newLineProject,
+  rowsOf,
+  seedVersions,
+} from './line-rows.ts';
+
+let database: TestDatabase | undefined;
+let db: Database;
+let userId: string;
+let project: Awaited<ReturnType<typeof newLineProject>>;
+
+beforeAll(async () => {
+  database = await openTestDatabase();
+  ({ db, userId } = database);
+  project = await newLineProject(database, database.workspaceId);
+}, TEST_DATABASE_TIMEOUT_MS);
+
+afterAll(async () => {
+  await database?.close();
+}, TEST_DATABASE_TIMEOUT_MS);
+
+/** A line whose one translation is a model's. */
+async function modelsLine(): Promise<string> {
+  const lineId = await newLine(db, project);
+  const line = { projectId: project.projectId, lineId, language: LANGUAGE };
+  await seedVersions({ db, userId }, line, [{ changedBy: 'model' }]);
+  return lineId;
+}
+
+/**
+ * Two writes of one line at once, both made from the translation it has now: the first is written
+ * and not committed while the second comes, waits for the line, and goes on after the commit.
+ * Checks that the line holds the first one's text and no other; gives what the second was told.
+ */
+async function secondOf(first: TranslationWrite, second: TranslationWrite, firstSeq: number) {
+  const before = await rowsOf(db, first.lineId);
+  const held = heldLock(db, (transaction) => writeTranslationIn(transaction, first));
+  let waiting: ReturnType<typeof writeTranslation> | undefined;
+  try {
+    expect(await held.locked).toMatchObject({ kind: 'written', seq: firstSeq });
+    waiting = writeTranslation(db, second);
+    await untilWaiting(held, waiting);
+    held.release();
+    await held.done;
+    const outcome = await waiting;
+    expectWritten(before, await rowsOf(db, first.lineId), first, firstSeq);
+    return outcome;
+  } finally {
+    held.release();
+    await Promise.allSettled([held.done, waiting]);
+  }
+}
+
+describe('two writes of one line at once', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
+  test("over a model's translation: a model that waited for a human leaves his text", async () => {
+    const lineId = await modelsLine();
+    const [human, model] = [humanWrite(project, userId, lineId, 1), modelWrite(project, lineId, 1)];
+    expect(await secondOf(human, model, 2)).toEqual({ kind: 'refused', reason: 'human_line' });
+  });
+
+  test("over a model's translation: a human who waited for a model did not see its text", async () => {
+    const lineId = await modelsLine();
+    const [human, model] = [humanWrite(project, userId, lineId, 1), modelWrite(project, lineId, 1)];
+    expect(await secondOf(model, human, 2)).toEqual({ kind: 'refused', reason: 'stale' });
+  });
+
+  test('of a line with no translation: a model that waited for a human leaves his text', async () => {
+    const lineId = await newLine(db, project);
+    const [human, model] = [
+      humanWrite(project, userId, lineId, null),
+      modelWrite(project, lineId, null),
+    ];
+    expect(await secondOf(human, model, 1)).toEqual({ kind: 'refused', reason: 'human_line' });
+  });
+
+  test('of a line with no translation: a human who waited for a model did not see its text', async () => {
+    const lineId = await newLine(db, project);
+    const [human, model] = [
+      humanWrite(project, userId, lineId, null),
+      modelWrite(project, lineId, null),
+    ];
+    expect(await secondOf(model, human, 1)).toEqual({ kind: 'refused', reason: 'stale' });
+  });
+});

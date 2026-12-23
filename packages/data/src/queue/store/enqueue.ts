@@ -1,7 +1,18 @@
+import { activeJobStatus } from '@mythori/shared/schemas/jobs.ts';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import { jobs } from '../../database/index.ts';
-import type { JobOrigin, JobStatus, NewJob, Querier, QueueStore } from '../types/queue.ts';
+import type {
+  JobCheckpoint,
+  JobKey,
+  JobOrigin,
+  JobStatus,
+  NewJob,
+  Querier,
+  QueueStore,
+  RequeueEnd,
+  StandingJob,
+} from '../types/queue.ts';
 
 // A superseded job was split into others: it no longer stands for its key.
 const SUPERSEDED: JobStatus = 'superseded';
@@ -10,21 +21,37 @@ const SUPERSEDED: JobStatus = 'superseded';
  * The look for the job that stands for the key: any but a superseded one, a job with no project
  * on a key of its own. The unique index of the standing jobs lets one stand at most.
  */
-export function standingJob(querier: Querier, job: NewJob) {
-  const projectId = job.projectId ?? null;
+export function standingJob(querier: Querier, key: JobKey) {
+  const projectId = key.projectId ?? null;
   const sameProject = projectId === null ? isNull(jobs.projectId) : eq(jobs.projectId, projectId);
   return querier
-    .select({ id: jobs.id, status: jobs.status })
+    .select({
+      id: jobs.id,
+      status: jobs.status,
+      errorClass: jobs.errorClass,
+      closedReason: jobs.closedReason,
+      checkpoint: jobs.checkpoint,
+    })
     .from(jobs)
     .where(
       and(
-        eq(jobs.workspaceId, job.workspaceId),
+        eq(jobs.workspaceId, key.workspaceId),
         sameProject,
-        eq(jobs.kind, job.kind),
-        eq(jobs.scope, job.scope),
+        eq(jobs.kind, key.kind),
+        eq(jobs.scope, key.scope),
         ne(jobs.status, SUPERSEDED),
       ),
     );
+}
+
+/** The job that stands for the key, for a reader; null when none does. */
+export async function readStanding(store: QueueStore, key: JobKey): Promise<StandingJob | null> {
+  const [standing] = await standingJob(store.db, key);
+  if (standing === undefined) {
+    return null;
+  }
+  // The queue writes only a JobCheckpoint, or nothing, into the column.
+  return { ...standing, checkpoint: standing.checkpoint as JobCheckpoint | null };
 }
 
 function keyText(job: NewJob): string {
@@ -93,6 +120,25 @@ export async function enqueue(store: QueueStore, job: NewJob): Promise<number> {
   return insertOrFind(store.db, job, createdAt);
 }
 
+/** Queues the job again from its start, with the basis given. Its row is locked by the caller. */
+async function restart(transaction: Transaction, id: number, job: NewJob): Promise<void> {
+  await transaction
+    .update(jobs)
+    .set({
+      status: 'queued',
+      attempts: 0,
+      workerDeaths: 0,
+      errorClass: null,
+      finishedAt: null,
+      basis: job.basis ?? null,
+      checkpoint: null,
+      runAgain: false,
+      runAgainBasis: null,
+      closedReason: null,
+    })
+    .where(eq(jobs.id, id));
+}
+
 /**
  * What a requeue does to the key's standing job, its row locked: a running one is marked, any
  * other is queued again from its start. Undefined when none stands.
@@ -113,21 +159,7 @@ async function requeueStanding(transaction: Transaction, job: NewJob): Promise<n
       .where(eq(jobs.id, standing.id));
     return standing.id;
   }
-  await transaction
-    .update(jobs)
-    .set({
-      status: 'queued',
-      attempts: 0,
-      workerDeaths: 0,
-      errorClass: null,
-      finishedAt: null,
-      basis: job.basis ?? null,
-      checkpoint: null,
-      runAgain: false,
-      runAgainBasis: null,
-      closedReason: null,
-    })
-    .where(eq(jobs.id, standing.id));
+  await restart(transaction, standing.id, job);
   return standing.id;
 }
 
@@ -161,4 +193,49 @@ export async function requeueIn(
 export function requeue(store: QueueStore, job: NewJob): Promise<number> {
   const createdAt = new Date(store.now());
   return store.db.transaction((transaction) => requeueIn(transaction, job, createdAt));
+}
+
+/**
+ * What requeueUnlessActive does to the key's standing job, its row locked: one that waits or runs
+ * is left as it is, any other is queued again from its start. Undefined when none stands.
+ */
+async function requeueInactive(
+  transaction: Transaction,
+  job: NewJob,
+): Promise<RequeueEnd | undefined> {
+  // Locked, so that two asks at once cannot both find the job inactive.
+  const [standing] = await standingJob(transaction, job).for('update');
+  if (standing === undefined) {
+    return undefined;
+  }
+  const { id, status } = standing;
+  if (activeJobStatus.safeParse(status).success) {
+    return { kind: 'active', id };
+  }
+  await restart(transaction, id, job);
+  return { kind: 'queued', id };
+}
+
+/** Like requeue, but a job of the key that waits or runs is left as it is and told as active. */
+export function requeueUnlessActive(store: QueueStore, job: NewJob): Promise<RequeueEnd> {
+  // Copied before any wait: a caller that changes its job meanwhile changes nothing here.
+  const asked = structuredClone(job);
+  const createdAt = new Date(store.now());
+  return store.db.transaction(async (transaction) => {
+    const standing = await requeueInactive(transaction, asked);
+    if (standing !== undefined) {
+      return standing;
+    }
+    const inserted = await insertQueued(transaction, asked, createdAt);
+    if (inserted !== undefined) {
+      return { kind: 'queued', id: inserted };
+    }
+    // The refused insert means another job of the key came in after the first look: the answer
+    // goes by what stands there now.
+    const latecomer = await requeueInactive(transaction, asked);
+    if (latecomer === undefined) {
+      throw refusedYetNoneStands(asked);
+    }
+    return latecomer;
+  });
 }

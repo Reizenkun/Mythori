@@ -11,6 +11,7 @@ export {
   providerOptionsFor,
 } from './clients/provider-factory.ts';
 export { structuredCall } from './clients/structured-call.ts';
+export { linesRead } from './tools/answer-lines.ts';
 export { classifyThrown, isRedirectStatus } from './tools/classify-error.ts';
 export { KEY_MARK, withoutKeyOf } from './tools/key-free.ts';
 export { gateKeys, gateOf, resetGates } from './tools/service-gate.ts';

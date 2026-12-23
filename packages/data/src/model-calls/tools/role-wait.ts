@@ -8,7 +8,7 @@ import {
   takeTrial,
 } from '../store/role-holds.ts';
 import type { ChangeEnd, Role } from '../types/role-holds.ts';
-import type { Entry, HeldTrial, HoldCause, RoleWaitSetup } from '../types/role-wait.ts';
+import type { Entry, HeldTrial, HoldCause, HoldEnd, RoleWaitSetup } from '../types/role-wait.ts';
 import { isStanding, TRIAL_BEAT_MS, TRIAL_MS } from './hold-rule.ts';
 
 /**
@@ -56,7 +56,8 @@ function keptTrial(setup: RoleWaitSetup, role: Role, trialAt: Date): HeldTrial {
     const movedTo = await extendTrial(setup.db, extension);
     if (movedTo === null) {
       // The hold has moved on or is gone. The call's release or return changes nothing then; its
-      // hold is still written where none is left, or over one that is due.
+      // hold is still written where none is left, or over one that is due, unless the field's
+      // settings were saved since the call read them.
       trial.stop();
     } else {
       // Also after a stop that came meanwhile: the hold carries this time now, and the call's last
@@ -102,18 +103,24 @@ function keptTrial(setup: RoleWaitSetup, role: Role, trialAt: Date): HeldTrial {
  * was written. The keeping of the trial ends before the write's turn is asked, here and in the two
  * other last writes: no extension comes after them.
  */
-export function hold(
+export async function hold(
   setup: RoleWaitSetup,
   role: Role,
   trial: HeldTrial | null,
   cause: HoldCause,
-): Promise<ChangeEnd> {
+): Promise<HoldEnd> {
   trial?.stop();
-  return setup.changes.change(role, async () => {
+  let isSavedSince = false;
+  const end = await setup.changes.change(role, async () => {
     const now = new Date(setup.clock());
     const placed = await placeHold(setup.db, { ...role, ...cause, now, trialAt: trial?.at });
+    if (placed === 'saved_since') {
+      isSavedSince = true;
+      return null;
+    }
     return placed === null ? null : { type: 'role.hold', reason: placed.reason };
   });
+  return isSavedSince ? { kind: 'saved_since' } : end;
 }
 
 /** Removes the hold by the call's trial and tells `role.released` when it was removed. */

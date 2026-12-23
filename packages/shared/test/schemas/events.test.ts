@@ -55,6 +55,11 @@ const payloadCases: PayloadCase[] = [
     accepted: { field: 'extraction_agent' },
     rejected: { field: 'assistant' },
   },
+  {
+    type: 'lines.changed',
+    accepted: { projectId: 'project-1', sceneId: 'scene-1', language: 'pt-BR' },
+    rejected: { projectId: 'project-1', sceneId: 'scene-1' },
+  },
 ];
 
 const STORED_TYPES: StoredEventType[] = [
@@ -66,7 +71,12 @@ const STORED_TYPES: StoredEventType[] = [
   'role.released',
 ];
 
-const FLEETING_TYPES: FleetingEventType[] = ['job.started', 'job.progress', 'job.ended'];
+const FLEETING_TYPES: FleetingEventType[] = [
+  'job.started',
+  'job.progress',
+  'job.ended',
+  'lines.changed',
+];
 
 describe('event payloads', () => {
   test.each(payloadCases)('$type accepts a payload with its fields', ({ type, accepted }) => {
@@ -82,14 +92,16 @@ describe('event payloads', () => {
 });
 
 describe('stored and fleeting events', () => {
-  test('the compiler sees six stored types and three fleeting ones', () => {
+  test('the compiler sees six stored types and four fleeting ones', () => {
     expectTypeOf<StoredEventType>().toEqualTypeOf<
       'job.failed' | 'job.split' | 'run.state' | 'run.report' | 'role.hold' | 'role.released'
     >();
-    expectTypeOf<FleetingEventType>().toEqualTypeOf<'job.started' | 'job.progress' | 'job.ended'>();
+    expectTypeOf<FleetingEventType>().toEqualTypeOf<
+      'job.started' | 'job.progress' | 'job.ended' | 'lines.changed'
+    >();
   });
 
-  test('the table marks the same six as stored and the same three as fleeting', () => {
+  test('the table marks the same six as stored and the same four as fleeting', () => {
     const stored: string[] = [];
     const fleeting: string[] = [];
     for (const [type, kind] of Object.entries(eventKinds)) {

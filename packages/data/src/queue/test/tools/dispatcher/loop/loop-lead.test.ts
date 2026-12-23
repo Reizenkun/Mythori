@@ -2,7 +2,10 @@ import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
 import type { Run } from '../../../../../runs/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import {
@@ -59,7 +62,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await emptyWork(db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // Every loop stops, and every job's run ends, before the next test empties the tables.
 afterEach(async () => {
@@ -282,6 +285,7 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
         PASS_WAIT_MS,
       );
 
+      expect(loop.inHand()).toEqual([id]);
       const message = `1 jobs were still in hand ${SHORT_DRAIN_MS} ms after the lead was lost: ${id}`;
       expect(made.faults).toEqual([
         { where: 'lead', message: `the lead of the queue was lost: ${SERVER_ENDED}` },
@@ -302,6 +306,7 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
       // The return did not end the first attempt as discarded: its hand-back ended it.
       const attempts = (await attemptRows(db)).filter((attempt) => attempt.jobId === id);
       expect(attempts.map((attempt) => attempt.status)).toEqual(['ok', 'ok']);
+      await until(() => loop.inHand().length === 0, 'every run to end', PASS_WAIT_MS);
     } finally {
       handBack.open();
       held.open();
