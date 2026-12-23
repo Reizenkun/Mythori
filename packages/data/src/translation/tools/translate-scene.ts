@@ -48,6 +48,7 @@ interface Attempt extends ScenePlace {
   context: JobContext;
   calls: AttemptCalls;
   jobId: number;
+  workspaceId: string;
   /** How many lines the scene has. */
   lines: number;
   names: readonly PromptName[];
@@ -98,9 +99,10 @@ async function translateScene(
   calls: AttemptCalls,
 ): Promise<JobOutcome> {
   const { job } = context.claimed;
+  const { id: jobId, workspaceId } = job;
   let progress = progressOf(job.checkpoint) ?? NO_PROGRESS;
   const scene = await sceneOf(tools.db, job);
-  const attempt: Attempt = { tools, context, calls, jobId: job.id, ...scene };
+  const attempt: Attempt = { tools, context, calls, jobId, workspaceId, ...scene };
   while (progress.next < attempt.lines) {
     if (context.signal.aborted || context.shouldHandBack()) {
       return HAND_BACK;
@@ -238,8 +240,8 @@ async function writeChunk(
 }
 
 /** Tells the pages that show the scene. The texts are saved by now: a failure here undoes nothing. */
-function tellChanged({ tools, context, projectId, sceneId, language }: Attempt): void {
-  const { workspaceId } = context.claimed.job;
+function tellChanged(attempt: Attempt): void {
+  const { tools, workspaceId, projectId, sceneId, language } = attempt;
   const payload = { projectId, sceneId, language };
   try {
     tools.hub.transient({ workspaceId, channel: LINES_CHANNEL, type: 'lines.changed', payload });
