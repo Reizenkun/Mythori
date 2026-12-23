@@ -1,3 +1,4 @@
 export { apiFailureText, noAnswerText } from './api-failure.ts';
 export { backendFailureText } from './backend-failure.ts';
 export { refusalText } from './refusal.ts';
+export { troubleDetail, troubleText } from './trouble.ts';

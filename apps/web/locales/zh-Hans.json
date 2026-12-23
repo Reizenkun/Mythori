@@ -10,6 +10,14 @@
     "Interface language": "界面语言",
     "The language will not be kept after a restart": "重启后不会保留所选语言"
   },
+  "src/lib/components/page-links.svelte": {
+    "Sections": "导航",
+    "Settings": "设置",
+    "Work progress": "工作进度"
+  },
+  "src/lib/components/technical-details.svelte": {
+    "Technical details": "技术详情"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "无法连接到数据服务",
     "Something went wrong inside the program": "程序内部出现问题",
@@ -36,16 +44,136 @@
     "The data service ran into an error": "数据服务出现错误",
     "The data service refused the request": "数据服务拒绝了请求"
   },
+  "src/lib/tools/failure-text/trouble.ts": {
+    "The request was stopped": "请求已停止"
+  },
+  "src/lib/tools/model-fields/field-name.ts": {
+    "Extraction agent model": "提取智能体模型",
+    "Junior model": "初级模型",
+    "Middle model": "中级模型",
+    "Strong model": "高级模型",
+    "Uncensored model": "无审查模型"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "再次检查",
     "Checking the data folder": "正在检查数据文件夹",
     "Checking this folder": "正在检查此文件夹",
+    "Data folder": "数据文件夹",
     "Folder for your data": "数据存放文件夹",
     "Opening takes longer than usual": "打开所需时间比平时长",
     "Opening the data folder": "正在打开数据文件夹",
     "Technical details": "技术详情",
     "Try again": "重试",
     "Use this folder": "使用此文件夹"
+  },
+  "src/routes/settings/+page.svelte": {
+    "Mythori settings": "Mythori 设置",
+    "Settings": "设置"
+  },
+  "src/routes/settings/components/key-form.svelte": {
+    "Cancel": "取消",
+    "New key": "新密钥",
+    "Save and check": "保存并检查"
+  },
+  "src/routes/settings/components/model-field-row.svelte": {
+    "Change": "更改",
+    "Choose a model": "选择模型",
+    "Clearing the choice": "正在清除选择",
+    "Loading the models of the service": "正在加载服务的模型",
+    "No model matches": "没有匹配的模型",
+    "Not chosen": "未选择",
+    "Saving the choice": "正在保存选择",
+    "The chosen model is not in the list of this service": "所选模型不在此服务的模型列表中",
+    "This service has no models listed. Check the service": "此服务没有模型列表，请检查服务"
+  },
+  "src/routes/settings/components/model-fields.svelte": {
+    "Loading the chosen models": "正在加载已选模型",
+    "Loading the chosen models again": "正在重新加载已选模型",
+    "Models for the work": "工作所用模型",
+    "No model services yet. Add one above": "还没有模型服务，请先在上方添加",
+    "The chosen models did not load": "无法加载已选模型",
+    "The list of chosen models may be out of date": "已选模型列表可能已过时",
+    "Try again": "重试"
+  },
+  "src/routes/settings/components/model-picker.svelte": {
+    "Cancel": "取消",
+    "Choose a model": "请选择模型",
+    "Choose a service": "请选择服务",
+    "Clear the choice": "清除选择",
+    "Find a model": "查找模型",
+    "Model": "模型",
+    "Save": "保存",
+    "Service": "服务",
+    "The choice may not have been cleared. Clear it again": "选择可能未清除，请再清除一次",
+    "The choice may not have been saved. Save again": "选择可能未保存，请再保存一次",
+    "The choice was not cleared": "选择未清除",
+    "The choice was not saved": "选择未保存",
+    "The models of the service did not load": "无法加载服务的模型",
+    "Try again": "重试"
+  },
+  "src/routes/settings/components/service-card.svelte": {
+    "Add key": "添加密钥",
+    "Cancel": "取消",
+    "Check": "检查",
+    "Delete": "删除",
+    "Delete this service and its key?": "删除此服务及其密钥？",
+    "Delete this service?": "删除此服务？",
+    "Key saved": "密钥已保存",
+    "No key": "没有密钥",
+    "Replace key": "更换密钥"
+  },
+  "src/routes/settings/components/service-form.svelte": {
+    "Add and check": "添加并检查",
+    "Adding the service": "正在添加服务",
+    "Address": "地址",
+    "Key": "密钥",
+    "Kind of service": "服务类型",
+    "Name": "名称",
+    "New service": "新服务",
+    "The service was added": "服务已添加"
+  },
+  "src/routes/settings/components/service-list.svelte": {
+    "Loading the list again": "正在重新加载列表",
+    "Loading the model services": "正在加载模型服务",
+    "Model services": "模型服务",
+    "No model services yet": "还没有模型服务",
+    "The list may be out of date": "列表可能已过时",
+    "The model services did not load": "无法加载模型服务",
+    "The service {name} is no longer there": "服务 {name} 已不存在",
+    "Try again": "重试"
+  },
+  "src/routes/settings/tools/service-text.ts": {
+    "A key has no spaces, only English letters, digits and symbols": "密钥不含空格，只包含英文字母、数字和符号",
+    "Checking the service": "正在检查服务",
+    "Data sent to this address is not protected": "发往此地址的数据未受保护",
+    "Deleting the service": "正在删除服务",
+    "Enter a name for the service": "请输入服务名称",
+    "Enter the address, starting with http:// or https://": "请输入以 http:// 或 https:// 开头的地址",
+    "Enter the key": "请输入密钥",
+    "Not checked yet": "尚未检查",
+    "Not deleted: its models were chosen for the work. Change those choices first": "未删除：其模型当时已被选用，请先更改这些选择",
+    "Other service": "其他服务",
+    "Saving the key": "正在保存密钥",
+    "Something typed here cannot be saved": "输入的内容中有无法保存的项",
+    "The check gave no result. Check again": "检查没有得到结果，请再检查一次",
+    "The key may not have been saved. Save it again": "密钥可能未保存，请再保存一次",
+    "The key was not saved": "密钥未保存",
+    "The saved key cannot be read": "无法读取已保存的密钥",
+    "The service account has run out of funds": "服务账户余额不足",
+    "The service asks for a key": "服务需要密钥",
+    "The service changed during the check. Check it again": "检查期间服务已更改，请再检查一次",
+    "The service could not be checked": "无法检查服务",
+    "The service did not accept the key": "服务未接受密钥",
+    "The service did not pass the check": "服务未通过检查",
+    "The service did not send its list of models": "服务没有返回模型列表",
+    "The service does not answer": "服务没有响应",
+    "The service does not answer at this address": "服务在此地址没有响应",
+    "The service may have been added. See the list": "服务可能已添加，请查看列表",
+    "The service may not have been deleted. See the list": "服务可能未删除，请查看列表",
+    "The service sent the program to another address. The key was not sent there": "服务把程序转到了另一个地址，密钥没有发送到那里",
+    "The service was not added": "服务未添加",
+    "The service was not deleted": "服务未删除",
+    "The service works": "服务可用"
   },
   "src/routes/tools/setup-text.ts": {
     "Choose a folder outside the program settings": "请选择程序设置之外的文件夹",
