@@ -16,8 +16,9 @@ const MS_IN_SECOND = 1000;
 export const HELD_READ_LIMIT_MS = 300_000;
 
 /**
- * The largest file read, since all of it is held in memory. Measured on one file of 232 MB: the
- * process held 569 MB after the file was read and one project of it queried.
+ * The largest file read: all of it is held in memory, and a database made of the bytes keeps a copy
+ * of its own and sorts there too. Measured on one file of 232 MB: the process held 300 MB after the
+ * reading, and up to 692 MB while one project of it was queried.
  */
 export const EARLIER_FILE_LIMIT_BYTES = 1024 ** 3;
 

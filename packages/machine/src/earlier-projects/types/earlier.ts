@@ -11,7 +11,10 @@ export type HeldRefusal =
   /** Nothing here can vouch that the file is whole and is not being written. */
   | 'cannot_know'
   | 'no_file'
-  /** The file is no database, or not one of the program's earlier generation. */
+  /**
+   * The file is empty, or does not begin as an SQLite database does. Whether the database is one of
+   * the program's earlier generation is for whoever opens it to say, by the same reason.
+   */
   | 'not_this_format'
   | 'too_large'
   | 'read_failed'
