@@ -34,6 +34,21 @@ export interface LocalDatabaseSetup {
   onLog: LogSink;
 }
 
+export interface ExistingDatabaseSetup extends LocalDatabaseSetup {
+  /** Whether a database that lacks migrations is brought forward, or left as it is. */
+  bringForward: boolean;
+}
+
+/**
+ * How the open of a local database that is never made ended. `no_database`: the folder holds no
+ * finished one, and nothing in it was touched. `behind`: the database lacks this many migrations
+ * and still does; its server is stopped again.
+ */
+export type ExistingOpen =
+  | { kind: 'opened'; database: LocalDatabase }
+  | { kind: 'no_database' }
+  | { kind: 'behind'; pending: number };
+
 /** The three PostgreSQL programs the part runs: full paths on Windows, names found through PATH elsewhere. */
 export interface PostgresPrograms {
   initdb: string;

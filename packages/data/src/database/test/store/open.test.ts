@@ -42,7 +42,12 @@ interface SpawnCall {
 }
 
 const spawned = vi.hoisted(() => ({ calls: [] as SpawnCall[] }));
-const migration = vi.hoisted(() => ({ failNext: null as Error | null }));
+const migration = vi.hoisted(() => ({
+  failNext: null as Error | null,
+  /** Whether the migration that fails takes a connection first and keeps it, and that connection. */
+  keepsConnection: false,
+  kept: null as PoolClient | null,
+}));
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -78,6 +83,9 @@ vi.mock('../../store/migrate.ts', async (importOriginal) => {
       const failure = migration.failNext;
       if (failure !== null) {
         migration.failNext = null;
+        if (migration.keepsConnection) {
+          migration.kept = await args[0].connect();
+        }
         throw failure;
       }
       await actual.applyMigrations(...args);
@@ -218,6 +226,21 @@ describe('openLocalDatabase, as one story in one data folder', {
     const again = await open(logs);
     expect(logs.join('')).not.toContain(RECOVERY_LINE);
     await again.close();
+  });
+
+  test('a failed open whose connection is still taken ends by its limit, and stops the server', async () => {
+    migration.failNext = new Error('a migration failed on purpose');
+    migration.keepsConnection = true;
+    try {
+      await expect(open()).rejects.toThrow(
+        /^a migration failed on purpose; and .*: 1 still taken, 0 being opened$/,
+      );
+      expect(lastServer().isRunning()).toBe(false);
+      expect(await readPostmasterFile(places.clusterFolder)).toBeNull();
+    } finally {
+      migration.keepsConnection = false;
+      migration.kept?.release(true);
+    }
   });
 
   test('a wrong password fails the open, and leaves no server', async () => {
