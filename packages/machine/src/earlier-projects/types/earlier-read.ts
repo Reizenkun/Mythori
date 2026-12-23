@@ -74,15 +74,13 @@ export type ReaderAnswer =
 
 /**
  * One project of the earlier generation, with the numbers of both sides from the same bytes; or
- * why there is none, with a sentence a person can act on.
+ * why there is none, with a sentence that says what stands in the way, and what to do where there
+ * is something.
  */
-export type EarlierRead =
-  | {
-      kind: 'read';
-      bundle: LinesBundle;
-      counts: EarlierCounts;
-      mapped: MappedCounts;
-      /** False when the thread that read did not end in its time: it holds memory only. */
-      readerEnded: boolean;
-    }
-  | { kind: 'refused'; reason: EarlierReadRefusal; detail: string };
+export type EarlierRead = ReaderAnswer & {
+  /**
+   * False when the thread that read did not end in its time. It still holds the memory of the file,
+   * and this process cannot end by itself before the thread's call to SQLite returns.
+   */
+  readerEnded: boolean;
+};

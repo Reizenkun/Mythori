@@ -2,7 +2,10 @@ import { boundedRead } from '../system/bounded-read.ts';
 import { EARLIER_FILE_LIMIT_BYTES, readHeld } from '../system/held-bytes.ts';
 import type { EarlierRead } from '../types/earlier-read.ts';
 
-/** How long one project may take, from the opening of the file to the answer. */
+/**
+ * How long one project may take, from the opening of the file to its outcome. The answer may come
+ * `READER_END_GRACE_MS` later: the end of the thread is waited for after it.
+ */
 export const EARLIER_READ_LIMIT_MS = 300_000;
 
 /** How long a reading thread that was told to end is waited for. */
@@ -11,6 +14,10 @@ export const READER_END_GRACE_MS = 10_000;
 /**
  * Reads one project of the program's earlier generation out of its database file. The limit and
  * the stop hold for both parts, the reading of the file and the work of the thread.
+ *
+ * A program that lives on must not call this in its own process. A thread inside a long call to
+ * SQLite cannot be ended: until the call returns it keeps the memory of the file, and the process
+ * cannot end by itself. `readerEnded` tells of it, and then the caller has to end its own process.
  */
 export async function readEarlierProject(
   file: string,
@@ -24,9 +31,15 @@ export async function readEarlierProject(
     bytes: EARLIER_FILE_LIMIT_BYTES,
   });
   if (held.kind === 'refused') {
-    return held;
+    // No thread was started.
+    return { ...held, readerEnded: true };
   }
   // Each part is given its own time and the caller's stop, so each names what ended it.
   const limitMs = endsAt - performance.now();
-  return boundedRead(held.bytes, projectId, { limitMs, graceMs: READER_END_GRACE_MS, signal });
+  return boundedRead(held.bytes, projectId, {
+    limitMs,
+    wholeLimitMs: EARLIER_READ_LIMIT_MS,
+    graceMs: READER_END_GRACE_MS,
+    signal,
+  });
 }

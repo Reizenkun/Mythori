@@ -13,7 +13,10 @@ import { buildEarlierFile, changeFile, FIRST_PROJECT } from '../earlier-file.ts'
 import { closeOpenedFiles } from '../opened-file.ts';
 import { DESCRIBED_WINDOWS } from '../project-rows.ts';
 
-const READ_TEST_MS = 40_000;
+// The read, the end of its thread after a stop, and what the test does beside them.
+const READ_WAIT_MS = 30_000;
+const OWN_WORK_MS = 10_000;
+const READ_TEST_MS = READ_WAIT_MS + READER_END_GRACE_MS + OWN_WORK_MS;
 
 vi.mock('../../system/bounded-read.ts', { spy: true });
 vi.mock('../../system/held-bytes.ts', { spy: true });
@@ -24,7 +27,12 @@ afterEach(async () => {
   await closeOpenedFiles();
 });
 
-const REFUSED: EarlierRead = { kind: 'refused', reason: 'no_project', detail: 'none' };
+const REFUSED: EarlierRead = {
+  kind: 'refused',
+  reason: 'no_project',
+  detail: 'none',
+  readerEnded: false,
+};
 
 test.runIf(process.platform === 'win32')(
   'reads a project out of the file, and leaves the file free',
@@ -33,7 +41,8 @@ test.runIf(process.platform === 'win32')(
     const file = join(await temporaryFolder(), 'app.db');
     buildEarlierFile(file);
     changeFile(file, DESCRIBED_WINDOWS);
-    const read = await readEarlierProject(file, FIRST_PROJECT);
+    const signal = AbortSignal.timeout(READ_WAIT_MS);
+    const read = await readEarlierProject(file, FIRST_PROJECT, { signal });
     expect(read).toMatchObject({
       kind: 'read',
       bundle: { project: { name: 'First' } },
@@ -49,7 +58,7 @@ test('gives the refusal of the file as it is, and starts no thread', async () =>
   const missing = join(await temporaryFolder(), 'missing.db');
   const read = await readEarlierProject(missing, FIRST_PROJECT);
   const reason = process.platform === 'win32' ? 'no_file' : 'cannot_know';
-  expect(read).toMatchObject({ kind: 'refused', reason });
+  expect(read).toMatchObject({ kind: 'refused', reason, readerEnded: true });
   expect(boundedRead).not.toHaveBeenCalled();
 });
 
@@ -70,6 +79,7 @@ test("gives the thread the time the file left, and both the caller's stop", asyn
   expect(limits?.ms).toBe(EARLIER_READ_LIMIT_MS);
   expect(boundedRead).toHaveBeenCalledExactlyOnceWith(bytes, 'p1', {
     limitMs: EARLIER_READ_LIMIT_MS - spentMs,
+    wholeLimitMs: EARLIER_READ_LIMIT_MS,
     graceMs: READER_END_GRACE_MS,
     signal,
   });

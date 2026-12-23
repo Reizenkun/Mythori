@@ -3,8 +3,10 @@ import { causeOf } from '../tools/refusal.ts';
 import type { EarlierRead, ReaderAnswer } from '../types/earlier-read.ts';
 import type { ReaderBounds, ReaderSettled, ReaderThread } from '../types/reader-thread.ts';
 
+const MS_IN_SECOND = 1000;
+
 const STILL_RUNS =
-  '; the thread that read it has not ended yet: it holds memory only and ends with the program';
+  '; the thread that read it has not ended yet: it holds memory, and this program cannot end by itself before it does';
 
 type Outcome =
   | { kind: 'answered'; answer: unknown }
@@ -21,20 +23,22 @@ export async function boundedRead(
   projectId: string,
   bounds: ReaderBounds,
 ): Promise<EarlierRead> {
+  const { limitMs, wholeLimitMs = limitMs } = bounds;
   const start = () =>
     new Worker(new URL('./reader-worker.ts', import.meta.url), {
       workerData: { bytes, projectId },
       transferList: [bytes.buffer],
     });
   const settled = await settleReader(start, bounds);
-  const answer = answerOf(settled);
-  if (answer.kind === 'read') {
-    return { ...answer, readerEnded: settled.threadEnded };
+  const answer = answerOf(settled, wholeLimitMs);
+  const readerEnded = settled.threadEnded;
+  if (answer.kind === 'read' || readerEnded) {
+    return { ...answer, readerEnded };
   }
-  return settled.threadEnded ? answer : { ...answer, detail: `${answer.detail}${STILL_RUNS}` };
+  return { ...answer, detail: `${answer.detail}${STILL_RUNS}`, readerEnded };
 }
 
-function answerOf(settled: ReaderSettled): ReaderAnswer {
+function answerOf(settled: ReaderSettled, wholeLimitMs: number): ReaderAnswer {
   switch (settled.kind) {
     case 'answered':
       return isReaderAnswer(settled.answer)
@@ -46,7 +50,7 @@ function answerOf(settled: ReaderSettled): ReaderAnswer {
       const detail =
         settled.cause === 'stopped'
           ? 'the reading was stopped before its end, so nothing was taken: start it again'
-          : 'the reading reached its time limit before its end, so nothing was taken: start it again when the computer is less busy';
+          : `the reading reached its time limit of ${wholeLimitMs / MS_IN_SECOND} seconds before its end, so nothing was taken: start it again`;
       return { kind: 'refused', reason: 'read_not_finished', detail };
     }
   }
@@ -66,7 +70,8 @@ function isReaderAnswer(answer: unknown): answer is ReaderAnswer {
 /**
  * Waits for the first thing that comes of a thread: its answer, its failure, its end without an
  * answer, the limit or the stop. That one stands, whatever comes after it. Then the thread is
- * ended, and one that does not end in its time no longer keeps the program running.
+ * ended. One that does not end in its time is not waited for here any longer, but Node waits for it
+ * at the end of the process, after `process.exit` too: a call to SQLite cannot be cut short.
  */
 export async function settleReader(
   start: () => ReaderThread,

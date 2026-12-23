@@ -11,9 +11,12 @@ const LIMIT_MS = 5000;
 const GRACE_MS = 1000;
 const BOUNDS = { limitMs: LIMIT_MS, graceMs: GRACE_MS };
 
-// What the tests with a real thread wait for: its start and its end, on a busy machine too.
+// What the tests with a real thread wait for: its start or its work, then its end, on a busy
+// machine too. Last comes the cleanup, and what a test does beside its waits.
 const REAL_WAIT_MS = 30_000;
-const REAL_TEST_MS = 40_000;
+const CLEANUP_WAIT_MS = 10_000;
+const OWN_WORK_MS = 10_000;
+const REAL_TEST_MS = 2 * REAL_WAIT_MS + CLEANUP_WAIT_MS + OWN_WORK_MS;
 
 const staged = vi.hoisted(() => {
   const threads: Worker[] = [];
@@ -218,12 +221,16 @@ describe('settleReader', () => {
 
 /** Ends every thread the test started: none outlives it, whatever the code under test did. */
 async function endStartedThreads(): Promise<void> {
-  await Promise.all(staged.threads.splice(0).map((thread) => thread.terminate()));
+  // A clock or a `terminate` of the test's own would hold the end back.
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  const ends = staged.threads.splice(0).map((thread) => thread.terminate());
+  await within(Promise.all(ends), 'end of the threads in the cleanup', CLEANUP_WAIT_MS);
 }
 
-function within<T>(work: Promise<T>, what: string): Promise<T> {
+function within<T>(work: Promise<T>, what: string, limitMs = REAL_WAIT_MS): Promise<T> {
   const { promise, reject } = Promise.withResolvers<never>();
-  const timer = setTimeout(() => reject(new Error(`no ${what} in time`)), REAL_WAIT_MS);
+  const timer = setTimeout(() => reject(new Error(`no ${what} in time`)), limitMs);
   return Promise.race([work, promise]).finally(() => clearTimeout(timer));
 }
 
@@ -256,6 +263,7 @@ describe('boundedRead', { timeout: REAL_TEST_MS }, () => {
         kind: 'refused',
         reason: 'no_project',
         detail: 'the file holds no project of this id: check the id',
+        readerEnded: true,
       });
     } finally {
       await endStartedThreads();
@@ -276,14 +284,16 @@ describe('boundedRead', { timeout: REAL_TEST_MS }, () => {
         kind: 'refused',
         reason: 'reader_failed',
         detail: `the thread that reads the project failed: ${cause}`,
+        readerEnded: true,
       });
     } finally {
       await endStartedThreads();
     }
   });
 
-  test('ends a thread that works at the stop', async () => {
-    staged.mode = 'idle';
+  test('ends a thread stuck in one synchronous call at the stop', async () => {
+    staged.mode = 'blocked';
+    const events: string[] = [];
     const stop = new AbortController();
     const started = Promise.withResolvers<void>();
     const onStarted = () => started.resolve();
@@ -292,14 +302,42 @@ describe('boundedRead', { timeout: REAL_TEST_MS }, () => {
       const read = boundedRead(new Uint8Array(1), FIRST_PROJECT, bounds);
       await within(started.promise, 'start of the thread');
       const exit = Promise.withResolvers<void>();
-      staged.threads[0]?.once('exit', () => exit.resolve());
+      const [thread] = staged.threads;
+      if (thread === undefined) {
+        throw new Error('no thread was started');
+      }
+      thread.once('exit', (code) => {
+        events.push(`exit ${code}`);
+        exit.resolve();
+      });
+      const terminate = thread.terminate.bind(thread);
+      vi.spyOn(thread, 'terminate').mockImplementation(() => {
+        events.push('terminate');
+        return terminate();
+      });
       stop.abort();
       await within(exit.promise, 'end of the thread');
+      // A thread that ended by itself has the code 0, and nobody ended it before.
+      expect(events).toEqual(['terminate', 'exit 1']);
       await expect(read).resolves.toEqual({
         kind: 'refused',
         reason: 'read_not_finished',
         detail: 'the reading was stopped before its end, so nothing was taken: start it again',
+        readerEnded: true,
       });
+    } finally {
+      await endStartedThreads();
+    }
+  });
+
+  test('tells of a thread that goes on after its answer', async () => {
+    staged.mode = 'answer_and_idle';
+    const { Worker: AnyWorker } = await import('node:worker_threads');
+    vi.spyOn(AnyWorker.prototype, 'terminate').mockResolvedValueOnce(0);
+    try {
+      const bounds = { limitMs: REAL_WAIT_MS, graceMs: 1 };
+      const read = await boundedRead(new Uint8Array(1), FIRST_PROJECT, bounds);
+      expect(read).toEqual({ kind: 'read', readerEnded: false });
     } finally {
       await endStartedThreads();
     }
@@ -311,17 +349,19 @@ describe('boundedRead', { timeout: REAL_TEST_MS }, () => {
     const { Worker: AnyWorker } = await import('node:worker_threads');
     vi.spyOn(AnyWorker.prototype, 'terminate').mockResolvedValueOnce(0);
     try {
-      const read = boundedRead(new Uint8Array(1), FIRST_PROJECT, BOUNDS);
+      const bounds = { ...BOUNDS, wholeLimitMs: 7000 };
+      const read = boundedRead(new Uint8Array(1), FIRST_PROJECT, bounds);
+      // The limit is the one given with the call, whatever the caller does with its object later.
+      bounds.wholeLimitMs = 1000;
       await vi.advanceTimersByTimeAsync(LIMIT_MS);
       await vi.advanceTimersByTimeAsync(GRACE_MS);
-      const { kind, reason, detail } = (await read) as {
-        kind: string;
-        reason?: string;
-        detail?: string;
-      };
-      expect({ kind, reason }).toEqual({ kind: 'refused', reason: 'read_not_finished' });
-      expect(detail).toMatch(/^the reading reached its time limit before its end/);
-      expect(detail).toMatch(/has not ended yet: it holds memory only and ends with the program$/);
+      await expect(read).resolves.toEqual({
+        kind: 'refused',
+        reason: 'read_not_finished',
+        detail:
+          'the reading reached its time limit of 7 seconds before its end, so nothing was taken: start it again; the thread that read it has not ended yet: it holds memory, and this program cannot end by itself before it does',
+        readerEnded: false,
+      });
     } finally {
       await endStartedThreads();
     }

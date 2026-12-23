@@ -1,5 +1,7 @@
 export interface ReaderBounds {
   limitMs: number;
+  /** The limit the answer names, when `limitMs` is what is left of a longer one. */
+  wholeLimitMs?: number;
   /** How long a thread told to end is waited for. */
   graceMs: number;
   signal?: AbortSignal;
