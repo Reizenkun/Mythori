@@ -42,6 +42,13 @@ export interface MappedCounts {
   linesWithoutWindow: number;
   windowsWithoutLines: number;
 
+  /** Steps between scenes that are not in the bundle: a scene of theirs is no longer in the project. */
+  edgesOfMissingScenes: number;
+  /** Steps of the bundle without the line that makes them: the project no longer has it. */
+  edgesWithLineGone: number;
+  /** Steps of the bundle that are a human's answer. */
+  edgeAnswers: { confirmed: number; rejected: number; notKnown: number };
+
   // Each of these counts entries of the history.
   /** Written by a job, and the file does not name the model. */
   modelUnknown: number;

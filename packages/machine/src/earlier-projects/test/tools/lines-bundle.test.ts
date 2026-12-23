@@ -41,7 +41,7 @@ const FULL: Partial<EarlierRows> = {
   ],
   edges: [
     edgeRow({ id: 11, toKey: 'конец', kind: 'choice', viaLineUid: 'l2', condition: 'seen' }),
-    edgeRow({ id: 12, confidence: 'inferred', source: 'user', confirmed: 1 }),
+    edgeRow({ id: 12, source: 'user' }),
   ],
   lines: [lineRow({ phase: 'skipped' }), FULL_LINE],
   revisions: [
@@ -81,18 +81,18 @@ describe('the bundle', () => {
         viaLineKey: 'l2',
         condition: 'seen',
         origin: 'adapter',
-        isConfirmed: false,
+        answer: null,
       },
       {
         key: '12',
         from: 'start',
         to: 'start',
         kind: 'jump',
-        confidence: 'inferred',
+        confidence: null,
         viaLineKey: null,
         condition: null,
         origin: 'human',
-        isConfirmed: true,
+        answer: 'confirmed',
       },
     ]);
   });
@@ -192,6 +192,102 @@ describe('the bundle', () => {
   });
 });
 
+describe('a step between two scenes', () => {
+  const adapter = { origin: 'adapter', answer: null };
+  const human = { origin: 'human', confidence: null };
+  const FORMS = [
+    { row: ['extractor', 'certain', 1], said: { ...adapter, confidence: 'certain' } },
+    { row: ['extractor', 'inferred', 0], said: { ...adapter, confidence: 'inferred' } },
+    { row: ['user', 'certain', 1], said: { ...human, answer: 'confirmed' } },
+    { row: ['user', 'certain', 0], said: { ...human, answer: 'rejected' } },
+    { row: ['user', 'inferred', 0], said: { ...human, answer: 'not_known' } },
+  ] as const;
+
+  test.each(FORMS)('of the file with $row says $said', ({ row, said }) => {
+    const [source, confidence, confirmed] = row;
+    const { bundle } = mappedFrom({ edges: [edgeRow({ source, confidence, confirmed })] });
+    expect(bundle.edges).toHaveLength(1);
+    expect(bundle.edges[0]).toMatchObject(said);
+  });
+
+  const OTHER_FORMS = [
+    { row: ['гость', 'certain', 1], column: 'source' },
+    { row: ['extractor', 'наверное', 1], column: 'confidence' },
+    { row: ['extractor', 'certain', 0], column: 'confirmed' },
+    { row: ['extractor', 'inferred', 1], column: 'confirmed' },
+    { row: ['user', 'inferred', 1], column: 'confirmed' },
+    { row: ['user', 'certain', 2], column: 'confirmed' },
+  ] as const;
+
+  test.each(OTHER_FORMS)('of the file with $row refuses the project', ({ row, column }) => {
+    const [source, confidence, confirmed] = row;
+    const edges = [edgeRow({ id: 31 }), edgeRow({ id: 32, source, confidence, confirmed })];
+    const { reason, message } = refusalFrom(() => linesBundleOf(projectRows({ edges })));
+    expect(reason).toBe('not_this_format');
+    expect(message).toContain(`the column ${column} of the table app_scene_edges`);
+    expect(message).toContain('in the row 32');
+    expect(message).not.toMatch(/гость|наверное/);
+  });
+
+  const scenes = [sceneRow(), sceneRow({ id: 's2', key: 'конец', ord: 1 })];
+  const answer = { source: 'user' };
+
+  test('has one answer of a human in a direction, and a second one refuses the project', () => {
+    const there = edgeRow({ id: 21, toKey: 'конец', ...answer });
+    const back = edgeRow({ id: 22, fromKey: 'конец', ...answer });
+    const byAdapter = edgeRow({ id: 23, toKey: 'конец' });
+    const taken = mappedFrom({ scenes, edges: [there, back, byAdapter, { ...byAdapter, id: 24 }] });
+    expect(taken.bundle.edges.map((edge) => edge.key)).toEqual(['21', '22', '23', '24']);
+    const edges = [there, back, { ...there, id: 25, confirmed: 0 }];
+    const { reason, message } = refusalFrom(() => linesBundleOf(projectRows({ scenes, edges })));
+    expect(reason).toBe('not_this_format');
+    expect(message).toContain('in the rows 21 and 25');
+    expect(message).not.toContain('конец');
+  });
+
+  test('is counted and left out when a scene of it is gone, from either end', () => {
+    const edges = [
+      edgeRow({ id: 21, toKey: 'gone', ...answer }),
+      edgeRow({ id: 22, fromKey: 'gone', viaLineUid: 'gone' }),
+      edgeRow({ id: 23 }),
+    ];
+    const { bundle, mapped } = mappedFrom({ edges });
+    expect(bundle.edges.map((edge) => edge.key)).toEqual(['23']);
+    expect(mapped.edgesOfMissingScenes).toBe(2);
+    expect(mapped.edgesWithLineGone).toBe(0);
+    expect(mapped.edgeAnswers).toEqual({ confirmed: 0, rejected: 0, notKnown: 0 });
+  });
+
+  test('stays without its line when the line is gone, and is counted', () => {
+    const edges = [
+      edgeRow({ id: 21, viaLineUid: 'gone' }),
+      edgeRow({ id: 22, viaLineUid: 'l1' }),
+      edgeRow({ id: 23 }),
+    ];
+    const { bundle, mapped } = mappedFrom({ edges });
+    expect(bundle.edges.map((edge) => edge.viaLineKey)).toEqual([null, 'l1', null]);
+    expect(mapped.edgesWithLineGone).toBe(1);
+    expect(mapped.edgesOfMissingScenes).toBe(0);
+  });
+
+  test('is counted by what the human answered', () => {
+    const third = sceneRow({ id: 's3', key: 'чердак', ord: 2 });
+    const confirmed = { ...answer, confirmed: 1 };
+    const rejected = { ...answer, confirmed: 0 };
+    const edges = [
+      edgeRow({ id: 21, ...confirmed }),
+      edgeRow({ id: 22, toKey: 'конец', ...rejected }),
+      edgeRow({ id: 23, toKey: 'чердак', ...rejected }),
+      ...['start', 'конец', 'чердак'].map((toKey, index) =>
+        edgeRow({ id: 24 + index, fromKey: 'конец', toKey, ...rejected, confidence: 'inferred' }),
+      ),
+      edgeRow({ id: 27 }),
+    ];
+    const { mapped } = mappedFrom({ scenes: [...scenes, third], edges });
+    expect(mapped.edgeAnswers).toEqual({ confirmed: 1, rejected: 2, notKnown: 3 });
+  });
+});
+
 describe('the scene the game starts at', () => {
   const ENTRIES = [
     { graphEntry: 'конец', entrySceneKey: 'конец', entryScene: 'named' },
@@ -286,9 +382,9 @@ describe('a project is refused', () => {
   });
 
   test('by the schema, for a word of the file it does not know', () => {
-    const { bundle } = linesBundleOf(projectRows({ edges: [edgeRow({ source: 'гость' })] }));
+    const { bundle } = linesBundleOf(projectRows({ edges: [edgeRow({ kind: 'гость' })] }));
     const checked = linesBundle.safeParse(bundle);
-    expect(checked.error?.issues.map((issue) => issue.path)).toEqual([['edges', 0, 'origin']]);
+    expect(checked.error?.issues.map((issue) => issue.path)).toEqual([['edges', 0, 'kind']]);
   });
 
   test('by the schema, for a line of a scene the file does not hold', () => {

@@ -3,7 +3,7 @@ import type { EarlierEdge, EarlierLine, EarlierProject, EarlierRows } from '../t
 import type { MappedCounts } from '../types/earlier-read.ts';
 import type { VersionSource } from '../types/version-source.ts';
 import { EarlierRefusal } from './refusal.ts';
-import { storedTexts } from './stored-json.ts';
+import { otherForm, storedTexts } from './stored-json.ts';
 import { sourcesOf } from './version-source.ts';
 import { placesOf } from './window-of.ts';
 
@@ -13,11 +13,59 @@ const APPROVED = 'approved';
 const ORIGINAL_CHANGED = 'source';
 const CLOSED_AS_KEY = 'key';
 
-// A word that is not here goes on as it is, and the bundle's schema refuses it by its place.
-const EDGE_ORIGINS: Readonly<Record<string, string>> = { extractor: 'adapter', user: 'human' };
+const EDGES_TABLE = 'app_scene_edges';
+const HUMAN_SOURCE = 'user';
+
+interface EdgeForm {
+  source: string;
+  confidence: string;
+  confirmed: number;
+  said: { origin: string; confidence: string | null; answer: string | null };
+}
+
+// Three columns of an edge tell one thing together. In an adapter's row the mark of confirmation
+// repeats that the adapter is certain; in a human's row the two others are his answer, and without
+// the mark a certain one says that there is no such step.
+const EDGE_FORMS: readonly EdgeForm[] = [
+  {
+    source: 'extractor',
+    confidence: 'certain',
+    confirmed: 1,
+    said: { origin: 'adapter', confidence: 'certain', answer: null },
+  },
+  {
+    source: 'extractor',
+    confidence: 'inferred',
+    confirmed: 0,
+    said: { origin: 'adapter', confidence: 'inferred', answer: null },
+  },
+  {
+    source: HUMAN_SOURCE,
+    confidence: 'certain',
+    confirmed: 1,
+    said: { origin: 'human', confidence: null, answer: 'confirmed' },
+  },
+  {
+    source: HUMAN_SOURCE,
+    confidence: 'certain',
+    confirmed: 0,
+    said: { origin: 'human', confidence: null, answer: 'rejected' },
+  },
+  {
+    source: HUMAN_SOURCE,
+    confidence: 'inferred',
+    confirmed: 0,
+    said: { origin: 'human', confidence: null, answer: 'not_known' },
+  },
+];
 
 /** The newest entry of each line's history, by the line's id: the largest id, not the last time. */
 type NewestEntries = ReadonlyMap<string, { id: number; text: string; source: VersionSource }>;
+
+interface MappedEdges {
+  edges: object[];
+  counts: Pick<MappedCounts, 'edgesOfMissingScenes' | 'edgesWithLineGone' | 'edgeAnswers'>;
+}
 
 interface MappedProject {
   /** Not checked yet: the file may hold what the bundle's schema does not take. */
@@ -39,6 +87,7 @@ export function linesBundleOf(rows: EarlierRows): MappedProject {
   const newest = newestEntries(rows, history.sources);
   refuseDisagreeing(lines, newest);
   const { places, placeOfLine, counts: placeCounts } = placesOf(rows);
+  const { edges, counts: edgeCounts } = edgesOf(rows);
   const { entrySceneKey, entryScene } = entrySceneOf(rows, project);
   const bundle = {
     format: LINES_BUNDLE_FORMAT,
@@ -49,13 +98,14 @@ export function linesBundleOf(rows: EarlierRows): MappedProject {
     scenes: rows.scenes.map(({ key, file, title, generatedTitle }) => {
       return { key, file, title, givenTitle: generatedTitle };
     }),
-    edges: rows.edges.map(edgeOf),
+    edges,
     entrySceneKey,
     lines: linesOf(rows, placeOfLine),
     versions: versionsOf(rows, history.sources, newest),
   };
   const marks = marksOf(lines, newest);
-  return { bundle, mapped: { ...marks, ...placeCounts, ...history.counts, entryScene } };
+  const mapped = { ...marks, ...placeCounts, ...edgeCounts, ...history.counts, entryScene };
+  return { bundle, mapped };
 }
 
 // The first line of a join holds the text of all, and the others kept their own: both would show.
@@ -131,18 +181,74 @@ function projectOf({ name, sourceLang, targetLang, createdAt }: EarlierProject):
   };
 }
 
-function edgeOf(edge: EarlierEdge): object {
+/** Every edge between two scenes of the project; one of a scene that is gone is counted alone. */
+function edgesOf({ edges, scenes, lines }: EarlierRows): MappedEdges {
+  refuseSecondAnswer(edges);
+  const sceneKeys = new Set(scenes.map(({ key }) => key));
+  const lineUids = new Set(lines.map(({ uid }) => uid));
+  const isLineGone = ({ viaLineUid }: EarlierEdge) =>
+    viaLineUid !== null && !lineUids.has(viaLineUid);
+  const read = edges.map((edge) => ({ edge, said: saidBy(edge) }));
+  const carried = read.filter(
+    ({ edge }) => sceneKeys.has(edge.fromKey) && sceneKeys.has(edge.toKey),
+  );
+  const answersOf = (answer: string) => carried.filter(({ said }) => said.answer === answer).length;
   return {
-    key: String(edge.id),
-    from: edge.fromKey,
-    to: edge.toKey,
-    kind: edge.kind,
-    confidence: edge.confidence,
-    viaLineKey: edge.viaLineUid,
-    condition: edge.condition,
-    origin: EDGE_ORIGINS[edge.source] ?? edge.source,
-    isConfirmed: edge.confirmed === 1,
+    edges: carried.map(({ edge, said }) => ({
+      key: String(edge.id),
+      from: edge.fromKey,
+      to: edge.toKey,
+      kind: edge.kind,
+      viaLineKey: isLineGone(edge) ? null : edge.viaLineUid,
+      condition: edge.condition,
+      ...said,
+    })),
+    counts: {
+      edgesOfMissingScenes: edges.length - carried.length,
+      edgesWithLineGone: carried.filter(({ edge }) => isLineGone(edge)).length,
+      edgeAnswers: {
+        confirmed: answersOf('confirmed'),
+        rejected: answersOf('rejected'),
+        notKnown: answersOf('not_known'),
+      },
+    },
   };
+}
+
+function saidBy(edge: EarlierEdge): EdgeForm['said'] {
+  const { id, source, confidence, confirmed } = edge;
+  const ofSource = EDGE_FORMS.filter((form) => form.source === source);
+  if (ofSource.length === 0) {
+    throw otherForm({ table: EDGES_TABLE, column: 'source', id });
+  }
+  const ofConfidence = ofSource.filter((form) => form.confidence === confidence);
+  if (ofConfidence.length === 0) {
+    throw otherForm({ table: EDGES_TABLE, column: 'confidence', id });
+  }
+  const form = ofConfidence.find((known) => known.confirmed === confirmed);
+  if (form === undefined) {
+    throw otherForm({ table: EDGES_TABLE, column: 'confirmed', id });
+  }
+  return form.said;
+}
+
+// The earlier generation keeps one answer for a way. Of two, nothing tells which one holds.
+function refuseSecondAnswer(edges: readonly EarlierEdge[]): void {
+  const answered = new Map<string, number>();
+  for (const { id, fromKey, toKey, source } of edges) {
+    if (source !== HUMAN_SOURCE) {
+      continue;
+    }
+    const way = JSON.stringify([fromKey, toKey]);
+    const first = answered.get(way);
+    if (first !== undefined) {
+      throw new EarlierRefusal(
+        'not_this_format',
+        `the table ${EDGES_TABLE} holds two answers of a human about the way from one scene to another, in the rows ${first} and ${id}, and the program's earlier generation keeps one`,
+      );
+    }
+    answered.set(way, id);
+  }
 }
 
 function linesOf({ lines, scenes }: EarlierRows, placeOfLine: readonly string[]): object[] {

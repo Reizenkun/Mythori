@@ -96,9 +96,9 @@ const PROJECT_ROWS = `
     ('s3', '${SECOND_PROJECT}', 'other', null, null, null, 0, 'standard');
   insert into app_scene_edges (project_id, from_key, to_key, kind, confidence, via_line_uid,
       condition, source, confirmed) values
-    ('${FIRST_PROJECT}', 'start', 'end', 'jump', 'certain', null, null, 'extractor', 0),
-    ('${SECOND_PROJECT}', 'other', 'other', 'jump', 'certain', null, null, 'extractor', 0),
-    ('${FIRST_PROJECT}', 'end', 'start', 'choice', 'inferred', 'l3', 'has_key', 'user', 1);`;
+    ('${FIRST_PROJECT}', 'start', 'end', 'jump', 'certain', null, null, 'extractor', 1),
+    ('${SECOND_PROJECT}', 'other', 'other', 'jump', 'certain', null, null, 'extractor', 1),
+    ('${FIRST_PROJECT}', 'end', 'start', 'choice', 'inferred', 'l3', 'has_key', 'user', 0);`;
 
 const LINE_ROWS = `
   insert into app_lines (uid, project_id, scene_id, ord, locator, kind, source, source_hash,

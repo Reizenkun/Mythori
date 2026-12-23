@@ -31,7 +31,7 @@ describe('readRows', () => {
       { id: 's1', key: 'start', file: 'a.txt', title: 'Opening', generatedTitle: null, ord: 0 },
       { id: 's2', key: 'end', file: null, title: null, generatedTitle: 'The door', ord: 1 },
     ]);
-    const plain = { viaLineUid: null, condition: null, source: 'extractor', confirmed: 0 };
+    const plain = { viaLineUid: null, condition: null, source: 'extractor', confirmed: 1 };
     expect(rows.edges).toEqual([
       { ...plain, id: 1, fromKey: 'start', toKey: 'end', kind: 'jump', confidence: 'certain' },
       {
@@ -43,7 +43,7 @@ describe('readRows', () => {
         viaLineUid: 'l3',
         condition: 'has_key',
         source: 'user',
-        confirmed: 1,
+        confirmed: 0,
       },
     ]);
   });
