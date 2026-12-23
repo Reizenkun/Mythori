@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { MACHINE_CONTRACT, MACHINE_HELLO_PATH } from '@mythori/shared/contract/machine-link.ts';
 import type { HelloAnswer, MachineHello } from '@mythori/shared/types/machine-link.ts';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -279,5 +280,89 @@ describe('sayHello: an address the token may not go to', () => {
       "data's address is plain http to another machine: the launch token goes there only over https",
     );
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("sayHello: the caller's signal", () => {
+  const STOP = new Error('the caller stopped');
+
+  // data that leaves the hello waiting: before its head, and inside its body.
+  const stalls = [
+    { name: 'before the head', answer: () => Promise.withResolvers<Response>().promise },
+    {
+      name: 'inside the body',
+      answer: (call: FetchCall) => fakeStream(call, { contentType: JSON_TYPE }).response,
+    },
+    {
+      name: 'inside the body of a refusal',
+      answer: (call: FetchCall) =>
+        fakeStream(call, { status: 500, contentType: JSON_TYPE }).response,
+    },
+  ];
+
+  // What sayHello threw: the value itself, not its text.
+  async function thrownBy(saying: Promise<HelloAnswer>): Promise<unknown> {
+    try {
+      await saying;
+    } catch (error) {
+      return error;
+    }
+    throw new Error('sayHello gave an answer');
+  }
+
+  test('a signal aborted before the call throws its reason and sends nothing', async () => {
+    useFakeTimers();
+    const calls = stubFetch(() => Response.json({ compatible: true }));
+    const thrown = await thrownBy(sayHello(ADDRESS, HELLO, AbortSignal.abort(STOP)));
+    expect(thrown).toBe(STOP);
+    expect(calls).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test.each(stalls)(
+    'an abort $name throws the very reason, closes the request and leaves no timer',
+    async ({ answer }) => {
+      useFakeTimers();
+      const calls = stubFetch(answer);
+      const controller = new AbortController();
+      const thrown = thrownBy(sayHello(ADDRESS, HELLO, controller.signal));
+      await vi.advanceTimersByTimeAsync(HELLO_DEADLINE_MS - 1);
+      expect(calls[0]?.signal.aborted).toBe(false);
+      controller.abort(STOP);
+      expect(await thrown).toBe(STOP);
+      expect(calls[0]?.signal.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  test.each(stalls)(
+    'a signal never aborted leaves data stalling $name to the deadline',
+    async ({ answer }) => {
+      useFakeTimers();
+      const calls = stubFetch(answer);
+      const controller = new AbortController();
+      const saying = outcomeOf(sayHello(ADDRESS, HELLO, controller.signal));
+      await vi.advanceTimersByTimeAsync(HELLO_DEADLINE_MS - 1);
+      expect(calls[0]?.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const { error } = await saying;
+      expect(error?.message).toBe(SILENT);
+      expect(calls[0]?.signal.aborted).toBe(true);
+    },
+  );
+
+  test.each([
+    { name: 'an answer', answer: () => Response.json({ compatible: true }) },
+    { name: 'a refusal', answer: () => new Response('Internal Server Error', { status: 500 }) },
+  ])('after $name its listener is off the signal', async ({ answer }) => {
+    useFakeTimers();
+    stubFetch(answer);
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+    await outcomeOf(sayHello(ADDRESS, HELLO, signal));
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(removed).toHaveBeenCalledTimes(1);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 });

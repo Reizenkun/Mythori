@@ -1,5 +1,6 @@
 import type { RoleLimits, Slots } from '../../types/dispatcher.ts';
 import type { JobKind, KindRegistry } from '../../types/kinds.ts';
+import { ALONE_FROM_WORKER_DEATHS } from './run-job.ts';
 
 /** The calls at once of a role whose workspace gives it no limit, and of a kind with no role. */
 export const DEFAULT_AT_ONCE = 2;
@@ -18,11 +19,15 @@ export function atOnce(limit: unknown): number {
   return Math.min(MAX_AT_ONCE, Math.max(1, Math.round(limit)));
 }
 
-/** A job in hand as it was taken: where its place is counted, and its run. */
+/**
+ * A job in hand as it was taken: where its place is counted, its run, and whether it must run
+ * alone.
+ */
 interface Held {
   workspaceId: string;
   place: string;
   runId: number | null;
+  isAlone: boolean;
 }
 
 // The place a kind's jobs take: its role's, or its own when it has none. The first word keeps a
@@ -42,7 +47,12 @@ export function createSlots(registry: KindRegistry): Slots {
     [...held].filter(([, job]) => job.runId === runId).map(([jobId]) => jobId);
   return {
     take: (job, kind) => {
-      held.set(job.id, { workspaceId: job.workspaceId, place: placeOf(kind), runId: job.runId });
+      held.set(job.id, {
+        workspaceId: job.workspaceId,
+        place: placeOf(kind),
+        runId: job.runId,
+        isAlone: job.workerDeaths >= ALONE_FROM_WORKER_DEATHS,
+      });
     },
     leave: (jobId) => {
       held.delete(jobId);
@@ -62,5 +72,6 @@ export function createSlots(registry: KindRegistry): Slots {
     countOf: (runId) => jobsOf(runId).length,
     jobsOf,
     size: () => held.size,
+    hasAlone: () => [...held.values()].some((job) => job.isAlone),
   };
 }
