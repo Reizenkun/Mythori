@@ -165,19 +165,19 @@ describe('a term', () => {
         head: ['original term 1'],
         values: [
           'Translation: term 1: Set by a human',
-          'Kind: Place: From a model',
+          'What it names: Place: From a model',
           'Note to the translator: a town: From a model',
         ],
       },
       {
         head: ['original term 2'],
-        values: ['Translation: No translation yet', 'Kind: Item: Set by a human'],
+        values: ['Translation: No translation yet', 'What it names: Item: Set by a human'],
       },
       {
         head: ['original term 3'],
         values: [
           'Translation: term 3: From a model',
-          'Kind: Left empty: Set by a human',
+          'What it names: Left empty: Set by a human',
           'Note to the translator: as it sounds: Set by a human',
         ],
       },
@@ -193,11 +193,11 @@ describe('a term', () => {
     );
 
     expect(rows('term').map(({ values }) => values[1])).toEqual([
-      'Kind: Person: From a model',
-      'Kind: Item: From a model',
-      'Kind: Ability: From a model',
-      'Kind: Organization: From a model',
-      'Kind: Something else: From a model',
+      'What it names: Person: From a model',
+      'What it names: Item: From a model',
+      'What it names: Ability: From a model',
+      'What it names: Organization: From a model',
+      'What it names: Something else: From a model',
     ]);
   });
 });

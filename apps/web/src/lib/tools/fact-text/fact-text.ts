@@ -1,7 +1,14 @@
-import { gender } from '@mythori/shared/schemas/project/facts.ts';
-import type { Gender } from '@mythori/shared/types/project/facts.ts';
+import { gender, narratorPerson, termKind } from '@mythori/shared/schemas/project/facts.ts';
+import type {
+  FactKind,
+  Gender,
+  NarratorPerson,
+  TermKind,
+} from '@mythori/shared/types/project/facts.ts';
 import type { AddressView } from '@mythori/shared/types/project/facts-api.ts';
 import { t } from 'yapyak';
+import type { CardNames } from '../../types/facts.ts';
+import { cardsIn } from './cards.ts';
 
 type LineKind = Extract<AddressView['voice'], { lineKind: unknown }>['lineKind'];
 
@@ -18,6 +25,40 @@ export function genderText(value: Gender): string {
       return t('The game does not show it');
     default:
       return value satisfies never;
+  }
+}
+
+/** What a term names. */
+export function termKindText(kind: TermKind): string {
+  switch (kind) {
+    case 'person':
+      return t('Person');
+    case 'place':
+      return t('Place');
+    case 'item':
+      return t('Item');
+    case 'ability':
+      return t('Ability');
+    case 'organization':
+      return t('Organization');
+    case 'other':
+      return t('Something else');
+    default:
+      return kind satisfies never;
+  }
+}
+
+/** The person a scene is narrated in. */
+export function personText(person: NarratorPerson): string {
+  switch (person) {
+    case 'first':
+      return t('First person');
+    case 'second':
+      return t('Second person');
+    case 'third':
+      return t('Third person');
+    default:
+      return person satisfies never;
   }
 }
 
@@ -58,25 +99,68 @@ export function fieldText(field: string): string {
       return t('Form of address');
     case 'isRole':
       return t('A role, not one person');
+    case 'termKind':
+      return t('What it names');
+    case 'bearers':
+      return t('Who it is said of');
+    case 'forms.male':
+      return t('Translation for a man');
+    case 'forms.female':
+      return t('Translation for a woman');
+    case 'forms.other':
+      return t('Translation for another gender');
+    case 'person':
+      return t('Narrator');
+    case 'characterId':
+      return t('Who says “I”');
     default:
       return field;
   }
 }
 
-/** What a field of a fact held or holds. */
-export function valueText(field: string, value: unknown): string {
-  if (value === null) {
+const NO_NAMES: CardNames = new Map();
+
+/** What a field of a fact held or holds. A card with no name in `names` is told by its id. */
+export function valueText(field: string, value: unknown, names = NO_NAMES): string {
+  const cards = cardsIn(field, value);
+  if (value === null || cards?.length === 0) {
     return t('Empty');
   }
-  if (field === 'isRole') {
-    return value === true ? t('Yes') : t('No');
+  if (cards !== null) {
+    return cards.map((id) => names.get(id) ?? id).join(', ');
   }
-  const known = gender.safeParse(value);
-  return field === 'gender' && known.success ? genderText(known.data) : String(value);
+  switch (field) {
+    case 'isRole':
+      return value === true ? t('Yes') : t('No');
+    case 'gender': {
+      const known = gender.safeParse(value);
+      return known.success ? genderText(known.data) : String(value);
+    }
+    case 'termKind': {
+      const known = termKind.safeParse(value);
+      return known.success ? termKindText(known.data) : String(value);
+    }
+    case 'person': {
+      const known = narratorPerson.safeParse(value);
+      return known.success ? personText(known.data) : String(value);
+    }
+    default:
+      return String(value);
+  }
 }
 
-/** How many lines say or name the changed fact. */
-export function touchedText(lines: number): string {
+/** What a changed field holds since: a human leaves no doubt whether a character says «I». */
+export function afterText(field: string, value: unknown, names = NO_NAMES): string {
+  return field === 'characterId' && value === null
+    ? t('None of the characters')
+    : valueText(field, value, names);
+}
+
+/** How many lines say or name the changed fact, or are narrated by the changed narrator. */
+export function touchedText(lines: number, fact?: FactKind): string {
+  if (fact === 'narrator') {
+    return t('{lines, plural, one {# line of narration} other {# lines of narration}}', { lines });
+  }
   return t('{lines, plural, one {# line says or names it} other {# lines say or name it}}', {
     lines,
   });

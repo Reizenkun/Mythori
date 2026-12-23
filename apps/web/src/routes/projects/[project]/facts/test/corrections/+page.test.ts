@@ -91,6 +91,24 @@ describe('the corrections', () => {
     expect(links[0]?.querySelector('[lang=ja]')).not.toBeNull();
   });
 
+  test('of who narrates a scene are told by the scene and the lines of its narration', async () => {
+    const { held } = backend(FACTS);
+    const narrator = { fact: 'narrator', label: 'First scene', sceneId: factId(9) } as const;
+    const [ofTerm] = changeOf(5).rows;
+    const after = { person: 'first', characterId: factId(1) };
+    held.changes = [
+      changeOf(5, {
+        rows: ofTerm === undefined ? [] : [{ ...ofTerm, ...narrator, language: null, after }],
+      }),
+    ];
+
+    await show();
+
+    expect(corrections().map(([fact, changed, , lines]) => [fact, changed, lines])).toEqual([
+      ['First scene', 'Changed: Narrator, Who says “I”', '3 lines of narration'],
+    ]);
+  });
+
   test('that are none are told as none', async () => {
     const { changesReadings } = backend(FACTS);
 

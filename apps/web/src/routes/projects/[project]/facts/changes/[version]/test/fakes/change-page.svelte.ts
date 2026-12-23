@@ -3,6 +3,7 @@ import type {
   ChangeDetails,
   ChangeLine,
   ChangeLinesAnswer,
+  FactsAnswer,
 } from '@mythori/shared/types/project/facts-api.ts';
 import { flushSync, mount, unmount } from 'svelte';
 import { stubFetch } from '../../../../../../../../lib/test/fakes/fake-fetch.ts';
@@ -10,7 +11,8 @@ import Page from '../../+page.svelte';
 
 export const PROJECT_ID = '019a4d6e-2f00-7000-8000-000000000001';
 
-const CHANGE_URL = `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/facts/changes/5`;
+const FACTS_URL = `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/facts`;
+const CHANGE_URL = `${FACTS_URL}/changes/5`;
 
 type Route = (url: string) => Response | Promise<Response>;
 
@@ -82,6 +84,24 @@ export function lineOf(position: number, fields: Partial<ChangeLine> = {}): Chan
   };
 }
 
+/** The project's facts: two characters, by the numbers of their ids. */
+function factsOf(project: ChangeAnswer['project']): FactsAnswer {
+  const characters = [20, 21].map((number) => ({
+    id: idOf(number),
+    sourceName: `original name ${number}`,
+    aliases: [],
+    isSpeaker: true,
+    isRole: false,
+    gender: null,
+    description: null,
+    name: null,
+    manner: null,
+    note: null,
+    humanFields: [],
+  }));
+  return { project, language: 'pt-BR', version: 5, characters, terms: [], addresses: [] };
+}
+
 export function refusal(httpStatus: number, code: string): Response {
   return Response.json({ error: { code } }, { status: httpStatus });
 }
@@ -106,13 +126,17 @@ export async function show(change: ChangeDetails, lines: readonly ChangeLine[]) 
     const window: ChangeLinesAnswer = { language: 'pt-BR', lines: lines.slice(from, to) };
     return Response.json(window);
   };
-  const routes = { change: ownChange, lines: ownLines };
+  const ownFacts: Route = () => Response.json(factsOf(project));
+  const routes = { change: ownChange, lines: ownLines, facts: ownFacts };
   const calls = stubFetch(({ url }) => {
     if (url === CHANGE_URL) {
       return routes.change(url);
     }
     if (url.startsWith(`${CHANGE_URL}/lines?`)) {
       return routes.lines(url);
+    }
+    if (url === FACTS_URL) {
+      return routes.facts(url);
     }
     throw new Error(`This backend has no route ${url}`);
   });
@@ -122,8 +146,12 @@ export async function show(change: ChangeDetails, lines: readonly ChangeLine[]) 
     routes,
     ownChange,
     ownLines,
-    /** What was asked for so far, by the path after that of the change. */
-    asked: (): string[] => calls.map(({ url }) => url.slice(CHANGE_URL.length)),
+    ownFacts,
+    /** What was asked for of the change so far, by the path after its own. */
+    asked: (): string[] =>
+      calls.filter(({ url }) => url !== FACTS_URL).map(({ url }) => url.slice(CHANGE_URL.length)),
+    /** How many times the facts were asked for. */
+    factsReadings: (): number => calls.filter(({ url }) => url === FACTS_URL).length,
     calls,
     /** Puts the page into the document. */
     open: async (): Promise<void> => {

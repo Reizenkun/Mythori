@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { TermView } from '@mythori/shared/types/project/facts-api.ts';
   import { t } from 'yapyak';
-  import { factRowId } from '../../../../../lib/tools/fact-text/index.ts';
-  import { termKindText } from '../tools/fact-text.ts';
+  import { factRowId, fieldText, termKindText } from '../../../../../lib/tools/fact-text/index.ts';
   import type { FactField, Facts } from '../types/facts.ts';
   import FactEditor from './fact-editor.svelte';
   import FactValue from './fact-value.svelte';
@@ -57,7 +56,7 @@
     />
     <!-- No form changes a term's kind, so none is said to be right either. -->
     <FactValue
-      label={t('Kind')}
+      label={fieldText('termKind')}
       value={term.termKind === null ? null : termKindText(term.termKind)}
       isHuman={term.humanFields.includes('termKind')}
     />
