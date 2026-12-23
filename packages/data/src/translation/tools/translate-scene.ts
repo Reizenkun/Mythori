@@ -13,7 +13,7 @@ import { readFacts } from '../../facts/index.ts';
 import type { TranslationWritten } from '../../line-write/index.ts';
 import { writeTranslationIn } from '../../line-write/index.ts';
 import { readScene, readSceneLines } from '../../lines/index.ts';
-import type { AttemptCalls } from '../../model-calls/index.ts';
+import type { AttemptCalls, RoleCallResult } from '../../model-calls/index.ts';
 import { ANSWER_CLASSES } from '../../model-calls/index.ts';
 import type { ErrorClass } from '../../model-layer/index.ts';
 import { linesRead } from '../../model-layer/index.ts';
@@ -222,21 +222,30 @@ async function translateChunk(attempt: Attempt, standing: Standing): Promise<Chu
     signal: context.signal,
     readLines: linesRead,
   });
+  const asked: Standing = { ...standing, progress: afterRequest(progress, result) };
   if (result.kind === 'failed') {
     const { classified, reason } = result;
     const { errorClass } = classified;
     const missedReason = missedReasonOf(errorClass);
     return missedReason === null
       ? { kind: 'ended', outcome: { kind: 'failed', errorClass, reason } }
-      : await afterFailure(attempt, standing, chunk, missedReason);
+      : await afterFailure(attempt, asked, chunk, missedReason);
   }
   if (result.kind !== 'ok' || context.signal.aborted) {
     return HANDED_BACK;
   }
-  const written = await writeChunk(attempt, progress, chunk, result.data.items);
+  const written = await writeChunk(attempt, asked.progress, chunk, result.data.items);
   return written === null
     ? HANDED_BACK
     : { kind: 'goesOn', standing: { ...standing, progress: written, failuresInARow: 0 } };
+}
+
+/** The progress with the request counted, when it went without the model's reasoning setting. */
+function afterRequest(progress: SceneProgress, result: RoleCallResult<unknown>): SceneProgress {
+  const isTold = result.kind === 'ok' || result.kind === 'failed';
+  return isTold && result.leftOut?.includes('reasoning')
+    ? { ...progress, reasoningLeftOut: progress.reasoningLeftOut + 1 }
+    : progress;
 }
 
 /** The lines of the next request: a whole chunk, or a part of one the model failed to answer. */

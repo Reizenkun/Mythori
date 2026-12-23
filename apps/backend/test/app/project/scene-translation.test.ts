@@ -154,6 +154,7 @@ test('the way from the request for a translation to the texts on the page and an
       outdated: 0,
       sourceLeft: 0,
       requestMark: 0,
+      reasoningLeftOut: 0,
       missedAt: [],
     },
   });
