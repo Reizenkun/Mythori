@@ -561,7 +561,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)('the translation speaks %s', async (
   const reasons = { refused: 2, cutOff: 2, unreadable: 2, outdated: 1, sourceLeft: 1 };
   const missed = { written: 458, kept: 12, missed: 10, ...reasons, requestMark: 1 };
   const some = progressOf(480, { ...missed, missedAt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
-  const first = progressOf(480, { ...missed, missedAt: [5] });
+  const first = progressOf(480, { ...missed, missedAt: [5], reasoningLeftOut: 3 });
   const waits = workOf('running', [holdOf('junior', 'no_model')]);
   const served = await standing(jobOf('failed', { errorClass: 'internal', progress: some }));
   const said = texts();
