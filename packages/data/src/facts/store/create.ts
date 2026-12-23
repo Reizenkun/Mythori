@@ -72,7 +72,10 @@ export async function createFactsIn(
  * leaves the key alone, so rows that name the project are still written meanwhile. False when
  * there is no such project.
  */
-async function lockProject(transaction: Transaction, { projectId }: NewFacts): Promise<boolean> {
+export async function lockProject(
+  transaction: Transaction,
+  { projectId }: Pick<NewFacts, 'projectId'>,
+): Promise<boolean> {
   const locked = await transaction
     .select({ id: projects.id })
     .from(projects)
@@ -81,9 +84,9 @@ async function lockProject(transaction: Transaction, { projectId }: NewFacts): P
   return locked.length > 0;
 }
 
-async function hasLanguage(
+export async function hasLanguage(
   transaction: Transaction,
-  { projectId, language }: NewFacts,
+  { projectId, language }: Pick<NewFacts, 'projectId' | 'language'>,
 ): Promise<boolean> {
   const found = await transaction
     .select({ language: projectLanguages.language })
@@ -180,7 +183,10 @@ async function insertRows<Table extends PgTable>(
 }
 
 /** Raises the version of the project's facts by one: what it is since. */
-async function raiseVersion(transaction: Transaction, { projectId }: NewFacts): Promise<number> {
+export async function raiseVersion(
+  transaction: Transaction,
+  { projectId }: Pick<NewFacts, 'projectId'>,
+): Promise<number> {
   const [raised] = await transaction
     .update(projects)
     .set({ factsVersion: sql`${projects.factsVersion} + 1` })

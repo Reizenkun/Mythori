@@ -1,18 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { asc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
-import {
-  addresses,
-  addressTranslations,
-  characters,
-  characterTranslations,
-  factChanges,
-  facts,
-  projects,
-  terms,
-  termTranslations,
-} from '../../../database/index.ts';
+import { characters, characterTranslations } from '../../../database/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import {
   HELD_TEST_TIMEOUT_MS,
@@ -24,6 +14,7 @@ import {
 } from '../../../test-database/index.ts';
 import { createFactsIn } from '../../store/create.ts';
 import type { FactsCreated, NewFacts } from '../../types/facts.ts';
+import { factRows } from '../fact-rows.ts';
 import {
   fullFacts,
   LANGUAGE,
@@ -61,54 +52,6 @@ function byId<T extends { id?: string }>(rows: readonly T[]): T[] {
   return rows.toSorted((one, other) => ((one.id ?? '') < (other.id ?? '') ? -1 : 1));
 }
 
-/** Every row that is of the project's facts, by their ids, and the version the project holds. */
-async function rowsOf(projectId: string) {
-  const cardRows = characterTranslations;
-  const formRows = addressTranslations;
-  return {
-    projects: await db
-      .select({ version: projects.factsVersion })
-      .from(projects)
-      .where(eq(projects.id, projectId)),
-    heads: await db
-      .select()
-      .from(facts)
-      .where(eq(facts.projectId, projectId))
-      .orderBy(asc(facts.id)),
-    characters: await db
-      .select()
-      .from(characters)
-      .where(eq(characters.projectId, projectId))
-      .orderBy(asc(characters.id)),
-    terms: await db
-      .select()
-      .from(terms)
-      .where(eq(terms.projectId, projectId))
-      .orderBy(asc(terms.id)),
-    addresses: await db
-      .select()
-      .from(addresses)
-      .where(eq(addresses.projectId, projectId))
-      .orderBy(asc(addresses.id)),
-    characterTranslations: await db
-      .select()
-      .from(cardRows)
-      .where(eq(cardRows.projectId, projectId))
-      .orderBy(asc(cardRows.characterId)),
-    termTranslations: await db
-      .select()
-      .from(termTranslations)
-      .where(eq(termTranslations.projectId, projectId))
-      .orderBy(asc(termTranslations.termId)),
-    addressTranslations: await db
-      .select()
-      .from(formRows)
-      .where(eq(formRows.projectId, projectId))
-      .orderBy(asc(formRows.addressId)),
-    changes: await db.select().from(factChanges).where(eq(factChanges.projectId, projectId)),
-  };
-}
-
 describe('facts made', () => {
   test('are kept with every field given, and no change of them is told', async () => {
     const projectId = await newProject(database);
@@ -120,7 +63,7 @@ describe('facts made', () => {
       given.addresses,
     ];
     const ofLanguage = { projectId, language: LANGUAGE };
-    expect(await rowsOf(projectId)).toEqual({
+    expect(await factRows(db, projectId)).toEqual({
       projects: [{ version: 1 }],
       heads: byId([
         { id: card?.id, projectId, kind: 'character' },
@@ -183,7 +126,7 @@ describe('facts made', () => {
     const card = newCharacter({ humanFields: ['note', 'description', 'gender'] });
     const term = newTerm({ humanFields: ['target'] });
     await create(newFacts(projectId, { characters: [card], terms: [term] }));
-    expect(await rowsOf(projectId)).toMatchObject({
+    expect(await factRows(db, projectId)).toMatchObject({
       characters: [{ gender: null, description: null, humanFields: ['gender', 'description'] }],
       characterTranslations: [{ characterId: card.id, note: null, humanFields: ['note'] }],
       termTranslations: [{ termId: term.id, target: null, humanFields: ['target'] }],
@@ -208,7 +151,7 @@ describe('facts made', () => {
     ];
     const lists = { characters: [unsaid[0], ...named], terms: [unsaid[1], ...words] };
     await create(newFacts(projectId, lists));
-    const rows = await rowsOf(projectId);
+    const rows = await factRows(db, projectId);
     expect(rows.characters).toHaveLength(4);
     expect(rows.terms).toHaveLength(4);
     const withRow = {
@@ -223,7 +166,7 @@ describe('facts made', () => {
     const projectId = await newProject(database);
     const first = fullFacts(projectId);
     expect(await create(first)).toEqual({ kind: 'created', version: 1 });
-    const before = await rowsOf(projectId);
+    const before = await factRows(db, projectId);
     // Its term has the source of an earlier one.
     const card = newCharacter({ sourceName: '船長' });
     const second = newFacts(projectId, {
@@ -234,7 +177,7 @@ describe('facts made', () => {
     expect(await create(second)).toEqual({ kind: 'created', version: 2 });
     const third = newFacts(projectId, { characters: [newCharacter({ sourceName: '猫' })] });
     expect(await create(third)).toEqual({ kind: 'created', version: 3 });
-    const after = await rowsOf(projectId);
+    const after = await factRows(db, projectId);
     expect(after.characters).toEqual(expect.arrayContaining(before.characters));
     expect(after.termTranslations).toEqual(before.termTranslations);
     expect(after.addressTranslations).toEqual(expect.arrayContaining(before.addressTranslations));
@@ -255,9 +198,9 @@ describe('facts made', () => {
   test('are of their project alone: another takes the same names and voices', async () => {
     const [one, two] = [await newProject(database), await newProject(database)];
     await create(fullFacts(one));
-    const before = await rowsOf(one);
+    const before = await factRows(db, one);
     expect(await create(fullFacts(two))).toEqual({ kind: 'created', version: 1 });
-    expect(await rowsOf(one)).toEqual(before);
+    expect(await factRows(db, one)).toEqual(before);
   });
 
   // It leans on nothing but the writing of its rows, which took half of vitest's 5 s on a loaded machine.
@@ -286,12 +229,12 @@ describe('facts made', () => {
     });
     expect(given).not.toEqual(asked);
     expect(outcome).toEqual({ kind: 'created', version: 1 });
-    const rows = await rowsOf(projectId);
+    const rows = await factRows(db, projectId);
     expect(rows.characters).toMatchObject([{ sourceName: '灯台守', aliases: ['おじさん', '𠮷'] }]);
     expect(rows.characterTranslations).toMatchObject([{ language: LANGUAGE, name: '등대지기' }]);
     expect(rows.termTranslations).toMatchObject([{ target: '항구', forbidden: ['항만', '부두'] }]);
     expect(rows.addresses).toHaveLength(2);
-    expect((await rowsOf(otherProjectId)).heads).toEqual([]);
+    expect((await factRows(db, otherProjectId)).heads).toEqual([]);
   });
 });
 
@@ -317,9 +260,9 @@ describe('facts refused leave nothing of themselves', () => {
 
   /** Tries to make the facts, and checks that no row is new: why they were refused, and where. */
   async function refusedWith(given: NewFacts) {
-    const before = await rowsOf(given.projectId);
+    const before = await factRows(db, given.projectId);
     const outcome = await create(given);
-    expect(await rowsOf(given.projectId)).toEqual(before);
+    expect(await factRows(db, given.projectId)).toEqual(before);
     if (outcome.kind !== 'refused') {
       throw new Error('the facts were not refused');
     }

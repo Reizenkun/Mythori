@@ -1,0 +1,47 @@
+import { factName, factText, gender } from '@mythori/shared/schemas/project/facts.ts';
+import { languageTag } from '@mythori/shared/schemas/project/languages.ts';
+import { changedBy, storableText } from '@mythori/shared/schemas/project/projects.ts';
+import { z } from 'zod';
+import type { FactChange } from '../types/facts.ts';
+
+// In small letters, as the database gives an id back: the change tells the fact by it.
+const factId = z.guid().toLowerCase();
+
+// Strict: a field under a wrong name is refused, or the human would be told that nothing changed.
+const factChange = z.strictObject({
+  projectId: z.guid(),
+  language: languageTag,
+  reason: storableText,
+  source: z.strictObject({ changedBy: changedBy.exclude(['model']), authorId: z.guid() }),
+  write: z.discriminatedUnion('fact', [
+    z.strictObject({
+      fact: z.literal('character'),
+      id: factId,
+      set: z.strictObject({
+        gender: gender.nullable().optional(),
+        description: factText.nullable().optional(),
+        name: factName.nullable().optional(),
+        manner: factText.nullable().optional(),
+        note: factText.nullable().optional(),
+      }),
+    }),
+    z.strictObject({
+      fact: z.literal('term'),
+      id: factId,
+      set: z.strictObject({
+        target: factText.nullable().optional(),
+        note: factText.nullable().optional(),
+      }),
+    }),
+    z.strictObject({
+      fact: z.literal('address'),
+      id: factId,
+      set: z.strictObject({ form: factText.optional() }),
+    }),
+  ]),
+}) satisfies z.ZodType<FactChange>;
+
+/** A copy of the change; null when a value of it is none the program keeps. */
+export function checkedChange(given: FactChange): FactChange | null {
+  return factChange.safeParse(given).data ?? null;
+}
