@@ -1,4 +1,4 @@
-import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import type { NewFacts } from '../../facts/index.ts';
 import { importedId } from './imported-id.ts';
 

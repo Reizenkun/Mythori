@@ -1,4 +1,4 @@
-import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import { LANGUAGE } from './small-bundle.ts';
 
 /**

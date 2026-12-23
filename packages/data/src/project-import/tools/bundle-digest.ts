@@ -1,5 +1,5 @@
 import { createHash, type Hash } from 'node:crypto';
-import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
 
 /**

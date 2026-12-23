@@ -1,7 +1,7 @@
 import { FACTS_BUNDLE_FORMAT } from '@mythori/shared/contract/facts-bundle.ts';
 import { termKind } from '@mythori/shared/schemas/project/facts.ts';
 import { lineKind } from '@mythori/shared/schemas/project/normalized.ts';
-import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import type { StoredTerm } from '../types/card-names.ts';
 import type { EarlierAddress, EarlierCharacter, EarlierRows } from '../types/earlier.ts';
 import type { LeftOut, MappedFacts } from '../types/earlier-read.ts';

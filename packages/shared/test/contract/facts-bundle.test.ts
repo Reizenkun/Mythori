@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { BUNDLE_FACTS_LIMIT, factsBundle } from '../../src/contract/facts-bundle.ts';
 import { FACT_LIST_LIMIT, FACT_TEXT_MAX_CHARACTERS } from '../../src/schemas/project/facts.ts';
 import { KEY_MAX_CHARACTERS } from '../../src/schemas/project/projects.ts';
-import type { FactsBundle } from '../../src/types/facts-bundle.ts';
+import type { FactsBundle } from '../../src/types/project/facts-bundle.ts';
 
 type Path = ReadonlyArray<string | number>;
 type Holder = Record<string | number, unknown>;

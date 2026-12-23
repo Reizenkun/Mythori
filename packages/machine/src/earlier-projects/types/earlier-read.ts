@@ -1,4 +1,4 @@
-import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
 import type { EarlierCounts, HeldRefusal } from './earlier.ts';

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { facts, projectLanguages } from '../../database/index.ts';

@@ -1,6 +1,6 @@
 import { factsBundle } from '@mythori/shared/contract/facts-bundle.ts';
 import { linesBundle } from '@mythori/shared/contract/project-bundle.ts';
-import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/project/facts-bundle.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
 import type { z } from 'zod';
 import type { BundleIssue } from '../types/import.ts';
