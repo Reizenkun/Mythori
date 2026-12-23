@@ -1,10 +1,12 @@
 export { countProject } from './store/counts.ts';
 export { writeHistory } from './store/history.ts';
 export { writeFirstLines } from './store/load.ts';
+export { listScenes, readScene, readSceneLines } from './store/read.ts';
 export type {
   FirstLines,
   LanguageCounts,
   LineHistory,
+  LineRow,
   LineSpeaker,
   LinesWritten,
   NewEdge,
@@ -13,4 +15,5 @@ export type {
   NewScene,
   NewVersion,
   ProjectCounts,
+  SceneWindow,
 } from './types/lines.ts';

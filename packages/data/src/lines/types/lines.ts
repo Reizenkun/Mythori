@@ -1,3 +1,4 @@
+import type { TranslationView } from '@mythori/shared/types/project/projects-api.ts';
 import type { ChangedBy } from '@mythori/shared/types/projects.ts';
 import type { lines, outputPlaces, sceneEdges, scenes } from '../../database/index.ts';
 
@@ -86,6 +87,34 @@ export interface LineHistory {
   humanAuthorId: string;
   /** In the order they were made: two may share one moment. */
   versions: readonly NewVersion[];
+}
+
+/** The lines of a scene from the position `from` up to `to`, which is not read itself. */
+export interface SceneWindow {
+  projectId: string;
+  sceneId: string;
+  /** The language whose translation is read with them. */
+  language: string;
+  from: number;
+  to: number;
+}
+
+/** A line of a window with its translation into the window's language. */
+export interface LineRow
+  extends Pick<
+    LineTableRow,
+    | 'id'
+    | 'position'
+    | 'kind'
+    | 'speakerDisplay'
+    | 'source'
+    | 'sourceRevision'
+    | 'notTranslatedReason'
+  > {
+  /** The speaker's designation; null when the line names none. */
+  speaker: string | null;
+  /** Null for a line that never had one. */
+  translation: TranslationView | null;
 }
 
 /** A project's rows counted. */
