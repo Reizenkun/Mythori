@@ -159,7 +159,7 @@ export function changeService(
   });
 }
 
-/** Whether the change names a setting the calls of the service are made with. */
+/** A new name of the service touches no call, so it lifts no wait. */
 function hasCallSetting(change: ServiceChange): boolean {
   return (
     change.baseUrl !== undefined || change.key !== undefined || change.structuredMode !== undefined
