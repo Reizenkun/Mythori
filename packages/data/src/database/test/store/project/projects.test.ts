@@ -181,6 +181,7 @@ describe('the smallest row of each table of a project, and the defaults it gives
       sourceLanguage: 'ja',
       notesLanguage: 'en',
       currentSourceVersionId: null,
+      entrySceneId: null,
       importMark: null,
       createdBy: userId,
       createdAt: expect.any(Date),

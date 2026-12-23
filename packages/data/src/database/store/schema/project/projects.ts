@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { users, workspaces } from '../accounts.ts';
 import { oneOf, timestamptz, word } from '../columns.ts';
+import { scenes } from './lines.ts';
 
 /** The parts a project is imported in, each with a row of its own. */
 const IMPORT_PARTS = ['lines', 'facts'] as const;
@@ -34,6 +35,8 @@ export const projects = pgTable(
     // Empty when no version is the current one. The database also takes that beside versions that
     // exist, so it is for whoever writes one to set it.
     currentSourceVersionId: uuid('current_source_version_id'),
+    // The scene the game begins with; empty when it is not known.
+    entrySceneId: uuid('entry_scene_id'),
     // What an imported project is found again by; empty for one that was not imported.
     importMark: text('import_mark'),
     createdBy: uuid('created_by')
@@ -51,6 +54,11 @@ export const projects = pgTable(
       name: 'projects_current_source_version_fk',
       columns: [table.id, table.currentSourceVersionId],
       foreignColumns: [sourceVersions.projectId, sourceVersions.id],
+    }),
+    foreignKey({
+      name: 'projects_entry_scene_fk',
+      columns: [table.id, table.entrySceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
     }),
   ],
 );

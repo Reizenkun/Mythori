@@ -18,19 +18,27 @@ const TABLES = [
   'events',
   'job_attempts',
   'jobs',
+  'line_source_history',
+  'line_translation_versions',
+  'line_translations',
+  'lines',
   'model_calls',
   'model_choices',
   'model_service_models',
   'model_services',
+  'output_places',
   'project_import_parts',
   'project_languages',
   'project_members',
   'projects',
   'role_holds',
   'runs',
+  'scene_edges',
+  'scenes',
   'settings',
   'source_version_files',
   'source_versions',
+  'speakers',
   'users',
   'workspaces',
 ];
@@ -155,7 +163,7 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
   let serverCatalog: Catalog;
   let serverRecord: Record<string, unknown>[];
 
-  test('a new local data folder gets the eighteen tables, and a record row for each migration', async () => {
+  test('a new local data folder gets the twenty-six tables, and a record row for each migration', async () => {
     dataFolder = await temporaryDataFolder();
     const database = await openLocal(dataFolder);
     expect(await tablesOf(database.db)).toEqual(TABLES);
@@ -172,7 +180,7 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
     await again.close();
   });
 
-  test('an empty database opened by its string gets the eighteen tables', async () => {
+  test('an empty database opened by its string gets the twenty-six tables', async () => {
     connectionString = await testServer.newDatabase();
     const database = await openByString(connectionString);
     expect(await tablesOf(database.db)).toEqual(TABLES);
@@ -211,7 +219,7 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
     );
   });
 
-  // The rows of the other tables are in schema.test.ts, a project's in project/projects.test.ts.
+  // The rows of the other tables are in schema.test.ts, those of a project in project/.
   test('the smallest row of role_holds gives back its defaults, that of a column added later too', async () => {
     const { db } = await openByString(await testServer.newDatabase());
     const { workspaceId } = await ensureFirstAccount(db);

@@ -10,6 +10,14 @@ export {
   roleHolds,
 } from './store/schema/model-services.ts';
 export {
+  lineSourceHistory,
+  lines,
+  outputPlaces,
+  sceneEdges,
+  scenes,
+  speakers,
+} from './store/schema/project/lines.ts';
+export {
   projectImportParts,
   projectLanguages,
   projectMembers,
@@ -17,6 +25,7 @@ export {
   sourceVersionFiles,
   sourceVersions,
 } from './store/schema/project/projects.ts';
+export { lineTranslations, lineTranslationVersions } from './store/schema/project/translations.ts';
 export { settings } from './store/schema/settings.ts';
 export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';
 export { SERVER_PATIENCE_MS } from './system/server.ts';

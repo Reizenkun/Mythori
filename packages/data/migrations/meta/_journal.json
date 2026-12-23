@@ -36,6 +36,13 @@
       "when": 1797992157149,
       "tag": "0004_project-tables",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797992743012,
+      "tag": "0005_line-tables",
+      "breakpoints": true
     }
   ]
 }
