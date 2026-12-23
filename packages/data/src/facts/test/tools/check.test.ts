@@ -5,6 +5,7 @@ import type { CheckFacts, Standing } from '../../types/decisions.ts';
 import type { TouchLine } from '../../types/touched.ts';
 
 type Card = CheckFacts['characters'][number];
+type Term = CheckFacts['terms'][number];
 
 const OF_MINA = { subject: { factId: 'mina' } };
 const GENDER: Standing = { question: 'character_gender', ...OF_MINA, language: null };
@@ -14,10 +15,25 @@ const CARD: Standing = {
   subject: { speakerId: 'guest' },
   language: null,
 };
+const BEARER: Standing = { question: 'term_bearer', subject: { factId: 'title' }, language: null };
+const FORM: Standing = { question: 'term_form', subject: { factId: 'title' }, language: 'ko' };
+const NARRATOR: Standing = {
+  question: 'scene_narrator',
+  subject: { sceneId: 'scene' },
+  language: null,
+};
 
 /** A card that says neither a gender nor a name. */
 function card(id: string, sourceName: string, aliases: string[] = []): Card {
   return { id, sourceName, aliases, gender: null, isRole: false, names: {} };
+}
+
+/** A term said of a card in the whole game, or of nobody; it has no translation. */
+function term(id: string, source: string, values: Partial<Term> & { of?: string } = {}): Term {
+  const { of, ...fields } = values;
+  const bearers =
+    of === undefined ? [] : [{ characterId: of, firstSceneId: null, lastSceneId: null }];
+  return { id, source, termKind: 'person', bearers, targets: {}, forms: {}, ...fields };
 }
 
 /** The facts of a project into one language: the card of ミナ, and one whose name holds hers. */
@@ -72,17 +88,15 @@ describe('a question about a card', () => {
   });
 
   test('of its gender is about its titles and the scenes it narrates too, of its name not', async () => {
-    const title = { source: '船長', termKind: 'person', targets: {}, forms: {} } as const;
-    const everywhere = { firstSceneId: null, lastSceneId: null };
     const facts = factsOf({
       terms: [
-        { id: 'title', ...title, bearers: [{ characterId: 'mina', ...everywhere }] },
-        { id: 'longer', ...title, source: '船長室', termKind: 'place', bearers: [] },
-        { id: "another's", ...title, source: '隊長', bearers: [] },
+        term('title', '船長', { of: 'mina' }),
+        term('longer', '船長室', { termKind: 'place' }),
+        term("another's", '隊長'),
       ],
       narrators: [
-        { sceneId: 'hers', person: 'first', characterId: 'mina' },
-        { sceneId: "nobody's", person: 'third', characterId: null },
+        { sceneId: 'hers', person: 'first', characterId: 'mina', humanFields: [] },
+        { sceneId: "nobody's", person: 'third', characterId: null, humanFields: [] },
       ],
     });
     const lines = [
@@ -106,18 +120,74 @@ test('a speaker with no card is found with the lines he says, and not when he sa
   expect(await foundIn([CARD], factsOf(), lines.slice(0, 2))).toEqual([]);
 });
 
+describe('a question about a title', () => {
+  const facts = factsOf({
+    characters: [card('mina', 'ミナ'), card('chief', '船長代理')],
+    terms: [term('title', '船長'), term('longer', '船長室', { termKind: 'place' })],
+  });
+
+  test('is found with the lines that hold it in the text or show it as the speaker', async () => {
+    const lines = [
+      line('holds it', '船長はどこだ。'),
+      line('shows it', 'やあ。', { speaker: '客', speakerDisplay: '船長' }),
+      line('holds a longer term', '船長室へ行け。'),
+      line('holds a longer name', '船長代理が来た。'),
+      SAID,
+    ];
+    const lineIds = ['holds it', 'shows it'];
+    expect(await foundIn([BEARER, FORM], facts, lines)).toEqual([
+      { ...BEARER, lineIds },
+      { ...FORM, lineIds },
+    ]);
+  });
+
+  test('is not found when no line holds it', async () => {
+    const lines = [SAID, line('holds a longer term', '船長室へ行け。')];
+    expect(await foundIn([BEARER, FORM], facts, lines)).toEqual([]);
+  });
+});
+
+describe('the question who narrates a scene', () => {
+  const sceneId = 'scene';
+  const spoken = [
+    line('said', 'おはよう。', { sceneId, speaker: 'ミナ' }),
+    line('told by her', '朝だった。', { sceneId, speaker: 'ミナ', kind: 'narration' }),
+    line('of an unknown speaker', '夜だった。', { sceneId, speakerState: 'not_in_files' }),
+    line('of the system', '保存した。', { sceneId, kind: 'system' }),
+    line('of another scene', '昼だった。', { sceneId: 'another' }),
+    line('of no scene', '夕方だった。'),
+  ];
+
+  test('is found with the narration of the scene that nobody speaks', async () => {
+    const lines = [line('first', '海は静かだ。', { sceneId }), ...spoken];
+    lines.push(line('last', '風が吹く。', { sceneId }));
+    const found = [{ ...NARRATOR, lineIds: ['first', 'last'] }];
+    expect(await foundIn([NARRATOR], factsOf(), lines)).toEqual(found);
+  });
+
+  test('is not found in a scene with no such line', async () => {
+    expect(await foundIn([NARRATOR], factsOf(), spoken)).toEqual([]);
+  });
+});
+
 test('every question the facts leave open has a rule for its lines', async () => {
-  const facts = factsOf();
+  const facts = factsOf({
+    scenes: ['scene'],
+    characters: [...factsOf().characters, { ...card('aki', 'アキ'), gender: 'female' }],
+    terms: [term('unborne', '船長'), term('borne', '隊長', { of: 'aki' })],
+  });
   const candidates = standing(facts);
-  const lines = ['ミナ', 'ミナト', '客'].map((speaker) => line(speaker, '…', { speaker }));
+  expect(new Set(candidates.map(({ question }) => question)).size).toBe(6);
+  const lines = ['ミナ', 'ミナト', '客', 'アキ'].map((speaker) => line(speaker, '…', { speaker }));
+  lines.push(line('narration', '船長と隊長。', { sceneId: 'scene' }));
   const found = await foundIn(candidates, facts, lines);
   expect(found.map(({ lineIds: _, ...question }) => question)).toEqual(candidates);
 });
 
 test('a question no rule knows the lines of is an error, not one left out', async () => {
   // Typed over: the type has only the questions that are asked.
-  const unknown: Standing = { ...GENDER, question: 'term_bearer' as never };
-  await expect(foundIn([unknown], factsOf(), [SAID])).rejects.toThrow('term_bearer');
+  const unknown: Standing = { ...GENDER, question: 'term_translations' as never };
+  await expect(foundIn([unknown], factsOf(), [SAID])).rejects.toThrow('term_translations');
 });
 
 describe('a pass over many lines', () => {

@@ -1,10 +1,6 @@
 import type { DecisionQuestion } from '@mythori/shared/types/project/decisions.ts';
-import type {
-  FormGender,
-  Gender,
-  NarratorPerson,
-  TermKind,
-} from '@mythori/shared/types/project/facts.ts';
+import type { FormGender, Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
+import type { NarratorView } from './facts.ts';
 import type { TouchLine } from './touched.ts';
 
 /** What a question is asked about. */
@@ -17,7 +13,15 @@ export type Subject = { factId: string } | { sceneId: string } | { speakerId: st
  * several terms share needs a key for its decision first.
  */
 export interface Standing {
-  question: Extract<DecisionQuestion, 'speaker_card' | 'character_gender' | 'character_name'>;
+  question: Extract<
+    DecisionQuestion,
+    | 'speaker_card'
+    | 'character_gender'
+    | 'term_bearer'
+    | 'scene_narrator'
+    | 'character_name'
+    | 'term_form'
+  >;
   subject: Subject;
   /** Null for a question about the original, which is one for every language. */
   language: string | null;
@@ -62,8 +66,8 @@ export interface CheckFacts {
     targets: Record<string, string | null>;
     forms: Record<string, Partial<Record<FormGender, string>>>;
   }[];
-  /** The character is null for a narrator who is none of them, or of whom nobody has said it. */
-  narrators: { sceneId: string; person: NarratorPerson | null; characterId: string | null }[];
+  /** A scene of which nobody has said anything is not among them. */
+  narrators: (NarratorView & { sceneId: string })[];
 }
 
 /** What a check goes by: the version of the facts, the facts and the lines, all of one moment. */

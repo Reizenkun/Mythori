@@ -1,5 +1,5 @@
 import { formGender } from '@mythori/shared/schemas/project/facts.ts';
-import type { FormGender, TermForms } from '@mythori/shared/types/project/facts.ts';
+import type { FormGender, Gender, TermForms } from '@mythori/shared/types/project/facts.ts';
 import type { FormField } from '../types/facts.ts';
 
 type HeldForms = Partial<Record<FormGender, string>>;
@@ -20,4 +20,17 @@ export function formsAfter(held: HeldForms = {}, sent: TermForms = {}): HeldForm
     return typeof form === 'string' ? [[gender, form]] : [];
   });
   return Object.fromEntries(forms);
+}
+
+/**
+ * The genders of a term's bearers that its translation has no form for, each once. A gender nobody
+ * has said, and one the game does not show, need none: the translation itself stands for them.
+ */
+export function missingForms(
+  genders: readonly (Gender | null)[],
+  forms: HeldForms = {},
+): FormGender[] {
+  return formGender.options.filter(
+    (gender) => genders.includes(gender) && forms[gender] === undefined,
+  );
 }

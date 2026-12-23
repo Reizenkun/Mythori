@@ -469,9 +469,9 @@ describe('POST a check of the facts', () => {
 
     const answer = await check(projectId);
 
-    expect(answer).toEqual({ status: 200, body: { opened: 4, settled: 0, open: 4 } });
+    expect(answer).toEqual({ status: 200, body: { opened: 5, settled: 0, open: 5 } });
     expect(checkAnswer.parse(answer.body)).toEqual(answer.body);
-    expect(await storedDecisions(database.db, projectId)).toHaveLength(4);
+    expect(await storedDecisions(database.db, projectId)).toHaveLength(5);
   });
 
   test("finds neither another workspace's project nor one that is not there", async () => {
