@@ -34,6 +34,9 @@ test('the characters come first, then the terms, each in the order of the file',
   expect(mapped).toEqual({ characters: 2, terms: 2, termsWithoutSource: 0 });
 });
 
+/** What a person wrote on a character's card. */
+const OWN = { speechStyle: 'Говорит коротко.', personality: 'x', translationNotes: 'На «ты».' };
+
 describe('a character', () => {
   test('of whom nothing more is known is a name alone', () => {
     expect(characterFrom({})).toEqual({
@@ -76,23 +79,44 @@ describe('a character', () => {
     },
   );
 
-  test('is told with the gender, the manner of speech and the notes, those that are there', () => {
-    const profile = {
-      speechStyle: 'Говорит коротко.',
-      personality: 'x',
-      translationNotes: 'На «ты».',
-    };
-    const all = { gender: 'm', profile: JSON.stringify(profile) };
-    expect(characterFrom(all)?.note).toBe('male; Говорит коротко.; На «ты».');
-    const blank = JSON.stringify({ ...profile, speechStyle: '' });
-    expect(characterFrom({ profile: blank })?.note).toBe('На «ты».');
-  });
+  const DESCRIBED = { speechStyle: 'Rasch.', personality: 'x', translationNotes: 'Mit «du».' };
+  const BOTH_LOCKED = ['translationNotes', 'speechStyle'];
+  const SPEECH_LOCKED = ['speechStyle', 'gender'];
+
+  const NOTES = [
+    { locked: [], profile: { described: DESCRIBED }, note: 'male; Rasch.; Mit «du».' },
+    { locked: BOTH_LOCKED, profile: { described: DESCRIBED }, note: 'male; Rasch.; Mit «du».' },
+    { locked: BOTH_LOCKED, profile: OWN, note: 'male; Говорит коротко.; На «ты».' },
+    {
+      locked: SPEECH_LOCKED,
+      profile: { ...OWN, described: DESCRIBED },
+      note: 'male; Говорит коротко.; Mit «du».',
+    },
+    {
+      locked: SPEECH_LOCKED,
+      profile: { speechStyle: '', described: DESCRIBED },
+      note: 'male; Mit «du».',
+    },
+    { locked: [], profile: OWN, note: 'male' },
+    { locked: [], profile: { described: { speechStyle: '' } }, note: 'male' },
+  ];
+
+  test.each(NOTES)(
+    "is told a person's words for $locked, and else the description: $note",
+    ({ locked, profile, note }) => {
+      const lockedFields = JSON.stringify(locked);
+      const stored = { gender: 'm', lockedFields, profile: JSON.stringify(profile) };
+      expect(characterFrom(stored)?.note).toBe(note);
+    },
+  );
 
   const OTHER_FORMS = [
     { column: 'aliases', change: { aliases: '["тайна"' } },
     { column: 'locked_fields', change: { lockedFields: '{"тайна":1}' } },
     { column: 'profile', change: { profile: '["тайна"]' } },
     { column: 'profile', change: { profile: '{"speechStyle":["тайна"]}' } },
+    { column: 'profile', change: { profile: '{"described":"тайна"}' } },
+    { column: 'profile', change: { profile: '{"described":{"translationNotes":["тайна"]}}' } },
   ];
 
   test.each(OTHER_FORMS)(

@@ -129,9 +129,9 @@ export interface EarlierCharacter {
   nameTarget: string | null;
   /** `m`, `f` or `other`; null when it is not known, or a person said that the game never shows it. */
   gender: string | null;
-  /** A JSON object, with the texts a person wrote for the translator among its fields. */
+  /** A JSON object: a person's texts for the translator, and a model's under `described`. */
   profile: string;
-  /** A JSON list of the fields that are a person's word. */
+  /** A JSON list of the fields that are a person's word, and no analysis changes. */
   lockedFields: string;
 }
 

@@ -1,9 +1,8 @@
 import type { EarlierCharacter, EarlierRows, EarlierTerm } from '../types/earlier.ts';
 import type { MappedNames } from '../types/earlier-read.ts';
-import { otherForm, storedObject, storedTexts } from './stored-json.ts';
+import { isObject, otherForm, storedObject, storedTexts } from './stored-json.ts';
 
 const CHARACTERS_TABLE = 'app_characters';
-const GENDER_FIELD = 'gender';
 
 const LETTER = /\p{L}/u;
 
@@ -14,6 +13,9 @@ const GENDER_WORDS: ReadonlyMap<string, string> = new Map([
 ]);
 const GENDER_NEVER_SHOWN =
   'the game never shows their gender: word every line so that no form shows one';
+
+/** What a card tells the translator in words. */
+type CardField = 'speechStyle' | 'translationNotes';
 
 interface NamesOfProject {
   /** Not checked yet: the file may hold what the schema of the names does not take. */
@@ -50,22 +52,53 @@ function nameOfCharacter(character: EarlierCharacter): object {
 }
 
 /** What the translator is told of a character beside the name; null when there is nothing. */
-function noteOf(character: EarlierCharacter): string | null {
-  const stored = { table: CHARACTERS_TABLE, column: 'profile', id: character.rowNumber };
-  const { speechStyle = '', translationNotes = '' } = storedObject(character.profile, stored);
-  if (typeof speechStyle !== 'string' || typeof translationNotes !== 'string') {
-    throw otherForm(stored);
-  }
-  const parts = [genderOf(character), speechStyle, translationNotes];
-  return textOrNull(parts.filter((part) => !isBlank(part)).join('; '));
+function noteOf({ rowNumber, gender, profile, lockedFields }: EarlierCharacter): string | null {
+  const ofLocked = { table: CHARACTERS_TABLE, column: 'locked_fields', id: rowNumber };
+  const locked = storedTexts(lockedFields, ofLocked);
+  const texts = cardTexts(profile, locked, rowNumber);
+  return joined([
+    genderWord(gender, locked.includes('gender')),
+    texts.speechStyle,
+    texts.translationNotes,
+  ]);
 }
 
-function genderOf({ rowNumber, gender, lockedFields }: EarlierCharacter): string {
-  const stored = { table: CHARACTERS_TABLE, column: 'locked_fields', id: rowNumber };
-  const isPersonsWord = storedTexts(lockedFields, stored).includes(GENDER_FIELD);
-  // A person who left the gender empty and vouched for it said that the game does not show it.
-  const withoutGender = isPersonsWord ? GENDER_NEVER_SHOWN : '';
-  return gender === null ? withoutGender : (GENDER_WORDS.get(gender) ?? '');
+function genderWord(gender: string | null, isLocked: boolean): string {
+  if (gender === null) {
+    // A person who left the gender empty and locked it said that the game does not show it.
+    return isLocked ? GENDER_NEVER_SHOWN : '';
+  }
+  return GENDER_WORDS.get(gender) ?? '';
+}
+
+/**
+ * Two texts of a character's card, empty where it has none. What a person wrote and locked stands
+ * over the description a model made of all the scenes, an empty text too.
+ */
+function cardTexts(
+  profile: string,
+  locked: readonly string[],
+  rowNumber: number,
+): Record<CardField, string> {
+  const stored = { table: CHARACTERS_TABLE, column: 'profile', id: rowNumber };
+  const written = storedObject(profile, stored);
+  const { described = {} } = written;
+  if (!isObject(described)) {
+    throw otherForm(stored);
+  }
+  const textOf = (field: CardField): string => {
+    const [byPerson, byModel] = [written[field], described[field]];
+    if (!isTextOrAbsent(byPerson) || !isTextOrAbsent(byModel)) {
+      throw otherForm(stored);
+    }
+    const lockedText = locked.includes(field) ? byPerson : undefined;
+    return lockedText ?? byModel ?? '';
+  };
+  return { speechStyle: textOf('speechStyle'), translationNotes: textOf('translationNotes') };
+}
+
+function isTextOrAbsent(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string';
 }
 
 function nameOfTerm({ source, target, note, locked }: EarlierTerm): object {
@@ -77,6 +110,10 @@ function nameOfTerm({ source, target, note, locked }: EarlierTerm): object {
     // The note of a term nobody touched is a model's description of it, not a rule.
     note: locked === 1 ? textOrNull(note) : null,
   };
+}
+
+function joined(parts: readonly string[]): string | null {
+  return textOrNull(parts.filter((part) => !isBlank(part)).join('; '));
 }
 
 function textOrNull(text: string | null): string | null {
