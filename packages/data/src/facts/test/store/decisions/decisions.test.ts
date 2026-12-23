@@ -1,32 +1,20 @@
-import { randomUUIDv7 } from 'node:crypto';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../database/index.ts';
-import {
-  characters,
-  decisionLines,
-  decisions,
-  factChangeLines,
-  projectLanguages,
-  speakers,
-} from '../../../../database/index.ts';
+import { characters, factChangeLines } from '../../../../database/index.ts';
 import type { TestDatabase } from '../../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
-import { buildTestProject } from '../../../../test-project/index.ts';
 import { changeFact } from '../../../store/change.ts';
-import { createFactsIn } from '../../../store/create.ts';
 import { openDecisionsIn } from '../../../store/decisions/decisions.ts';
 import type { Found } from '../../../types/decisions.ts';
 import type { FactChange, FactWrite } from '../../../types/facts.ts';
 import { factRows } from '../../fact-rows.ts';
-import { humanChange } from '../../human-changes.ts';
-import { LANGUAGE, newCharacter, newFacts, newTerm, OTHER_LANGUAGE } from '../../new-facts.ts';
+import { LANGUAGE, OTHER_LANGUAGE } from '../../new-facts.ts';
+import { askedProject, keepTerm, storedDecisions } from '../../projects/asked-project.ts';
 
 type Card = Extract<FactWrite, { fact: 'character' }>['set'];
-type Asked = Awaited<ReturnType<typeof newAsked>>;
-type DecisionRow = Awaited<ReturnType<typeof decisionRows>>[number];
-
-const GUEST = '客';
+type Asked = Awaited<ReturnType<typeof askedProject>>;
+type DecisionRow = Awaited<ReturnType<typeof storedDecisions>>[number];
 
 let database: TestDatabase;
 let db: Database;
@@ -41,56 +29,8 @@ afterAll(async () => {
   await database?.close();
 }, TEST_DATABASE_TIMEOUT_MS);
 
-/** Every question the facts of the project below leave open, with the lines each is about. */
-function questionsOf(cardId: string, guestId: string, lineIds: readonly string[]) {
-  const ofCard = { subject: { factId: cardId }, lineIds: lineIds.slice(0, 2) };
-  const ofGuest = { subject: { speakerId: guestId }, lineIds: lineIds.slice(2) };
-  return {
-    gender: { question: 'character_gender', ...ofCard, language: null },
-    name: { question: 'character_name', ...ofCard, language: LANGUAGE },
-    otherName: { question: 'character_name', ...ofCard, language: OTHER_LANGUAGE },
-    guest: { question: 'speaker_card', ...ofGuest, language: null },
-  } satisfies Record<string, Found>;
-}
-
-/**
- * A project of the test's own into two languages, with three lines and facts of version 1: a card
- * that says neither a gender nor a name, and a term. One of the two who speak has no card.
- */
-async function newAsked() {
-  const lines = [{ speaker: 'ミナ' }, { source: 'ミナが来た。' }, { speaker: GUEST }];
-  const built = await buildTestProject(db, database, { language: LANGUAGE, scenes: [lines] });
-  const { id: projectId, scenes } = built;
-  await db
-    .insert(projectLanguages)
-    .values({ projectId, language: OTHER_LANGUAGE, addedBy: userId });
-  const [card, term] = [newCharacter({ sourceName: 'ミナ' }), newTerm({ target: '항구' })];
-  const facts = newFacts(projectId, { characters: [card], terms: [term] });
-  const made = await db.transaction((transaction) => createFactsIn(transaction, facts));
-  expect(made).toEqual({ kind: 'created', version: 1 });
-  const [guest] = await db
-    .select({ id: speakers.id })
-    .from(speakers)
-    .where(and(eq(speakers.projectId, projectId), eq(speakers.designation, GUEST)));
-  const lineIds = scenes[0]?.lineIds;
-  if (guest === undefined || lineIds === undefined) {
-    throw new Error('the project of the test lacks its guest or its lines');
-  }
-  const source = { changedBy: 'human', authorId: userId } as const;
-  /** The user's change of a fact, sent with the first language when no other is given. */
-  const changeOf = (write: FactWrite, language = LANGUAGE): FactChange =>
-    humanChange(write, { projectId, source, language });
-  return {
-    projectId,
-    cardId: card.id,
-    termId: term.id,
-    lineIds,
-    questions: questionsOf(card.id, guest.id, lineIds),
-    changeOf,
-    cardChange: (set: Card, language = LANGUAGE): FactChange =>
-      changeOf({ fact: 'character', id: card.id, set }, language),
-  };
-}
+const newAsked = () => askedProject(database);
+const decisionRows = (projectId: string) => storedDecisions(db, projectId);
 
 function open(projectId: string, found: readonly Found[]): Promise<number> {
   return db.transaction((transaction) => openDecisionsIn(transaction, projectId, found));
@@ -101,24 +41,6 @@ async function newOpened(): Promise<Asked> {
   const asked = await newAsked();
   expect(await open(asked.projectId, Object.values(asked.questions))).toBe(4);
   return asked;
-}
-
-/** Every decision of the project as it is stored, with its lines. */
-async function decisionRows(projectId: string) {
-  const rows = await db
-    .select()
-    .from(decisions)
-    .where(eq(decisions.projectId, projectId))
-    .orderBy(asc(decisions.id));
-  const lines = await db
-    .select()
-    .from(decisionLines)
-    .where(eq(decisionLines.projectId, projectId))
-    .orderBy(asc(decisionLines.lineId));
-  return rows.map((row) => {
-    const ofRow = lines.filter(({ decisionId }) => decisionId === row.id);
-    return { ...row, lineIds: ofRow.map(({ lineId }) => lineId) };
-  });
 }
 
 function asks(row: DecisionRow, { question, subject, language }: Found): boolean {
@@ -132,18 +54,6 @@ function settledBy(version: number, rows: DecisionRow[], answered: readonly Foun
   return rows.map((row) =>
     answered.some((question) => asks(row, question)) ? { ...row, ...settled } : row,
   );
-}
-
-/** Closes a question of the term as a human who keeps its two translations: the decision's id. */
-async function keepTerm({ projectId, termId, lineIds }: Asked): Promise<string> {
-  const id = randomUUIDv7();
-  const asked = { question: 'term_translations', factId: termId, language: LANGUAGE } as const;
-  const kept = { state: 'kept', closedAt: new Date(), closedBy: userId } as const;
-  await db.insert(decisions).values({ id, projectId, ...asked, ...kept });
-  await db
-    .insert(decisionLines)
-    .values(lineIds.slice(0, 1).map((lineId) => ({ projectId, decisionId: id, lineId })));
-  return id;
 }
 
 describe('questions a check found', () => {
@@ -190,7 +100,7 @@ describe('questions a check found', () => {
   test('are not asked again when a human kept the facts as they are', async () => {
     const asked = await newAsked();
     const { projectId, termId, lineIds } = asked;
-    await keepTerm(asked);
+    await keepTerm(database, asked);
     const before = await decisionRows(projectId);
     // Typed over: no code asks the one question that can be kept yet.
     const question = 'term_translations' as never;
@@ -286,7 +196,7 @@ describe("a human's change of a fact", () => {
   test('leaves the decision of a human who kept the facts as they are', async () => {
     const asked = await newOpened();
     const { projectId, termId, changeOf, cardChange } = asked;
-    const keptId = await keepTerm(asked);
+    const keptId = await keepTerm(database, asked);
     const keptRows = async () => (await decisionRows(projectId)).filter((row) => row.id === keptId);
     const before = await keptRows();
     expect(before).toMatchObject([{ state: 'kept', closedBy: userId, settledVersion: null }]);

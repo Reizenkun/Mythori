@@ -5,6 +5,7 @@ import type {
   NarratorPerson,
   TermKind,
 } from '@mythori/shared/types/project/facts.ts';
+import type { TouchLine } from './touched.ts';
 
 /** What a question is asked about. */
 export type Subject = { factId: string } | { sceneId: string } | { speakerId: string };
@@ -62,3 +63,20 @@ export interface CheckFacts {
   /** The character is null for a narrator who is none of them, or of whom nobody has said it. */
   narrators: { sceneId: string; person: NarratorPerson | null; characterId: string | null }[];
 }
+
+/** What a check goes by: the version of the facts, the facts and the lines, all of one moment. */
+export interface CheckRead {
+  version: number;
+  facts: CheckFacts;
+  lines: TouchLine[];
+}
+
+/**
+ * What became of a check. `checked` gives how many decisions it opened and settled, and how many
+ * are open since. `no_facts`: the project has never had a fact, and everything would be asked.
+ * `facts_changed`: the facts or the languages are others than those the check went by. Nothing is
+ * written with a refusal.
+ */
+export type FactsChecked =
+  | { kind: 'checked'; opened: number; settled: number; open: number }
+  | { kind: 'refused'; reason: 'project_not_found' | 'no_facts' | 'facts_changed' };

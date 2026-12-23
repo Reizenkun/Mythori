@@ -3,7 +3,7 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import type { Transaction } from '../../../database/index.ts';
 import { decisionLines, decisions } from '../../../database/index.ts';
 import { decisionKey, standing, standingKey } from '../../tools/standing.ts';
-import type { Found } from '../../types/decisions.ts';
+import type { DecisionKey, Found, Standing } from '../../types/decisions.ts';
 import { insertRows } from '../create.ts';
 import { readCheckFactsIn } from './check-facts.ts';
 
@@ -69,7 +69,32 @@ export async function settleDecisionsIn(
   projectId: string,
   version: number,
 ): Promise<number> {
-  const open = await transaction
+  const open = await readOpen(transaction, projectId);
+  if (open.length === 0) {
+    return 0;
+  }
+  const facts = await readCheckFactsIn(transaction, projectId);
+  return await settle(transaction, open, standing(facts), version);
+}
+
+/**
+ * Settles every open decision whose question a check did not find, under no version: no change of
+ * a fact answered it. Gives how many were settled.
+ */
+export async function settleNotFoundIn(
+  transaction: Transaction,
+  projectId: string,
+  found: readonly Found[],
+): Promise<number> {
+  // Copied before any wait: a caller that changes its list meanwhile changes nothing here.
+  const asked = structuredClone(found);
+  return await settle(transaction, await readOpen(transaction, projectId), asked, null);
+}
+
+type OpenDecision = DecisionKey & { id: string };
+
+async function readOpen(transaction: Transaction, projectId: string): Promise<OpenDecision[]> {
+  return await transaction
     .select({
       id: decisions.id,
       question: decisions.question,
@@ -78,11 +103,16 @@ export async function settleDecisionsIn(
     })
     .from(decisions)
     .where(and(eq(decisions.projectId, projectId), eq(decisions.state, 'open')));
-  if (open.length === 0) {
-    return 0;
-  }
-  const facts = await readCheckFactsIn(transaction, projectId);
-  const standingKeys = new Set(standing(facts).map(standingKey));
+}
+
+/** Settles those of the open decisions whose questions stand no more. */
+async function settle(
+  transaction: Transaction,
+  open: readonly OpenDecision[],
+  stillStanding: readonly Standing[],
+  version: number | null,
+): Promise<number> {
+  const standingKeys = new Set(stillStanding.map(standingKey));
   const answered = open.filter((decision) => !standingKeys.has(decisionKey(decision)));
   const ids = answered.map(({ id }) => id);
   const settled = await transaction

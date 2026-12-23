@@ -185,6 +185,20 @@ describe('addLanguage', () => {
     expect(await rowsOf(otherId)).toEqual(otherBefore);
   });
 
+  test('takes away the mark of the last check of the facts, and a refused one leaves it', async () => {
+    const [projectId, otherId] = [await newProject(), await newProject()];
+    const checked = { factsCheckedVersion: 3, factsCheckedAt: new Date() };
+    for (const id of [projectId, otherId]) {
+      await db.update(projects).set(checked).where(eq(projects.id, id));
+    }
+    expect(await add(projectId, 'ko')).toMatchObject({ kind: 'refused' });
+    expect((await rowsOf(projectId)).project).toMatchObject([checked]);
+    expect(await add(projectId, 'ru')).toEqual({ kind: 'added' });
+    const unchecked = { factsCheckedVersion: null, factsCheckedAt: null };
+    expect((await rowsOf(projectId)).project).toMatchObject([unchecked]);
+    expect((await rowsOf(otherId)).project).toMatchObject([checked]);
+  });
+
   test.each<[string, string, Partial<NewProject>, string]>([
     ['the project has', 'already_there', {}, 'ko'],
     ['the project has under another spelling', 'already_there', {}, 'KOR'],

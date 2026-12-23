@@ -20,18 +20,13 @@ type Querier = Database | Transaction;
  * caller sees to it that no write comes between: by the project's lock, or by one snapshot.
  */
 export async function readCheckFactsIn(querier: Querier, projectId: string): Promise<CheckFacts> {
-  const languages = await querier
-    .select({ language: projectLanguages.language })
-    .from(projectLanguages)
-    .where(eq(projectLanguages.projectId, projectId))
-    .orderBy(asc(projectLanguages.language));
   const sceneIds = await querier
     .select({ id: scenes.id })
     .from(scenes)
     .where(eq(scenes.projectId, projectId))
     .orderBy(asc(scenes.position), asc(scenes.id));
   return {
-    languages: languages.map(({ language }) => language),
+    languages: await readLanguagesIn(querier, projectId),
     scenes: sceneIds.map(({ id }) => id),
     speakers: await querier
       .select({ id: speakers.id, designation: speakers.designation })
@@ -50,6 +45,16 @@ export async function readCheckFactsIn(querier: Querier, projectId: string): Pro
       .where(eq(sceneNarrators.projectId, projectId))
       .orderBy(asc(sceneNarrators.sceneId)),
   };
+}
+
+/** The languages the project is translated into, always in one order. */
+export async function readLanguagesIn(querier: Querier, projectId: string): Promise<string[]> {
+  const rows = await querier
+    .select({ language: projectLanguages.language })
+    .from(projectLanguages)
+    .where(eq(projectLanguages.projectId, projectId))
+    .orderBy(asc(projectLanguages.language));
+  return rows.map(({ language }) => language);
 }
 
 async function readCards(querier: Querier, projectId: string): Promise<CheckFacts['characters']> {
