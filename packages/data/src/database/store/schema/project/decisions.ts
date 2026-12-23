@@ -105,8 +105,10 @@ export const decisions = pgTable(
     ),
     ...closingChecks(table),
     unique('decisions_project_id_id_unique').on(table.projectId, table.id),
-    // A question stands once, open or kept; those settled before are its history. Two indexes: one
-    // over the language alone would take two empty languages for different ones.
+    // A question about one fact, scene or speaker stands once, open or kept; those settled before are
+    // its history. Two indexes: one over the language alone would take two empty languages for
+    // different ones. The question about a word that several terms share is not held by these: its key
+    // comes with the code that asks it, and until then no code writes a row of it.
     uniqueIndex('decisions_standing_original')
       .on(table.projectId, table.question, table.subjectId)
       .where(sql`${table.language} is null and ${table.state} <> 'settled'`),
