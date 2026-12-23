@@ -35,6 +35,10 @@ const NAMED_SHARE = 0.9;
  */
 const LONGEST_WAIT_MS = 15 * MINUTE;
 
+/**
+ * Every moment a gate keeps is a reading of `performance.now()`, which no correction of the machine's
+ * time sets back or forward. Such a moment means nothing outside this process.
+ */
 class ServiceGate {
   /** When the requests of the last minute were sent. */
   private readonly sent: number[] = [];
@@ -53,7 +57,7 @@ class ServiceGate {
   async pass(signal?: AbortSignal): Promise<void> {
     for (;;) {
       if (signal?.aborted) return;
-      const now = Date.now();
+      const now = performance.now();
       this.forget(now);
       const last = this.sent.at(-1);
       const spacing = Math.max(this.gap, this.counted);
@@ -73,7 +77,7 @@ class ServiceGate {
 
   /** The service refused with 429: everyone waits, and it is asked more slowly. */
   refused(retryAfterMs: number | undefined, namedPerMinute: number | undefined) {
-    const now = Date.now();
+    const now = performance.now();
     // No request leaves during a pause: a refusal within one is of a request
     // sent before it, refused for the same burst. Each refusal doubling the gap
     // took ten jobs refused together to 12 a minute.
@@ -93,7 +97,8 @@ class ServiceGate {
 
   /** An answer's headers: everyone waits while its count is spent, and the requests spread over what is left. */
   heard(rate: RateHeaders) {
-    if (rate.waitMs !== undefined) this.until = Math.max(this.until, Date.now() + rate.waitMs);
+    if (rate.waitMs !== undefined)
+      this.until = Math.max(this.until, performance.now() + rate.waitMs);
     // The gap is the last answer's: one that says no count, or a spent one, leaves none.
     const counted = rate.gapMs ?? 0;
     const isNarrower = counted < this.counted;
@@ -265,6 +270,9 @@ function retryAfterMs(headers: Record<string, string>, now: number): number | un
  * What an answer's headers say of its service's limit: how long every request
  * waits (Retry-After, or the reset of a count that is spent) and the least gap
  * the counts allow (the time to a reset over the requests left).
+ *
+ * `now` is the wall clock: a header may name a moment by the service's clock. It is made a span
+ * here, and the gate gets only spans.
  */
 export function rateHeaders(
   headers: Record<string, string> | undefined,
