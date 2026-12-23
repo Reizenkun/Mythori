@@ -7,6 +7,7 @@ import type { HeldLock } from '../../../test-database/index.ts';
 import {
   HELD_TEST_TIMEOUT_MS,
   heldLock,
+  insertTestProject,
   TEST_DATABASE_TIMEOUT_MS,
   TEST_ROWS_TIMEOUT_MS,
   untilWaiting,
@@ -75,7 +76,7 @@ describe('enqueue', () => {
   test('jobs with no project and the same key are one; a project makes another', async () => {
     const withoutProject = await queue.enqueue(database.job('translate', 's'));
     const again = await queue.enqueue(database.job('translate', 's', { projectId: null }));
-    const projectId = randomUUIDv7();
+    const projectId = await insertTestProject(db, database);
     const withProject = await queue.enqueue(database.job('translate', 's', { projectId }));
     expect(again).toBe(withoutProject);
     expect(withProject).not.toBe(withoutProject);

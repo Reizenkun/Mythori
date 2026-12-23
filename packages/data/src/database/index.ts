@@ -9,6 +9,14 @@ export {
   modelServices,
   roleHolds,
 } from './store/schema/model-services.ts';
+export {
+  projectImportParts,
+  projectLanguages,
+  projectMembers,
+  projects,
+  sourceVersionFiles,
+  sourceVersions,
+} from './store/schema/project/projects.ts';
 export { settings } from './store/schema/settings.ts';
 export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';
 export { SERVER_PATIENCE_MS } from './system/server.ts';
