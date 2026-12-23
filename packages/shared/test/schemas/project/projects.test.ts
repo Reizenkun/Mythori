@@ -4,6 +4,8 @@ import {
   keyText,
   placeRules,
   storableText,
+  TRANSLATION_MAX_CHARACTERS,
+  translationText,
 } from '../../../src/schemas/project/projects.ts';
 
 const NULL_CHARACTER = '\u0000';
@@ -42,6 +44,24 @@ describe('keyText', () => {
     ['a key the database cannot keep', `scene${NULL_CHARACTER}`],
   ])('refuses %s', (_, key) => {
     expect(keyText.safeParse(key).success).toBe(false);
+  });
+});
+
+describe('translationText', () => {
+  test('takes the longest text and keeps the white space around one', () => {
+    const longest = 'm'.repeat(TRANSLATION_MAX_CHARACTERS);
+    expect(translationText.parse(longest)).toBe(longest);
+    expect(translationText.parse(' Good morning. ')).toBe(' Good morning. ');
+  });
+
+  test.each([
+    ['an empty text', ''],
+    ['a blank text', ' \n\u3000'],
+    ['a text longer than the longest', 'm'.repeat(TRANSLATION_MAX_CHARACTERS + 1)],
+    ['a null character', `a${NULL_CHARACTER}b`],
+    ['a lone half of a surrogate pair', `a${LONE_HIGH_SURROGATE}b`],
+  ])('refuses %s', (_, text) => {
+    expect(translationText.safeParse(text).success).toBe(false);
   });
 });
 
