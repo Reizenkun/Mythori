@@ -1,4 +1,5 @@
 import type { UtterancePart } from '../types/utterance/utterance.ts';
+import type { Writing } from '../types/writing/writing.ts';
 import { writingOf } from '../writing/index.ts';
 import { tagEnd, tagStart } from './characters.ts';
 import { OPEN_CLOSE, pairMarks, pairMarksAfter } from './quote-marks.ts';
@@ -136,18 +137,45 @@ export function withoutPairHalf(text: string, part: UtterancePart, pairs: Pairs)
   return own.trim() === '' ? text : own;
 }
 
+/** The marks a language sets no space before, and those it sets none after. French keeps its spaces before ; : ! ? and inside « ». */
+export function flushMarks(
+  writing: Writing,
+  { outer, inner }: Writing['quotes'],
+): { before: string[]; after: string[] } {
+  const isFrench = writing.rules.spacedPunctuation === true;
+  const pairs = [outer, inner].filter(
+    ([open, close]) => open !== close && !(isFrench && open === '«'),
+  );
+  // ’ is also the apostrophe: "rock ’n’ roll" keeps its space.
+  const closing = pairs.map(([, close]) => close).filter((ch) => ch !== '’');
+  return {
+    before: [...(isFrench ? ',.)' : ',.!?:;)'), ...closing],
+    after: ['(', ...pairs.map(([open]) => open)],
+  };
+}
+
+/** Whether a part starts with a mark that stands right after the text before it. Two dots are an ellipsis: it leads the part on, as … does. */
+function startsFlush(text: string, writing: Writing): boolean {
+  if (text.startsWith('..')) return false;
+  return flushMarks(writing, writing.quotes).before.includes(text[0] ?? '');
+}
+
 /**
  * The text with the space between two parts, which the later one brings where
  * the engine puts nothing between them and the language parts words by spaces.
+ * A part that starts with a mark the language sets no space before brings none.
  */
 export function withJoinSpace(text: string, part: UtterancePart, target: string): string {
-  const isOurs = part.join === 'nothing' && writingOf(target).wrap === 'spaces';
+  const writing = writingOf(target);
+  const isOurs = part.join === 'nothing' && writing.wrap === 'spaces';
   if (!isOurs || text.trim() === '') return text;
   const own = part.isLast ? text : text.trimEnd();
-  return part.isFirst ? own : ` ${own.trimStart()}`;
+  if (part.isFirst) return own;
+  const later = own.trimStart();
+  return startsFlush(later, writing) ? later : ` ${later}`;
 }
 
-/** What the two steps would change in a stored text, for counts. */
+/** What the two steps would change in a stored text, for counts. `tookSpace` tells of the space at the join: one set, or one taken away. */
 export function mendedJoin(
   text: string,
   kind: string,

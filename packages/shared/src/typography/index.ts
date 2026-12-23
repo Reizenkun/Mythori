@@ -2,7 +2,7 @@ import type { TypographyChange, TypographyOptions } from '../types/typography/ty
 import type { Writing } from '../types/writing/writing.ts';
 import { isCjk, writingOf } from '../writing/index.ts';
 import { withEndMark } from './end-mark.ts';
-import { withJoinSpace, withoutPairHalf } from './join.ts';
+import { flushMarks, withJoinSpace, withoutPairHalf } from './join.ts';
 import { isApostropheLike, OPEN_CLOSE } from './quote-marks.ts';
 import { withoutSourceMarks } from './source-marks.ts';
 
@@ -203,24 +203,16 @@ const RUN_MARK = /^[.!?…]$/u;
 
 /**
  * Spaces collapsed, none before closing punctuation or after an opening
- * quote. French keeps its spaces before ; : ! ? and inside « ». An original
- * laid out with spaces keeps the layout its translation copied: the
- * indentation and the trailing space of a row, the runs of spaces inside
- * (columns, a word spaced out for effect). One game lost it on 169 answers,
- * 90 of them system lines such as its indented licence. A space between two
- * marks stays: the rules for runs of them came first, and «Да? ...Ну» joined
- * would read as «?..» on the next pass (25 of 61,586 real answers changed again).
+ * quote (flushMarks in join.ts). An original laid out with spaces keeps the
+ * layout its translation copied: the indentation and the trailing space of a
+ * row, the runs of spaces inside (columns, a word spaced out for effect).
+ * One game lost it on 169 answers, 90 of them system lines such as its
+ * indented licence. A space between two marks stays: the rules for runs of
+ * them came first, and «Да? ...Ну» joined would read as «?..» on the next
+ * pass (25 of 61,586 real answers changed again).
  */
 function spaces(text: string, opts: TypographyOptions, writing: Writing): string {
-  const { outer, inner } = quotes(opts, writing);
-  const french = writing.rules.spacedPunctuation === true;
-  const marks = [outer, inner].filter(
-    ([open, close]) => open !== close && !(french && open === '«'),
-  );
-  // ’ is also the apostrophe: "rock ’n’ roll" keeps its space.
-  const closing = marks.map(([, close]) => close).filter((ch) => ch !== '’');
-  const opening = marks.map(([open]) => open);
-  const before = french ? ',.)' : ',.!?:;)';
+  const { before, after } = flushMarks(writing, quotes(opts, writing));
   const source = opts.source ?? '';
   const lead = /^[ \t\u3000]/u.test(source) ? (text.match(/^[ \t\u3000]*/u)?.[0] ?? '') : '';
   const rest = text.slice(lead.length);
@@ -231,11 +223,11 @@ function spaces(text: string, opts: TypographyOptions, writing: Writing): string
     RUN_MARK.test(mark) && RUN_MARK.test(whole[at - 1] ?? '');
   const tidy = body
     .replace(
-      new RegExp(` +([${escapeInClass([...before, ...closing])}])`, 'gu'),
+      new RegExp(` +([${escapeInClass(before)}])`, 'gu'),
       (spaced: string, mark: string, at: number, whole: string) =>
         isBetweenMarks(mark, at, whole) ? spaced : mark,
     )
-    .replace(new RegExp(`([${escapeInClass(['(', ...opening])}]) +`, 'gu'), '$1')
+    .replace(new RegExp(`([${escapeInClass(after)}]) +`, 'gu'), '$1')
     .trim();
   return lead + tidy + trail;
 }

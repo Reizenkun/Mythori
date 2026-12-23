@@ -327,6 +327,52 @@ describe('a cut reply that is one bracket or one quotation', () => {
   });
 });
 
+describe('a later part that starts with a mark', () => {
+  const [QUESTION, CUT] = [
+    ['「何、', '！？」'],
+    ['「傘は、', '持ったよ」'],
+  ];
+
+  test.each<[target: string, source: string[], text: string[], expected: string]>([
+    ['ru', QUESTION, ['«Что', '!?»'], 'Что?!'],
+    ['en', QUESTION, ['“What', '?”'], 'What?'],
+    ['ko', QUESTION, ['“뭐', '!?”'], '뭐!?'],
+    ['de', CUT, ['„Komm zurück', ', bitte.“'], 'Komm zurück, bitte.'],
+    // French sets a space before these two, and none before a comma.
+    ['fr', QUESTION, ['« Quoi', '!? »'], 'Quoi !?'],
+    ['fr', CUT, ['« Reviens', ', je t’en prie. »'], 'Reviens, je t’en prie.'],
+    // An inner quotation that ends where the reply is cut, and one that starts there.
+    [
+      'ru',
+      ['「彼は『帰れ', '』と言った」'],
+      ['«Он крикнул: „Уходи', '“ и ушёл»'],
+      'Он крикнул: „Уходи“ и ушёл.',
+    ],
+    [
+      'ru',
+      ['「彼は', '『帰れ』と言った」'],
+      ['«Он крикнул:', '„Уходи“ и ушёл»'],
+      'Он крикнул: „Уходи“ и ушёл.',
+    ],
+    // The dots of an ellipsis lead the part on.
+    ['ru', CUT, ['«Вот как', '...ням-ням»'], 'Вот как ...ням-ням.'],
+    ['ru', CUT, ['«Вот как', '…ням-ням»'], 'Вот как ...ням-ням.'],
+  ])('stands to the one before it as inside a line (%s): %j', (target, source, text, expected) => {
+    expect(reply(['ja', target], source, text)).toBe(expected);
+  });
+
+  test('gives up the space a stored text holds before the mark', () => {
+    const kept = beside({ ...LAST, before: ['Что'] });
+    expect(mendedJoin(' ?!', 'dialogue', kept, 'ru')).toEqual({
+      text: '?!',
+      lostPairHalf: false,
+      tookSpace: true,
+    });
+    expect(mendedJoin('?!', 'dialogue', kept, 'ru').tookSpace).toBe(false);
+    expect(mendedJoin('…ням-ням', 'dialogue', kept, 'ru').text).toBe(' …ням-ням');
+  });
+});
+
 test('the two steps are named among the changes', () => {
   const { changes } = applyTypography('что дождь кончился»', 'dialogue', {
     target: 'ru',
