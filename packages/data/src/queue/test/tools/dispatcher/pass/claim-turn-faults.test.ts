@@ -30,6 +30,7 @@ import {
   runRow,
   standInQueue,
   until,
+  waitOf,
 } from '../work-bench.ts';
 
 const KIND = 'check';
@@ -529,7 +530,7 @@ describe('a claim turn while a model role waits', { timeout: PASS_TEST_TIMEOUT_M
     const free = countingKind('free', undefined, { role: 'middle' });
     const plain = countingKind(KIND);
     const { setup, term, claims, faults, startRun } = benchOf([waits.kind, free.kind, plain.kind]);
-    setup.waiting = async () => ['junior'];
+    setup.waiting = async () => [waitOf('junior')];
     const { claim } = setup.queue;
     const filters: JobFilter[] = [];
     setup.queue = {
@@ -559,7 +560,7 @@ describe('a claim turn while a model role waits', { timeout: PASS_TEST_TIMEOUT_M
     const waits = countingKind('waits', undefined, { role: 'junior' });
     const waitsToo = countingKind('waits too', undefined, { role: 'middle' });
     const { setup, term, faults, startRun } = benchOf([waits.kind, waitsToo.kind]);
-    setup.waiting = async () => ['junior', 'middle'];
+    setup.waiting = async () => [waitOf('junior'), waitOf('middle')];
     const { queue: standIn, calls } = standInQueue({
       claim: async () => null,
       anyActive: async () => true,

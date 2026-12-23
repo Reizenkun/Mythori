@@ -4,7 +4,7 @@ import { roleHolds } from '../../../../database/index.ts';
 import { randomMasterKey } from '../../../../keys/index.ts';
 import type { StructuredCallResult, structuredCall } from '../../../../model-layer/index.ts';
 import type { Claimed } from '../../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { TRIAL_BEAT_MS, TRIAL_MS } from '../../../tools/hold-rule.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
@@ -27,8 +27,6 @@ const STAND_IN_CALLED_LIMIT_MS = 20_000;
 /** How long a beat's statement may take to reach the database and end. */
 const BEAT_WRITTEN_LIMIT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
 
 const TRANSIENT = { kind: 'waits', reason: 'transient' };
 
@@ -36,7 +34,7 @@ type CallResult = StructuredCallResult<unknown>;
 
 const READ: CallResult = {
   kind: 'ok',
-  data: { items: [{ n: 1, text: 'first' }] },
+  data: { items: [{ n: 1, text: '字 жзи αβγ' }] },
   usage: { ms: 1 },
 };
 const FAILED: CallResult = {
@@ -69,7 +67,7 @@ beforeEach(async () => {
     since: at(0),
     retryAt: at(0),
   });
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(() => {
   const left = vi.getTimerCount();
@@ -88,7 +86,7 @@ function aRequest(signal?: AbortSignal): RoleCall<typeof translationChunkOutput>
   return {
     field: 'strong',
     system: 'Translate each line.',
-    user: '1. one',
+    user: '1. αβγ жзи 字',
     schema: translationChunkOutput,
     signal,
   };

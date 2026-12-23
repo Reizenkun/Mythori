@@ -37,7 +37,7 @@ beforeEach(async () => {
 }, TEST_ROWS_TIMEOUT_MS);
 
 function aCall(fields: Pick<CallFacts, 'model' | 'usage'>): CallFacts {
-  const call = { attemptId: claimed.attemptId, seq: 1, field: 'junior' } as const;
+  const call = { attemptId: claimed.attemptId, seq: 1, field: 'junior', generation: 0 } as const;
   return { ...call, ...fields, outcome: 'ok', isRepaired: false };
 }
 

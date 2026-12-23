@@ -1,23 +1,23 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import { expect, vi } from 'vitest';
-import type { Database, Transaction } from '../../database/index.ts';
-import { modelChoices, roleHolds, workspaces } from '../../database/index.ts';
+import type { Database } from '../../database/index.ts';
+import { modelCalls, modelChoices, roleHolds, workspaces } from '../../database/index.ts';
 import type { Claimed } from '../../queue/index.ts';
 import { createQueue } from '../../queue/index.ts';
-import type { TestDatabase } from '../../test-database/index.ts';
-import { openTestDatabase } from '../../test-database/index.ts';
+import type { HeldLock, HeldLockOptions, TestDatabase } from '../../test-database/index.ts';
+import { HELD_TEST_TIMEOUT_MS, heldLock, openTestDatabase } from '../../test-database/index.ts';
 import type { Role, RoleHold } from '../types/role-holds.ts';
 
 /** A lease no test outlives. */
 const LEASE_MS = 60_000;
 
-/** The longest a held lock's transaction waits for it: the database ends the wait. */
-const LOCK_TAKEN_LIMIT_MS = 20_000;
-/** The longest a lock stays held: a write's own limit on its wait for it ends well before. */
-const ROW_HOLD_LIMIT_MS = 30_000;
-/** The timeout of a test that uses one held lock: past both, so that each ends with its own reason. */
-export const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
+/**
+ * How long a hold stays locked for a call that waits for it twice, five seconds each: to write it,
+ * and then to give its trial back. With room for a loaded machine, counted from the first wait seen.
+ */
+export const BOTH_WAITS_HOLD_MS = 30_000;
+/** The timeout of a test with such a call: past the longer hold too. */
+export const BOTH_WAITS_TEST_TIMEOUT_MS = HELD_TEST_TIMEOUT_MS + BOTH_WAITS_HOLD_MS;
 
 let opened: TestDatabase | undefined;
 
@@ -90,77 +90,57 @@ export async function refuseHolds(db: Database): Promise<() => Promise<void>> {
   };
 }
 
-/** A lock another connection's transaction keeps until released. Release it in a finally. */
-interface HeldLock {
-  /** Rejects with the lock's own error. */
-  locked: Promise<void>;
-  release: () => void;
-  done: Promise<void>;
-}
+// Each lock below is held by a transaction of another connection until released: heldLock says for
+// how long at most. Release it in a finally.
 
 /** The role's hold locked for update: a write of it waits. */
-export function heldHold(db: Database, { workspaceId, field }: Role): HeldLock {
-  return heldLock(db, async (transaction) => {
-    await transaction
-      .select({ field: roleHolds.field })
-      .from(roleHolds)
-      .where(and(eq(roleHolds.workspaceId, workspaceId), eq(roleHolds.field, field)))
-      .for('update');
-  });
+export function heldHold(
+  db: Database,
+  { workspaceId, field }: Role,
+  options?: HeldLockOptions,
+): HeldLock<void> {
+  return heldLock(
+    db,
+    async (transaction) => {
+      await transaction
+        .select({ field: roleHolds.field })
+        .from(roleHolds)
+        .where(and(eq(roleHolds.workspaceId, workspaceId), eq(roleHolds.field, field)))
+        .for('update');
+    },
+    options,
+  );
 }
 
 /** The field's choice locked as a save under way holds it: a write of the role's hold waits. */
-export function heldChoice(db: Database, { workspaceId, field }: Role): HeldLock {
-  return heldLock(db, async (transaction) => {
-    await transaction
-      .select({ field: modelChoices.field })
-      .from(modelChoices)
-      .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.field, field)))
-      .for('no key update');
-  });
+export function heldChoice(
+  db: Database,
+  { workspaceId, field }: Role,
+  options?: HeldLockOptions,
+): HeldLock<void> {
+  return heldLock(
+    db,
+    async (transaction) => {
+      await transaction
+        .select({ field: modelChoices.field })
+        .from(modelChoices)
+        .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.field, field)))
+        .for('no key update');
+    },
+    options,
+  );
 }
 
 /** The choices of every field locked, reading included: the reading of a field's model waits. */
-export function heldChoices(db: Database): HeldLock {
+export function heldChoices(db: Database): HeldLock<void> {
   return heldLock(db, async (transaction) => {
     await transaction.execute(sql`lock table ${modelChoices} in access exclusive mode`);
   });
 }
 
-/** Waits until a statement of this database that begins so waits on a lock, for limitMs at most. */
-export async function waitsOnLock(db: Database, begins: string, limitMs: number): Promise<void> {
-  await vi.waitFor(
-    async () => {
-      const waiting = await db.execute(
-        sql`select pid from pg_stat_activity
-            where datname = current_database() and wait_event_type = 'Lock'
-              and starts_with(query, ${begins})`,
-      );
-      expect(waiting.rows).toHaveLength(1);
-    },
-    { timeout: limitMs },
-  );
-}
-
-/**
- * The lock kept for ROW_HOLD_LIMIT_MS at most, counted from the lock: on a loaded machine the
- * taking of it can last seconds, which are not to shorten the hold.
- */
-function heldLock(db: Database, take: (transaction: Transaction) => Promise<void>): HeldLock {
-  const locked = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
-  const done = db.transaction(async (transaction) => {
-    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
-    await take(transaction);
-    const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
-    try {
-      locked.resolve();
-      await released.promise;
-    } finally {
-      clearTimeout(holdLimit);
-    }
+/** The log of calls locked, reading included: the reading of a proof waits. */
+export function heldCallLog(db: Database): HeldLock<void> {
+  return heldLock(db, async (transaction) => {
+    await transaction.execute(sql`lock table ${modelCalls} in access exclusive mode`);
   });
-  // A failed lock ends the wait for it with its own error, not with the test's timeout.
-  done.catch((error: unknown) => locked.reject(error));
-  return { locked: locked.promise, release: () => released.resolve(), done };
 }

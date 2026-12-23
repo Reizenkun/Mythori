@@ -19,6 +19,8 @@ export interface CallRecord {
   /** The call's number in its attempt. */
   seq: number;
   field: ModelField;
+  /** The count of saves of the field's settings the call read before its model. */
+  generation: number;
   serviceId: string;
   modelId: string;
   outcome: CallOutcome;
@@ -55,6 +57,8 @@ export type CallFacts = {
   attemptId: string;
   seq: number;
   field: ModelField;
+  /** The count of saves of the field's settings the call read before its model. */
+  generation: number;
   model: Pick<ResolvedModel, 'serviceId' | 'modelId' | 'pricing'>;
   usage: CallUsage;
   /** The model's text as far as it was read. */
@@ -72,7 +76,10 @@ export type CallFacts = {
   | { outcome: 'aborted' | ErrorClass; isRepaired?: never }
 );
 
-/** Something of a call could not be kept: its row, its role's hold, or the event of the hold. */
+/**
+ * Something of a call could not be kept: its row, its role's hold, or the event of the hold; or
+ * the proof that its failure is its job's own could not be read.
+ */
 export interface CallFault {
   message: string;
   cause: unknown;
@@ -114,12 +121,19 @@ export interface RoleCall<S extends z.ZodType> {
 
 /**
  * How a job kind reads it: `waits` and `aborted` become a hand-back with `usage()`, `failed` a
- * failed outcome with the class and `usage()`.
+ * failed outcome with the class, the reason and `usage()`.
  */
 export type RoleCallResult<T> =
   | { kind: 'ok'; data: T; isRepaired: boolean }
-  /** The service answered, and the answer could not be used: an answer class only. */
-  | { kind: 'failed'; classified: Classified }
+  /**
+   * The failure is the job's own and costs it an attempt. With an answer class the service answered
+   * and the answer could not be used. With a service class the log holds an answer the role's
+   * service gave another job of the workspace, under the same settings, between this failure and the
+   * job's earlier one; the role's hold is written all the same, and `reason` is the service's words
+   * as the hold keeps them. A job kind hands the class, the reason and `usage()` on in its failed
+   * outcome.
+   */
+  | { kind: 'failed'; classified: Classified; reason?: string }
   /** The caller stopped it. */
   | { kind: 'aborted' }
   /**
@@ -137,9 +151,10 @@ export interface AttemptCalls {
    * field's count of saves or of its model, or the taking of a trial; the hold of a field with no
    * model or with an unreadable key could not be written; `readLines` threw, which is thrown on
    * once the call's row and its hold's step are written. The rows and the sum of the calls made
-   * before stand. A job kind catches a rejection, tells its reason itself (a failed outcome
-   * carries a class and no words) and ends its attempt with an outcome that carries `usage()`: an
-   * attempt whose work throws is recorded with no spending, though its calls were paid.
+   * before stand. A job kind catches a rejection, tells its reason itself (that of a failed outcome
+   * is kept only when the job is given up) and ends its attempt with an outcome that carries
+   * `usage()`: an attempt whose work throws is recorded with no spending, though its calls were
+   * paid.
    */
   call<S extends z.ZodType>(request: RoleCall<S>): Promise<RoleCallResult<z.infer<S>>>;
   /**

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { LocalDatabase, LocalDatabaseSetup } from '@mythori/data/database/index.ts';
+import type { Database, LocalDatabase, LocalDatabaseSetup } from '@mythori/data/database/index.ts';
 import { reasonOf } from '@mythori/data/errors/index.ts';
 import { createEventStore, EventHub } from '@mythori/data/events/index.ts';
-import type { Loop } from '@mythori/data/queue/index.ts';
+import { roleWaits } from '@mythori/data/model-calls/index.ts';
+import type { Loop, LoopSetup } from '@mythori/data/queue/index.ts';
 import { createQueue, createRegistry } from '@mythori/data/queue/index.ts';
 import { createRunControl } from '@mythori/data/runs/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
@@ -35,11 +36,12 @@ interface LoopStop {
 /**
  * Opens a database together with what works on it, and starts the queue's loop there. One hub
  * serves the whole program: an event published on another hub would reach no stream of this one.
- * The parts are read here, once; a kind with no name, or a name two kinds share, throws here,
- * before any database is opened.
+ * The hub and the loop wait for the removal of old events; one not answered in time may still land
+ * after, and a stream then sends a reset to a client that missed them. The parts are read here,
+ * once; a kind with no name, or a name two kinds share, throws here, before any database is opened.
  */
 export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) => Promise<OpenData> {
-  const { open, startLoop, limits, waiting, journal } = parts;
+  const { open, removeOldEvents, startLoop, limits, journal } = parts;
   const tell = unthrowing(journal);
   const registry = createRegistry(parts.kinds);
   // One name for one start of the program: the jobs it claims carry it.
@@ -51,10 +53,13 @@ export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) =>
     const faults = loopFaultJournal(journal, Date.now);
     try {
       const { db, account } = database;
+      await clearOldEvents(removeOldEvents, db, tell);
       const hub = new EventHub(createEventStore(db));
       const control = createRunControl({ db, hub });
       const queue = createQueue(db);
       const onFault = faults.sink;
+      // The time is read at each call: a role that waits at one claim may be free at the next.
+      const waiting: LoopSetup['waiting'] = (workspaceId) => roleWaits(db, workspaceId, new Date());
       // No timing is given. The loop's own drain limit is longer than LOOP_STOP_LIMIT_MS, so the loop
       // goes on waiting for its jobs for as long as the backend waits for the loop; the jobs still in
       // hand then are named here. A shorter drain limit would end that wait early, and the loop's
@@ -83,6 +88,19 @@ function unthrowing(journal: JournalWrite): JournalWrite {
       // The line is lost: the journal is the only place to tell it.
     }
   };
+}
+
+/** Removes the old events. Never rejects: a failure is told, and keeps nothing from opening. */
+async function clearOldEvents(
+  remove: OpenDataParts['removeOldEvents'],
+  db: Database,
+  tell: JournalWrite,
+): Promise<void> {
+  try {
+    await remove(db);
+  } catch (error) {
+    tell(`backend: the removal of old events failed: ${recordBody(reasonOf(error))}\n`);
+  }
 }
 
 /** "2 jobs still in hand: 7, 9" */

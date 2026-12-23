@@ -1,10 +1,10 @@
-import type { ModelField } from '@mythori/shared/types/model-choices.ts';
-import { and, asc, eq, gt, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
 import { roleHolds } from '../../database/index.ts';
 import { generationHeld } from '../../model-choices/index.ts';
+import type { RoleWait } from '../../queue/index.ts';
 import { DETAIL_MAX_CHARACTERS } from '../tools/call-row.ts';
-import { LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
+import { isStanding, LONGEST_PAUSE_MS } from '../tools/hold-rule.ts';
 import { loggedText } from '../tools/logged-text.ts';
 import type {
   NewHold,
@@ -31,20 +31,25 @@ export async function holdOf(db: Database | Transaction, role: Role): Promise<Ro
   return hold ?? null;
 }
 
-/** The fields of the workspace whose holds stand at that time, by field. */
-export async function waitingRoles(
+/** The holds of the workspace's roles as the queue's loop needs them at that time, by field. */
+export async function roleWaits(
   db: Database | Transaction,
   workspaceId: string,
   now: Date,
-): Promise<ModelField[]> {
-  // The query reads its values when it is sent, after the caller has gone on: the time is copied.
+): Promise<RoleWait[]> {
+  // Read again after the query's wait, when the caller has gone on: the time is copied.
   const at = new Date(now);
+  const { field, retryAt, failedJobIds } = roleHolds;
   const holds = await db
-    .select({ field: roleHolds.field })
+    .select({ field, retryAt, failedJobIds })
     .from(roleHolds)
-    .where(and(eq(roleHolds.workspaceId, workspaceId), gt(roleHolds.retryAt, at)))
-    .orderBy(asc(roleHolds.field));
-  return holds.map((hold) => hold.field);
+    .where(eq(roleHolds.workspaceId, workspaceId))
+    .orderBy(asc(field));
+  return holds.map((hold) => ({
+    field: hold.field,
+    isWaiting: isStanding(hold, at),
+    failedJobIds: hold.failedJobIds,
+  }));
 }
 
 /**
@@ -109,12 +114,20 @@ export async function returnTrial(db: Database, back: TrialReturn): Promise<bool
 
 /**
  * Writes the hold of a failed call: a new one, or a renewal of one that is due or whose trial the
- * call took. A hold that stands otherwise is left, and null is given. A hold of settings that were
- * saved since the call read them is not written: null is given, and the call's trial is given
- * back. Throws what the database refuses, its code on the error's cause.
+ * call took. A hold that stands otherwise is left, but for its list of jobs, and null is given. A
+ * hold of settings that were saved since the call read them is not written, nor is any list:
+ * 'saved_since' is given, and the call's trial is given back. Throws what the database refuses, its
+ * code on the error's cause.
+ *
+ * The hold lists the jobs whose calls failed while it stands, the call's own added. A job already
+ * listed that fails by the hold's trial begins the list anew, with itself alone. A hold written for
+ * no job lists none.
  */
-export async function placeHold(db: Database, hold: NewHold): Promise<RoleHold | null> {
-  const { workspaceId, field, reason, leastPauseMs, generation } = hold;
+export async function placeHold(
+  db: Database,
+  hold: NewHold,
+): Promise<RoleHold | 'saved_since' | null> {
+  const { workspaceId, field, reason, leastPauseMs, generation, jobId } = hold;
   const detail = hold.detail === null ? null : loggedText(hold.detail, DETAIL_MAX_CHARACTERS);
   const now = new Date(hold.now);
   const retryAt = new Date(now.getTime() + leastPauseMs);
@@ -126,17 +139,26 @@ export async function placeHold(db: Database, hold: NewHold): Promise<RoleHold |
       if (trialAt !== undefined) {
         await makeDue(transaction, { workspaceId, field, now, trialAt });
       }
-      return null;
+      return 'saved_since';
     }
+    const failedJobIds = jobId === undefined ? [] : [jobId];
     const [placed] = await transaction
       .insert(roleHolds)
-      .values({ workspaceId, field, reason, detail, since: now, retryAt })
+      .values({ workspaceId, field, reason, detail, since: now, retryAt, failedJobIds })
       .onConflictDoUpdate({
         target: [roleHolds.workspaceId, roleHolds.field],
-        set: { reason, detail, ...movedOn(now, isFresh, leastPauseMs) },
+        set: {
+          reason,
+          detail,
+          failedJobIds: listAfter(jobId),
+          ...movedOn(now, isFresh, leastPauseMs),
+        },
         setWhere: or(isDue(now), isOwnTrial),
       })
       .returning();
+    if (placed === undefined && jobId !== undefined) {
+      await listJob(transaction, { workspaceId, field }, jobId);
+    }
     return placed ?? null;
   });
 }
@@ -167,6 +189,25 @@ async function withLockLimit<T>(
     await transaction.execute(sql.raw(`set local lock_timeout = ${HOLD_LOCK_WAIT_LIMIT_MS}`));
     return await write(transaction);
   });
+}
+
+/** Adds the job to the list of a hold that stands and is left; a job listed already is not added. */
+async function listJob(transaction: Transaction, role: Role, jobId: number): Promise<void> {
+  const { failedJobIds } = roleHolds;
+  await transaction
+    .update(roleHolds)
+    .set({ failedJobIds: sql`array_append(${failedJobIds}, ${jobId}::bigint)` })
+    .where(and(isOf(role), sql`not (${jobId}::bigint = any(${failedJobIds}))`));
+}
+
+/** The list of a hold written over by the failure of the job, or of none. */
+function listAfter(jobId: number | undefined): SQL {
+  if (jobId === undefined) {
+    return sql`'{}'::bigint[]`;
+  }
+  const { failedJobIds } = roleHolds;
+  const id = sql`${jobId}::bigint`;
+  return sql`case when ${id} = any(${failedJobIds}) then array[${id}] else array_append(${failedJobIds}, ${id}) end`;
 }
 
 /** Makes the hold due now when it still carries the trial's time; false when it does not. */

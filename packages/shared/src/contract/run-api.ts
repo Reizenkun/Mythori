@@ -34,9 +34,10 @@ export const roleHoldView = z.object({
    */
   since: z.number(),
   /**
-   * When the role may be tried again. A time ahead is the end of its pause, or the latest end of a
-   * trial whose call is under way, died with the program or ended with its release not written: the
-   * snapshot does not tell which. Null or past: the role's next call tries it.
+   * When the role may be tried again. A time ahead does not say why: its pause runs, a call is
+   * trying the role, or such a call died with the program or ended without its last write. A call
+   * moves the time on while it tries the role, and no event tells of it: the call may still run
+   * when the time shown has passed. Null, or past at the reading: the role's next call may try it.
    */
   retryAt: z.number().nullable(),
 });

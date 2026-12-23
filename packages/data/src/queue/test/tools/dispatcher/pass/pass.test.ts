@@ -1,4 +1,3 @@
-import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { RunReport } from '@mythori/shared/types/runs.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
@@ -10,6 +9,7 @@ import {
 } from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
+import type { RoleWait } from '../../../../types/dispatcher.ts';
 import type { JobKind, JobOutcome } from '../../../../types/kinds.ts';
 import type { JobFilter, Queue } from '../../../../types/queue.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
@@ -24,6 +24,7 @@ import {
   passBench,
   runRow,
   until,
+  waitOf,
 } from '../work-bench.ts';
 
 const KIND = 'check';
@@ -230,7 +231,7 @@ describe('a pass', { timeout: PASS_TEST_TIMEOUT_MS }, () => {
  */
 function logged(
   { setup }: ReturnType<typeof passBench>,
-  waiting: () => ModelField[],
+  waiting: () => RoleWait[],
   onClaimed: () => void = () => {},
 ): string[] {
   const log: string[] = [];
@@ -275,7 +276,7 @@ describe('a pass while a role begins to wait', { timeout: PASS_TEST_TIMEOUT_MS }
       let isHeld = false;
       const log = logged(
         made,
-        () => (isHeld ? ['junior'] : []),
+        () => (isHeld ? [waitOf('junior')] : []),
         () => {
           isHeld = true;
         },
@@ -349,7 +350,8 @@ describe('a pass while a role begins to wait', { timeout: PASS_TEST_TIMEOUT_MS }
       }
       return {};
     };
-    setup.waiting = async (workspaceId) => (isHeld && workspaceId === other ? ['junior'] : []);
+    setup.waiting = async (workspaceId) =>
+      isHeld && workspaceId === other ? [waitOf('junior')] : [];
     const served = await enqueue(KIND, 'scope-1');
     const waiting = await enqueue(KIND, 'scope-1', other);
     await startRun(database.workspaceId);
@@ -371,7 +373,8 @@ describe('a pass while a role begins to wait', { timeout: PASS_TEST_TIMEOUT_MS }
     ]);
     const other = database.otherWorkspaceId;
     let isHeld = false;
-    setup.waiting = async (workspaceId) => (isHeld && workspaceId === other ? ['junior'] : []);
+    setup.waiting = async (workspaceId) =>
+      isHeld && workspaceId === other ? [waitOf('junior')] : [];
     const looks: [JobFilter['workspaceId'], JobFilter['kinds']][] = [];
     const { anyClaimable } = setup.queue;
     setup.queue = {

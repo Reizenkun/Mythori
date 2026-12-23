@@ -4,14 +4,18 @@ import { randomMasterKey } from '../../../../keys/index.ts';
 import { setChoice } from '../../../../model-choices/index.ts';
 import type { StructuredCallResult, structuredCall } from '../../../../model-layer/index.ts';
 import type { Claimed } from '../../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../test-database/index.ts';
 import { placeHold } from '../../../store/role-holds.ts';
 import { TRIAL_MS } from '../../../tools/hold-rule.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import type { Role } from '../../../types/role-holds.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
-import { HELD_TEST_TIMEOUT_MS, heldChoice } from '../../calls-database.ts';
+import { heldChoice } from '../../calls-database.ts';
 
 // What a call leaves behind when the user saves its field's settings while it is under way. A
 // stand-in answers in place of the call, so no request leaves, and a test decides when it ends.
@@ -46,14 +50,14 @@ const SECOND_MS = 1_000;
 /** How long a call under way may take to reach the stand-in. */
 const STAND_IN_CALLED = { timeout: 20_000 };
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
+/** How long a hold's write may take to come to a save under way: the stand-in is asked first. */
+const WRITE_COMES_LIMIT_MS = 2 * STAND_IN_CALLED.timeout;
 
 const TRANSIENT = { kind: 'waits', reason: 'transient' };
 const REQUEST: RoleCall<typeof translationChunkOutput> = {
   field: 'strong',
   system: 'Translate each line.',
-  user: '1. one',
+  user: '1. αβγ жзи 字',
   schema: translationChunkOutput,
 };
 
@@ -61,7 +65,7 @@ type CallResult = StructuredCallResult<unknown>;
 
 const READ: CallResult = {
   kind: 'ok',
-  data: { items: [{ n: 1, text: 'first' }] },
+  data: { items: [{ n: 1, text: '字 жзи αβγ' }] },
   usage: { ms: 1 },
 };
 const FAILED: CallResult = {
@@ -96,7 +100,7 @@ beforeEach(async () => {
   claimed = await bench.claimNew();
   serviceId = await bench.aServiceAt(ADDRESS, KEY);
   await bench.choose('strong', serviceId, 'model-a');
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(() => {
   expect(bench.faults.splice(0)).toEqual([]);
@@ -141,7 +145,7 @@ async function dueHold(): Promise<void> {
   const why = { reason: 'transient', detail: null, leastPauseMs: 10 * SECOND_MS } as const;
   const now = new Date(T - 10 * SECOND_MS);
   const placed = await placeHold(bench.db, { ...role, ...why, now, generation: 0 });
-  expect(placed?.retryAt).toEqual(new Date(T));
+  expect(placed).toMatchObject({ retryAt: new Date(T) });
 }
 
 describe('a call whose field is saved meanwhile', { timeout: TEST_TIMEOUT_MS }, () => {
@@ -255,13 +259,13 @@ describe('a call made after a save of its field', { timeout: TEST_TIMEOUT_MS }, 
 });
 
 test('a hold that waits for a save too long is told, and its trial is given back', {
-  timeout: HELD_TEST_TIMEOUT_MS,
+  timeout: HELD_TEST_TIMEOUT_MS + STAND_IN_CALLED.timeout,
 }, async () => {
   await dueHold();
   // Past the time the hold was due at, so that a trial given back shows a time of its own.
   bench.clock.now = T + SECOND_MS;
   const { asked, point } = standIn();
-  const saving = heldChoice(bench.db, role);
+  const saving = heldChoice(bench.db, role, { waiterLimitMs: WRITE_COMES_LIMIT_MS });
   try {
     await saving.locked;
     const pending = point.call(REQUEST);

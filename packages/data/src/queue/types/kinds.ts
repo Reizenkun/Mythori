@@ -24,7 +24,17 @@ export interface JobContext {
 export type JobOutcome =
   | { kind: 'done'; write: JobWrite; usage?: AttemptUsage }
   | { kind: 'handBack'; usage?: AttemptUsage }
-  | { kind: 'failed'; errorClass: string; usage?: AttemptUsage };
+  | {
+      kind: 'failed';
+      errorClass: string;
+      /**
+       * Why, in words: written on the job when this failure gives it up. A failure that divides
+       * the job (the class of an answer cut short) ends by the division, whose reasons are its
+       * own: these words are not read. Text with something in it and no null character.
+       */
+      reason?: string;
+      usage?: AttemptUsage;
+    };
 
 /** One kind of job: the jobs of the queue whose kind is its name are worked by it. */
 export interface JobKind {

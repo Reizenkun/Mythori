@@ -7,7 +7,11 @@ import { modelChoices, modelServices, roleHolds } from '../../database/index.ts'
 import { invalidRequestAnswer } from '../../invalid-request/index.ts';
 import { randomMasterKey } from '../../keys/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../test-database/index.ts';
 import type { ServiceStub } from '../../test-service/index.ts';
 import { startServiceStub } from '../../test-service/index.ts';
 import { modelServicesRoutes } from '../routes.ts';
@@ -52,7 +56,7 @@ beforeEach(async () => {
   await db.delete(modelChoices);
   await db.delete(modelServices);
   told.splice(0);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** Posts to the routes; any answer but 200 is an error. */
 async function posted(path: string, body?: unknown): Promise<ModelService> {
