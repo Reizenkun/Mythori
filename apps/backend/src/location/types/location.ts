@@ -1,4 +1,4 @@
-import type { LocalDatabase, LocalDatabaseSetup } from '@mythori/data/database/index.ts';
+import type { LocalDatabaseSetup } from '@mythori/data/database/index.ts';
 import type { MasterKey } from '@mythori/data/keys/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import type {
@@ -9,6 +9,7 @@ import type {
   recordChoice,
 } from '@mythori/machine/src/data-folder/index.ts';
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
+import type { OpenData } from '../../types/open-data.ts';
 
 /** What the holder of the local data starts from. */
 export interface LocalDataSetup {
@@ -17,7 +18,7 @@ export interface LocalDataSetup {
   /** The folder the program is installed in; the data folder it offers lies inside it. */
   programFolder: string;
   journal: JournalWrite;
-  open: (setup: LocalDatabaseSetup) => Promise<LocalDatabase>;
+  open: (setup: LocalDatabaseSetup) => Promise<OpenData>;
   /** The machine's work on the data folder: the record, the look at a folder and the check. */
   folders: {
     readRecord: typeof readRecord;
@@ -41,7 +42,7 @@ export type ChooseOutcome =
 export interface LocalData {
   location(): LocationAnswer;
   /** The open database; null until it is ready and after close(). */
-  database(): LocalDatabase | null;
+  database(): OpenData | null;
   choose(folder: string): Promise<ChooseOutcome>;
   /** Closes the database for good: no choice is taken after it. */
   close(): Promise<void>;

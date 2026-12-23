@@ -6,11 +6,20 @@ import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { JobFilter, Queue } from '../../types/queue.ts';
 import type { QueueDatabase } from '../../types/queue-database.ts';
-import { closeQueueDatabase, emptyQueue, LEASE_MS, openQueueDatabase } from '../queue-database.ts';
+import {
+  closeQueueDatabase,
+  emptyQueue,
+  heldRow,
+  jobRow,
+  LEASE_MS,
+  openQueueDatabase,
+} from '../queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const EVERY_JOB: JobFilter = {};
 const NO_JOBS = { queued: 0, running: 0, done: 0, failed: 0, cancelled: 0, superseded: 0 };
+// The longest the test's own transaction holds a row: past every look and claim made meanwhile.
+const HOLD_LIMIT_MS = 10_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -27,6 +36,24 @@ beforeEach(async () => {
   await emptyQueue(db);
   queue = createQueue(db, () => NOW_MS);
 });
+
+/** A queued job of its own scope, with the deaths of its worker in a row given. */
+async function jobAfter(scope: string, workerDeaths: number): Promise<number> {
+  const id = await queue.enqueue(database.job('translate', scope));
+  await db.update(jobs).set({ workerDeaths }).where(eq(jobs.id, id));
+  return id;
+}
+
+/** The jobs claims of the filter take one after the other, until one takes none. */
+async function claimAll(filter: JobFilter): Promise<number[]> {
+  const taken: number[] = [];
+  let claimed = await queue.claim('w', filter, LEASE_MS);
+  while (claimed !== null) {
+    taken.push(claimed.job.id);
+    claimed = await queue.claim('w', filter, LEASE_MS);
+  }
+  return taken;
+}
 
 test('an empty queue counts 0 at each of the six statuses', async () => {
   expect(await queue.counts(EVERY_JOB)).toEqual(NO_JOBS);
@@ -138,5 +165,95 @@ describe('jobs left out by id', () => {
     const asking = queue.anyActive({ exceptIds });
     exceptIds.pop();
     expect(await asking).toBe(false);
+  });
+});
+
+describe('jobs by the deaths of their worker in a row', () => {
+  test('a claim of at least two takes the jobs at 2, 3 and 5, and not the one at 1', async () => {
+    const one = await jobAfter('one', 1);
+    const named = [await jobAfter('two', 2), await jobAfter('three', 3), await jobAfter('five', 5)];
+    expect(await claimAll({ minWorkerDeaths: 2 })).toEqual(named);
+    expect((await jobRow(db, one)).status).toBe('queued');
+  });
+
+  test('a claim of fewer than two takes the jobs at 0 and 1, and leaves those at 2 and 3 waiting', async () => {
+    const named = [await jobAfter('zero', 0), await jobAfter('one', 1)];
+    const left = [await jobAfter('two', 2), await jobAfter('three', 3)];
+    expect(await claimAll({ belowWorkerDeaths: 2 })).toEqual(named);
+    for (const id of left) {
+      expect((await jobRow(db, id)).status).toBe('queued');
+    }
+  });
+});
+
+describe('anyClaimable', () => {
+  test('is true for a queued job, and leaves its row free for the claim', async () => {
+    const id = await queue.enqueue(database.job('translate', 'a'));
+    expect(await queue.anyClaimable(EVERY_JOB)).toBe(true);
+    expect((await queue.claim('w', EVERY_JOB, LEASE_MS))?.job.id).toBe(id);
+  });
+
+  test('is false for a running job under a live lease, and true once its lease ran out', async () => {
+    await queue.enqueue(database.job('translate', 'a'));
+    await queue.claim('w', EVERY_JOB, LEASE_MS);
+    expect(await queue.anyClaimable(EVERY_JOB)).toBe(false);
+    const later = createQueue(db, () => NOW_MS + LEASE_MS + 1);
+    expect(await later.anyClaimable(EVERY_JOB)).toBe(true);
+  });
+
+  test('is false for an empty queue and for a done job', async () => {
+    expect(await queue.anyClaimable(EVERY_JOB)).toBe(false);
+    const id = await queue.enqueue(database.job('translate', 'a'));
+    await db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, id));
+    expect(await queue.anyClaimable(EVERY_JOB)).toBe(false);
+  });
+
+  test('is narrowed by the deaths of the worker and by the ids left out', async () => {
+    const id = await jobAfter('a', 2);
+    expect(await queue.anyClaimable({ minWorkerDeaths: 2 })).toBe(true);
+    expect(await queue.anyClaimable({ minWorkerDeaths: 3 })).toBe(false);
+    expect(await queue.anyClaimable({ belowWorkerDeaths: 3 })).toBe(true);
+    expect(await queue.anyClaimable({ belowWorkerDeaths: 2 })).toBe(false);
+    expect(await queue.anyClaimable({ minWorkerDeaths: 2, exceptIds: [id] })).toBe(false);
+  });
+
+  test('answers for the filter given at the call, though the caller changes it meanwhile', async () => {
+    await jobAfter('a', 2);
+    const filter: JobFilter = { minWorkerDeaths: 3 };
+    const asking = queue.anyClaimable(filter);
+    filter.minWorkerDeaths = 2;
+    expect(await asking).toBe(false);
+  });
+
+  test.each(['update', 'key share'] as const)(
+    'does not see a queued job whose row another transaction holds for %s, as the claim takes none',
+    async (strength) => {
+      const id = await queue.enqueue(database.job('translate', 'a'));
+      const held = heldRow(db, id, HOLD_LIMIT_MS, strength);
+      try {
+        await held.locked;
+        expect(await queue.anyClaimable(EVERY_JOB)).toBe(false);
+        expect(await queue.claim('w', EVERY_JOB, LEASE_MS)).toBeNull();
+      } finally {
+        held.release();
+        await held.done;
+      }
+      expect(await queue.anyClaimable(EVERY_JOB)).toBe(true);
+    },
+  );
+
+  test('sees another queued job past one whose row is held', async () => {
+    const older = await queue.enqueue(database.job('translate', 'a'));
+    const newer = await queue.enqueue(database.job('translate', 'b'));
+    const held = heldRow(db, older, HOLD_LIMIT_MS);
+    try {
+      await held.locked;
+      expect(await queue.anyClaimable(EVERY_JOB)).toBe(true);
+      // The older row is still held: the answer did not wait for it.
+      expect(await queue.anyClaimable({ exceptIds: [newer] })).toBe(false);
+    } finally {
+      held.release();
+      await held.done;
+    }
   });
 });

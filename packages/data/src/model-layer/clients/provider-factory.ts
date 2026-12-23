@@ -4,6 +4,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { ReasoningEffort } from '@mythori/shared/schemas/api.ts';
+import { rememberKey } from '../tools/key-free.ts';
 import { gateModel } from '../tools/service-gate.ts';
 import type { ModelThinking } from '../types/model-list.ts';
 import type {
@@ -13,6 +14,8 @@ import type {
   ProviderKind,
   ProviderOptions,
 } from '../types/provider-factory.ts';
+import { keyGuardedFetch } from './key-guard.ts';
+import { streamGuardedFetch } from './stream-guard.ts';
 
 /**
  * OpenAI-compatible endpoints get only `response_format: json_object` from the
@@ -39,7 +42,8 @@ export const DEFAULT_BASE_URLS: Record<ProviderKind, string | null> = {
 
 /**
  * Builds an AI SDK language model for `modelId` on the service `serviceId`, set up as `provider`.
- * `fetch` is for tests.
+ * A model made here is for streamed calls: an answer with a good status that is no stream of
+ * events is thrown as a failure. `fetch` is for tests.
  */
 export function createLanguageModel(
   serviceId: string,
@@ -48,10 +52,13 @@ export function createLanguageModel(
   fetch?: typeof globalThis.fetch,
 ) {
   const baseURL = provider.baseUrl || DEFAULT_BASE_URLS[provider.kind] || undefined;
-  const model = modelOf(provider, modelId, baseURL, fetch);
+  const guardedFetch = streamGuardedFetch(keyGuardedFetch(fetch, provider.apiKey));
+  const model = modelOf(provider, modelId, baseURL, guardedFetch);
   // Each model of a service has a gate of its own, found by the service's id and the model's: a
   // refusal of one model slows no other, a new key keeps the gate, and no key reaches the gate's.
   gateModel(model, serviceId, modelId);
+  // For the words of its failed calls, which may repeat the key (structured-call.ts).
+  rememberKey(model, provider.apiKey);
   return model;
 }
 

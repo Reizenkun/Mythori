@@ -5,6 +5,7 @@ import type { Database } from '../../database/index.ts';
 import { jobAttempts, jobs, workspaces } from '../../database/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
 import { openTestDatabase } from '../../test-database/index.ts';
+import { LEAD_LOCK_KEY } from '../store/lead/lead-lock.ts';
 import type { Claimed, Job, NewJob, Queue } from '../types/queue.ts';
 import type { QueueDatabase } from '../types/queue-database.ts';
 
@@ -84,20 +85,21 @@ export async function attemptOf(
 }
 
 /**
- * The job's row locked for update by a transaction of another connection, until released and for
- * the hold limit at most: ROW_HOLD_LIMIT_MS, or a longer one from a test whose code waits for the
- * row more than once. Release it in a finally.
+ * The job's row locked by a transaction of another connection, for update unless another strength
+ * is given, until released and for the hold limit at most: ROW_HOLD_LIMIT_MS, or a longer one from
+ * a test whose code waits for the row more than once. Release it in a finally.
  */
 export function heldRow(
   db: Database,
   jobId: number,
   holdLimitMs = ROW_HOLD_LIMIT_MS,
+  strength: 'update' | 'key share' = 'update',
 ): { locked: Promise<void>; release: () => void; done: Promise<void> } {
   const locked = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   const holdLimit = setTimeout(() => released.resolve(), holdLimitMs);
   const done = db.transaction(async (transaction) => {
-    await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for('update');
+    await transaction.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).for(strength);
     locked.resolve();
     await released.promise;
   });
@@ -117,6 +119,28 @@ export async function claimOne(queue: Queue, worker = 'w'): Promise<Claimed> {
     throw new Error(`${worker} took no job`);
   }
   return claimed;
+}
+
+/**
+ * Returns the jobs left running as the next leader does: takes the lead, returns every running job
+ * but those left out, and gives the lead up, also when the return failed. Throws when the lead is
+ * not free.
+ */
+export async function returnedByLead(
+  queue: Queue,
+  exceptIds: readonly number[] = [],
+): Promise<number> {
+  // Copied at the call: the lead is taken before the return reads the list.
+  const leftOut = [...exceptIds];
+  const lead = await queue.takeLead(() => {});
+  if (lead === null) {
+    throw new Error('the lead was not free');
+  }
+  try {
+    return await lead.returnAbandoned(leftOut);
+  } finally {
+    await lead.release();
+  }
 }
 
 function nodesOf(explained: ExplainedNode): { node: string; index: string | null }[] {
@@ -167,4 +191,27 @@ export async function untilLockWait(db: Database): Promise<void> {
     await delay(LOCK_WAIT_POLL_MS);
   }
   throw new Error(`no statement came to wait for a lock within ${LOCK_WAIT_LIMIT_MS} ms`);
+}
+
+/** What PostgreSQL says to a session that pg_terminate_backend ends. */
+export const SERVER_ENDED = 'terminating connection due to administrator command';
+
+/** The process ids of the sessions that hold the lead's advisory lock, as the server lists them. */
+export async function leadSessions(db: Database): Promise<number[]> {
+  // A lock of a bigint key is listed with its high half as classid and its low half as objid.
+  const result = await db.execute<{ pid: number }>(
+    sql`select pid from pg_locks where locktype = 'advisory' and granted and objsubid = 1
+      and ((classid::bigint << 32) | objid::bigint) = ${LEAD_LOCK_KEY}::bigint`,
+  );
+  return result.rows.map((row) => row.pid);
+}
+
+/** The process id of the one session that holds the lead; throws unless exactly one does. */
+export async function leadSession(db: Database): Promise<number> {
+  const sessions = await leadSessions(db);
+  const [session] = sessions;
+  if (sessions.length !== 1 || session === undefined) {
+    throw new Error(`the lead is held by ${sessions.length} sessions, not by one`);
+  }
+  return session;
 }

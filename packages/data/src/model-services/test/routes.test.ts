@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import {
+  KEY_CHARACTERS_MESSAGE,
   KEY_FOR_NEW_ADDRESS_MESSAGE,
   KEY_WITH_ADDRESS_MESSAGE,
 } from '@mythori/shared/schemas/model-services.ts';
@@ -29,7 +30,18 @@ import { addService, findService } from '../store/services.ts';
 const SERVICE_KEY = 'sk-test-0123456789abcdefghij-wxyz';
 const SECOND_KEY = 'sk-test-9876543210zyxwvutsrqp-mnop';
 const WRONG_KEY = 'sk-test-wrong-key-00000000000-bad1';
-const KEYS = [SERVICE_KEY, SECOND_KEY, WRONG_KEY];
+// Two pasted lines each. An answer writes a line feed as an escape, so each line is looked for too.
+const TWO_LINE_KEY = 'sk-test-first-line-000\nsk-test-second-line-000';
+const CHANGED_TWO_LINE_KEY = 'sk-test-third-line-111\nsk-test-fourth-line-111';
+const KEYS = [
+  SERVICE_KEY,
+  SECOND_KEY,
+  WRONG_KEY,
+  TWO_LINE_KEY,
+  ...TWO_LINE_KEY.split('\n'),
+  CHANGED_TWO_LINE_KEY,
+  ...CHANGED_TWO_LINE_KEY.split('\n'),
+];
 // The field under which Elysia's own answer sends a rejected part back.
 const ECHO_FIELD = 'found';
 const CIPHER_PREFIX = 'v1:';
@@ -177,6 +189,28 @@ describe('a service with a key, end to end', { timeout: TEST_DATABASE_TIMEOUT_MS
     expect(bodyOf<{ error: { on: string } }>(answer).error.on).toBe('body');
     expect(answer.text).not.toContain(SERVICE_KEY);
     expect(answer.text).not.toContain(ECHO_FIELD);
+  });
+
+  test('a key with a line feed inside is refused at the key, new or changed, and nothing is written', async () => {
+    const before = await findService(db, workspaceId, service.id);
+    const servicesBefore = await db.$count(modelServices);
+    const change = { apiKey: CHANGED_TWO_LINE_KEY, baseUrl: service.baseUrl };
+    const answers = [
+      await send('POST', SERVICES, stubService({ apiKey: TWO_LINE_KEY })),
+      await send('PATCH', `${SERVICES}/${service.id}`, change),
+    ];
+    for (const answer of answers) {
+      expect(answer.status).toBe(422);
+      expect(bodyOf(answer)).toEqual({
+        error: {
+          code: 'request.invalid',
+          on: 'body',
+          issues: [{ path: 'apiKey', message: KEY_CHARACTERS_MESSAGE }],
+        },
+      });
+    }
+    expect(await db.$count(modelServices)).toBe(servicesBefore);
+    expect(await findService(db, workspaceId, service.id)).toEqual(before);
   });
 
   test('a key the service refuses fails the check, and the last good list stays', async () => {
