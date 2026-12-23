@@ -95,7 +95,8 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::test::test_process::{has_ended_within, start_grandchild, start_stand_in};
+    use crate::test::test_process::has_ended_within;
+    use crate::test::test_stand_in::{start_grandchild, start_stand_in};
     use crate::test::test_wait::holds_within;
 
     const END_LIMIT: Duration = Duration::from_secs(5);

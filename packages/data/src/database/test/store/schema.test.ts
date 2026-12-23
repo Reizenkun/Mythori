@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { openServerDatabase } from '../../store/open.ts';
 import { users, workspaces } from '../../store/schema/accounts.ts';
 import { events } from '../../store/schema/events.ts';
@@ -52,7 +53,6 @@ let place: Place;
 let callNumber = 0;
 
 // Each insert below gives only the fields its table requires, and takes others to change.
-
 async function newUser(email: string | null = null): Promise<string> {
   const id = randomUUIDv7();
   await db.insert(users).values({ id, name: '', email });
@@ -501,7 +501,7 @@ describe('one standing job per scope', () => {
 
   beforeAll(async () => {
     workspaceId = await newWorkspace();
-  });
+  }, TEST_ROWS_TIMEOUT_MS);
 
   test('refuses a second queued job with an empty project', async () => {
     expect(await addJob({ kind: 'empty project' })).toBe('ok');

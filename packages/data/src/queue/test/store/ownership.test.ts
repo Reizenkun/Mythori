@@ -2,7 +2,11 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { LOCK_WAIT_LIMIT_MS } from '../../store/ownership.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { AttemptUsage, Claimed, JobFilter, JobWrite, Queue } from '../../types/queue.ts';
@@ -25,8 +29,6 @@ const SHORT_LEASE_MS = 1000;
 // How long an attempt goes on after it lost its job, before its late word comes.
 const LATE_MS = 500;
 const EVERY_JOB: JobFilter = {};
-// Longer than the queue's wait for a row, so that the wait's own limit ends it first.
-const HELD_TEST_TIMEOUT_MS = 15_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -44,7 +46,7 @@ beforeEach(async () => {
   await emptyQueue(db);
   clock = START_MS;
   queue = createQueue(db, () => clock);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 const noWrite: JobWrite = async () => {};
 
