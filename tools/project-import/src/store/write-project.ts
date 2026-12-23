@@ -12,6 +12,7 @@ type Read = Extract<EarlierRead, { kind: 'read' }>;
 type LinesWritten =
   | {
       kind: 'imported' | 'already_imported' | 'already_differs';
+      projectId: string;
       rows: NumberRow[];
       digest: string;
     }
@@ -45,10 +46,11 @@ export async function writeProject(
   if (lines.kind === 'refused' || lines.kind === 'not_kept') {
     return lines;
   }
-  const { kind, digest } = lines;
+  const { kind, projectId, digest } = lines;
   const { facts, rows } = await writeFacts(db, target, read, digest);
   return {
     kind,
+    projectId,
     rows: [...lines.rows, ...rows],
     digests: { lines: digest, facts: bundleDigest(read.facts) },
     facts,
@@ -80,7 +82,7 @@ async function writeLines(
       if (kind === 'imported' && rows.some(isDifferent)) {
         throw new NotTheSameNumbers(rows);
       }
-      return { kind, rows, digest };
+      return { kind, projectId, rows, digest };
     });
   } catch (error) {
     if (error instanceof NotTheSameNumbers) {

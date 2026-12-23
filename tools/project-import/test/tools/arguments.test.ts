@@ -22,6 +22,16 @@ describe('readArguments', () => {
       file: FILE,
       projectIds: ['p1', 'p2'],
       folder: { kind, path: resolve(BASE, 'data') },
+      rulesFile: null,
+    });
+  });
+
+  test('takes a file of rules beside one project, its path from the base folder', () => {
+    const args = [...FROM, ...PROJECT, '--data-folder', 'data', '--rules', 'rules.json'];
+    expect(readArguments(args, BASE)).toMatchObject({
+      kind: 'import',
+      projectIds: ['p1'],
+      rulesFile: resolve(BASE, 'rules.json'),
     });
   });
 
@@ -39,6 +49,18 @@ describe('readArguments', () => {
     ],
     ['a project beside the list', [...FROM, '--list', ...PROJECT], '--list'],
     ['a data folder beside the list', [...FROM, '--list', '--data-folder', 'd'], '--list'],
+    ['a file of rules beside the list', [...FROM, '--list', '--rules', 'r.json'], '--list'],
+    ['a file of rules alone', ['--rules', 'r.json'], '--from'],
+    [
+      'a file of rules beside two projects',
+      [...FROM, ...PROJECT, '--project', 'p2', '--data-folder', 'd', '--rules', 'r.json'],
+      '--rules',
+    ],
+    [
+      'an empty file of rules',
+      [...FROM, ...PROJECT, '--data-folder', 'd', '--rules', ''],
+      '--rules is empty',
+    ],
     ['an unknown option', [...FROM, '--force'], '--force'],
     ['a word that is no option', [...FROM, '--list', 'more'], 'more'],
   ])('refuses %s, and names it', (_, args, named) => {
