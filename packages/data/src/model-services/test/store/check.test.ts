@@ -6,7 +6,11 @@ import { modelServiceModels, modelServices } from '../../../database/index.ts';
 import type { ModelInfo } from '../../../model-layer/index.ts';
 import { MODEL_LIST_VERSION } from '../../../model-layer/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { listStoredModels, saveCheck } from '../../store/check.ts';
 import { addService, changeService, findService, removeService } from '../../store/services.ts';
 import type {
@@ -89,7 +93,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('saveCheck', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a good check stores the list and marks the service ok', async () => {

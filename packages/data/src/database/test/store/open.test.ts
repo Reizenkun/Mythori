@@ -89,7 +89,7 @@ const RECOVERY_LINE = 'automatic recovery in progress';
 const SHUT_DOWN_LINE = 'database system was shut down at';
 const SECRET = 'sEcReT-Pa55-w0rd';
 const ASCII_DATABASE = 'ascii_text';
-/** A Node timer makes the close's wait, and it can fire this much early by Date.now(). */
+/** A Node timer makes the close's wait: it can fire this early by performance.now(), its clock. */
 const EARLY_TIMER_MS = 5;
 /** How long a test waits for a session to leave the server, and how often it looks. */
 const SESSION_LEAVES_MS = 10_000;
@@ -248,10 +248,10 @@ describe('openLocalDatabase, as one story in one data folder', {
     const server = lastServer();
     const held = await ownConnection(database.db);
     try {
-      const before = Date.now();
+      const before = performance.now();
       const closing = database.close();
       await expect(closing).rejects.toThrow(/: 1 still taken, 0 being opened$/);
-      expect(Date.now() - before).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - EARLY_TIMER_MS);
+      expect(performance.now() - before).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - EARLY_TIMER_MS);
       expect(server.isRunning()).toBe(false);
       expect(isProcessAlive(server.processId)).toBe(false);
       expect(await readPostmasterFile(places.clusterFolder)).toBeNull();
@@ -403,9 +403,9 @@ describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     let isGivenBack = false;
     try {
       const session = await sessionOf(held);
-      const before = Date.now();
+      const before = performance.now();
       await expect(database.close()).rejects.toThrow(/: 1 still taken, 0 being opened$/);
-      expect(Date.now() - before).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - EARLY_TIMER_MS);
+      expect(performance.now() - before).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - EARLY_TIMER_MS);
       expect(testServer.server.isRunning()).toBe(true);
       const answer = await held.query('select 1 as one');
       expect(answer.rows[0].one).toBe(1);

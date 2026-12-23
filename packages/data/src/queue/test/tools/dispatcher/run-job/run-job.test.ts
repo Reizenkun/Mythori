@@ -5,7 +5,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { Database } from '../../../../../database/index.ts';
 import { jobs } from '../../../../../database/index.ts';
 import type { EventHub, HubEvent, NewEvent } from '../../../../../events/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import {
   ABORT_LIMIT_MS,
@@ -74,7 +77,7 @@ beforeEach(async () => {
   queue = createQueue(db);
   ({ hub, stored, heard } = recordingHub());
   ({ faults, onFault } = faultList());
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 const noWrite: JobWrite = async () => {};
 

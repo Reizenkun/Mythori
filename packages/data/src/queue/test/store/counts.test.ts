@@ -2,7 +2,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { createQueue } from '../../store/queue.ts';
 import type { JobFilter, Queue } from '../../types/queue.ts';
 import type { QueueDatabase } from '../../types/queue-database.ts';
@@ -18,8 +22,6 @@ import {
 const NOW_MS = 1_000_000;
 const EVERY_JOB: JobFilter = {};
 const NO_JOBS = { queued: 0, running: 0, done: 0, failed: 0, cancelled: 0, superseded: 0 };
-// The longest the test's own transaction holds a row: past every look and claim made meanwhile.
-const HOLD_LIMIT_MS = 10_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -35,7 +37,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   await emptyQueue(db);
   queue = createQueue(db, () => NOW_MS);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** A queued job of its own scope, with the deaths of its worker in a row given. */
 async function jobAfter(scope: string, workerDeaths: number): Promise<number> {
@@ -227,9 +229,10 @@ describe('anyClaimable', () => {
 
   test.each(['update', 'key share'] as const)(
     'does not see a queued job whose row another transaction holds for %s, as the claim takes none',
+    { timeout: HELD_TEST_TIMEOUT_MS },
     async (strength) => {
       const id = await queue.enqueue(database.job('translate', 'a'));
-      const held = heldRow(db, id, HOLD_LIMIT_MS, strength);
+      const held = heldRow(db, id, { strength });
       try {
         await held.locked;
         expect(await queue.anyClaimable(EVERY_JOB)).toBe(false);
@@ -242,10 +245,12 @@ describe('anyClaimable', () => {
     },
   );
 
-  test('sees another queued job past one whose row is held', async () => {
+  test('sees another queued job past one whose row is held', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
     const older = await queue.enqueue(database.job('translate', 'a'));
     const newer = await queue.enqueue(database.job('translate', 'b'));
-    const held = heldRow(db, older, HOLD_LIMIT_MS);
+    const held = heldRow(db, older);
     try {
       await held.locked;
       expect(await queue.anyClaimable(EVERY_JOB)).toBe(true);
