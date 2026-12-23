@@ -8,6 +8,8 @@ import {
   facts,
   projectImportParts,
   projects,
+  sceneNarrators,
+  termBearers,
   terms,
   termTranslations,
 } from '../../database/index.ts';
@@ -40,6 +42,11 @@ export async function rowsOf(db: Database, projectId: string) {
       .from(termTranslations)
       .where(eq(termTranslations.projectId, projectId))
       .orderBy(asc(termTranslations.termId)),
+    termBearers: await db
+      .select()
+      .from(termBearers)
+      .where(eq(termBearers.projectId, projectId))
+      .orderBy(asc(termBearers.id)),
     addresses: await db
       .select()
       .from(addresses)
@@ -50,6 +57,11 @@ export async function rowsOf(db: Database, projectId: string) {
       .from(addressTranslations)
       .where(eq(addressTranslations.projectId, projectId))
       .orderBy(asc(addressTranslations.addressId)),
+    sceneNarrators: await db
+      .select()
+      .from(sceneNarrators)
+      .where(eq(sceneNarrators.projectId, projectId))
+      .orderBy(asc(sceneNarrators.id)),
   };
 }
 
@@ -59,8 +71,10 @@ export const NO_ROWS = {
   characterTranslations: [],
   terms: [],
   termTranslations: [],
+  termBearers: [],
   addresses: [],
   addressTranslations: [],
+  sceneNarrators: [],
 };
 
 export async function factsPartOf(db: Database, projectId: string) {
