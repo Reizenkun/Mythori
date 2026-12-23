@@ -77,6 +77,8 @@ export interface CharacterView {
   aliases: string[];
   /** Whether the card's name is one the project's files give a speaker. */
   isSpeaker: boolean;
+  /** Different people of one name stand behind the card, so it has no gender. */
+  isRole: boolean;
   gender: Gender | null;
   description: string | null;
   name: string | null;
@@ -123,15 +125,17 @@ export interface FactChange {
 }
 
 /**
- * The fact, and what its fields are to hold: null empties one, and one left out stays as it is. A
- * card's gender and description are the same for every language. An emptied form of address says
- * that the voice keeps no fixed one.
+ * The fact, and what its fields are to hold: null empties one, and one left out stays as it is.
+ * Whether a card is a role, its gender and its description are the same for every language. A role
+ * has no gender: the change that makes a card one empties its gender, and one that would leave it a
+ * gender is refused. An emptied form of address says that the voice keeps no fixed one.
  */
 export type FactWrite =
   | {
       fact: 'character';
       id: string;
       set: {
+        isRole?: boolean;
         gender?: Gender | null;
         description?: string | null;
         name?: string | null;

@@ -40,6 +40,8 @@ export const characterView = z.object({
   aliases: z.array(z.string()),
   /** Whether the project's files name the character as a speaker. */
   isSpeaker: z.boolean(),
+  /** Whether different people of one name stand behind the card. A role has no gender. */
+  isRole: z.boolean(),
   /** Null while nobody has said it. */
   gender: gender.nullable(),
   description: z.string().nullable(),
@@ -108,6 +110,8 @@ export const characterEdit = z.strictObject({
   language: languageTag,
   set: z
     .strictObject({
+      /** A role has no gender: the edit that makes a card one empties its gender too. */
+      isRole: z.boolean().optional(),
       gender: gender.nullable().optional(),
       description: factText.nullable().optional(),
       name: factName.nullable().optional(),

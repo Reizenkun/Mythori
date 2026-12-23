@@ -18,6 +18,7 @@ const factChange = z.strictObject({
       fact: z.literal('character'),
       id: factId,
       set: z.strictObject({
+        isRole: z.boolean().optional(),
         gender: gender.nullable().optional(),
         description: factText.nullable().optional(),
         name: factName.nullable().optional(),

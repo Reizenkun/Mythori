@@ -19,6 +19,7 @@ export function characterOf(number: number, fields: Partial<CharacterView> = {})
     sourceName: `original name ${number}`,
     aliases: [],
     isSpeaker: true,
+    isRole: false,
     gender: null,
     description: null,
     name: `name ${number}`,

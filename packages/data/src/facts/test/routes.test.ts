@@ -166,6 +166,13 @@ describe('PUT an edit of a fact', () => {
       set: { name: '관리인', gender: 'not_shown' },
       marks: ['gender', 'name'],
     },
+    {
+      name: 'a character that is no one person',
+      list: 'characters',
+      id: 'cardId',
+      set: { isRole: true, gender: null },
+      marks: ['isRole', 'gender'],
+    },
     { name: 'a term', list: 'terms', id: 'termId', set: { target: '부두' }, marks: ['target'] },
     {
       name: 'a form of address',
@@ -255,6 +262,8 @@ describe('PUT an edit of a fact', () => {
     const refused: [string, object, string][] = [
       [`characters/${cardId}`, { name: '관리인', manner: ' ' }, 'set.manner'],
       [`characters/${cardId}`, { gender: 'unknown' }, 'set.gender'],
+      // The card keeps its gender, which a role has not.
+      [`characters/${cardId}`, { isRole: true }, 'set'],
       [`terms/${termId}`, { note: '\u0000' }, 'set.note'],
       [`addresses/${addressId}`, { form: '' }, 'set.form'],
       [`terms/${termId}`, {}, 'set'],

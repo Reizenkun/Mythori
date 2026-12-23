@@ -93,6 +93,20 @@ describe('two changes of the facts of one project at once', {
     expect(row).toMatchObject({ manner: 'first', note: 'second', humanFields });
   });
 
+  test('of a card made a role and of its gender: the second sees the role, and is refused', async () => {
+    const { projectId, changeOf } = await cardToChange(LANGUAGE);
+    const outcome = await secondOf(
+      changeOf({ isRole: true, gender: null }),
+      changeOf({ gender: 'female' }),
+    );
+    expect(outcome).toEqual({ kind: 'refused', reason: 'value_refused' });
+    expect(await factRows(db, projectId)).toMatchObject({
+      projects: [{ version: 2 }],
+      characters: [{ isRole: true, gender: null }],
+      changes: [{ version: 2 }],
+    });
+  });
+
   // Of a field no human had set: the second is none only because it sees the first one's mark too.
   test('to one value: the second finds it there, set by a human, and makes no version', async () => {
     const { projectId, changeOf } = await cardToChange(LANGUAGE);

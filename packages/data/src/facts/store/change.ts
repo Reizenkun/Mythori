@@ -77,8 +77,8 @@ export async function changeFactIn(
   // Read only now, under the project's lock, which every write of a fact takes: before it, a
   // change still on its way would not be seen, and its marks would be written over.
   const rows = await rowChanges(transaction, asked);
-  if (rows === null) {
-    return refused('not_found');
+  if (typeof rows === 'string') {
+    return refused(rows);
   }
   if (!(await hasLanguage(transaction, asked))) {
     return refused('language_not_in_project');
@@ -101,8 +101,8 @@ function refused(reason: Refusal): FactChanged {
   return { kind: 'refused', reason };
 }
 
-/** What the change does to each row of its fact; null when the project has no such fact. */
-function rowChanges(transaction: Transaction, asked: FactChange): Promise<RowChange[] | null> {
+/** What the change does to each row of its fact, or why what the project holds refuses it. */
+function rowChanges(transaction: Transaction, asked: FactChange): Promise<RowChange[] | Refusal> {
   const { write } = asked;
   switch (write.fact) {
     case 'character':
@@ -120,7 +120,7 @@ async function cardChanges(
   transaction: Transaction,
   { projectId, language }: FactChange,
   { id, set }: WriteOf<'character'>,
-): Promise<RowChange[] | null> {
+): Promise<RowChange[] | Refusal> {
   const table = characterTranslations;
   const [card] = await transaction
     .select({ original: characters, ofLanguage: table })
@@ -128,10 +128,16 @@ async function cardChanges(
     .leftJoin(table, and(eq(table.characterId, characters.id), eq(table.language, language)))
     .where(and(eq(characters.projectId, projectId), eq(characters.id, id)));
   if (card === undefined) {
-    return null;
+    return 'not_found';
   }
-  const { gender, description, ...translated } = set;
-  const original = rowChange(null, card.original, { gender, description }, (values) =>
+  const { isRole, gender, description, ...translated } = set;
+  // Of the card as the change leaves it: the change may name one of the two alone.
+  const { isRole: wasRole, gender: hadGender } = card.original;
+  const leftGender = gender === undefined ? hadGender : gender;
+  if ((isRole ?? wasRole) && leftGender !== null) {
+    return 'value_refused';
+  }
+  const original = rowChange(null, card.original, { isRole, gender, description }, (values) =>
     transaction.update(characters).set(values).where(eq(characters.id, id)),
   );
   const ofLanguage = rowChange(language, card.ofLanguage, translated, (values) =>
@@ -147,7 +153,7 @@ async function termChanges(
   transaction: Transaction,
   { projectId, language }: FactChange,
   { id, set }: WriteOf<'term'>,
-): Promise<RowChange[] | null> {
+): Promise<RowChange[] | Refusal> {
   const table = termTranslations;
   const [term] = await transaction
     .select({ id: terms.id, ofLanguage: table })
@@ -155,7 +161,7 @@ async function termChanges(
     .leftJoin(table, and(eq(table.termId, terms.id), eq(table.language, language)))
     .where(and(eq(terms.projectId, projectId), eq(terms.id, id)));
   if (term === undefined) {
-    return null;
+    return 'not_found';
   }
   return rowChange(language, term.ofLanguage, set, (values) =>
     transaction
@@ -169,7 +175,7 @@ async function addressChanges(
   transaction: Transaction,
   { projectId, language }: FactChange,
   { id, set }: WriteOf<'address'>,
-): Promise<RowChange[] | null> {
+): Promise<RowChange[] | Refusal> {
   const table = addressTranslations;
   const [address] = await transaction
     .select({ id: addresses.id, ofLanguage: table })
@@ -177,7 +183,7 @@ async function addressChanges(
     .leftJoin(table, and(eq(table.addressId, addresses.id), eq(table.language, language)))
     .where(and(eq(addresses.projectId, projectId), eq(addresses.id, id)));
   if (address === undefined) {
-    return null;
+    return 'not_found';
   }
   return rowChange(language, address.ofLanguage, set, (values) =>
     transaction

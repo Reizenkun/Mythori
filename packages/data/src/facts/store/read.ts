@@ -48,6 +48,7 @@ async function readCharacters(
       sourceName: characters.sourceName,
       aliases: characters.aliases,
       speakerId: speakers.id,
+      isRole: characters.isRole,
       gender: characters.gender,
       description: characters.description,
       name: characterTranslations.name,

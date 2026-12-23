@@ -74,7 +74,7 @@ describe('checkedChange', () => {
     {
       fact: 'character',
       id: ID,
-      set: { gender: null, description: null, name: null, manner: null, note: null },
+      set: { isRole: true, gender: null, description: null, name: null, manner: null, note: null },
     },
     { fact: 'term', id: ID, set: { target: null, note: null } },
     { fact: 'address', id: ID, set: { form: null } },
@@ -97,6 +97,10 @@ describe('checkedChange', () => {
     [
       'a gender outside its list',
       humanChange({ fact: 'character', id: ID, set: { gender: 'unknown' as never } }),
+    ],
+    [
+      'a role that is neither so nor not',
+      humanChange({ fact: 'character', id: ID, set: { isRole: null as never } }),
     ],
     ['a fact of no kind', humanChange({ ...TERM, fact: 'scene' as never })],
     ['an id that is none', humanChange({ ...TERM, id: 'harbour' })],

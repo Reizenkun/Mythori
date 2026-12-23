@@ -26,6 +26,7 @@ const character: CharacterView = {
   sourceName: 'アキ',
   aliases: ['アキちゃん'],
   isSpeaker: true,
+  isRole: false,
   gender: 'female',
   description: 'The older sister.',
   name: 'Aki',
@@ -149,13 +150,21 @@ describe('an edit', () => {
 
   test('takes every field, and an empty one for a value taken away', () => {
     const character = {
+      isRole: false,
       gender: 'not_shown',
       description: 'The older sister.',
       name: 'Aki',
       manner: 'Short sentences.',
       note: 'Never shortened.',
     };
-    const none = { gender: null, description: null, name: null, manner: null, note: null };
+    const none = {
+      isRole: true,
+      gender: null,
+      description: null,
+      name: null,
+      manner: null,
+      note: null,
+    };
     for (const set of [character, none]) {
       expect(characterEdit.parse({ language, set }).set).toEqual(set);
     }
@@ -190,6 +199,7 @@ describe('an edit', () => {
       path: 'name',
     },
     { name: 'an unknown gender', schema: characterEdit, set: { gender: '' }, path: 'gender' },
+    { name: 'an empty role', schema: characterEdit, set: { isRole: null }, path: 'isRole' },
     { name: 'a null character', schema: addressEdit, set: { form: 'a\u0000' }, path: 'form' },
   ])('with $name is refused at its field', ({ schema, set, path }) => {
     const issues = schema.safeParse({ language, set }).error?.issues ?? [];

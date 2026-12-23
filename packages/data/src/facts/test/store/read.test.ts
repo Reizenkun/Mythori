@@ -64,7 +64,7 @@ describe('the facts of a project', () => {
     ];
     expect(await readFacts(db, projectId, LANGUAGE)).toEqual({
       version: 1,
-      characters: [{ ...card, isSpeaker: false, humanFields: ['gender', 'name'] }],
+      characters: [{ ...card, isSpeaker: false, isRole: false, humanFields: ['gender', 'name'] }],
       terms: [
         {
           id: term?.id,
@@ -103,6 +103,7 @@ describe('the facts of a project', () => {
         {
           ...card,
           isSpeaker: false,
+          isRole: false,
           name: null,
           manner: null,
           note: null,
