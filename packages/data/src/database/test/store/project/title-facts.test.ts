@@ -227,7 +227,7 @@ describe('a narrator', () => {
   });
 });
 
-test("the forms of a term's translation stand by their names, and no other way", async () => {
+test("the forms of a term's translation are kept as an object", async () => {
   const { projectId, termId } = await newTitled();
   const insertForms = (forms: Record<string, string>) =>
     db.insert(termTranslations).values({ projectId, termId, language: LANGUAGE, forms });

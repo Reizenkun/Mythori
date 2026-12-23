@@ -222,7 +222,10 @@ export const addresses = pgTable(
   ],
 );
 
-/** Who narrates the scenes, one row for each scene that has one named. */
+/**
+ * The narrator of a scene: one row for a scene somebody has said something of. Its person may be
+ * empty: a human who took his word back leaves the row, with his mark.
+ */
 export const sceneNarrators = pgTable(
   'scene_narrators',
   {
