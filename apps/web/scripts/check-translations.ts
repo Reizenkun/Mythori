@@ -1,4 +1,5 @@
-// Finds what is missing in the translations of the interface: the tests and the build both run it.
+// Finds what is missing in the translations of the interface: the tests run it, and the build does
+// through run-translation-check.ts.
 // It vouches for the texts yapyak extracted. yapyak's own check passes with a stale entry, with a
 // text read at module scope, with a language that has no file and with a plural that lacks a form
 // of its language; it is silent about a text read once in a component's script and about a stray
@@ -277,16 +278,4 @@ function toolProgram(): string {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-if (import.meta.main) {
-  const { faults, texts } = translationFaults();
-  for (const fault of faults) {
-    console.error(fault);
-  }
-  if (faults.length === 0) {
-    console.log(`${texts} texts in ${LANGUAGES.length} languages`);
-  } else {
-    process.exitCode = 1;
-  }
 }

@@ -86,6 +86,17 @@ test('a place whose focus does nothing is passed over', async () => {
   expect(focusedId()).toBe('outer-head');
 });
 
+test('a place that passes the focus on at once has taken it', async () => {
+  const shown = show();
+  focus('inner-button');
+  byId('opener').addEventListener('focus', () => focus('free'));
+
+  shown.inner = false;
+  await settled();
+
+  expect(focusedId()).toBe('free');
+});
+
 test('a switched-off control that its own block names is passed over', async () => {
   const shown = show();
   focus('opener');

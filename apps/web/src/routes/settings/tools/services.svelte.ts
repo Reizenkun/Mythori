@@ -314,6 +314,7 @@ class ServicesState implements Services {
     }
     this.#putCard(card);
     this.isAdding = false;
+    this.#readIfStale();
     void this.#check(card.id, true);
   }
 
@@ -324,6 +325,7 @@ class ServicesState implements Services {
     }
     this.#end(id, 'key');
     this.#takeCard(card);
+    this.#readIfStale();
     void this.#check(id, true);
   }
 

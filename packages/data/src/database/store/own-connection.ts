@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool, PoolClient } from 'pg';
 import pg from 'pg';
 import type { Database } from '../types/database.ts';
@@ -23,6 +24,16 @@ function poolOf(db: Database): Pool {
  */
 export async function ownConnection(db: Database): Promise<PoolClient> {
   return poolOf(db).connect();
+}
+
+/**
+ * The database as one connection's session: every query and transaction through it runs on that
+ * connection. It gives nothing back to the pool: the connection stays its holder's.
+ */
+export function databaseOn(client: PoolClient): Database {
+  // drizzle takes a connection of its own for a transaction, and gives it back after, only when
+  // its client is a pool; a connection out of the pool is not one.
+  return drizzle({ client });
 }
 
 /** How many connections of the database's pool are handed out and not given back. */

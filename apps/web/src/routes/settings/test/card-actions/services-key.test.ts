@@ -337,6 +337,51 @@ describe('a key beside a list that is read again', () => {
   });
 });
 
+describe('a saved key beside a list that may be old', () => {
+  // The services after a reading of the list that failed, and no reading out.
+  async function withOldList() {
+    const all = await ready();
+    all.services.reread();
+    await all.lists.give(1, TIMEOUT);
+    return all;
+  }
+
+  test.each([
+    { name: 'is refused', answer: BROKEN },
+    { name: 'is never sent', answer: NOT_SENT },
+  ])('has it read again, also when the check of the key $name', async ({ answer }) => {
+    const { checks, keys, lists, services } = await withOldList();
+    services.replaceKey(FIRST_ID, 'a-key');
+    await keys.give(0, ok(FIRST_SAVED));
+
+    await checks.give(0, answer);
+    expect(services.stale).toEqual(TIMEOUT);
+    expect(lists.count).toBe(3);
+    await lists.give(2, ok([FIRST_SAVED, SECOND]));
+
+    expect(services.stale).toBeNull();
+    expect(lists.count).toBe(3);
+  });
+
+  test('has no second reading started by a check that passes beside the first', async () => {
+    const { checks, keys, lists, services } = await withOldList();
+    services.replaceKey(FIRST_ID, 'a-key');
+    await keys.give(0, ok(FIRST_SAVED));
+    expect(lists.count).toBe(3);
+
+    await checks.give(0, ok(FIRST_WORKS));
+    expect(lists.count).toBe(3);
+    // The checked card is newer than that reading, so the reading is sent once more when it ends.
+    await lists.give(2, ok([FIRST_SAVED, SECOND]));
+    expect(services.list).toEqual({ step: 'ready', services: [FIRST_WORKS, SECOND] });
+    expect(lists.count).toBe(4);
+    await lists.give(3, ok([FIRST_WORKS, SECOND]));
+
+    expect(services.stale).toBeNull();
+    expect(lists.count).toBe(4);
+  });
+});
+
 describe('stop()', () => {
   test.each([
     { name: 'a saved key', answer: ok(FIRST_SAVED), outcome: 'saved' },
