@@ -1,11 +1,19 @@
 import { randomUUIDv7 } from 'node:crypto';
 import {
+  changeAnswer,
+  changeLinesAnswer,
+  changesAnswer,
+  FACT_CHANGE_NOT_FOUND,
   FACT_NOT_FOUND,
   FACTS_BUSY,
   factEditAnswer,
   factsAnswer,
 } from '@mythori/shared/contract/facts-api.ts';
-import { PROJECT_NOT_FOUND, PROJECTS_PATH } from '@mythori/shared/contract/projects-api.ts';
+import {
+  LINES_WINDOW_MAX,
+  PROJECT_NOT_FOUND,
+  PROJECTS_PATH,
+} from '@mythori/shared/contract/projects-api.ts';
 import { eq } from 'drizzle-orm';
 import { type AnyElysia, Elysia } from 'elysia';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -18,11 +26,13 @@ import {
   openTestDatabase,
   TEST_DATABASE_TIMEOUT_MS,
 } from '../../test-database/index.ts';
+import { buildTestProject } from '../../test-project/index.ts';
 import { factsRoutes } from '../routes.ts';
 import { createFactsIn } from '../store/create.ts';
 import type { NewFacts } from '../types/facts.ts';
 import { factRows } from './fact-rows.ts';
 import { projectWithFacts } from './human-changes.ts';
+import { keepChange } from './kept-changes.ts';
 import { fullFacts, LANGUAGE, newProject, OTHER_LANGUAGE } from './new-facts.ts';
 
 interface Answer {
@@ -289,5 +299,118 @@ describe('PUT an edit of a fact', () => {
       held.release();
       await held.done;
     }
+  });
+});
+
+describe('GET the changes of the facts', () => {
+  /** A project whose term was changed, which its second line names and its first does not. */
+  async function changedTerm() {
+    const { db } = database;
+    const made = await buildTestProject(db, database, {
+      scenes: [[{}, { speaker: 'A', source: '港へ', versions: [{ text: '항구로' }] }]],
+    });
+    const { id: projectId, scenes } = made;
+    const given = fullFacts(projectId);
+    await db.transaction((transaction) => createFactsIn(transaction, given));
+    const [termId = '', lineId = ''] = [given.terms[0]?.id, scenes[0]?.lineIds[1]];
+    const values = { before: { target: '항구' }, after: { target: null } };
+    const lines = { [LANGUAGE]: [lineId] };
+    await keepChange(database, projectId, 2, [
+      { factId: termId, language: LANGUAGE, ...values, lines },
+    ]);
+    return { projectId, termId, lineId, sceneId: scenes[0]?.id, values };
+  }
+
+  test('answers with each that touches a line, with one of them, and with its lines', async () => {
+    const { projectId, termId, lineId, sceneId, values } = await changedTerm();
+    const change = {
+      version: 2,
+      at: expect.any(Number),
+      changedBy: 'human',
+      rows: [
+        {
+          changeId: expect.any(String),
+          factId: termId,
+          fact: 'term',
+          label: '港',
+          language: LANGUAGE,
+          ...values,
+        },
+      ],
+      lines: 1,
+      waiting: 1,
+      waitingKept: 0,
+    };
+    const common = { project: { id: projectId }, language: LANGUAGE };
+
+    const all = await get(projectId, `/changes?language=${LANGUAGE}`);
+    expect(all).toMatchObject({ status: 200, body: { ...common, changes: [change] } });
+    expect(changesAnswer.parse(all.body)).toEqual(all.body);
+
+    // The project's first language, when none is asked for.
+    const one = await get(projectId, '/changes/2');
+    expect(one).toMatchObject({ status: 200, body: { ...common, change } });
+    expect(changeAnswer.parse(one.body)).toEqual(one.body);
+
+    const lines = await get(projectId, '/changes/2/lines?from=0&to=200');
+    expect(lines).toEqual({
+      status: 200,
+      body: {
+        language: LANGUAGE,
+        lines: [
+          {
+            lineId,
+            sceneId,
+            sceneKey: 'scene 1',
+            sceneTitle: null,
+            position: 1,
+            speaker: 'A',
+            source: '港へ',
+            text: '항구로',
+            lastChangedBy: 'model',
+            isWaiting: true,
+          },
+        ],
+      },
+    });
+    expect(changeLinesAnswer.parse(lines.body)).toEqual(lines.body);
+    expect(await get(projectId, '/changes/2/lines?from=1&to=2')).toMatchObject({
+      status: 200,
+      body: { lines: [] },
+    });
+  });
+
+  test('answers with none for facts that were never changed', async () => {
+    const { projectId } = await givenFacts();
+
+    expect(await get(projectId, '/changes')).toMatchObject({ status: 200, body: { changes: [] } });
+  });
+
+  test('finds no version that no change made, and no project that is not there', async () => {
+    const { projectId } = await changedTerm();
+
+    for (const path of ['/changes/1', '/changes/3', '/changes/3/lines?from=0&to=1']) {
+      expect(await get(projectId, path), path).toEqual({
+        status: 404,
+        body: { error: { code: FACT_CHANGE_NOT_FOUND } },
+      });
+    }
+    for (const path of ['/changes', '/changes/2', '/changes/2/lines?from=0&to=1']) {
+      expect(await get(randomUUIDv7(), path), path).toEqual({
+        status: 404,
+        body: { error: { code: PROJECT_NOT_FOUND } },
+      });
+    }
+  });
+
+  test('refuses a language the project has not, and a window that is too wide', async () => {
+    const { projectId } = await changedTerm();
+
+    for (const path of ['/changes?', '/changes/2?', '/changes/2/lines?from=0&to=1&']) {
+      const answer = await get(projectId, `${path}language=ru`);
+      expect(answer, path).toEqual(refusedAt('query', 'language'));
+    }
+    const wide = `/changes/2/lines?from=0&to=${LINES_WINDOW_MAX + 1}`;
+    expect(await get(projectId, wide)).toEqual(refusedAt('query', 'to'));
   });
 });

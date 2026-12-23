@@ -2,6 +2,12 @@ import type { z } from 'zod';
 import type {
   addressEdit,
   addressView,
+  changeAnswer,
+  changedRow,
+  changeLine,
+  changeLinesAnswer,
+  changesAnswer,
+  changeView,
   characterEdit,
   characterView,
   factEditAnswer,
@@ -18,3 +24,9 @@ export type CharacterEdit = z.infer<typeof characterEdit>;
 export type TermEdit = z.infer<typeof termEdit>;
 export type AddressEdit = z.infer<typeof addressEdit>;
 export type FactEditAnswer = z.infer<typeof factEditAnswer>;
+export type ChangedRow = z.infer<typeof changedRow>;
+export type ChangeView = z.infer<typeof changeView>;
+export type ChangesAnswer = z.infer<typeof changesAnswer>;
+export type ChangeAnswer = z.infer<typeof changeAnswer>;
+export type ChangeLine = z.infer<typeof changeLine>;
+export type ChangeLinesAnswer = z.infer<typeof changeLinesAnswer>;

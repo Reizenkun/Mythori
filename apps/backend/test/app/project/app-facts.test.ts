@@ -4,6 +4,8 @@ import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '@mythori/data/test-database/index.ts';
 import { buildTestProject } from '@mythori/data/test-project/index.ts';
 import {
+  changeAnswer,
+  FACT_CHANGE_PATH,
   FACTS_PATH,
   factEditAnswer,
   factsAnswer,
@@ -84,6 +86,12 @@ test(
       version: 2,
       characters: [{ ...card, isSpeaker: true }],
       terms: [{ id: term.id, target: 'harbour 𠮷', humanFields: ['target'] }],
+    });
+    const changePath = FACT_CHANGE_PATH.replace(':projectId', projectId).replace(':version', '2');
+    expect(changeAnswer.parse(await ask('GET', changePath)).change).toMatchObject({
+      version: 2,
+      changedBy: 'human',
+      rows: [{ label: '港', before: { target: 'port' }, after: { target: 'harbour 𠮷' } }],
     });
     expect(backend.journal).toEqual([]);
   },
