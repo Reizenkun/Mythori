@@ -1,4 +1,10 @@
-import { FACTS_CHANGED, FACTS_CHECK_PATH } from '@mythori/shared/contract/decisions-api.ts';
+import {
+  DECISION_ROWS_PATH,
+  DECISIONS_PATH,
+  FACTS_CHANGED,
+  FACTS_CHECK_PATH,
+  rowsQuery,
+} from '@mythori/shared/contract/decisions-api.ts';
 import {
   ADDRESS_PATH,
   addressEdit,
@@ -23,7 +29,12 @@ import {
   PROJECT_NOT_FOUND,
   projectParams,
 } from '@mythori/shared/contract/projects-api.ts';
-import type { CheckAnswer } from '@mythori/shared/types/project/decisions-api.ts';
+import { LANGUAGE_QUESTIONS } from '@mythori/shared/schemas/project/decisions.ts';
+import type {
+  CheckAnswer,
+  DecisionsAnswer,
+  RowsAnswer,
+} from '@mythori/shared/types/project/decisions-api.ts';
 import type {
   ChangeAnswer,
   ChangeLinesAnswer,
@@ -39,8 +50,10 @@ import { projectAnswer, readProject } from '../projects/index.ts';
 import { changeFact } from './store/change.ts';
 import { listChanges, readChange, readChangeLines } from './store/changes-read.ts';
 import { checkFacts } from './store/decisions/check.ts';
+import { readDecisionGroups, readDecisionRows } from './store/decisions/decisions-read.ts';
 import { readFacts } from './store/read.ts';
 import type { ChangeView } from './types/changes.ts';
+import type { DecisionWindow } from './types/decisions.ts';
 import type { FactWrite } from './types/facts.ts';
 
 const LANGUAGE_MESSAGE = 'The project is not translated into this language.';
@@ -217,10 +230,53 @@ async function answerCheck({ db, workspaceId }: ProjectsAccess, projectId: strin
   return answer;
 }
 
+async function answerDecisions({ db, workspaceId }: ProjectsAccess, projectId: string) {
+  const project = await readProject(db, workspaceId, projectId);
+  if (project === null) {
+    return projectNotFound();
+  }
+  const { checkedAt, ...decisions } = await readDecisionGroups(db, project.id);
+  const answer: DecisionsAnswer = {
+    project: projectAnswer(project),
+    ...decisions,
+    checkedAt: checkedAt?.toISOString() ?? null,
+  };
+  return answer;
+}
+
+/** The decisions of one question about the facts, in the window of places. */
+type AskedRows = Asked & Pick<DecisionWindow, 'question' | 'from' | 'to'>;
+
+function answerDecisionRows(access: ProjectsAccess, asked: AskedRows) {
+  const { question, from, to } = asked;
+  const isOfLanguage = LANGUAGE_QUESTIONS.some((ofLanguage) => ofLanguage === question);
+  return answerIn(access, asked, async ({ id: projectId }, viewLanguage) => {
+    const language = isOfLanguage ? viewLanguage : null;
+    const window = { projectId, question, language, viewLanguage, from, to };
+    const answer: RowsAnswer = await readDecisionRows(access.db, window);
+    return answer;
+  });
+}
+
+/** What the facts of a project lack, as its open decisions tell it. */
+function decisionsRoutes(access: (request: Request) => ProjectsAccess) {
+  return new Elysia()
+    .get(
+      DECISIONS_PATH,
+      ({ request, params }) => answerDecisions(access(request), params.projectId),
+      { params: projectParams },
+    )
+    .get(
+      DECISION_ROWS_PATH,
+      ({ request, params, query }) => answerDecisionRows(access(request), { ...params, ...query }),
+      { params: projectParams, query: rowsQuery },
+    );
+}
+
 /**
  * The facts of a project of the workspace the access names, a human's edits of them, the lines
- * their changes touch, and the check of what they lack. No route declares the schema of its
- * answer: an answer that failed one would come back as a rejected request.
+ * their changes touch, the check of what they lack, and the decisions it opened. No route declares
+ * the schema of its answer: an answer that failed one would come back as a rejected request.
  */
 export function factsRoutes(access: (request: Request) => ProjectsAccess) {
   return new Elysia()
@@ -266,5 +322,6 @@ export function factsRoutes(access: (request: Request) => ProjectsAccess) {
       FACTS_CHECK_PATH,
       ({ request, params }) => answerCheck(access(request), params.projectId),
       { params: projectParams },
-    );
+    )
+    .use(decisionsRoutes(access));
 }
