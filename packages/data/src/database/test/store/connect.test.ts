@@ -28,6 +28,8 @@ const LONGER_WAIT_MS = 600;
 const EARLY_TIMER_MS = 5;
 const OPENING_RAN_OUT = 'Connection terminated due to connection timeout';
 const POOL_POLL_MS = 10;
+/** What a server says to a session it lets in: no password is asked for, and it is ready. */
+const LET_IN = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]);
 /** How long a test waits for the connections it cut to leave the pool. */
 const CUT_LEAVES_MS = 5_000;
 /** A limit of a pool's end that no test reaches; no other timer of the file is this long. */
@@ -79,6 +81,37 @@ async function limitedPool(max: number, port?: number): Promise<Pool> {
   const pool = await connectLimited(max, port);
   pools.push(pool);
   return pool;
+}
+
+/** A stand-in for a server, listening on 127.0.0.1. */
+interface StandIn {
+  port: number;
+  close(): Promise<void>;
+}
+
+/** Listens as a server would, and gives each connection to `onConnection`. */
+async function openStandIn(onConnection: (socket: Socket) => void): Promise<StandIn> {
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => {
+    sockets.push(socket);
+    // pg cuts the connection at its limit, which may reach this side as a reset.
+    socket.on('error', () => {});
+    onConnection(socket);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    port: (server.address() as AddressInfo).port,
+    close: async () => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      });
+    },
+  };
 }
 
 /** Waits until the pool holds no connection, and fails the test past its own deadline. */
@@ -416,32 +449,33 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
   });
 
   test('ends by the limit when a new connection is never answered', async () => {
-    const sockets: Socket[] = [];
-    const silent = createServer((socket) => {
-      sockets.push(socket);
-      // pg cuts the connection at its limit, which may reach this side as a reset.
-      socket.on('error', () => {});
-    });
-    await new Promise<void>((resolve) => {
-      silent.listen(0, '127.0.0.1', resolve);
-    });
+    const silent = await openStandIn(() => {});
     try {
-      const { port } = silent.address() as AddressInfo;
-      const config = { ...localPoolConfig(port, SECRET), connectionTimeoutMillis: SHORT_WAIT_MS };
+      const config = {
+        ...localPoolConfig(silent.port, SECRET),
+        connectionTimeoutMillis: SHORT_WAIT_MS,
+      };
       const startedAt = performance.now();
       await expect(connect(config, () => {})).rejects.toThrow(
         'the database did not answer: Connection terminated due to connection timeout',
       );
       expect(performance.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
     } finally {
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-      await new Promise<void>((resolve, reject) => {
-        silent.close((error) => (error === undefined ? resolve() : reject(error)));
-      });
+      await silent.close();
     }
   });
+});
+
+test('connect gives up on a server that takes the connection and answers no query', async () => {
+  const hung = await openStandIn((socket) => {
+    socket.once('data', () => socket.write(LET_IN));
+  });
+  try {
+    const connecting = connect(localPoolConfig(hung.port, SECRET), () => {}, SHORT_WAIT_MS);
+    await expect(connecting).rejects.toThrow('the database did not answer: Query read timeout');
+  } finally {
+    await hung.close();
+  }
 });
 
 // Each test ends its pool itself: a second end after the test would reject.

@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import { isProcessAlive, killTree, type TreeRoot } from '@mythori/system/processes/index.ts';
@@ -42,7 +43,12 @@ interface SpawnCall {
 }
 
 const spawned = vi.hoisted(() => ({ calls: [] as SpawnCall[] }));
-const migration = vi.hoisted(() => ({ failNext: null as Error | null }));
+const migration = vi.hoisted(() => ({
+  failNext: null as Error | null,
+  /** Whether the migration that fails takes a connection first and keeps it, and that connection. */
+  keepsConnection: false,
+  kept: null as PoolClient | null,
+}));
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -78,6 +84,9 @@ vi.mock('../../store/migrate.ts', async (importOriginal) => {
       const failure = migration.failNext;
       if (failure !== null) {
         migration.failNext = null;
+        if (migration.keepsConnection) {
+          migration.kept = await args[0].connect();
+        }
         throw failure;
       }
       await actual.applyMigrations(...args);
@@ -220,6 +229,21 @@ describe('openLocalDatabase, as one story in one data folder', {
     await again.close();
   });
 
+  test('a failed open whose connection is still taken ends by its limit, and stops the server', async () => {
+    migration.failNext = new Error('a migration failed on purpose');
+    migration.keepsConnection = true;
+    try {
+      await expect(open()).rejects.toThrow(
+        /^a migration failed on purpose; and .*: 1 still taken, 0 being opened$/,
+      );
+      expect(lastServer().isRunning()).toBe(false);
+      expect(await readPostmasterFile(places.clusterFolder)).toBeNull();
+    } finally {
+      migration.keepsConnection = false;
+      migration.kept?.release(true);
+    }
+  });
+
   test('a wrong password fails the open, and leaves no server', async () => {
     const password = await readFile(places.passwordFile, 'utf8');
     await writeFile(places.passwordFile, 'a-wrong-password');
@@ -285,6 +309,19 @@ describe('openLocalDatabase, as one story in one data folder', {
       held.release(true);
     }
   });
+});
+
+test('openLocalDatabase refuses a database behind a link whose disk is away, and keeps its password', {
+  timeout: DATABASE_TEST_TIMEOUT_MS,
+}, async () => {
+  const linkedFolder = await temporaryDataFolder();
+  const { clusterFolder, passwordFile } = databasePlaces(linkedFolder);
+  await symlink(join(linkedFolder, 'away'), clusterFolder, 'junction');
+  await writeFile(passwordFile, SECRET);
+  const opening = openLocalDatabase({ dataFolder: linkedFolder, onLog: () => {} });
+  await expect(opening).rejects.toThrow(`this folder exists: ${clusterFolder}`);
+  expect(await readFile(passwordFile, 'utf8')).toBe(SECRET);
+  expect((await readdir(linkedFolder)).sort()).toEqual(['pg', 'pg-password']);
 });
 
 describe('openServerDatabase', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {

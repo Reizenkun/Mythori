@@ -1,10 +1,14 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { QueryConfig } from 'pg';
 
 /** The database as the other parts query it. */
 export type Database = NodePgDatabase;
 
 /** What a store function gets inside db.transaction. */
 export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** A query with the time its answer may take: pg reads query_timeout there, its types do not. */
+export type TimedQuery = QueryConfig & { query_timeout: number };
 
 export interface OpenDatabase {
   db: Database;
@@ -33,6 +37,21 @@ export interface LocalDatabaseSetup {
   dataFolder: string;
   onLog: LogSink;
 }
+
+export interface ExistingDatabaseSetup extends LocalDatabaseSetup {
+  /** Whether a database that lacks migrations is brought forward, or left as it is. */
+  bringForward: boolean;
+}
+
+/**
+ * How the open of a local database that is never made ended. `no_database`: the folder has none, or
+ * one is still being made there, and nothing in it was touched; a damaged one is an error instead.
+ * `behind`: the database lacks this many migrations and still does; its server is stopped again.
+ */
+export type ExistingOpen =
+  | { kind: 'opened'; database: LocalDatabase }
+  | { kind: 'no_database' }
+  | { kind: 'behind'; pending: number };
 
 /** The three PostgreSQL programs the part runs: full paths on Windows, names found through PATH elsewhere. */
 export interface PostgresPrograms {
