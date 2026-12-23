@@ -388,3 +388,44 @@ describe('quotes the original does not have', () => {
     expect(applyTypography('«- Привет»', 'narration', { target: 'ru' }).text).toBe('«— Привет»');
   });
 });
+
+describe('the end mark of a phrase the original finished', () => {
+  test('comes last, on the text without its outer quotes', () => {
+    const options = { target: 'ru', source: '「傘を持ってきたよ」' };
+    const { text, changes } = applyTypography('«Я принесла зонт»', 'dialogue', options);
+    expect(text).toBe('Я принесла зонт.');
+    expect(changes.map((c) => c.rule)).toEqual(['dialogue-brackets', 'end-mark']);
+    expect(applyTypography(text, 'dialogue', options)).toEqual({ text, changes: [] });
+  });
+
+  test('without the original there is none', () => {
+    expect(applyTypography('«Я принесла зонт»', 'dialogue', { target: 'ru' }).text).toBe(
+      'Я принесла зонт',
+    );
+  });
+
+  test('is the one of the translation, and none where its writing has none', () => {
+    const into = (target: string, text: string) =>
+      applyTypography(text, 'narration', { target, source: 'She brought an umbrella.' }).text;
+    expect(into('zh-Hans', '她带了伞')).toBe('她带了伞。');
+    expect(into('zh-Hans', '她带了伞。')).toBe('她带了伞。');
+    expect(into('th', 'เธอเอาร่มมา')).toBe('เธอเอาร่มมา');
+  });
+
+  test('a line the project keeps in quotes takes none, and settles in one pass with every policy', () => {
+    for (const dialogueBrackets of ['remove', 'guillemets', 'keep'] as const) {
+      for (const text of ['«Я принесла зонт»', 'Я принесла „зонт“', '(Я принесла зонт)', 'Зонт ']) {
+        const options = { target: 'ru', source: '「傘だよ」', dialogueBrackets };
+        const once = applyTypography(text, 'dialogue', options).text;
+        expect(applyTypography(once, 'dialogue', options).text).toBe(once);
+      }
+    }
+    expect(
+      applyTypography('「Я принесла зонт」', 'dialogue', {
+        target: 'ru',
+        source: '「傘を持ってきたよ」',
+        dialogueBrackets: 'guillemets',
+      }).text,
+    ).toBe('«Я принесла зонт»');
+  });
+});

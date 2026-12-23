@@ -1,0 +1,184 @@
+import { describe, expect, test } from 'vitest';
+import { endsPhrase, withEndMark } from '../../src/typography/end-mark.ts';
+
+/** The text with its end mark, checked to stay as it is on a second pass. */
+function marked(text: string, source: string, kind = 'dialogue', fullStop = '.'): string {
+  const once = withEndMark(text, source, kind, fullStop);
+  expect(withEndMark(once, source, kind, fullStop)).toBe(once);
+  return once;
+}
+
+describe('an original that finishes its phrase', () => {
+  test.each([
+    // The full stop of each script.
+    ['It was raining.', 'system'],
+    ['雨だった。', 'narration'],
+    ['बारिश हो रही थी।', 'narration'],
+    ['Անձրև էր գալիս։', 'narration'],
+    ['بارش ہو رہی تھی۔', 'narration'],
+    ['မိုးရွာနေတယ်။', 'narration'],
+    ['كان المطر يهطل.', 'narration'],
+    // A full stop with something after it.
+    ['"It was raining."', 'system'],
+    ["'It was raining.'", 'system'],
+    ['“It was raining.”', 'system'],
+    ['„Es hat geregnet.“', 'system'],
+    ['「雨だった。」', 'narration'],
+    ['（雨だった。）', 'narration'],
+    ['It was raining.<br>', 'system'],
+    ['雨だった。[n]', 'narration'],
+    ['雨だった。{br}', 'narration'],
+    ['It was raining.  ', 'system'],
+    ['「雨だった。{br}」', 'narration'],
+    ['「雨だった。」[n]', 'narration'],
+    ['「雨だった。」 <b></b> ', 'narration'],
+    // A reply closed by its quote or bracket needs no mark of its own.
+    ['「雨だね」', 'dialogue'],
+    ['（雨だね）', 'dialogue'],
+    ['「ひさしぶり～」', 'dialogue'],
+    ['「{傘/かさ}」', 'dialogue'],
+    ['「でも…」', 'dialogue'],
+    ['「でも‥」', 'dialogue'],
+    ['"But..."', 'dialogue'],
+    // The second half of a reply cut in two.
+    ['…雨だから」', 'dialogue'],
+    ['雨だから」', 'dialogue'],
+  ])('%s (%s)', (source, kind) => {
+    expect(endsPhrase(source, kind)).toBe(true);
+    expect(marked('Шёл дождь', source, kind)).toBe('Шёл дождь.');
+  });
+});
+
+describe('an original that does not', () => {
+  test.each([
+    // It asks or calls: a full stop would be the wrong mark.
+    ['Is it raining?', 'dialogue'],
+    ['「雨なの？」', 'dialogue'],
+    ['Rain!', 'dialogue'],
+    ['「雨だ！」', 'dialogue'],
+    ['Rain?!', 'dialogue'],
+    ['هل تمطر؟', 'dialogue'],
+    // It trails off.
+    ['And then...', 'dialogue'],
+    ['And then…', 'dialogue'],
+    ['And then...', 'narration'],
+    ['「でも…」', 'narration'],
+    ['"But..."', 'system'],
+    // The dot of an abbreviation.
+    ['Old Harbour L.T.', 'system'],
+    ['The lamp I borrowed from Mr.', 'narration'],
+    // A word alone, in each kind.
+    ['Rain', 'dialogue'],
+    ['Rain', 'narration'],
+    ['Rain', 'choice'],
+    ['Rain', 'system'],
+    // A closing quote or bracket outside a reply: a label, a title.
+    ['「雨だね」', 'narration'],
+    ['「雨だね」', 'choice'],
+    ['「雨だね」', 'system'],
+    ['Umbrella (Hold)', 'system'],
+    // The first half of a reply cut in two.
+    ['「…雨だから、', 'dialogue'],
+    ['「雨だから', 'dialogue'],
+    // Nothing but signs, or nothing.
+    ['」', 'dialogue'],
+    ['[n]', 'dialogue'],
+    ['', 'dialogue'],
+    ['  ', 'dialogue'],
+    // Thai ends a sentence with no mark: nothing tells that this one is finished.
+    ['ฝนกำลังตก', 'narration'],
+  ])('%s (%s)', (source, kind) => {
+    expect(endsPhrase(source, kind)).toBe(false);
+    expect(marked('Шёл дождь', source, kind)).toBe('Шёл дождь');
+  });
+});
+
+describe('the end of the translation', () => {
+  const SOURCE = '「雨だね」';
+
+  test.each([
+    ['a word', 'Шёл дождь', 'Шёл дождь.'],
+    ['a digit', 'Осталось 5', 'Осталось 5.'],
+    ['a letter outside the basic plane', 'Это 𝐀', 'Это 𝐀.'],
+    ['a word that ends in a vowel sign', 'बारिश का', 'बारिश का.'],
+    ['a letter with its accent apart', 'Трамваи\u0306', 'Трамваи\u0306.'],
+    ['a stage direction in brackets', 'Дождь (смеётся)', 'Дождь (смеётся).'],
+    ['two brackets', '(Дождь) и (снег)', '(Дождь) и (снег).'],
+    ['a bracket inside a bracket', '(Дождь (сильный))', '(Дождь (сильный)).'],
+    ['a quotation', 'Он сказал „да“', 'Он сказал „да“.'],
+    ['a quotation in outer quotes', 'Он сказал «да»', 'Он сказал «да».'],
+    ['two quotations', '«Дождь» и «снег»', '«Дождь» и «снег».'],
+    ['a quotation with spaces inside', 'Il a dit « oui »', 'Il a dit « oui ».'],
+    ['a thought in brackets', '(Шёл дождь)', '(Шёл дождь.)'],
+    ['a thought in full-width brackets', '（Шёл дождь）', '（Шёл дождь.）'],
+    ['a space before the word', ' шёл дождь', ' шёл дождь.'],
+    ['spaces after the word', 'Шёл дождь  ', 'Шёл дождь.  '],
+    ['spaces after a bracket', ' (Шёл дождь) ', ' (Шёл дождь.) '],
+  ])('%s takes the mark', (_name, text, expected) => {
+    expect(marked(text, SOURCE)).toBe(expected);
+  });
+
+  test.each([
+    'Шёл дождь.',
+    'Шёл дождь!',
+    'Шёл дождь?',
+    'Шёл дождь...',
+    'Шёл дождь…',
+    'Шёл дождь~',
+    'Шёл дождь —',
+    'Шёл дождь,',
+    'Шёл дождь:',
+    'Шёл дождь ♪',
+    'Шёл дождь ♥\ufe0f',
+    '(Шёл дождь.)',
+    'Шёл дождь[n]',
+    'Шёл дождь<br> ',
+    'Шёл <b>дождь</b>',
+    '{дождь/чтение}',
+    '«Шёл дождь»',
+    '„Шёл дождь“',
+    '「Шёл дождь」',
+    '"Шёл дождь"',
+    '',
+    '   ',
+  ])('stays as it is: %j', (text) => {
+    expect(marked(text, SOURCE)).toBe(text);
+  });
+});
+
+test("the mark is the one of the translation's language, and none where its writing has none", () => {
+  const into = (text: string, fullStop: string) =>
+    marked(text, 'It was raining.', 'narration', fullStop);
+  expect(into('下雨了', '。')).toBe('下雨了。');
+  expect(into('बारिश हो रही थी', '।')).toBe('बारिश हो रही थी।');
+  expect(into('Անձրև էր գալիս', '։')).toBe('Անձրև էր գալիս։');
+  expect(into('ฝนกำลังตก', '')).toBe('ฝนกำลังตก');
+});
+
+// A rule that read the end of the line with a regular expression did not finish on runs like these.
+describe('a very long run at the end of a line', () => {
+  const TIMES = 200_000;
+  const WORD = 'Да ';
+
+  test.each([
+    // The run, whether an original that ends in it finishes its phrase, and what a translation that ends in it gets.
+    [' ', false, (run: string) => `Да.${run.slice(2)}`],
+    [')', true, (run: string) => `${run}.`],
+    [') ', true, (run: string) => `${run.trimEnd()}. `],
+    [']', true, (run: string) => `${run}.`],
+    ['<a', false, (run: string) => `${run}.`],
+    ['<a>', false, (run: string) => run],
+    ['[', false, (run: string) => run],
+    ['[n]', false, (run: string) => run],
+    ['.', false, (run: string) => run],
+    ['a.', false, (run: string) => run],
+    ['«', false, (run: string) => run],
+  ])('%j', (piece, isFinished, expected) => {
+    const run = WORD + piece.repeat(TIMES);
+    expect(endsPhrase(run, 'dialogue')).toBe(isFinished);
+    expect(marked(run, '「雨だね」') === expected(run)).toBe(true);
+    // The same run inside the line.
+    expect(endsPhrase(`${run}Да`, 'dialogue')).toBe(false);
+    expect(marked(`${run}Да`, '「雨だね」') === `${run}Да.`).toBe(true);
+  });
+});

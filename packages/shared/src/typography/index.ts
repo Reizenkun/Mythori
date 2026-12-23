@@ -1,14 +1,16 @@
 import type { TypographyChange, TypographyOptions } from '../types/typography/typography.ts';
 import { isCjk, type Writing, writingOf } from '../writing/index.ts';
+import { OPEN_CLOSE, withEndMark } from './end-mark.ts';
 
 // Deterministic typography for the literary translation, by the rules of
 // its language: quotes as the language writes them («» „“ in Russian, “” ‘’
 // in English, 「」『』 in Japanese), Chinese and Japanese punctuation left
 // full-width, the conventions a language has in its rules (writing/tables.ts:
-// ?.. and !.. and ?! for !? in Russian, French spaces before ! and ?), and
-// look-alikes of the other alphabet inside a Cyrillic or a Latin word. Runs
-// after the translator and again after QA, so every rule must be idempotent:
-// applying it to its own output changes nothing.
+// ?.. and !.. and ?! for !? in Russian, French spaces before ! and ?),
+// look-alikes of the other alphabet inside a Cyrillic or a Latin word, and the
+// full stop of a phrase the original finished. Runs after the translator and
+// again after QA, so every rule must be idempotent: applying it to its own
+// output changes nothing.
 
 export const DEFAULT_TYPOGRAPHY: Omit<TypographyOptions, 'target'> = {
   dialogueBrackets: 'remove',
@@ -34,15 +36,6 @@ const FULLWIDTH: Record<string, string> = {
   '．': '.',
   '／': '/',
 };
-
-const OPEN_CLOSE: [string, string][] = [
-  ['「', '」'],
-  ['『', '』'],
-  ['«', '»'],
-  ['„', '“'],
-  ['"', '"'],
-  ['“', '”'],
-];
 
 // Latin letters that look exactly like Cyrillic ones. і, ј and ѕ are letters
 // of some Cyrillic alphabets only (Ukrainian, Kazakh, Serbian, Macedonian).
@@ -366,7 +359,7 @@ const RULES: Rule[] = [
     },
   },
   {
-    // Last, so it sees the normalised text: outer speech marks per project policy.
+    // After the marks and the spaces, so it sees the normalised text: outer speech marks per project policy.
     id: 'dialogue-brackets',
     apply: (text, kind, opts, writing) => {
       if (kind !== 'dialogue' || opts.dialogueBrackets === 'keep') return text;
@@ -378,6 +371,12 @@ const RULES: Rule[] = [
         return /[.!?…。！？]$/u.test(body) ? body : body + trailing;
       return `${outer[0]}${body}${outer[1]}${trailing}`;
     },
+  },
+  {
+    // Last, on the text as it will stand: an end mark the translation lost (end-mark.ts).
+    id: 'end-mark',
+    apply: (text, kind, opts, writing) =>
+      opts.source === undefined ? text : withEndMark(text, opts.source, kind, writing.fullStop),
   },
 ];
 

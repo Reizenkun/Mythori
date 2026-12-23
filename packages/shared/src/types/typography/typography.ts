@@ -11,7 +11,10 @@ export interface TypographyOptions {
   canEncode: (char: string) => boolean;
   /** The translation's language (BCP 47, e.g. "ru", "en", "zh-Hans"). Always the project's: no language is assumed. */
   target: string;
-  /** The original line, when known: quotes the translation puts at its ends where the original has none are taken off. */
+  /**
+   * The original line, when known: quotes the translation puts at its ends where the original has
+   * none are taken off, and a phrase it finishes ends with a full stop in the translation too.
+   */
   source?: string;
 }
 
