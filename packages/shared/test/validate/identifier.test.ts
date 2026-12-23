@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { isIdentifier } from '../../src/validate/identifier.ts';
 
 // One game's tables held `doorX` and `roomSceneID` 917 times, and the user saw the translator take a file's ending for text.
@@ -74,4 +74,25 @@ test('numbers with decimals across a slash are no file path', () => {
     expect([text, isIdentifier(text)]).toEqual([text, false]);
   for (const key of ['sound/tune07.mp3', 'data/model.3ds'])
     expect([key, isIdentifier(key)]).toEqual([key, true]);
+});
+
+describe('keys the game looks things up by', () => {
+  test('words joined by underscores without a space are keys; sentences, single words and other names are not', () => {
+    for (const key of ['img_2046', 'stat_DEF', 'lamp_07', 'widget_shader', ' box_0030 '])
+      expect([key, isIdentifier(key)]).toEqual([key, true]);
+    for (const text of [
+      'Save complete',
+      'Hello',
+      'HP',
+      'well-known',
+      'img 2046',
+      '_hidden',
+      'Привет_мир',
+      'a_b c',
+      '「ここだ」',
+      'v1.2_final.png',
+    ]) {
+      expect([text, isIdentifier(text)]).toEqual([text, false]);
+    }
+  });
 });
