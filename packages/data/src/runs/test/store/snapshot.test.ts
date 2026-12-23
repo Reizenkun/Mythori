@@ -1,14 +1,16 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { JOBS_AT_WORK_LIMIT, runSnapshot } from '@mythori/shared/contract/run-api.ts';
+import { JOBS_AT_WORK_LIMIT, roleHoldView, runSnapshot } from '@mythori/shared/contract/run-api.ts';
 import { jobIdentity } from '@mythori/shared/schemas/events.ts';
 import { jobStatus } from '@mythori/shared/schemas/jobs.ts';
+import { modelField } from '@mythori/shared/schemas/model-choices.ts';
 import { runReport } from '@mythori/shared/schemas/runs.ts';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { RunReport } from '@mythori/shared/types/runs.ts';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { ZodError } from 'zod';
 import type { Database } from '../../../database/index.ts';
-import { jobs, runs } from '../../../database/index.ts';
+import { jobs, roleHolds, runs } from '../../../database/index.ts';
 import type { JobStatus } from '../../../queue/index.ts';
 import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { reportOf } from '../../store/report.ts';
@@ -20,6 +22,8 @@ import { closeRunsDatabase, emptyRuns, openRunsDatabase, recordingHub } from '..
 
 const START_MS = 1_000_000;
 const END_MS = START_MS + 60_000;
+const HELD_MS = START_MS + 1_000;
+const RETRY_MS = START_MS + 31_000;
 const KIND = 'translate';
 const NO_JOBS: RunReport = {
   jobs: 0,
@@ -86,6 +90,21 @@ function jobRow({ scope, status, run }: JobRow): typeof jobs.$inferInsert {
   return { workspaceId, kind: KIND, scope, status, runId: run?.id ?? null };
 }
 
+/** A waiting role's row, in the test database's own workspace unless changed. */
+function holdRow(
+  field: ModelField,
+  changed: Partial<typeof roleHolds.$inferInsert> = {},
+): typeof roleHolds.$inferInsert {
+  return {
+    workspaceId: database.workspaceId,
+    field,
+    reason: 'transient',
+    since: new Date(HELD_MS),
+    retryAt: new Date(RETRY_MS),
+    ...changed,
+  };
+}
+
 function atWork(ids: readonly number[], scopes: readonly string[]) {
   return ids.map((id, index) => ({ id, kind: KIND, scope: scopes[index] }));
 }
@@ -106,8 +125,12 @@ async function untilLockWait(): Promise<void> {
 }
 
 describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, () => {
-  test('that never had a run holds none, and no job', async () => {
-    expect(await snapshotOf(db, database.workspaceId)).toEqual({ run: null, jobsAtWork: [] });
+  test('that never had a run holds none, and no job and no waiting role', async () => {
+    expect(await snapshotOf(db, database.workspaceId)).toEqual({
+      run: null,
+      jobsAtWork: [],
+      holds: [],
+    });
   });
 
   test('with a live run counts its jobs as they stand', async () => {
@@ -138,6 +161,7 @@ describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, (
     expect(await snapshotOf(db, database.workspaceId)).toEqual({
       run: { id: run.id, state: 'ended', startedAt: START_MS, endedAt: END_MS, report },
       jobsAtWork: [],
+      holds: [],
     });
   });
 
@@ -166,15 +190,20 @@ describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, (
         jobRow({ scope: 'other 1', status: 'running', run: other }),
         jobRow({ scope: 'other 2', status: 'running', run: other }),
       ]);
+    await db
+      .insert(roleHolds)
+      .values([holdRow('junior'), holdRow('middle', { workspaceId: database.otherWorkspaceId })]);
     const ownReport = { ...NO_JOBS, jobs: 1, running: 1, left: 1 };
     expect(await snapshotOf(db, database.workspaceId)).toMatchObject({
       run: { id: own.id, report: ownReport },
       jobsAtWork: atWork([1], ['own']),
+      holds: [{ field: 'junior' }],
     });
     const otherReport = { ...NO_JOBS, jobs: 2, running: 2, left: 2 };
     expect(await snapshotOf(db, database.otherWorkspaceId)).toMatchObject({
       run: { id: other.id, report: otherReport },
       jobsAtWork: atWork([2, 3], ['other 1', 'other 2']),
+      holds: [{ field: 'middle' }],
     });
   });
 
@@ -203,9 +232,36 @@ describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, (
     expect(snapshot.run?.report.running).toBe(JOBS_AT_WORK_LIMIT + 1);
   });
 
+  test('lists the waiting roles by field, with their times in ms', async () => {
+    const detail = 'HTTP 503\nthe service is down';
+    const farAheadMs = Date.UTC(2100, 0, 1);
+    await db
+      .insert(roleHolds)
+      .values([
+        holdRow('strong', { detail, retryAt: new Date(farAheadMs) }),
+        holdRow('junior', { retryAt: new Date(1_000) }),
+        holdRow('extraction_agent', { reason: 'no_model', retryAt: null }),
+      ]);
+    const { holds } = await snapshotOf(db, database.workspaceId);
+    const transient = { reason: 'transient', detail: null, since: HELD_MS };
+    expect(holds).toEqual([
+      { ...transient, field: 'extraction_agent', reason: 'no_model', retryAt: null },
+      { ...transient, field: 'junior', retryAt: 1_000 },
+      { ...transient, field: 'strong', detail, retryAt: farAheadMs },
+    ]);
+  });
+
+  test('with every model field held still reads by its schema', async () => {
+    await db.insert(roleHolds).values(modelField.options.map((field) => holdRow(field)));
+    const snapshot = await snapshotOf(db, database.workspaceId);
+    const answer = runSnapshot.parse({ lastEventId: 0, ...snapshot });
+    expect(answer.holds.map(({ field }) => field)).toEqual([...modelField.options].sort());
+  });
+
   test('has the fields of its schema and no other', async () => {
     const run = await startRun();
     await db.insert(jobs).values(jobRow({ scope: 'a', status: 'running', run }));
+    await db.insert(roleHolds).values(holdRow('junior'));
     const snapshot = await snapshotOf(db, database.workspaceId);
     const answer = { lastEventId: 0, ...snapshot };
     const shape = runSnapshot.shape;
@@ -219,10 +275,13 @@ describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, (
     expect(Object.keys(snapshot.jobsAtWork[0] ?? {}).sort()).toEqual(
       Object.keys(jobIdentity.shape).sort(),
     );
+    expect(Object.keys(snapshot.holds[0] ?? {}).sort()).toEqual(
+      Object.keys(roleHoldView.shape).sort(),
+    );
     expect(runSnapshot.parse(answer)).toEqual(answer);
   });
 
-  test('is of one moment: a job taken while it is read is in no part of it', async () => {
+  test('is of one moment: a job taken and a hold placed while it is read are in no part of it', async () => {
     const run = await startRun();
     const reading = await db.transaction(async (transaction) => {
       await transaction.execute(sql`lock table ${jobs} in access exclusive mode`);
@@ -230,11 +289,13 @@ describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, (
       const waiting = snapshotOf(db, database.workspaceId);
       await untilLockWait();
       await transaction.insert(jobs).values(jobRow({ scope: 'a', status: 'running', run }));
+      await transaction.insert(roleHolds).values(holdRow('junior'));
       return { waiting };
     });
     expect(await reading.waiting).toMatchObject({
       run: { id: run.id, report: NO_JOBS },
       jobsAtWork: [],
+      holds: [],
     });
   });
 

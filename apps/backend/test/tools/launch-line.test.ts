@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   MAX_LAUNCH_LINE_LENGTH,
   parseLaunchLine,
@@ -90,12 +90,13 @@ describe('readLaunchLine', () => {
     expectLaunchOf(await reading);
   });
 
-  test('drops the text that came after the newline in the same chunk', async () => {
+  test('leaves the text that came after the newline in the same chunk for the next reader', async () => {
     const input = new PassThrough();
     const reading = readLaunchLine(input);
     await feed(input, [`${LINE}\nnot a launch line\n`]);
     expectLaunchOf(await reading);
-    expect(input.read()).toBeNull();
+    expect(input.isPaused()).toBe(true);
+    expect(input.read()).toBe('not a launch line\n');
   });
 
   test('reads a line that ends with a carriage return and a newline', async () => {
@@ -148,6 +149,72 @@ describe('readLaunchLine', () => {
     await feed(input, ['a'.repeat(TEN_MEGABYTES)]);
     await refusal;
     expect(performance.now() - startedAt).toBeLessThan(QUICK_REFUSAL_MS);
+  });
+});
+
+describe('the hand-over of readLaunchLine', () => {
+  test('comes once, before the promise goes on, on a paused stream with no listener left', async () => {
+    const input = new PassThrough();
+    const order: string[] = [];
+    const seen: unknown[] = [];
+    const reading = readLaunchLine(input, () => {
+      order.push('the hand-over');
+      seen.push({
+        isPaused: input.isPaused(),
+        data: input.listenerCount('data'),
+        end: input.listenerCount('end'),
+        error: input.listenerCount('error'),
+      });
+    }).then((launch) => {
+      order.push('the continuation');
+      return launch;
+    });
+    await feed(input, [`${LINE}\n`]);
+    expectLaunchOf(await reading);
+    expect(order).toEqual(['the hand-over', 'the continuation']);
+    expect(seen).toEqual([{ isPaused: true, data: 0, end: 0, error: 0 }]);
+  });
+
+  test('gives a reader attached there the text that came after the newline', async () => {
+    const input = new PassThrough();
+    const texts: string[] = [];
+    const reading = readLaunchLine(input, () => {
+      input.on('data', (text: string) => texts.push(text));
+      input.resume();
+    });
+    await feed(input, [`${LINE}\nnot a launch line\n`]);
+    expectLaunchOf(await reading);
+    expect(texts).toEqual(['not a launch line\n']);
+  });
+
+  test.each<[string, (input: PassThrough) => void, string]>([
+    [
+      'a line that does not parse',
+      (input) => input.write('not a launch line\n'),
+      'the launch line is not JSON',
+    ],
+    [
+      'a line too long',
+      (input) => input.write('a'.repeat(MAX_LAUNCH_LINE_LENGTH + 1)),
+      `the launch line is longer than ${MAX_LAUNCH_LINE_LENGTH} characters`,
+    ],
+    [
+      'an input that ends before a newline',
+      (input) => input.end(LINE),
+      'standard input ended before the launch line',
+    ],
+    [
+      'an input that fails',
+      (input) => input.destroy(new Error('the pipe broke')),
+      'the pipe broke',
+    ],
+  ])('does not come for %s', async (_name, act, message) => {
+    const input = new PassThrough();
+    const handOver = vi.fn();
+    const refusal = expect(readLaunchLine(input, handOver)).rejects.toThrow(message);
+    act(input);
+    await refusal;
+    expect(handOver).not.toHaveBeenCalled();
   });
 });
 

@@ -28,7 +28,7 @@ const LEAD_POLL_LIMIT_MS = 30_000;
 
 // How long a stop may take from when it is read: the start, when the stop came during it; the
 // loop's stop, which the loop bounds at 20,000 + 10,000 + 10,000 ms; and the database's close,
-// which has no limit of its own.
+// which gives up its wait for the connections after 2,000 ms.
 const STOP_HARD_LIMIT_MS = 50_000;
 
 const STDIN_ENDED = 1;
@@ -107,6 +107,7 @@ async function start(setup: WorkerSetup): Promise<Started> {
     registry,
     hub,
     limits: async () => ({ junior: setup.atOnce }),
+    waiting: async () => [],
     worker: setup.worker,
     onFault: (fault) => {
       const { where, message, jobId } = fault;
