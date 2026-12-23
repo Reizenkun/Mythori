@@ -4,7 +4,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { HubEvent } from '../../../../../events/index.ts';
 import { randomMasterKey } from '../../../../../keys/index.ts';
 import { modelServicesRoutes } from '../../../../../model-services/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import type { Fault } from '../../../../types/dispatcher.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
@@ -109,7 +112,7 @@ beforeEach(async () => {
   baselineDelay = undefined;
   runDelay = undefined;
   await emptyWork(database.db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // The body is told first that the test has ended; then every loop stops, and every job's run
 // ends, before the next test empties the tables.
