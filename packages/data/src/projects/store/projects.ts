@@ -181,7 +181,6 @@ async function projectsWhere(
         sourceLanguage: projects.sourceLanguage,
         notesLanguage: projects.notesLanguage,
         currentSourceVersionId: projects.currentSourceVersionId,
-        factsVersion: projects.factsVersion,
         createdAt: projects.createdAt,
       },
       language: projectLanguages.language,

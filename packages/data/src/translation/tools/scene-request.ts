@@ -3,6 +3,8 @@ import type {
   AskedLine,
   ContextLine,
   LineSpan,
+  ListedCharacter,
+  PromptFacts,
   RequestLine,
   SceneRequest,
 } from '../types/translation.ts';
@@ -28,6 +30,7 @@ export function sceneRequest(
   rows: readonly RequestLine[],
   { from, until }: LineSpan,
   names: readonly PromptName[],
+  unspoken: PromptFacts['unspoken'],
 ): SceneRequest {
   const chunk = rows.filter(({ position }) => position >= from && position < until);
   const open = chunk.filter(({ isClosed }) => !isClosed);
@@ -46,7 +49,7 @@ export function sceneRequest(
     source: line.source,
   });
   const prompt = {
-    characters: namesIn(names, chunk).characters,
+    characters: [...namesIn(names, chunk).characters, ...unspokenVoices(chunk, unspoken)],
     // A term of a line around the chunk is listed too: the translation shown there uses it.
     glossary: namesIn(names, [...previous, ...chunk, ...following]).glossary,
     previous: previous.map((line) => ({ ...shown(line), translation: line.translation.text })),
@@ -68,6 +71,24 @@ const askedLine = (line: RequestLine, index: number): AskedLine => ({
   position: line.position,
   expected: { seq: line.translation?.seq ?? null, sourceRevision: line.sourceRevision },
 });
+
+/**
+ * The form of address of each kind of the lines nobody speaks, as a row after the characters. A
+ * line whose speaker the files do not name is somebody's: it gets no such row.
+ */
+function unspokenVoices(
+  lines: readonly RequestLine[],
+  forms: PromptFacts['unspoken'],
+): ListedCharacter[] {
+  const unspoken = lines.filter(({ speakerState }) => speakerState === 'none');
+  const kinds = new Set(unspoken.map(({ kind }) => kind));
+  return [...kinds].flatMap((kind) => {
+    const form = forms[kind];
+    return form === undefined
+      ? []
+      : [{ source: `[${kind}] lines`, target: null, note: `say «${form}» to the reader` }];
+  });
+}
 
 /** The agreed translation of each character's name, by the name the files give a speaker. */
 function characterTargets(names: readonly PromptName[]): ReadonlyMap<string, string | null> {
