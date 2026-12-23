@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { recordBody } from '../../src/tools/journal-text.ts';
+import { faultJournal, recordBody } from '../../src/tools/journal-text.ts';
 
 const OTHER_BREAKS = ['\u000B', '\u000C', '\u0085', '\u2028', '\u2029'];
 const CONTROLS = ['\u0000', '\u0007', '\b', '\u001F', '\u007F', '\u0080', '\u009B', '\u009F'];
@@ -78,4 +78,11 @@ describe('recordBody: characters a journal cannot show', () => {
     expect(recordBody('a\uDE00b')).toBe('a\uFFFDb');
     expect(recordBody('a\uD83D\uDE00b')).toBe('a\uD83D\uDE00b');
   });
+});
+
+test('a fault is one record of the journal, whatever its message holds', () => {
+  const journal: string[] = [];
+  const onFault = faultJournal((text) => void journal.push(text));
+  onFault({ message: 'no page was told:\nit broke' });
+  expect(journal).toEqual(['backend: no page was told:\n  it broke\n']);
 });

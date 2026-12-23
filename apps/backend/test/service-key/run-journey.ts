@@ -67,7 +67,8 @@ export async function workJob(parts: Parts): Promise<RunTraces> {
   if (jobRow === undefined) {
     throw new Error(`job ${added.id} is gone`);
   }
-  return { ...held, job: added, ended, events, calls, jobRow };
+  const chat = echo.requests.filter(({ path }) => path.endsWith('/chat/completions'));
+  return { ...held, job: added, ended, events, calls, jobRow, chat };
 }
 
 /** Starts the run, reads what stands while the job's role waits, and lets the job go on. */
@@ -110,7 +111,6 @@ export function factsOf(
   traces: RunTraces,
   seen: {
     journal: readonly string[];
-    echo: EchoService;
     job: CallingJob;
     keys: Readonly<Record<string, string>>;
   },
@@ -120,7 +120,6 @@ export function factsOf(
   const hold = atHold.holds.find(({ field }) => field === JOB_FIELD);
   const holdRows = rowsAtHold.tables.find(({ name }) => name === 'public.role_holds')?.rows ?? 0;
   const thrown = seen.journal.filter((text) => text.includes('its work threw'));
-  const chat = seen.echo.requests.filter(({ path }) => path.endsWith('/chat/completions'));
   return {
     troubles: seen.job.troubles.map((message) => shown(message, keys)),
     hold:
@@ -145,7 +144,7 @@ export function factsOf(
     ...runFacts(traces, keys),
     ...eventFacts(traces, keys),
     thrownLines: thrown.map((text) => said(text, UNANSWERED_WORDS)),
-    chat: chat.map(({ header, wasEchoed, key }) => ({
+    chat: traces.chat.map(({ header, wasEchoed, key }) => ({
       header,
       wasEchoed,
       key: nameOfKey(key, keys),

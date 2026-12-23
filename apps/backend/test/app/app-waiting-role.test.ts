@@ -173,7 +173,7 @@ test("a key the service repeats in its answer comes neither into the role's hold
   let calls: ModelCalls | null = null;
   const kind = callingKind(job.kind, () => calls);
   const served = await liveBackend(database, {
-    kinds: [kind],
+    kinds: () => [kind],
     limits: async () => ({ junior: 1 }),
   });
   backend = served;

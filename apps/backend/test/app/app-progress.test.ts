@@ -434,7 +434,10 @@ describe("a run's progress with the queue's loop", { timeout: PROGRESS_TEST_TIME
 
   /** A backend whose loop works the kinds, and its stream past the first ping. */
   async function serve(kinds: readonly JobKind[]) {
-    const served = await liveBackend(database, { kinds, limits: async () => ({ junior: 2 }) });
+    const served = await liveBackend(database, {
+      kinds: () => kinds,
+      limits: async () => ({ junior: 2 }),
+    });
     backend = served;
     return { served, stream: await openStream(served) };
   }

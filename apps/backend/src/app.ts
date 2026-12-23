@@ -1,6 +1,7 @@
 import { node } from '@elysiajs/node';
 import { type EventsAccess, eventsRoutes } from '@mythori/data/events/index.ts';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
+import { type LineWriteAccess, lineWriteRoutes } from '@mythori/data/line-write/index.ts';
 import { linesRoutes } from '@mythori/data/lines/index.ts';
 import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
 import { tellReleased } from '@mythori/data/model-calls/index.ts';
@@ -10,7 +11,9 @@ import {
   modelServicesRoutes,
 } from '@mythori/data/model-services/index.ts';
 import { type ProjectsAccess, projectsRoutes } from '@mythori/data/projects/index.ts';
+import { createQueue } from '@mythori/data/queue/index.ts';
 import { type RunsAccess, runsRoutes } from '@mythori/data/runs/index.ts';
+import { type TranslationAccess, translationRoutes } from '@mythori/data/translation/index.ts';
 import {
   type JournalWrite,
   unexpectedErrorAnswer,
@@ -21,6 +24,7 @@ import { type AnyElysia, Elysia } from 'elysia';
 import { locationGate, locationRoutes } from './location/routes.ts';
 import type { AppBacking } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
+import { faultJournal } from './tools/journal-text.ts';
 import { judgeRequest } from './tools/local-guard.ts';
 import type { EscapedErrorAnswer, LocalAddress, RequestFacts } from './types/launch.ts';
 import type { OpenData } from './types/open-data.ts';
@@ -71,7 +75,9 @@ export function buildApp(
     .use(eventsRoutes(() => eventsAccessOf(backing)))
     .use(runsRoutes(() => runsAccessOf(backing)))
     .use(projectsRoutes(() => projectsAccessOf(backing)))
-    .use(linesRoutes(() => projectsAccessOf(backing)));
+    .use(linesRoutes(() => projectsAccessOf(backing)))
+    .use(lineWriteRoutes(() => lineWriteAccessOf(backing, journal)))
+    .use(translationRoutes(() => translationAccessOf(backing)));
 }
 
 // Read on each request: the database opens after the app is built, and close() takes it away. The
@@ -87,9 +93,7 @@ function openDataOf(backing: AppBacking): OpenData {
 
 function modelsAccessOf(backing: AppBacking, journal: JournalWrite): ModelsAccess {
   const { db, hub, account } = openDataOf(backing);
-  const onFault = ({ message }: { message: string }): void => {
-    journal(`backend: ${message}\n`);
-  };
+  const onFault = faultJournal(journal);
   const holdsLifted: ModelsAccess['holdsLifted'] = (workspaceId, fields) => {
     for (const field of fields) {
       void tellReleased({ hub, onFault }, { workspaceId, field });
@@ -111,6 +115,18 @@ function runsAccessOf(backing: AppBacking): RunsAccess {
 function projectsAccessOf(backing: AppBacking): ProjectsAccess {
   const { db, account } = openDataOf(backing);
   return { db, workspaceId: account.workspaceId, userId: account.userId };
+}
+
+function lineWriteAccessOf(backing: AppBacking, journal: JournalWrite): LineWriteAccess {
+  const { db, hub, account } = openDataOf(backing);
+  const { workspaceId, userId } = account;
+  return { db, hub, workspaceId, userId, onFault: faultJournal(journal) };
+}
+
+function translationAccessOf(backing: AppBacking): TranslationAccess {
+  const { db, control, account } = openDataOf(backing);
+  const { workspaceId, userId } = account;
+  return { db, queue: createQueue(db), control, workspaceId, userId };
 }
 
 /** The answer to an error that escaped the app, with the window's CORS headers. */

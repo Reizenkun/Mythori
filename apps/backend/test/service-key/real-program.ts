@@ -18,6 +18,7 @@ import {
 import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { startLocalData } from '../../src/location/tools/local-data.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
+import { jobKinds } from '../../src/tools/open-data/job-kinds.ts';
 import { dataOpener } from '../../src/tools/open-data/open-data.ts';
 import type { LocalAddress } from '../../src/types/launch.ts';
 import type { OpenData } from '../../src/types/open-data.ts';
@@ -81,8 +82,8 @@ export async function closeTraces(traces: Traces): Promise<void> {
 
 /**
  * Starts the real holder of the local data over a temporary root of its own, with no data folder
- * chosen yet, and the app in front of it on a loopback port. The queue's loop works the kinds of
- * job given. Every folder and closer is noted in the traces as soon as it exists.
+ * chosen yet, and the app in front of it on a loopback port. The queue's loop works the program's
+ * own kinds of job and those given. Every folder and closer is noted in the traces as soon as it exists.
  */
 export async function startRealProgram(
   traces: Traces,
@@ -106,6 +107,8 @@ export async function startRealProgram(
   const write: JournalWrite = (text) => {
     journal.push(text);
   };
+  const masterKey = masterKeyFromText(MASTER_KEY);
+  const ownKinds = jobKinds(masterKey, write);
   const data = await startLocalData({
     serviceFolder,
     programFolder,
@@ -114,7 +117,7 @@ export async function startRealProgram(
       open: openLocalDatabase,
       removeOldEvents,
       startLoop,
-      kinds: () => worked,
+      kinds: (opened) => [...ownKinds(opened), ...worked],
       limits: async () => ({}),
       journal: write,
     }),
@@ -122,7 +125,7 @@ export async function startRealProgram(
   });
   traces.closers.push(() => data.close());
   const local: LocalAddress = { token: TOKEN, windowOrigin: WINDOW_ORIGIN, port: 0 };
-  const app = buildApp(local, { data, masterKey: masterKeyFromText(MASTER_KEY) }, write);
+  const app = buildApp(local, { data, masterKey }, write);
   const server = await listenLoopback(app, escapedErrorAnswer(local, write));
   traces.closers.push(() => server.close());
   local.port = server.port;

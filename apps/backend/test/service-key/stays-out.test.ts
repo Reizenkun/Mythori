@@ -12,7 +12,7 @@ import type {
 } from '@mythori/shared/types/model-services.ts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { askProject } from './ask-project.ts';
+import { askProject, askTranslation } from './ask-project.ts';
 import { callingJob } from './calling-job.ts';
 import { startEchoService } from './echo-service.ts';
 import {
@@ -43,6 +43,7 @@ import {
   shown,
 } from './scans.ts';
 import type { EchoMode, EchoService } from './types/echo-service.ts';
+import type { SceneTraces } from './types/project-journey.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
 import type { Asked, SendOptions } from './types/requests.ts';
 import type { CallingJob, RunTraces } from './types/run-journey.ts';
@@ -52,11 +53,12 @@ import type { FilesRead, RowsRead } from './types/scans.ts';
 // that writes every key back. The tests after it look for a piece of a key in everything the
 // journey left: the answers, the journal, the output, the rows and the files of the database.
 // A part the entry starts that has no route is in this journey only when its author starts it in
-// real-program.ts; the queue's loop is started there, with the one kind of job of calling-job.ts.
-// No route makes a model call; the run's job makes them. The echo service first refuses as a
-// service that fails, so the job's role waits, then as a model that will not answer, so the job
-// fails for good. What that leaves is searched: the rows of the calls, the role's hold, the job's
-// reason, the run's report, the events and the loop's line in the journal.
+// real-program.ts; the queue's loop is started there, with the program's own kinds of job and the
+// one of calling-job.ts. No route makes a model call itself; the jobs of two runs make them. In the
+// first the echo service refuses as a service that fails, so the job's role waits, then as a model
+// that will not answer, so the job fails for good. In the second it refuses so the translation of a
+// scene, which a route asks for. What that leaves is searched: the rows of the calls, the role's
+// hold, the job's reason, the run's report, the events and the loop's line in the journal.
 // Not covered: other kinds of service and other forms of an answer (the data package tests the
 // cleaning of a failure's words), words a kind writes itself instead of those it was handed, and
 // the answers to a pause, a resume and a stop of the run: the journey asks only the start.
@@ -68,7 +70,11 @@ const MARGIN_MS = 60_000;
 // One opening of the database and one closing, each ending by the database's own limits. The close
 // first waits for the loop's stop, 20 s at most, inside the margin.
 const JOURNEY_LIMIT_MS =
-  2 * SERVER_PATIENCE_MS + REQUESTS_AND_SEARCH_MS + HOLD_LIMIT_MS + JOB_END_LIMIT_MS + MARGIN_MS;
+  2 * SERVER_PATIENCE_MS +
+  REQUESTS_AND_SEARCH_MS +
+  HOLD_LIMIT_MS +
+  2 * JOB_END_LIMIT_MS +
+  MARGIN_MS;
 const CLEANUP_TIMEOUT_MS = 2 * SERVER_PATIENCE_MS + MARGIN_MS;
 const POLL_MS = 100;
 
@@ -145,6 +151,7 @@ let other: EchoService;
 let program: RealProgram;
 let job: CallingJob;
 let run: RunTraces;
+let translation: SceneTraces;
 let rows: RowsRead;
 let files: FilesRead;
 let storedCipher: string;
@@ -448,8 +455,11 @@ async function journey(): Promise<void> {
     await passCheck(ids);
     await probeRedirect();
     await chooseAndRemove(ids);
-    await askProject(ask, program);
+    const project = await askProject(ask, program);
     run = await workJob({ ask, echo, program, job });
+    const choice = { serviceId: ids['openai-compatible'], modelId: MODEL_ID };
+    const { lastEventId } = run.ended;
+    translation = await askTranslation({ ask, echo, project, choice, lastEventId });
     const events = await ask(200, 'GET', '/machine/events', { stream: true });
     expect(events.body.includes(MACHINE_PING_EVENT), 'the first event is a ping').toBe(true);
     countedUntil = answers.length;
@@ -497,8 +507,22 @@ test('each check of a service ended as the mode of the echo service says', () =>
 });
 
 test("a run's job failed through the echo service, and its words were kept with no key", () => {
-  const seen = { journal: program.journal, echo, job, keys: KEYS };
+  const seen = { journal: program.journal, job, keys: KEYS };
   expect(factsOf(run, seen)).toEqual(EXPECTED_FACTS);
+});
+
+test('the translation a route asked for called the model through the echo service', () => {
+  const status = shown(translation.job?.status ?? null, KEYS);
+  const errorClass = shown(translation.job?.errorClass ?? null, KEYS);
+  expect({ status, errorClass }).toEqual({ status: 'failed', errorClass: 'refusal' });
+  const calls = translation.requests.map(({ path, wasEchoed, key }) => ({
+    isChat: path.endsWith('/chat/completions'),
+    wasEchoed,
+    key: nameOfKey(key, KEYS),
+  }));
+  // One for each try of the job.
+  const call = { isChat: true, wasEchoed: true, key: 'awkward' };
+  expect(calls).toEqual([call, call, call]);
 });
 
 test('no answer holds a key or the text of a stored one', () => {

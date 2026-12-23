@@ -1,5 +1,6 @@
 import type { JobKind } from '@mythori/data/queue/index.ts';
 import type { RunSnapshot } from '@mythori/shared/types/runs.ts';
+import type { EchoRequest } from './echo-service.ts';
 import type { RealProgram } from './real-program.ts';
 import type { RowsRead } from './scans.ts';
 
@@ -29,6 +30,8 @@ export interface RunTraces {
   /** Every call of the log, in the order the calls were written. */
   calls: { outcome: string; errorDetail: string | null; response: string | null }[];
   jobRow: { status: string; errorClass: string | null; closedReason: string | null };
+  /** The requests for an answer of a model that had come to the echo service by the run's end. */
+  chat: EchoRequest[];
 }
 
 /** Whether a text holds the words the echo service was given, and the mark in the key's place. */

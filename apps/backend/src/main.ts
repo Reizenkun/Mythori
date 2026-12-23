@@ -17,6 +17,7 @@ import { writeJournal } from './system/journal.ts';
 import { LOOPBACK_HOST, listenLoopback } from './system/listen.ts';
 import { readLaunchLine } from './tools/launch-line.ts';
 import { linkJournal } from './tools/link-journal.ts';
+import { jobKinds } from './tools/open-data/job-kinds.ts';
 import { dataOpener } from './tools/open-data/open-data.ts';
 import { portLine } from './tools/port-line.ts';
 import { watchProcessFaults } from './tools/process-faults.ts';
@@ -65,8 +66,7 @@ async function start(): Promise<StartedBackend> {
       open: openLocalDatabase,
       removeOldEvents,
       startLoop,
-      // The program has no kind of job yet: a run that is started ends at the loop's next pass.
-      kinds: () => [],
+      kinds: jobKinds(launch.masterKey, writeJournal),
       // Nobody sets a role's own number of calls at once yet: each role has the loop's default.
       limits: async () => ({}),
       journal: writeJournal,

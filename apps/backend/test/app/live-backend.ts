@@ -1,6 +1,6 @@
 import type { EventHub, EventListener } from '@mythori/data/events/index.ts';
 import { removeOldEvents } from '@mythori/data/events/index.ts';
-import type { JobKind, Loop, LoopSetup } from '@mythori/data/queue/index.ts';
+import type { Loop, LoopSetup } from '@mythori/data/queue/index.ts';
 import { startLoop } from '@mythori/data/queue/index.ts';
 import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
@@ -8,7 +8,7 @@ import { buildApp, escapedErrorAnswer } from '../../src/app.ts';
 import { LOOPBACK_HOST, listenLoopback } from '../../src/system/listen.ts';
 import { dataOpener } from '../../src/tools/open-data/open-data.ts';
 import type { LocalAddress } from '../../src/types/launch.ts';
-import type { OpenData } from '../../src/types/open-data.ts';
+import type { OpenData, OpenDataParts } from '../../src/types/open-data.ts';
 import { readyBacking } from '../location/fake-data.ts';
 
 /**
@@ -25,7 +25,7 @@ const WINDOW_ORIGIN = 'http://tauri.localhost';
 /** What the queue's loop of a live backend works, and how many of it at once. */
 interface LoopParts {
   /** No kind when left out. */
-  kinds?: readonly JobKind[];
+  kinds?: OpenDataParts['kinds'];
   /** The loop's defaults when left out. */
   limits?: LoopSetup['limits'];
 }
@@ -67,7 +67,7 @@ function countListeners(hub: EventHub): () => number {
 /** Serves the test database as the program serves its own, on a free port of the loopback address. */
 export async function liveBackend(
   database: TestDatabase,
-  { kinds = [], limits = async () => ({}) }: LoopParts = {},
+  { kinds = () => [], limits = async () => ({}) }: LoopParts = {},
 ): Promise<LiveBackend> {
   const { db, userId, workspaceId, dataFolder } = database;
   const journal: string[] = [];
@@ -84,7 +84,7 @@ export async function liveBackend(
       loop = startLoop(setup);
       return loop;
     },
-    kinds: () => kinds,
+    kinds,
     limits,
     journal: write,
   });

@@ -192,7 +192,7 @@ describe('answers over HTTP while ten jobs run', { timeout: TEST_TIMEOUT_MS }, (
     const { signal } = ending;
     const { kind, works } = timedKind({ name: KIND, atOnce: AT_ONCE, jobs: JOBS });
     const limits = async () => ({ junior: AT_ONCE });
-    starting = liveBackend(database, { kinds: [kind], limits });
+    starting = liveBackend(database, { kinds: () => [kind], limits });
     const served = await stepWithin(
       starting,
       () => `the backend did not start within ${STEP_WAIT_MS} ms`,
