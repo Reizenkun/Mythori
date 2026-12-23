@@ -1,9 +1,11 @@
 import type {
+  EarlierCharacter,
   EarlierEdge,
   EarlierLine,
   EarlierRevision,
   EarlierRows,
   EarlierScene,
+  EarlierTerm,
 } from '../types/earlier.ts';
 
 // Rows as the store gives them, with invented texts. A test names only what it is about.
@@ -76,6 +78,25 @@ export function edgeRow(change: Partial<EarlierEdge> = {}): EarlierEdge {
   };
 }
 
+/** A character of whom nothing is known but the name. */
+export function characterRow(change: Partial<EarlierCharacter> = {}): EarlierCharacter {
+  return {
+    rowNumber: 1,
+    id: '灯台守',
+    aliases: '[]',
+    nameTarget: null,
+    gender: null,
+    profile: '{}',
+    lockedFields: '[]',
+    ...change,
+  };
+}
+
+/** A term a model added. */
+export function termRow(change: Partial<EarlierTerm> = {}): EarlierTerm {
+  return { id: 1, source: '港', target: 'порт', note: null, locked: 0, ...change };
+}
+
 /** A project with one scene, one line and no translation. */
 export function projectRows(change: Partial<EarlierRows> = {}): EarlierRows {
   return {
@@ -94,6 +115,8 @@ export function projectRows(change: Partial<EarlierRows> = {}): EarlierRows {
     revisions: [],
     jobs: [{ id: 7, basis: null }],
     attempts: [{ attemptId: 'try-7', model: 'model-a' }],
+    characters: [],
+    glossary: [],
     ...change,
   };
 }

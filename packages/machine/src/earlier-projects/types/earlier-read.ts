@@ -1,3 +1,4 @@
+import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
 import type { EarlierCounts, HeldRefusal } from './earlier.ts';
 
@@ -14,7 +15,7 @@ export type EarlierReadRefusal =
   | 'bad_window_pattern'
   /** A line's translation is not the text of its newest entry. */
   | 'history_disagrees'
-  /** The bundle's own form does not take what the file holds. */
+  /** The form of the bundle, or of the names, does not take what the file holds. */
   | 'bundle_refused'
   /** The reading itself failed, or gave no answer. */
   | 'reader_failed';
@@ -69,9 +70,24 @@ export interface MappedCounts {
   entryScene: 'named' | 'not_named' | 'no_such_scene';
 }
 
+/** What the mapping made of a project's names, to be held against the same counts of the file. */
+export interface MappedNames {
+  characters: number;
+  terms: number;
+  /** Terms left out, because they do not say what they translate. */
+  termsWithoutSource: number;
+}
+
 /** What the reading thread hands over. */
 export type ReaderAnswer =
-  | { kind: 'read'; bundle: LinesBundle; counts: EarlierCounts; mapped: MappedCounts }
+  | {
+      kind: 'read';
+      bundle: LinesBundle;
+      /** The characters, then the terms, as a translator's prompt lists them. */
+      names: PromptName[];
+      counts: EarlierCounts;
+      mapped: MappedCounts & MappedNames;
+    }
   | { kind: 'refused'; reason: EarlierReadRefusal; detail: string };
 
 /**

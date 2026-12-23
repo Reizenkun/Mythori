@@ -79,7 +79,16 @@ const SCHEMA = `
   create table app_window_profiles (project_id text not null, window text not null,
     width_px real not null, low_px real not null, high_px real, method text not null,
     evidence text not null, font_key text not null, calibrated_at integer not null,
-    primary key (project_id, window));`;
+    primary key (project_id, window));
+  create table app_characters (
+    project_id text not null references app_projects(id) on delete cascade, id text not null,
+    aliases text not null, name_target text, gender text, profile text not null,
+    locked_fields text not null, primary key (project_id, id));
+  create table app_glossary (id integer primary key autoincrement not null,
+    project_id text not null references app_projects(id) on delete cascade,
+    source text not null, target text not null, forbidden text not null,
+    allow_foreign integer not null default 0, note text, locked integer not null default 0,
+    version integer not null default 1, kind text);`;
 
 const PROJECT_ROWS = `
   insert into app_projects (id, name, game_path, source_lang, target_lang, settings,
@@ -162,6 +171,19 @@ const NOT_CARRIED_ROWS = `
     ('${FIRST_PROJECT}', 'talk', 600, 590, 'rulers', '{}', 'f', 4000),
     ('${SECOND_PROJECT}', 'talk', 600, 590, 'rulers', '{}', 'f', 4000);`;
 
+// The characters are not written in the order of their ids.
+const NAME_ROWS = `
+  insert into app_characters (project_id, id, aliases, name_target, gender, profile, locked_fields)
+    values
+    ('${FIRST_PROJECT}', 'Bea', '[]', null, null, '{}', '[]'),
+    ('${SECOND_PROJECT}', 'Bob', '["Bob"]', 'Bobby', 'm', '{}', '[]'),
+    ('${FIRST_PROJECT}', 'Ann', '["Ann","???"]', 'Anna', 'f', '{"speechStyle":"Short."}',
+      '["speechStyle"]');
+  insert into app_glossary (project_id, source, target, forbidden, note, locked) values
+    ('${FIRST_PROJECT}', 'lighthouse', 'Leuchtturm', '[]', 'one word', 1),
+    ('${SECOND_PROJECT}', 'pier', 'Steg', '[]', null, 0),
+    ('${FIRST_PROJECT}', 'harbour', 'Hafen', '["Port"]', 'where ships are', 0);`;
+
 const SERVICE_ROW = `
   insert into ${SERVICES_TABLE} (id, name, kind, base_url, agent_api, api_key, headers, created_at)
     values ('service', '${SERVICE_MARKER}', '${SERVICE_MARKER}', '${SERVICE_MARKER}',
@@ -192,6 +214,7 @@ export function buildEarlierFile(file: string, journal: 'wal' | 'delete' = 'wal'
       database.exec(statements);
     }
     database.exec(NOT_CARRIED_ROWS);
+    database.exec(NAME_ROWS);
     database.exec('commit');
   } finally {
     database.close();

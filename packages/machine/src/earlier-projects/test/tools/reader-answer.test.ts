@@ -132,6 +132,9 @@ describe('a project read', () => {
       jobGone: 1,
       undoneToUnknown: 1,
       entryScene: 'named',
+      characters: 2,
+      terms: 2,
+      termsWithoutSource: 0,
     });
     expect(equations(mapped, counts)).toEqual(EQUAL);
 
@@ -144,6 +147,21 @@ describe('a project read', () => {
     expect(bundle.edges).toHaveLength(counts.edges - mapped.edgesOfMissingScenes);
     expect(places.filter((place) => place.origin === 'adapter')).toHaveLength(counts.windows);
     expect(mapped.placesFromWindows).toBe(counts.windows);
+  });
+
+  test('has its names as a prompt lists them, as many as the file counts', async () => {
+    const blank = `insert into app_glossary (project_id, source, target, forbidden)
+      values ('${FIRST_PROJECT}', ' ', 'nichts', '[]');`;
+    const { names, counts, mapped } = await readFrom(DESCRIBED_WINDOWS + blank);
+    const term = { kind: 'term', aliases: [], note: null };
+    expect(names).toEqual([
+      { kind: 'character', source: 'Ann', aliases: [], target: 'Anna', note: 'female; Short.' },
+      { kind: 'character', source: 'Bea', aliases: [], target: null, note: null },
+      { ...term, source: 'lighthouse', target: 'Leuchtturm', note: 'one word' },
+      { ...term, source: 'harbour', target: 'Hafen' },
+    ]);
+    expect(counts).toMatchObject({ characters: 2, terms: 3 });
+    expect(mapped).toMatchObject({ characters: 2, terms: 2, termsWithoutSource: 1 });
   });
 
   const MISREAD = [
@@ -215,6 +233,16 @@ describe('a project refused', () => {
     expect(refusal.detail).toMatch(/places\.0\.window \(unrecognized_keys глубиная+…\)/);
     expect(refusal.detail).not.toContain(long);
     expect(refusal.detail).not.toContain('секрет');
+  });
+
+  test('names the place of a name the schema does not take, and none of its text', async () => {
+    const odd = `update app_glossary set target = 'секрет' || char(0) where source = 'harbour';`;
+    const refusal = await refusalOf(DESCRIBED_WINDOWS + odd);
+    expect(refusal).toEqual({
+      kind: 'refused',
+      reason: 'bundle_refused',
+      detail: 'the project holds what the import does not take: names.3.target (custom)',
+    });
   });
 
   test('lists the first twenty places the bundle does not take, and counts the rest', async () => {
