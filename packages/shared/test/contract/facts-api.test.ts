@@ -1,5 +1,19 @@
 import { describe, expect, test } from 'vitest';
-import { FACTS_PATH, factsAnswer, factsQuery } from '../../src/contract/facts-api.ts';
+import {
+  ADDRESS_PATH,
+  addressEdit,
+  CHARACTER_PATH,
+  characterEdit,
+  FACTS_PATH,
+  factEditAnswer,
+  factParams,
+  factsAnswer,
+  factsQuery,
+  TERM_PATH,
+  termEdit,
+} from '../../src/contract/facts-api.ts';
+import { FACT_TEXT_MAX_CHARACTERS } from '../../src/schemas/project/facts.ts';
+import { KEY_MAX_CHARACTERS } from '../../src/schemas/project/projects.ts';
 import type {
   AddressView,
   CharacterView,
@@ -57,8 +71,19 @@ const answer: FactsAnswer = {
   addresses: [spoken, unspoken],
 };
 
-test('the path of the route', () => {
-  expect(FACTS_PATH).toBe('/api/projects/:projectId/facts');
+test('the paths of the routes', () => {
+  expect([FACTS_PATH, CHARACTER_PATH, TERM_PATH, ADDRESS_PATH]).toEqual([
+    '/api/projects/:projectId/facts',
+    '/api/projects/:projectId/facts/characters/:factId',
+    '/api/projects/:projectId/facts/terms/:factId',
+    '/api/projects/:projectId/facts/addresses/:factId',
+  ]);
+});
+
+test('the parts of the path of a fact are ids, and one that is none is refused', () => {
+  const params = { projectId: answer.project.id, factId: term.id };
+  expect(factParams.parse(params)).toEqual(params);
+  expect(factParams.safeParse({ ...params, factId: 'term-1' }).success).toBe(false);
 });
 
 test('a language is optional and comes in its canonical form', () => {
@@ -106,5 +131,74 @@ describe('the answer', () => {
     { name: 'a voice', changed: { addresses: [{ ...unspoken, voice: {} }] } },
   ])('is refused with $name it does not know', ({ changed }) => {
     expect(factsAnswer.safeParse({ ...answer, ...changed }).success).toBe(false);
+  });
+});
+
+describe('an edit', () => {
+  const language = 'pt-BR';
+  const NAMES = [
+    { of: 'a character', schema: characterEdit, set: { name: 'Aki' } },
+    { of: 'a term', schema: termEdit, set: { target: 'chave' } },
+    { of: 'a form of address', schema: addressEdit, set: { form: 'você' } },
+  ];
+
+  test.each(NAMES)('of $of holds only the field that was changed', ({ schema, set }) => {
+    const edit = { language: 'pt-br', set };
+    expect(schema.parse(edit)).toEqual({ language, set });
+  });
+
+  test('takes every field, and an empty one for a value taken away', () => {
+    const character = {
+      gender: 'not_shown',
+      description: 'The older sister.',
+      name: 'Aki',
+      manner: 'Short sentences.',
+      note: 'Never shortened.',
+    };
+    const none = { gender: null, description: null, name: null, manner: null, note: null };
+    for (const set of [character, none]) {
+      expect(characterEdit.parse({ language, set }).set).toEqual(set);
+    }
+    for (const set of [
+      { target: 'chave', note: 'As it sounds.' },
+      { target: null, note: null },
+    ]) {
+      expect(termEdit.parse({ language, set }).set).toEqual(set);
+    }
+    expect(addressEdit.parse({ language, set: { form: null } }).set).toEqual({ form: null });
+  });
+
+  test.each(NAMES)('of $of that changes nothing, or names another field, is refused', (row) => {
+    expect(row.schema.safeParse({ language, set: {} }).success).toBe(false);
+    expect(row.schema.safeParse({ set: row.set }).success).toBe(false);
+    const other = { ...row.set, source: 'another original' };
+    expect(row.schema.safeParse({ language, set: other }).success).toBe(false);
+  });
+
+  test.each([
+    { name: 'a blank text', schema: termEdit, set: { target: ' \n' }, path: 'target' },
+    {
+      name: 'a text that is too long',
+      schema: characterEdit,
+      set: { manner: 'a'.repeat(FACT_TEXT_MAX_CHARACTERS + 1) },
+      path: 'manner',
+    },
+    {
+      name: 'a name that is too long',
+      schema: characterEdit,
+      set: { name: 'a'.repeat(KEY_MAX_CHARACTERS + 1) },
+      path: 'name',
+    },
+    { name: 'an unknown gender', schema: characterEdit, set: { gender: '' }, path: 'gender' },
+    { name: 'a null character', schema: addressEdit, set: { form: 'a\u0000' }, path: 'form' },
+  ])('with $name is refused at its field', ({ schema, set, path }) => {
+    const issues = schema.safeParse({ language, set }).error?.issues ?? [];
+    expect(issues.map((issue) => issue.path)).toEqual([['set', path]]);
+  });
+
+  test('answers with the version it gave the facts, or none when nothing was changed', () => {
+    expect(factEditAnswer.parse({ version: 4 })).toEqual({ version: 4 });
+    expect(factEditAnswer.parse({ version: null })).toEqual({ version: null });
+    expect(factEditAnswer.safeParse({}).success).toBe(false);
   });
 });
