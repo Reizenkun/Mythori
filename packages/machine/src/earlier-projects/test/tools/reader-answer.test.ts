@@ -138,6 +138,7 @@ describe('a project read', () => {
       terms: 2,
       termsWithoutSource: 0,
       termsWithOtherName: 0,
+      cardsWithoutName: { all: 0, byHuman: 0 },
       cardsWithLockedEmptyGender: 0,
       addresses: {
         towardOne: { all: 1, byHuman: 1 },

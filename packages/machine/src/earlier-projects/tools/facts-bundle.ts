@@ -52,9 +52,14 @@ export function factsBundleOf(
   rows: EarlierRows,
   { mark, language }: { mark: string; language: string },
 ): FactsOfProject {
-  const characters = rows.characters.map(characterOf);
-  const { terms, termsWithoutSource, termsWithOtherName } = termsBesideCards(rows);
-  const { kept, leftOut } = addressesOf(rows);
+  const cards = rows.characters.filter(({ id }) => !isBlank(id));
+  const nameless = rows.characters.filter(({ id }) => isBlank(id));
+  const characters = cards.map(characterOf);
+  const { terms, termsWithoutSource, termsWithOtherName } = termsBesideCards({
+    characters: cards,
+    glossary: rows.glossary,
+  });
+  const { kept, leftOut } = addressesOf(rows.addresses, cards);
   const emptyByHuman = characters.filter(
     ({ gender, byHuman }) => gender === null && byHuman.includes('gender'),
   );
@@ -68,6 +73,10 @@ export function factsBundleOf(
       addresses: kept.map(addressOf),
     },
     mapped: {
+      cardsWithoutName: {
+        all: nameless.length,
+        byHuman: nameless.filter((card) => lockedFieldsOf(card).length > 0).length,
+      },
       termsWithoutSource,
       termsWithOtherName,
       cardsWithLockedEmptyGender: emptyByHuman.length,
@@ -112,7 +121,10 @@ function termOf({ id, source, kind, target, forbidden, note, locked }: StoredTer
 }
 
 /** The forms of address the bundle can take, and those it cannot, each with the first reason. */
-function addressesOf({ addresses, characters }: EarlierRows): {
+function addressesOf(
+  addresses: readonly EarlierAddress[],
+  characters: readonly EarlierCharacter[],
+): {
   kept: EarlierAddress[];
   leftOut: LeftOutAddress[];
 } {

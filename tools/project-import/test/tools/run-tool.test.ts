@@ -121,6 +121,11 @@ const MORE_TERMS = `insert into app_glossary (project_id, source, target, forbid
   ('${FIRST_PROJECT}', 'Ann', 'Anja', '["Änne"]'),
   ('${FIRST_PROJECT}', 'boat of Ann', 'Boot der Änni', '[]');`;
 
+/** A card the earlier program left with nothing in it, its name included. */
+const EMPTY_CARD = `insert into app_characters
+  (project_id, id, aliases, name_target, gender, profile, locked_fields) values
+  ('${FIRST_PROJECT}', '', '[""]', null, null, '{}', '[]');`;
+
 // The reader takes the file on Windows alone.
 describe.runIf(isWindows)('the tool on a file of two projects', () => {
   let folder: string;
@@ -134,7 +139,7 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
     file = join(folder, 'app.db');
     dataFolder = join(folder, 'data');
     buildEarlierFile(file);
-    changeFile(file, DESCRIBED_WINDOWS + MORE_TERMS);
+    changeFile(file, DESCRIBED_WINDOWS + MORE_TERMS + EMPTY_CARD);
     const both = ['--project', FIRST_PROJECT, '--project', SECOND_PROJECT];
     first = await toolRun(['--from', file, ...both, '--new-data-folder', dataFolder]);
     second = await toolRun(['--from', file, ...both, '--data-folder', dataFolder]);
@@ -163,7 +168,8 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
       expect(ofFirst).toMatch(row('Translations', 2, 2));
       expect(ofFirst).toMatch(row('Versions', 4, 4));
       expect(ofFirst).toMatch(row('Lines changed last by a human', 1, 1));
-      expect(ofFirst).toMatch(row('Characters', 2, 2));
+      expect(ofFirst).toMatch(row('Characters', 3, 2));
+      expect(ofFirst).toContain('1 left out: they have no name');
       expect(ofFirst).toMatch(row('Terms', 5, 3));
       expect(ofFirst).toContain('1 left out: they do not say what they translate');
       expect(ofFirst).toContain(
@@ -193,8 +199,9 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
           ]),
         );
       });
+      // The empty card is among them as the file has it: no request lists a name that is empty.
       expect(names).toEqual([
-        ['First', ['Ann', 'Bea', 'lighthouse', 'harbour', 'Ann']],
+        ['First', ['', 'Ann', 'Bea', 'lighthouse', 'harbour', 'Ann']],
         ['Second', ['Bob', 'pier']],
       ]);
     },

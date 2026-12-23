@@ -37,6 +37,7 @@ test('a project with no fact gives an empty bundle under its mark and in its lan
   expect(mappedFrom({})).toEqual({
     facts: { format: 1, ...PROJECT, characters: [], terms: [], addresses: [] },
     mapped: {
+      cardsWithoutName: NONE,
       termsWithoutSource: 0,
       termsWithOtherName: 0,
       cardsWithLockedEmptyGender: 0,
@@ -169,6 +170,52 @@ describe('a character', () => {
     expect(reason).toBe('not_this_format');
     expect(message).toContain(`the column ${column} of the table app_characters`);
     expect(message).toMatch(/in the row 17$/);
+    expect(message).not.toContain('тайна');
+  });
+});
+
+describe('a card with no name', () => {
+  const nameless = [
+    characterRow({ rowNumber: 1, id: '', aliases: '[""]' }),
+    characterRow({ rowNumber: 2, id: ' \u3000', lockedFields: '["gender"]' }),
+  ];
+  const named = [
+    characterRow({ rowNumber: 3, id: 'Анна', lockedFields: '["gender"]' }),
+    characterRow({ rowNumber: 4, nameTarget: 'Смотритель' }),
+  ];
+
+  test('is left out and counted, with whether a human locked a field of it', () => {
+    const { facts, mapped } = mappedFrom({ characters: [...nameless, ...named] });
+    const alone = mappedFrom({ characters: named });
+    expect(facts).toEqual(alone.facts);
+    expect(facts.characters.map(({ key }) => key)).toEqual(['Анна', '灯台守']);
+    // The gender locked empty on such a card is nobody's: the one counted is of a card with a name.
+    expect(alone.mapped).toMatchObject({ cardsWithoutName: NONE, cardsWithLockedEmptyGender: 1 });
+    expect(mapped).toEqual({ ...alone.mapped, cardsWithoutName: { all: 2, byHuman: 1 } });
+  });
+
+  test('is no card for a form of address', () => {
+    const { facts, mapped } = mappedFrom({
+      characters: [...nameless, ...named],
+      addresses: [
+        addressRow({ speaker: '' }),
+        addressRow({ speaker: ' \u3000', origin: 'user' }),
+        addressRow(),
+      ],
+    });
+    expect(facts.addresses.map(({ key }) => key)).toEqual(['灯台守']);
+    expect(mapped.addresses).toMatchObject({ withoutCard: { all: 2, byHuman: 1 } });
+  });
+
+  test('is refused by the number of its row when its locked fields are no list of texts', () => {
+    const characters = [characterRow({ rowNumber: 17, id: '', lockedFields: '{"тайна":1}' })];
+    const { reason, message } = refusalFrom(() =>
+      factsBundleOf(projectRows({ characters }), PROJECT),
+    );
+    expect(reason).toBe('not_this_format');
+    expect(message).toMatch(
+      /the column locked_fields of the table app_characters.* in the row 17$/,
+    );
     expect(message).not.toContain('тайна');
   });
 });

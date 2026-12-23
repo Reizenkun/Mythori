@@ -95,6 +95,8 @@ export interface LeftOut {
 
 /** What the mapping of a project's facts left out, and what of them a person has to look at. */
 export interface MappedFacts {
+  /** Cards left out, because they have no name: nothing in the file can name them. */
+  cardsWithoutName: LeftOut;
   /** Terms left out, because they do not say what they translate. */
   termsWithoutSource: number;
   /** Terms left out, because a character's name stands in them otherwise than on its card. */

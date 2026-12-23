@@ -11,6 +11,7 @@ const WHOLE: InFile = {
   mapped: {
     termsWithoutSource: 0,
     termsWithOtherName: 0,
+    cardsWithoutName: NONE,
     cardsWithLockedEmptyGender: 0,
     addresses: { towardOne: NONE, withoutCard: NONE, ofUnknownKind: NONE },
   },
@@ -35,6 +36,7 @@ describe('the numbers of the facts', () => {
   test('tell what was left out by its reason, and what of it a human set', () => {
     const mapped = {
       ...WHOLE.mapped,
+      cardsWithoutName: { all: 1, byHuman: 1 },
       termsWithoutSource: 2,
       termsWithOtherName: 3,
       addresses: {
@@ -43,10 +45,10 @@ describe('the numbers of the facts', () => {
         ofUnknownKind: { all: 1, byHuman: 0 },
       },
     };
-    const counts = { ...HUMAN, characters: 4, terms: 4, addresses: 6, humanAddresses: 4 };
+    const counts = { ...HUMAN, characters: 3, terms: 4, addresses: 6, humanAddresses: 4 };
     const rows = factRows({ ...WHOLE, mapped }, counts);
     expect(rows.map(({ told }) => told.map(({ by }) => by))).toEqual([
-      [],
+      [-1],
       [-2, -3],
       [-3, -2, -1],
       [-2, -1],

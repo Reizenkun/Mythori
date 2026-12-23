@@ -68,7 +68,9 @@ export function factRows(
     { by: -ofUnknownKind[by], why: 'they are for a kind of line there is not' },
   ];
   const rows = [
-    row('Characters', earlier.characters, counts.characters),
+    row('Characters', earlier.characters, counts.characters, [
+      { by: -mapped.cardsWithoutName.all, why: 'they have no name' },
+    ]),
     row('Terms', earlier.terms, counts.terms, [
       { by: -mapped.termsWithoutSource, why: 'they do not say what they translate' },
       {
