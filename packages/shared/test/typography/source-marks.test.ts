@@ -54,6 +54,11 @@ describe('other pairs of languages', () => {
     ['hi', 'ru', 'Дождь кончился।', 'Дождь кончился.'],
     // Kept Hindi: its last word ends in a vowel sign.
     ['hi', 'ru', 'На вывеске बारिश का।', 'На вывеске बारिश का।'],
+    // Bengali ends a sentence with the same mark as Hindi.
+    ['hi', 'bn', 'বৃষ্টি থামল।', 'বৃষ্টি থামল।'],
+    ['bn', 'ru', 'Дождь кончился। Стало тихо।', 'Дождь кончился. Стало тихо.'],
+    ['km', 'ru', 'Дождь кончился។', 'Дождь кончился.'],
+    ['ja', 'pa', 'ਮੀਂਹ ਰੁਕ ਗਿਆ。', 'ਮੀਂਹ ਰੁਕ ਗਿਆ।'],
     ['ar', 'ru', 'Да، дождь', 'Да, дождь'],
     ['ur', 'en', 'The rain stopped۔', 'The rain stopped.'],
     ['hy', 'ru', 'Дождь кончился։', 'Дождь кончился.'],

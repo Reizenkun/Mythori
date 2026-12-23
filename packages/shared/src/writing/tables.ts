@@ -137,6 +137,14 @@ export const SCRIPTS: Record<string, ScriptTable> = {
   },
 };
 
+/** The full stop of the scripts that have no table above and do not end a sentence as English does. */
+export const UNLISTED_FULL_STOPS: Record<string, string> = {
+  Beng: '।',
+  Guru: '।',
+  Orya: '।',
+  Khmr: '។',
+};
+
 /** Scripts without spaces between words; a line breaks at the words a dictionary finds. */
 export const DICTIONARY_SCRIPTS = new Set(['Thai', 'Laoo', 'Khmr', 'Mymr']);
 

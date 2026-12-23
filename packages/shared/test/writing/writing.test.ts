@@ -179,6 +179,29 @@ describe('the mark that ends a statement, and the comma', () => {
     expect([writingOf(tag).fullStop, writingOf(tag).comma]).toEqual([fullStop, comma]);
   });
 
+  test('every language offered to a project has the marks its writing uses', () => {
+    const all = (tags: string, fullStop: string, comma: string) =>
+      Object.fromEntries(tags.split(' ').map((tag) => [tag, [fullStop, comma]]));
+    const offered = knownLanguages().map((tag) => [
+      tag,
+      [writingOf(tag).fullStop, writingOf(tag).comma],
+    ]);
+    expect(Object.fromEntries(offered)).toEqual({
+      ...all('en de fr es pt it ca nl pl cs sk hu ro hr bs sr-Latn sl lt lv et fi sv', '.', ','),
+      ...all('da nb nn no is tr az vi eo ru uk be bg sr mk kk ky mn tg tt', '.', ','),
+      ...all('ko el he ka gu ta te kn ml', '.', ','),
+      ...all('zh-Hans zh-Hant', '。', '，'),
+      ...all('ja', '。', '、'),
+      ...all('hi bn pa or', '।', ','),
+      ...all('km', '។', ','),
+      ...all('my', '။', '၊'),
+      ...all('hy', '։', ','),
+      ...all('ar fa', '.', '،'),
+      ...all('ur', '۔', '،'),
+      ...all('th lo', '', ','),
+    });
+  });
+
   test('a mark of its own is among the punctuation of the language, and is no rule of it', () => {
     for (const tag of knownLanguages()) {
       const { fullStop, comma, punctuation, rules } = writingOf(tag);

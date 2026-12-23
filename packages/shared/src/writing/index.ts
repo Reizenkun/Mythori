@@ -8,6 +8,7 @@ import {
   SCRIPT_LANGUAGES,
   SCRIPT_MIXES,
   SCRIPTS,
+  UNLISTED_FULL_STOPS,
 } from './tables.ts';
 
 // How a language is written: the script its tag resolves to (`zh` → Hans,
@@ -18,12 +19,12 @@ import {
 // instead of assuming a language: this is the one place a language's ways live.
 //
 // Fallbacks: a script the tables do not list (Bengali, Tamil, Ethiopic, …)
-// takes its letters from Unicode, Latin quotes, the full stop and the comma
-// of English, and an average letter of 0.6 em. For a script outside the Indic
-// block layout the letters are simply its first in Unicode, which may include
-// a rare one a font lacks. A tag no script can be found for (not a language
-// tag, or one Intl does not know) is written like English. A language the
-// tables do not know has no rules of its own.
+// takes its letters from Unicode, Latin quotes, the comma of English and its
+// full stop unless the tables name another, and an average letter of 0.6 em.
+// For a script outside the Indic block layout the letters are simply its first
+// in Unicode, which may include a rare one a font lacks. A tag no script can
+// be found for (not a language tag, or one Intl does not know) is written like
+// English. A language the tables do not know has no rules of its own.
 
 /** The fallback for a tag no script can be found for. */
 const DEFAULT_TAG = 'en';
@@ -90,12 +91,14 @@ function tableFor(script: string): ScriptTable | null {
   if (known) return known;
   const letters = lettersFromUnicode(script);
   if (!letters) return null;
+  const fullStop = UNLISTED_FULL_STOPS[script];
   return {
     letters,
-    punctuation: '—…',
+    punctuation: `—…${fullStop ?? ''}`,
     quotes: ['“”', '‘’'],
     em: 0.6,
     wrap: DICTIONARY_SCRIPTS.has(script) ? 'words' : 'spaces',
+    fullStop,
   };
 }
 
