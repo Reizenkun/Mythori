@@ -1,9 +1,16 @@
+import { factsBundle } from '@mythori/shared/contract/facts-bundle.ts';
 import { linesBundle } from '@mythori/shared/contract/project-bundle.ts';
+import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
+import type { z } from 'zod';
 import type { BundleIssue } from '../types/import.ts';
 
 type CheckedBundle =
   | { kind: 'taken'; bundle: LinesBundle }
+  | { kind: 'refused'; issues: BundleIssue[] };
+
+type CheckedFacts =
+  | { kind: 'taken'; bundle: FactsBundle }
   | { kind: 'refused'; issues: BundleIssue[] };
 
 // zod names an unknown field in its message, and such a name can be a text of the project.
@@ -21,15 +28,37 @@ const OTHER_TEXT = 'The translation is not the text of the last version of the l
 export function checkedBundle(given: unknown): CheckedBundle {
   const read = linesBundle.safeParse(given);
   if (!read.success) {
-    const issues = read.error.issues.map(({ code, path, message }) => ({
-      path: path.join('.'),
-      message: code === 'unrecognized_keys' ? UNKNOWN_FIELD : message,
-    }));
-    return { kind: 'refused', issues };
+    return { kind: 'refused', issues: issuesOfForm(read.error) };
   }
   const bundle = read.data;
   const issues = [...repeatedKeys(bundle), ...unknownNames(bundle), ...wrongHistories(bundle)];
   return issues.length === 0 ? { kind: 'taken', bundle } : { kind: 'refused', issues };
+}
+
+/**
+ * A copy of the bundle of facts, when its form is right and no key stands in a list twice. The
+ * rest is for whoever makes the facts to check: it does so for every one of them.
+ */
+export function checkedFacts(given: unknown): CheckedFacts {
+  const read = factsBundle.safeParse(given);
+  if (!read.success) {
+    return { kind: 'refused', issues: issuesOfForm(read.error) };
+  }
+  const bundle = read.data;
+  const { characters, terms, addresses } = bundle;
+  const issues = [
+    ...repeatedIn(keysOf(characters)).map((n) => at(`characters.${n}.key`, REPEATED)),
+    ...repeatedIn(keysOf(terms)).map((n) => at(`terms.${n}.key`, REPEATED)),
+    ...repeatedIn(keysOf(addresses)).map((n) => at(`addresses.${n}.key`, REPEATED)),
+  ];
+  return issues.length === 0 ? { kind: 'taken', bundle } : { kind: 'refused', issues };
+}
+
+function issuesOfForm({ issues }: z.core.$ZodError): BundleIssue[] {
+  return issues.map(({ code, path, message }) => ({
+    path: path.join('.'),
+    message: code === 'unrecognized_keys' ? UNKNOWN_FIELD : message,
+  }));
 }
 
 function repeatedKeys({ places, scenes, edges, lines, versions }: LinesBundle): BundleIssue[] {

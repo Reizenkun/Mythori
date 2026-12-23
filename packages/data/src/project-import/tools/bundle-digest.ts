@@ -1,4 +1,5 @@
 import { createHash, type Hash } from 'node:crypto';
+import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
 
 /**
@@ -8,7 +9,7 @@ import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
  * changed. It takes a bundle as its schema gave it back, because the schema rewrites a language's
  * tag.
  */
-export function bundleDigest(bundle: LinesBundle): string {
+export function bundleDigest(bundle: LinesBundle | FactsBundle): string {
   const hash = createHash('sha256');
   hash.update('{');
   for (const [index, [name, part]] of sortedFields(bundle).entries()) {
