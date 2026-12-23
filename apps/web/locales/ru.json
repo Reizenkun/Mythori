@@ -160,6 +160,7 @@
     "Set by a human": "Задано человеком"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
+    "Kind": "Вид",
     "No translation yet": "Перевода пока нет",
     "Note to the translator": "Заметка переводчику",
     "Translation": "Перевод"

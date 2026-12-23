@@ -59,7 +59,10 @@ const voice = z.union([
 export const addressView = z.object({
   id: z.string(),
   voice,
-  /** How the voice addresses the one it speaks to; null when the language has no form for it. */
+  /**
+   * How the voice addresses the one it speaks to. Null when the language has no form for it, and
+   * when a human said that the voice keeps no fixed one: `humanFields` names it then.
+   */
   form: z.string().nullable(),
   humanFields,
 });

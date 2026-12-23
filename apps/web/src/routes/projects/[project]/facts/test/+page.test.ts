@@ -124,29 +124,38 @@ describe('a character', () => {
 });
 
 describe('a term', () => {
-  test('is shown with its translation, its note and who set them', async () => {
+  test('is shown with its translation, its kind, its note and who set them', async () => {
     const terms = [
       termOf(1, { termKind: 'place', note: 'a town', humanFields: ['target'] }),
-      termOf(2, { target: null, note: 'as it sounds', humanFields: ['note'] }),
+      termOf(2, { termKind: 'item', target: null, humanFields: ['termKind'] }),
+      termOf(3, { note: 'as it sounds', humanFields: ['termKind', 'note'] }),
+      termOf(4),
     ];
 
     await openedWith(answerOf({ terms }));
 
     expect(rows('term')).toEqual([
       {
-        head: ['original term 1', 'Place'],
+        head: ['original term 1'],
         values: [
           'Translation: term 1: Set by a human',
+          'Kind: Place: From a model',
           'Note to the translator: a town: From a model',
         ],
       },
       {
         head: ['original term 2'],
+        values: ['Translation: No translation yet', 'Kind: Item: Set by a human'],
+      },
+      {
+        head: ['original term 3'],
         values: [
-          'Translation: No translation yet',
+          'Translation: term 3: From a model',
+          'Kind: Left empty: Set by a human',
           'Note to the translator: as it sounds: Set by a human',
         ],
       },
+      { head: ['original term 4'], values: ['Translation: term 4: From a model'] },
     ]);
   });
 
@@ -157,12 +166,12 @@ describe('a term', () => {
       answerOf({ terms: kinds.map((termKind, index) => termOf(index, { termKind })) }),
     );
 
-    expect(rows('term').map(({ head }) => head[1])).toEqual([
-      'Person',
-      'Item',
-      'Ability',
-      'Organization',
-      'Something else',
+    expect(rows('term').map(({ values }) => values[1])).toEqual([
+      'Kind: Person: From a model',
+      'Kind: Item: From a model',
+      'Kind: Ability: From a model',
+      'Kind: Organization: From a model',
+      'Kind: Something else: From a model',
     ]);
   });
 });
@@ -188,6 +197,14 @@ describe('a form of address', () => {
       },
       { head: ['original name 2'], values: ['Form of address: Not set yet'] },
     ]);
+  });
+
+  test('that a human said is not fixed is told as left empty by him', async () => {
+    const none = addressOf(1, { lineKind: 'system' }, { form: null, humanFields: ['form'] });
+
+    await openedWith(answerOf({ addresses: [none] }));
+
+    expect(rows('address')[0]?.values).toEqual(['Form of address: Left empty: Set by a human']);
   });
 
   test('of lines nobody speaks is told by their kind', async () => {

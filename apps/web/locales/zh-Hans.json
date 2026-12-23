@@ -160,6 +160,7 @@
     "Set by a human": "由人设定"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
+    "Kind": "类别",
     "No translation yet": "尚无译文",
     "Note to the translator": "给译者的备注",
     "Translation": "译文"

@@ -160,6 +160,7 @@
     "Set by a human": "사람이 정함"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
+    "Kind": "종류",
     "No translation yet": "아직 번역이 없습니다",
     "Note to the translator": "번역 참고 사항",
     "Translation": "번역문"

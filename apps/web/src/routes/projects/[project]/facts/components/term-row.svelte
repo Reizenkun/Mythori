@@ -16,9 +16,6 @@
 
 <li data-probe="term" class="border-t border-(--text-dimmed) py-2">
   <p lang={sourceLanguage} data-probe="fact-source" class="whitespace-pre-wrap">{term.source}</p>
-  {#if term.termKind !== null}
-    <p data-probe="term-kind">{termKindText(term.termKind)}</p>
-  {/if}
   <dl>
     <FactValue
       label={t('Translation')}
@@ -26,6 +23,11 @@
       isHuman={term.humanFields.includes('target')}
       missing={t('No translation yet')}
       {language}
+    />
+    <FactValue
+      label={t('Kind')}
+      value={term.termKind === null ? null : termKindText(term.termKind)}
+      isHuman={term.humanFields.includes('termKind')}
     />
     <FactValue
       label={t('Note to the translator')}
