@@ -19,7 +19,7 @@ export function factsRows(
       ...term,
       id: idOf('term', key),
       // The file marks a term whole: what a human has not filled in is his word too.
-      humanFields: isByHuman ? ['target', 'forbidden', 'note'] : [],
+      humanFields: isByHuman ? ['termKind', 'target', 'forbidden', 'note'] : [],
     })),
     addresses: bundle.addresses.map(({ key, voice, isByHuman, ...address }) => ({
       ...address,

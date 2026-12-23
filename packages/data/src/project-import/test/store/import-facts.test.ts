@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
-import { addressTranslations } from '../../../database/index.ts';
+import { addressTranslations, terms, termTranslations } from '../../../database/index.ts';
 import { readFacts } from '../../../facts/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
@@ -12,7 +12,7 @@ import { importedId } from '../../tools/imported-id.ts';
 import type { FactsImport } from '../../types/import.ts';
 import { factsPartOf, factsVersionOf, rowsOf } from '../fact-rows.ts';
 import { LANGUAGE, smallBundle } from '../small-bundle.ts';
-import { changed, FACTS_COUNTS, smallFacts } from '../small-facts.ts';
+import { changed, FACTS_COUNTS, firstWith, smallFacts } from '../small-facts.ts';
 
 const LINES_DIGEST = 'the digest of the lines beside the facts';
 
@@ -99,9 +99,15 @@ describe('facts imported', () => {
     const term = { projectId, kind: 'term' };
     expect(rows.terms).toEqual(
       byId([
-        { ...term, id: port as string, source: '港', termKind: 'place' },
-        { ...term, id: noPort as string, source: '港', termKind: null },
-        { ...term, id: light as string, source: 'lighthouse', termKind: 'other' },
+        { ...term, id: port as string, source: '港', termKind: 'place', humanFields: [] },
+        { ...term, id: noPort as string, source: '港', termKind: null, humanFields: ['termKind'] },
+        {
+          ...term,
+          id: light as string,
+          source: 'lighthouse',
+          termKind: 'other',
+          humanFields: ['termKind'],
+        },
       ]),
     );
     const ofKeeper = idIn(mark, 'address', '등대지기');
@@ -207,6 +213,30 @@ describe('facts imported', () => {
     });
   });
 
+  test("keep a human's mark on the kind of his term, an empty kind too", async () => {
+    const mark = 'kinds';
+    const projectId = await withLines(mark);
+    await imported(smallFacts(mark));
+    const { terms: shown } = await readFacts(db, projectId, LANGUAGE);
+    const of = (key: string) => shown.find(({ id }) => id === idIn(mark, 'term', key));
+    const whole = ['termKind', 'target', 'forbidden', 'note'];
+    expect(of('1')).toMatchObject({ termKind: 'place', humanFields: [] });
+    expect(of('2')).toMatchObject({ termKind: null, humanFields: whole });
+    expect(of('3')).toMatchObject({ termKind: 'other', humanFields: whole });
+  });
+
+  test('count a term of which the language says nothing', async () => {
+    const mark = 'a term with nothing said';
+    const projectId = await withLines(mark);
+    const bundle = changed(mark, ({ terms: list }) => {
+      list[0] = firstWith(list, { target: null, forbidden: [], note: null });
+    });
+    expect(await imported(bundle)).toEqual({ kind: 'imported', projectId, counts: FACTS_COUNTS });
+    const { termTranslations: rows } = await rowsOf(db, projectId);
+    const said = ['2', '3'].map((key) => idIn(mark, 'term', key));
+    expect(rows.map(({ termId }) => termId).toSorted()).toEqual(said.toSorted());
+  });
+
   test("keep a human's form of address and a model's, each as its own", async () => {
     const mark = 'forms';
     const projectId = await withLines(mark);
@@ -300,5 +330,22 @@ describe('a project whose facts were imported', () => {
       expect(await imported(bundle)).toMatchObject({ counts: { addresses: 2, humanAddresses: 2 } });
     }
     expect(await rowsOf(db, projectId)).toEqual(before);
+  });
+
+  test("counts a term as a human's by his mark on its kind alone", async () => {
+    const mark = 'a kind changed since';
+    await withLines(mark);
+    await imported(smallFacts(mark));
+    const termId = idIn(mark, 'term', '1');
+    await db
+      .update(terms)
+      .set({ humanFields: ['termKind'] })
+      .where(eq(terms.id, termId));
+    await db.delete(termTranslations).where(eq(termTranslations.termId, termId));
+    const outcome = await imported(smallFacts(mark));
+    expect(outcome).toMatchObject({
+      kind: 'already_imported',
+      counts: { terms: 3, humanTerms: 3 },
+    });
   });
 });

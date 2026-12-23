@@ -20,14 +20,14 @@ test('each fact has the id its key gives, and the voice the id of its character'
   ]);
 });
 
-test('a term a human set is his in every field of its translation, and a form of address in its form', () => {
+test('a term a human set is his in every field, one with no kind too, and a form of address in its form', () => {
   const { characters, terms, addresses } = factsRows(WORKSPACE, smallFacts(MARK));
   expect(characters.map(({ humanFields }) => humanFields)).toEqual([
     ['gender', 'name'],
     [],
     ['gender', 'description', 'note'],
   ]);
-  const whole = ['target', 'forbidden', 'note'];
+  const whole = ['termKind', 'target', 'forbidden', 'note'];
   expect(terms.map(({ humanFields }) => humanFields)).toEqual([[], whole, whole]);
   expect(addresses.map(({ humanFields }) => humanFields)).toEqual([['form'], []]);
 });
