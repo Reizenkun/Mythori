@@ -46,11 +46,22 @@ describe('the lines a change of a fact touches', () => {
   });
 
   test('are those that hold the term, in the text or in the name the speaker is shown under', () => {
-    const touches: Touch[] = [{ by: 'term', source: 'harbour master' }];
+    const touches: Touch[] = [{ by: 'term', source: 'harbour master', others: [] }];
     expect(isTouched(aLine({ source: 'Ask the Harbour Master.' }), touches)).toBe(true);
     const shown = saidBy('npc_1', { speakerDisplay: 'Harbour Master' });
     expect(isTouched(shown, touches)).toBe(true);
     expect(isTouched(aLine({ source: 'Ask at the harbour.' }), touches)).toBe(false);
+  });
+
+  test('are not those that hold the term only inside a longer name or term', () => {
+    const touches: Touch[] = [{ by: 'term', source: '港', others: ['港川', '港町'] }];
+    const shownAs = (speakerDisplay: string) => saidBy('npc_1', { speakerDisplay });
+    for (const longer of ['港川', '港町']) {
+      expect(isTouched(aLine({ source: `${longer}が見える。` }), touches)).toBe(false);
+      expect(isTouched(shownAs(longer), touches)).toBe(false);
+    }
+    expect(isTouched(aLine({ source: '港町の港が見える。' }), touches)).toBe(true);
+    expect(isTouched(shownAs('港の人'), touches)).toBe(true);
   });
 
   test('are those of the kind that nobody speaks', () => {
@@ -132,7 +143,8 @@ describe('a changed note', () => {
   ])(
     'of a term, %j (of a human: %s) to %j: touches what holds it: %s',
     (before, isHumans, after, holds) => {
-      const touches = touchesOfNote([before, isHumans, after], { fact: 'term', source: 'Tower' });
+      const tower: ChangedFact = { fact: 'term', source: 'Tower', others: [] };
+      const touches = touchesOfNote([before, isHumans, after], tower);
       expect(isTouched(aLine({ source: 'To the Tower.' }), touches)).toBe(holds);
     },
   );

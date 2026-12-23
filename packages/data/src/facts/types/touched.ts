@@ -23,7 +23,8 @@ type CardNames = Pick<PromptName, 'source' | 'aliases'>;
 export type ChangedFact =
   /** A character's card, and those of all the other characters. */
   | { fact: 'character'; card: CardNames; others: readonly CardNames[] }
-  | { fact: 'term'; source: string }
+  /** A term, and what else the originals name: every name of a character and every other term. */
+  | { fact: 'term'; source: string; others: readonly string[] }
   | { fact: 'address'; voice: AddressView['voice'] };
 
 /** Which lines say or name a fact themselves. */
@@ -40,7 +41,10 @@ export type Touch =
       ownNames: readonly string[];
       otherNames: readonly string[];
     }
-  /** Those that hold a term, in the text or in the name the speaker is shown under. */
-  | { by: 'term'; source: string }
+  /**
+   * Those that hold a term outside a longer name or term of `others`, in the text or in the name
+   * the speaker is shown under.
+   */
+  | { by: 'term'; source: string; others: readonly string[] }
   /** Those of the kind that nobody speaks. A line whose speaker the files do not name is none. */
   | { by: 'unspoken'; lineKind: LineKind };
