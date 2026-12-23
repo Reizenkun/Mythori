@@ -54,6 +54,16 @@
     "Strong model": "高级模型",
     "Uncensored model": "无审查模型"
   },
+  "src/lib/tools/role-holds/hold-text.ts": {
+    "Not chosen": "未选择",
+    "The request to the service failed": "对服务的请求失败",
+    "The saved key cannot be read": "无法读取已保存的密钥",
+    "The service asked to slow down": "服务要求放慢请求速度",
+    "The service did not accept the request": "服务未接受请求",
+    "The service did not answer in time": "服务未及时响应",
+    "Unknown reason": "未知原因",
+    "Waiting since {time}": "自 {time} 起等待"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "再次检查",
     "Checking the data folder": "正在检查数据文件夹",
@@ -241,19 +251,16 @@
   },
   "src/routes/work/tools/work-text.ts": {
     "An error inside the program": "程序内部错误",
-    "Not chosen": "未选择",
     "The job was interrupted several times": "任务多次被中断",
     "The job was out of date when it finished": "任务完成时已过时",
     "The model gave an answer that could not be read": "模型的响应无法读取",
     "The model refused to work with this text": "模型拒绝处理这段文本",
     "The request to the service failed": "对服务的请求失败",
-    "The saved key cannot be read": "无法读取已保存的密钥",
     "The service asked to slow down": "服务要求放慢请求速度",
     "The service did not accept the request": "服务未接受请求",
     "The service did not answer in time": "服务未及时响应",
     "The text or the answer was too long": "文本或响应过长",
     "Unknown reason": "未知原因",
-    "Waiting since {time}": "自 {time} 起等待",
     "Work has ended": "工作已结束",
     "Work has not started": "工作尚未开始",
     "Work is paused": "工作已暂停",

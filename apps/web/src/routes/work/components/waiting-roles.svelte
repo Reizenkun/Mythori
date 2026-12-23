@@ -3,7 +3,12 @@
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../lib/components/technical-details.svelte';
   import { fieldName } from '../../../lib/tools/model-fields/index.ts';
-  import { holdDetail, holdReasonText, isCodedHold, sinceText } from '../tools/work-text.ts';
+  import {
+    holdDetail,
+    holdReasonText,
+    isCodedHold,
+    sinceText,
+  } from '../../../lib/tools/role-holds/index.ts';
 
   let { holds }: { holds: RoleHoldView[] } = $props();
 </script>

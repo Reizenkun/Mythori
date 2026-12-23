@@ -3,6 +3,7 @@ import type { RoleHoldView, RunSnapshot } from '@mythori/shared/types/runs.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
+import { holdOf, SINCE } from '../../../../lib/test/fakes/role-holds.ts';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
 import { holdFrame, releasedFrame, startedFrame } from '../fakes/backend.ts';
 import { pass } from '../fakes/clock.ts';
@@ -14,7 +15,7 @@ import {
   probe,
   words,
 } from '../fakes/on-screen.ts';
-import { holdOf, SINCE, snapshotOf } from '../fakes/snapshot.ts';
+import { snapshotOf } from '../fakes/snapshot.ts';
 import { failing, opened, press, showing, takeAway } from '../fakes/work-page.ts';
 
 const JOB = { id: 3, kind: 'translate', scope: 'scene 1' };

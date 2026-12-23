@@ -1,11 +1,7 @@
 import { runSnapshot } from '@mythori/shared/contract/run-api.ts';
-import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import type { RoleHoldView, RunReport, RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
 
 const STARTED_AT = 1_796_185_571_949;
-
-/** Since when a hold waits that names no time: five past noon on 20 December, wherever a test runs. */
-export const SINCE = new Date(2026, 11, 20, 12, 5).getTime();
 
 const NO_JOBS = {
   jobs: 0,
@@ -44,15 +40,6 @@ export function snapshotOf(
     jobsAtWork: more.jobsAtWork ?? [],
     holds: more.holds ?? [],
   });
-}
-
-/** A model of this field that waits for this reason. */
-export function holdOf(
-  field: ModelField,
-  reason: string,
-  more: Partial<RoleHoldView> = {},
-): RoleHoldView {
-  return { field, reason, detail: null, since: SINCE, retryAt: SINCE + 10_000, ...more };
 }
 
 /** The run of such a snapshot. */

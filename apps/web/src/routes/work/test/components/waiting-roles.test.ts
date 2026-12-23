@@ -4,9 +4,9 @@ import { flushSync, mount, unmount } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
+import { holdOf } from '../../../../lib/test/fakes/role-holds.ts';
 import WaitingRoles from '../../components/waiting-roles.svelte';
 import { holdsShown, probe, words } from '../fakes/on-screen.ts';
-import { holdOf } from '../fakes/snapshot.ts';
 
 const FIVE = [
   holdOf('junior', 'transient'),

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../../lib/test/fakes/fake-shell.ts';
+import { holdOf } from '../../../../lib/test/fakes/role-holds.ts';
 import { ANSWER_DEADLINE_MS } from '../../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../../lib/tools/events/index.ts';
@@ -17,7 +18,7 @@ import {
   reasonsShown,
   words,
 } from '../fakes/on-screen.ts';
-import { holdOf, snapshotOf } from '../fakes/snapshot.ts';
+import { snapshotOf } from '../fakes/snapshot.ts';
 import { failing, heading, opened, press, retry, showing, takeAway } from '../fakes/work-page.ts';
 
 function summary(): HTMLElement | null {
