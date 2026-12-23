@@ -3,6 +3,7 @@ import { languageTag } from '../schemas/project/languages.ts';
 import { adapterManifest, barrier, lineKind, sceneEdge } from '../schemas/project/normalized.ts';
 import {
   changedBy,
+  edgeAnswer,
   edgeOrigin,
   keyText,
   placeOrigin,
@@ -77,19 +78,40 @@ const scene = z.strictObject({
   givenTitle: text.nullable(),
 });
 
-const edge = z.strictObject({
-  /** The key it had where it came from: two edges can be equal in every other field. */
-  key: keyText,
-  /** The keys of the two scenes. */
-  from: keyText,
-  to: keyText,
-  kind: sceneEdge.shape.kind,
-  confidence: sceneEdge.shape.confidence,
-  viaLineKey: keyText.nullable(),
-  condition: text.nullable(),
-  origin: edgeOrigin,
-  isConfirmed: z.boolean(),
-});
+/**
+ * What is said of the step from one scene to another, and by whom. An adapter's row is its finding,
+ * and no answer ever changes it. A human's row is his answer about the way from the one scene to
+ * the other, at most one for each direction, whether the adapter has a row for it or not. The step
+ * holds when the adapter is certain of it or a human confirmed it, unless a human rejected it;
+ * `not_known` changes nothing, and only says that he was asked.
+ */
+const edge = z
+  .strictObject({
+    /** The key it had where it came from: two edges can be equal in every other field. */
+    key: keyText,
+    /** The keys of the two scenes. */
+    from: keyText,
+    to: keyText,
+    /** How the game takes the step. A human's row has one too, and it is no part of his answer. */
+    kind: sceneEdge.shape.kind,
+    /** How sure the adapter is; null in a human's row. */
+    confidence: sceneEdge.shape.confidence.nullable(),
+    viaLineKey: keyText.nullable(),
+    condition: text.nullable(),
+    origin: edgeOrigin,
+    /** Null in an adapter's row. */
+    answer: edgeAnswer.nullable(),
+  })
+  .refine(
+    ({ origin, confidence, answer }) => {
+      const isAdapters = origin === 'adapter';
+      return (confidence !== null) === isAdapters && (answer === null) === isAdapters;
+    },
+    {
+      error:
+        "An adapter's step has a confidence and no answer, and a human's an answer and no confidence.",
+    },
+  );
 
 const line = z.strictObject({
   key: keyText,
@@ -137,9 +159,11 @@ const version = z.strictObject({
 
 /**
  * A project's lines with the history of their translation. It checks the form of each part alone,
- * and leaves three things to the writer. Every scene, place and line that is named is in the
- * bundle. No key stands twice in one list. The translation of a line is the text of its last
- * version; a line with no version has none.
+ * and leaves four things to the writer. Every scene, place and line that is named is in the
+ * bundle: whoever makes it leaves out an edge of a scene that is gone, and counts it. No key stands
+ * twice in one list. The way from one scene to another has one human's answer at most, and the way
+ * back may have its own. The translation of a line is the text of its last version; a line with no
+ * version has none.
  */
 export const linesBundle = z.strictObject({
   format: z.literal(LINES_BUNDLE_FORMAT),

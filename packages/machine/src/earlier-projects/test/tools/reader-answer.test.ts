@@ -25,7 +25,7 @@ async function refusalOf(change: string, projectId = FIRST_PROJECT) {
   return answer;
 }
 
-// Twelve lines, and in each its newest entry is of another making than in the others.
+// Thirteen lines, and in each its newest entry is of another making than in the others.
 const LINES = [
   ['human', `('user', null, null, 'A')`],
   [
@@ -33,6 +33,7 @@ const LINES = [
     `('user', null, null, 'A'), ('assistant', null, 'assistant #1', 'B'),
      ('assistant', null, 'undo #1', 'A')`,
   ],
+  ['joined', `('user', null, 'merge', 'A')`],
   ['check', `('qa', null, 'length', 'A')`],
   ['conflict', `('translator', null, 'conflict: job', 'A')`],
   ['assistant', `('assistant', null, 'assistant #2', 'A')`],
@@ -64,6 +65,10 @@ const EVERY_MAKING = LINES.map(
         select '${uid}', origin, job, reason, text, 5000 from entry;`,
 ).join('');
 
+const EDGE_OF_A_GONE_SCENE = `
+  insert into app_scene_edges (project_id, from_key, to_key, kind, confidence, source, confirmed)
+    values ('${FIRST_PROJECT}', 'start', 'gone', 'jump', 'certain', 'user', 1);`;
+
 /** Lines whose newest entry is of one of the origins, as counted in the file. */
 function linesLastBy(changes: EarlierLastChange[], origins: string[], hasJob?: number): number {
   return changes
@@ -75,11 +80,13 @@ function linesLastBy(changes: EarlierLastChange[], origins: string[], hasJob?: n
 describe('a project read', () => {
   test('has what the mapping made and what the file counts, and they agree', async () => {
     const run = `update app_jobs set basis = '{"fit":"run"}' where id = 7;`;
-    const { bundle, counts, mapped } = await readFrom(DESCRIBED_WINDOWS + run + EVERY_MAKING);
+    const change = DESCRIBED_WINDOWS + run + EVERY_MAKING + EDGE_OF_A_GONE_SCENE;
+    const { bundle, counts, mapped } = await readFrom(change);
     expect(mapped).toEqual({
       human: 3,
       acceptedProposal: 2,
-      otherOnHumanWord: 4,
+      otherOnHumanWord: 5,
+      userLastOnWord: 1,
       madeByRun: 1,
       undoneToModel: 1,
       undoneToHuman: 1,
@@ -88,17 +95,22 @@ describe('a project read', () => {
       placesFromLineKind: 0,
       linesWithoutWindow: 0,
       windowsWithoutLines: 0,
+      edgesOfMissingScenes: 1,
+      edgesWithLineGone: 0,
+      edgeAnswers: { confirmed: 0, rejected: 0, notKnown: 1 },
       modelUnknown: 6,
-      jobGone: 0,
+      // The job that gave the instruction has no basis.
+      jobGone: 1,
       undoneToUnknown: 0,
       entryScene: 'named',
     });
     const last = counts.lastChangeByOrigin;
-    expect(mapped.human - mapped.undoneToHuman).toBe(linesLastBy(last, ['user']));
+    const { userLastOnWord, undoneToHuman } = mapped;
+    expect(mapped.human - undoneToHuman).toBe(linesLastBy(last, ['user']) - userLastOnWord);
     expect(mapped.acceptedProposal).toBe(linesLastBy(last, ['qa', 'translator'], 0));
-    const onWord = mapped.otherOnHumanWord + mapped.undoneToHuman;
+    const onWord = mapped.otherOnHumanWord - userLastOnWord;
     const byModel = mapped.madeByRun + mapped.undoneToModel;
-    expect(onWord + byModel).toBe(linesLastBy(last, ['assistant', 'bulk']));
+    expect(onWord + byModel + undoneToHuman).toBe(linesLastBy(last, ['assistant', 'bulk']));
 
     const { lines, versions, places } = bundle;
     expect(lines).toHaveLength(counts.lines);
@@ -106,7 +118,7 @@ describe('a project read', () => {
     expect(lines.filter((line) => line.notTranslatedReason)).toHaveLength(counts.skippedLines);
     expect(versions).toHaveLength(counts.versions);
     expect(bundle.scenes).toHaveLength(counts.scenes);
-    expect(bundle.edges).toHaveLength(counts.edges);
+    expect(bundle.edges).toHaveLength(counts.edges - mapped.edgesOfMissingScenes);
     expect(places.filter((place) => place.origin === 'adapter')).toHaveLength(counts.windows);
     expect(mapped.placesFromWindows).toBe(counts.windows);
   });

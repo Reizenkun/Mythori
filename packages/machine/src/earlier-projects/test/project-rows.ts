@@ -71,7 +71,7 @@ export function edgeRow(change: Partial<EarlierEdge> = {}): EarlierEdge {
     viaLineUid: null,
     condition: null,
     source: 'extractor',
-    confirmed: 0,
+    confirmed: 1,
     ...change,
   };
 }

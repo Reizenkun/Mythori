@@ -1,9 +1,15 @@
 import { LINES_BUNDLE_FORMAT } from '@mythori/shared/contract/project-bundle.ts';
-import type { EarlierEdge, EarlierLine, EarlierProject, EarlierRows } from '../types/earlier.ts';
+import type {
+  EarlierEdge,
+  EarlierLine,
+  EarlierProject,
+  EarlierRevision,
+  EarlierRows,
+} from '../types/earlier.ts';
 import type { MappedCounts } from '../types/earlier-read.ts';
 import type { VersionSource } from '../types/version-source.ts';
-import { EarlierRefusal } from './refusal.ts';
-import { storedTexts } from './stored-json.ts';
+import { cut, EarlierRefusal } from './refusal.ts';
+import { otherForm, storedTexts } from './stored-json.ts';
 import { sourcesOf } from './version-source.ts';
 import { placesOf } from './window-of.ts';
 
@@ -13,11 +19,40 @@ const APPROVED = 'approved';
 const ORIGINAL_CHANGED = 'source';
 const CLOSED_AS_KEY = 'key';
 
-// A word that is not here goes on as it is, and the bundle's schema refuses it by its place.
-const EDGE_ORIGINS: Readonly<Record<string, string>> = { extractor: 'adapter', user: 'human' };
+const DISAGREEING_NAMED = 5;
+const SCENE_KEY_CHARACTERS = 60;
+
+const EDGES_TABLE = 'app_scene_edges';
+// The file's own words for whose an edge is, and whose an entry of the history.
+const BY_USER = 'user';
+const BY_ASSISTANT = 'assistant';
+
+interface EdgeForm {
+  source: string;
+  confidence: string;
+  confirmed: number;
+  /** Null for a finding of the adapter. */
+  answer: string | null;
+}
+
+// Three columns of an edge tell one thing together. In an adapter's row the mark of confirmation
+// repeats that the adapter is certain; in a human's row the two others are his answer, and without
+// the mark a certain one says that there is no such step.
+const EDGE_FORMS: readonly EdgeForm[] = [
+  { source: 'extractor', confidence: 'certain', confirmed: 1, answer: null },
+  { source: 'extractor', confidence: 'inferred', confirmed: 0, answer: null },
+  { source: BY_USER, confidence: 'certain', confirmed: 1, answer: 'confirmed' },
+  { source: BY_USER, confidence: 'certain', confirmed: 0, answer: 'rejected' },
+  { source: BY_USER, confidence: 'inferred', confirmed: 0, answer: 'not_known' },
+];
 
 /** The newest entry of each line's history, by the line's id: the largest id, not the last time. */
-type NewestEntries = ReadonlyMap<string, { id: number; text: string; source: VersionSource }>;
+type NewestEntries = ReadonlyMap<string, { entry: EarlierRevision; source: VersionSource }>;
+
+interface MappedEdges {
+  edges: object[];
+  counts: Pick<MappedCounts, 'edgesOfMissingScenes' | 'edgesWithLineGone' | 'edgeAnswers'>;
+}
 
 interface MappedProject {
   /** Not checked yet: the file may hold what the bundle's schema does not take. */
@@ -37,8 +72,9 @@ export function linesBundleOf(rows: EarlierRows): MappedProject {
   refuseMerged(lines);
   const history = sourcesOf(rows);
   const newest = newestEntries(rows, history.sources);
-  refuseDisagreeing(lines, newest);
+  refuseDisagreeing(rows, newest);
   const { places, placeOfLine, counts: placeCounts } = placesOf(rows);
+  const { edges, counts: edgeCounts } = edgesOf(rows);
   const { entrySceneKey, entryScene } = entrySceneOf(rows, project);
   const bundle = {
     format: LINES_BUNDLE_FORMAT,
@@ -49,13 +85,14 @@ export function linesBundleOf(rows: EarlierRows): MappedProject {
     scenes: rows.scenes.map(({ key, file, title, generatedTitle }) => {
       return { key, file, title, givenTitle: generatedTitle };
     }),
-    edges: rows.edges.map(edgeOf),
+    edges,
     entrySceneKey,
     lines: linesOf(rows, placeOfLine),
     versions: versionsOf(rows, history.sources, newest),
   };
   const marks = marksOf(lines, newest);
-  return { bundle, mapped: { ...marks, ...placeCounts, ...history.counts, entryScene } };
+  const mapped = { ...marks, ...placeCounts, ...edgeCounts, ...history.counts, entryScene };
+  return { bundle, mapped };
 }
 
 // The first line of a join holds the text of all, and the others kept their own: both would show.
@@ -70,38 +107,45 @@ function refuseMerged(lines: readonly EarlierLine[]): void {
 }
 
 function newestEntries(rows: EarlierRows, sources: readonly VersionSource[]): NewestEntries {
-  const newest = new Map<string, { id: number; text: string; source: VersionSource }>();
-  for (const [index, { id, lineUid, text }] of rows.revisions.entries()) {
+  const newest = new Map<string, { entry: EarlierRevision; source: VersionSource }>();
+  for (const [index, entry] of rows.revisions.entries()) {
     const source = sources[index];
     if (source !== undefined) {
-      newest.set(lineUid, { id, text, source });
+      newest.set(entry.lineUid, { entry, source });
     }
   }
   return newest;
 }
 
 // Who cleared or changed a translation without an entry, the file does not tell.
-function refuseDisagreeing(lines: readonly EarlierLine[], newest: NewestEntries): void {
-  const found = { other: 0, cleared: 0, unexplained: 0 };
-  for (const { uid, translation } of lines) {
-    const text = newest.get(uid)?.text ?? null;
-    if (translation === text) {
-      continue;
-    }
-    if (translation === null) {
-      found.cleared += 1;
-    } else if (text === null) {
-      found.unexplained += 1;
-    } else {
-      found.other += 1;
-    }
+function refuseDisagreeing(rows: EarlierRows, newest: NewestEntries): void {
+  const lastText = ({ uid }: EarlierLine) => newest.get(uid)?.entry.text ?? null;
+  const found = rows.lines.filter((line) => line.translation !== lastText(line));
+  if (found.length === 0) {
+    return;
   }
-  if (found.other + found.cleared + found.unexplained > 0) {
-    throw new EarlierRefusal(
-      'history_disagrees',
-      `the history of some lines does not end with their translation: ${found.other} have another text there, ${found.cleared} have a history and no translation, ${found.unexplained} have a translation and no history`,
-    );
-  }
+  const cleared = found.filter((line) => line.translation === null).length;
+  const unexplained = found.filter((line) => lastText(line) === null).length;
+  const other = found.length - cleared - unexplained;
+  const named = found.slice(0, DISAGREEING_NAMED).map((line) => placeInScene(line, rows));
+  const wayOut =
+    cleared === 0
+      ? ''
+      : '. Translate the lines without a translation again in the program the file belongs to, and start again';
+  throw new EarlierRefusal(
+    'history_disagrees',
+    `the history of some lines does not end with their translation: ${other} have another text there, ${cleared} have a history and no translation, ${unexplained} have a translation and no history. The first of them: ${named.join(', ')}${wayOut}`,
+  );
+}
+
+function placeInScene(line: EarlierLine, { lines, scenes }: EarlierRows): string {
+  const n = lines.filter(({ sceneId }) => sceneId === line.sceneId).indexOf(line) + 1;
+  const scene = scenes.find(({ id }) => id === line.sceneId);
+  const inScene =
+    scene === undefined
+      ? 'a scene that is gone'
+      : `the scene ${cut(scene.key, SCENE_KEY_CHARACTERS)}`;
+  return `line ${n} of ${inScene}`;
 }
 
 /** The scene the file names, never the first one in its place. */
@@ -131,18 +175,76 @@ function projectOf({ name, sourceLang, targetLang, createdAt }: EarlierProject):
   };
 }
 
-function edgeOf(edge: EarlierEdge): object {
+/** Every edge between two scenes of the project; one of a scene that is gone is counted alone. */
+function edgesOf({ edges, scenes, lines }: EarlierRows): MappedEdges {
+  refuseSecondAnswer(edges);
+  const sceneKeys = new Set(scenes.map(({ key }) => key));
+  const lineUids = new Set(lines.map(({ uid }) => uid));
+  const isLineGone = ({ viaLineUid }: EarlierEdge) =>
+    viaLineUid !== null && !lineUids.has(viaLineUid);
+  const read = edges.map((edge) => ({ edge, answer: answerIn(edge) }));
+  const carried = read.filter(
+    ({ edge }) => sceneKeys.has(edge.fromKey) && sceneKeys.has(edge.toKey),
+  );
+  const answered = (known: string) => carried.filter(({ answer }) => answer === known).length;
   return {
-    key: String(edge.id),
-    from: edge.fromKey,
-    to: edge.toKey,
-    kind: edge.kind,
-    confidence: edge.confidence,
-    viaLineKey: edge.viaLineUid,
-    condition: edge.condition,
-    origin: EDGE_ORIGINS[edge.source] ?? edge.source,
-    isConfirmed: edge.confirmed === 1,
+    edges: carried.map(({ edge, answer }) => ({
+      key: String(edge.id),
+      from: edge.fromKey,
+      to: edge.toKey,
+      kind: edge.kind,
+      viaLineKey: isLineGone(edge) ? null : edge.viaLineUid,
+      condition: edge.condition,
+      origin: answer === null ? 'adapter' : 'human',
+      confidence: answer === null ? edge.confidence : null,
+      answer,
+    })),
+    counts: {
+      edgesOfMissingScenes: edges.length - carried.length,
+      edgesWithLineGone: carried.filter(({ edge }) => isLineGone(edge)).length,
+      edgeAnswers: {
+        confirmed: answered('confirmed'),
+        rejected: answered('rejected'),
+        notKnown: answered('not_known'),
+      },
+    },
   };
+}
+
+/** What a human answered about the step; null when the row is a finding of the adapter. */
+function answerIn({ id, source, confidence, confirmed }: EarlierEdge): string | null {
+  const ofSource = EDGE_FORMS.filter((form) => form.source === source);
+  if (ofSource.length === 0) {
+    throw otherForm({ table: EDGES_TABLE, column: 'source', id });
+  }
+  const ofConfidence = ofSource.filter((form) => form.confidence === confidence);
+  if (ofConfidence.length === 0) {
+    throw otherForm({ table: EDGES_TABLE, column: 'confidence', id });
+  }
+  const form = ofConfidence.find((known) => known.confirmed === confirmed);
+  if (form === undefined) {
+    throw otherForm({ table: EDGES_TABLE, column: 'confirmed', id });
+  }
+  return form.answer;
+}
+
+// The earlier generation keeps one answer for a way. Of two, nothing tells which one holds.
+function refuseSecondAnswer(edges: readonly EarlierEdge[]): void {
+  const answered = new Map<string, number>();
+  for (const { id, fromKey, toKey, source } of edges) {
+    if (source !== BY_USER) {
+      continue;
+    }
+    const way = JSON.stringify([fromKey, toKey]);
+    const first = answered.get(way);
+    if (first !== undefined) {
+      throw new EarlierRefusal(
+        'not_this_format',
+        `the table ${EDGES_TABLE} holds two answers of a human about the way from one scene to another, in the rows ${first} and ${id}, and the program's earlier generation keeps one`,
+      );
+    }
+    answered.set(way, id);
+  }
 }
 
 function linesOf({ lines, scenes }: EarlierRows, placeOfLine: readonly string[]): object[] {
@@ -163,14 +265,21 @@ function linesOf({ lines, scenes }: EarlierRows, placeOfLine: readonly string[])
       voice: line.voice,
       label: line.label,
       commandSignature: line.cmdSig,
-      canJoinNext: line.mergeableWithNext === 1,
+      canJoinNext: isSet(line.mergeableWithNext, 'mergeable_with_next', line.uid),
       barrierAfter: line.barrierAfter,
-      canBlank: line.canBlank === 1,
+      canBlank: isSet(line.canBlank, 'can_blank', line.uid),
       maxBytes: line.maxBytes,
       notTranslatedReason: line.phase === SKIPPED ? CLOSED_AS_KEY : null,
       translation: line.translation,
     };
   });
+}
+
+function isSet(flag: number, column: string, uid: string): boolean {
+  if (flag !== 0 && flag !== 1) {
+    throw otherForm({ table: 'app_lines', column, id: uid });
+  }
+  return flag === 1;
 }
 
 /** One for each entry of the history, in the order of their old ids; none is made up. */
@@ -181,7 +290,7 @@ function versionsOf(
 ): object[] {
   const changedLines = new Set(lines.filter(isOriginalChanged).map(({ uid }) => uid));
   return revisions.map(({ id, lineUid, text, createdAt }, index) => {
-    const isNewest = newest.get(lineUid)?.id === id;
+    const isNewest = newest.get(lineUid)?.entry.id === id;
     return {
       key: String(id),
       lineKey: lineUid,
@@ -206,6 +315,7 @@ type Marks = Pick<
   | 'human'
   | 'acceptedProposal'
   | 'otherOnHumanWord'
+  | 'userLastOnWord'
   | 'madeByRun'
   | 'undoneToModel'
   | 'undoneToHuman'
@@ -214,8 +324,11 @@ type Marks = Pick<
 
 function marksOf(lines: readonly EarlierLine[], newest: NewestEntries): Marks {
   const marked = lines.flatMap(({ uid, review }) => {
-    const entry = newest.get(uid);
-    return entry === undefined ? [] : [{ ...entry.source, isApproved: review === APPROVED }];
+    const last = newest.get(uid);
+    if (last === undefined) {
+      return [];
+    }
+    return [{ ...last.source, origin: last.entry.origin, isApproved: review === APPROVED }];
   });
   const count = (isCounted: (line: (typeof marked)[number]) => boolean) =>
     marked.filter(isCounted).length;
@@ -225,9 +338,10 @@ function marksOf(lines: readonly EarlierLine[], newest: NewestEntries): Marks {
     otherOnHumanWord: count(
       (line) => line.changedBy === 'on_human_word' && line.making !== 'proposal',
     ),
+    userLastOnWord: count((line) => line.origin === BY_USER && line.changedBy !== 'human'),
     madeByRun: count((line) => line.making === 'run'),
-    undoneToModel: count((line) => line.making === 'undo' && line.changedBy === 'model'),
-    undoneToHuman: count((line) => line.making === 'undo' && line.changedBy === 'human'),
+    undoneToModel: count((line) => line.origin === BY_ASSISTANT && line.changedBy === 'model'),
+    undoneToHuman: count((line) => line.origin === BY_ASSISTANT && line.changedBy === 'human'),
     approvedWithModelMark: count((line) => line.isApproved && line.changedBy === 'model'),
   };
 }

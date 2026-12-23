@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { placesOf } from '../../tools/window-of.ts';
 import type { EarlierLine } from '../../types/earlier.ts';
 import { lineRow, projectRows, refusalFrom } from '../project-rows.ts';
@@ -7,6 +7,10 @@ function placesFor(windows: Record<string, unknown>, ...lines: Partial<EarlierLi
   const adapterManifest = JSON.stringify({ engine: 'any', windows });
   return placesOf(projectRows({ adapterManifest, lines: lines.map(lineRow) }));
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const TALK = { kinds: ['dialogue', 'narration'] };
 
@@ -92,6 +96,24 @@ describe('the adapter', () => {
     expect(reason).toBe('bad_window_pattern');
     expect(message).toContain('the window окно писем of the adapter');
     expect(message).not.toContain('(письмо');
+  });
+
+  test('is refused for a pattern that fails at its first use, by the name of the window', () => {
+    const match = '^письмо/';
+    const runs = RegExp.prototype.test;
+    // Which pattern is too large depends on the engine's version, so the failure is made here.
+    vi.spyOn(RegExp.prototype, 'test').mockImplementation(function (this: RegExp, text) {
+      if (this.source === new RegExp(match).source) {
+        throw new SyntaxError(`Invalid regular expression: /${match}/: too large`);
+      }
+      return runs.call(this, text);
+    });
+    const windows = { talk: TALK, 'окно писем': { kinds: ['choice'], match } };
+    expect(placesFor(windows, { kind: 'dialogue' }).placeOfLine).toEqual(['talk']);
+    const { reason, message } = refusalFrom(() => placesFor(windows, { kind: 'choice' }));
+    expect(reason).toBe('bad_window_pattern');
+    expect(message).toContain('the window окно писем of the adapter');
+    expect(message).not.toContain('письмо/');
   });
 
   const OTHER_FORMS = [

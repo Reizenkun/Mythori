@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 
-/** Stands in every text of the table of model services: no answer and no message may hold it. */
+/** Stands in every text of the table of model services: no message of a refusal or an error may hold it. */
 export const SERVICE_MARKER = 'marker-of-a-service-key';
 
-/** The table of model services, which the reader must never reach. */
+/** The table of model services, where their keys are. */
 export const SERVICES_TABLE = 'app_providers';
 
 export const FIRST_PROJECT = 'project-one';
@@ -96,9 +96,9 @@ const PROJECT_ROWS = `
     ('s3', '${SECOND_PROJECT}', 'other', null, null, null, 0, 'standard');
   insert into app_scene_edges (project_id, from_key, to_key, kind, confidence, via_line_uid,
       condition, source, confirmed) values
-    ('${FIRST_PROJECT}', 'start', 'end', 'jump', 'certain', null, null, 'extractor', 0),
-    ('${SECOND_PROJECT}', 'other', 'other', 'jump', 'certain', null, null, 'extractor', 0),
-    ('${FIRST_PROJECT}', 'end', 'start', 'choice', 'inferred', 'l3', 'has_key', 'user', 1);`;
+    ('${FIRST_PROJECT}', 'start', 'end', 'jump', 'certain', null, null, 'extractor', 1),
+    ('${SECOND_PROJECT}', 'other', 'other', 'jump', 'certain', null, null, 'extractor', 1),
+    ('${FIRST_PROJECT}', 'end', 'start', 'choice', 'inferred', 'l3', 'has_key', 'user', 0);`;
 
 const LINE_ROWS = `
   insert into app_lines (uid, project_id, scene_id, ord, locator, kind, source, source_hash,
