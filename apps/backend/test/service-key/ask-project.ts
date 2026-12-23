@@ -4,6 +4,9 @@ import { buildTestProject } from '@mythori/data/test-project/index.ts';
 import {
   ADDRESS_PATH,
   CHARACTER_PATH,
+  FACT_CHANGE_LINES_PATH,
+  FACT_CHANGE_PATH,
+  FACT_CHANGES_PATH,
   FACTS_PATH,
   TERM_PATH,
 } from '@mythori/shared/contract/facts-api.ts';
@@ -50,7 +53,7 @@ export async function askProject(ask: Ask, program: RealProgram): Promise<AskedP
   return { projectId, sceneId, language };
 }
 
-/** Makes a fact of each kind in the project, asks for them all and edits each. */
+/** Makes a fact of each kind in the project, asks for them all, edits each and asks for the changes. */
 async function askFacts(
   ask: Ask,
   program: RealProgram,
@@ -83,6 +86,11 @@ async function askFacts(
     const body = JSON.stringify({ language, set });
     await ask(200, 'PUT', path, { params: { projectId, factId }, body });
   }
+  await ask(200, 'GET', FACT_CHANGES_PATH, { params: { projectId } });
+  // The facts were made as version 1: the first edit is the version after it.
+  const params = { projectId, version: '2' };
+  await ask(200, 'GET', FACT_CHANGE_PATH, { params });
+  await ask(200, 'GET', FACT_CHANGE_LINES_PATH, { params, query: '?from=0&to=2' });
 }
 
 /** Whom the translation is asked of, and through what. */

@@ -26,7 +26,7 @@ export function rows(kind: 'character' | 'term' | 'address') {
       const parts = [words(label)];
       let next = label.nextElementSibling;
       while (next?.tagName === 'DD') {
-        parts.push(words(next));
+        parts.push(words(next.querySelector('[data-probe=set-by]') ?? next));
         next = next.nextElementSibling;
       }
       return parts.join(': ');
@@ -59,15 +59,36 @@ export function button(id: string, name: string): HTMLButtonElement | null {
   return [...rowOf(id).querySelectorAll('button')].find((found) => words(found) === name) ?? null;
 }
 
-/** Puts the focus on a button of the row and presses it, as a click or a key does. */
-export async function press(id: string, name: string): Promise<void> {
-  const found = button(id, name);
+async function pressOn(found: HTMLButtonElement | null, name: string): Promise<void> {
   if (found === null) {
     throw new Error(`The row has no button ${name}.`);
   }
   found.focus();
   found.click();
   await settle();
+}
+
+/** Puts the focus on a button of the row and presses it, as a click or a key does. */
+export async function press(id: string, name: string): Promise<void> {
+  await pressOn(button(id, name), name);
+}
+
+/** What a screen reader calls an element that is named by others. */
+function nameOf(element: Element): string {
+  const ids = element.getAttribute('aria-labelledby')?.split(' ') ?? [];
+  return ids.map((id) => words(document.getElementById(id))).join(' ');
+}
+
+/** The buttons of the row that say a value is right, by the names a screen reader gives them. */
+export function confirmButtons(id: string): Map<string, HTMLButtonElement> {
+  const found = rowOf(id).querySelectorAll<HTMLButtonElement>('[data-probe=confirm-value]');
+  return new Map([...found].map((element) => [nameOf(element), element]));
+}
+
+/** Says that the value under this label is right, by its button. */
+export async function confirm(id: string, label: string): Promise<void> {
+  const name = `${label} This is right`;
+  await pressOn(confirmButtons(id).get(name) ?? null, name);
 }
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
