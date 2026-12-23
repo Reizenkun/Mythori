@@ -150,7 +150,7 @@ export const linesAnswer = z.object({
 /**
  * What a write of a translation is refused for:
  * - `line.source_left`: a letter of the original's own script;
- * - `line.request_mark`: a mark of the request to the model, at the start of the text.
+ * - `line.request_mark`: a mark of the request to the model, where a line of the text starts.
  */
 export const lineIssueCode = z.enum(['line.source_left', 'line.request_mark']);
 
