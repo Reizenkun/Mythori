@@ -20,7 +20,11 @@ import {
   structuredCall,
 } from '../../../model-layer/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import { startServiceStub } from '../../../test-service/index.ts';
 import { setChoice } from '../../store/choices.ts';
@@ -119,7 +123,7 @@ beforeEach(async () => {
   resetGates();
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a field never chosen resolves to no model', async () => {

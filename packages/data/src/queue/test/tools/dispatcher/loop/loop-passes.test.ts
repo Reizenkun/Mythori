@@ -3,7 +3,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import type { Database } from '../../../../../database/index.ts';
 import type { HubEvent } from '../../../../../events/index.ts';
 import type { Run } from '../../../../../runs/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import type { JobKind } from '../../../../types/kinds.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import {
@@ -50,7 +53,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await emptyWork(db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // Every loop stops, and every job's run ends, before the next test empties the tables.
 afterEach(async () => {
