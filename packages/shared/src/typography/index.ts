@@ -402,7 +402,13 @@ const RULES: Rule[] = [
     // Last, on the text as it will stand: an end mark the translation lost (end-mark.ts).
     id: 'end-mark',
     apply: (text, kind, opts, writing) =>
-      opts.source === undefined ? text : withEndMark(text, opts.source, kind, writing.fullStop),
+      opts.source === undefined
+        ? text
+        : withEndMark(text, opts.source, kind, {
+            fullStop: writing.fullStop,
+            sourceLanguage: opts.sourceLanguage,
+            target: opts.target,
+          }),
   },
 ];
 

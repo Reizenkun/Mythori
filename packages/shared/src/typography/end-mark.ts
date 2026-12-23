@@ -1,6 +1,7 @@
 import { ABBREVIATION } from '../validate/cut-sentence.ts';
+import { writingOf } from '../writing/index.ts';
 import { characterBefore, tagStart, WORD_CHARACTER } from './characters.ts';
-import { isOneQuotation, quoteRoles } from './quote-marks.ts';
+import { isAfterWord, isOneQuotation, quoteRoles } from './quote-marks.ts';
 
 // A phrase its original finished, whose translation stops on a word, gets the
 // full stop of its language. Whether a phrase is finished is told by the kind
@@ -19,15 +20,15 @@ const ASKS_OR_CALLS = /[?!？！؟‼⁇⁈⁉‽]/u;
 const SENTENCE_END = /\p{Sentence_Terminal}/u;
 
 /** Tells of each place of the line whether a bracket or a quote closes there. */
-function closingMarks(text: string): (at: number) => boolean {
-  const roles = quoteRoles(text);
+function closingMarks(text: string, language?: string): (at: number) => boolean {
+  const roles = quoteRoles(text, language === undefined ? undefined : writingOf(language));
   return (at) =>
     CLOSING_BRACKET.test(text[at] ?? '') || (roles.has(at) && roles.get(at) !== 'opens');
 }
 
 /** Where an original's own text ends, with the spaces, tags and closing marks after it set aside, and whether a closing mark was among them. */
-function sourceEnd(source: string): { end: number; isClosed: boolean } {
-  const closesAt = closingMarks(source);
+function sourceEnd(source: string, language?: string): { end: number; isClosed: boolean } {
+  const closesAt = closingMarks(source, language);
   let end = source.length;
   let isClosed = false;
   while (end > 0) {
@@ -43,10 +44,11 @@ function sourceEnd(source: string): { end: number; isClosed: boolean } {
 /**
  * Whether the original finishes its phrase with a statement. A reply closed by
  * its quote or bracket is finished without a mark of its own, as Japanese
- * writes it; any other line needs the mark that ends a sentence.
+ * writes it; any other line needs the mark that ends a sentence. The original's
+ * language, when known, tells which of its quotes open and which close.
  */
-export function endsPhrase(source: string, kind: string): boolean {
-  const { end, isClosed } = sourceEnd(source);
+export function endsPhrase(source: string, kind: string, language?: string): boolean {
+  const { end, isClosed } = sourceEnd(source, language);
   const last = characterBefore(source, end);
   if (last === '' || ASKS_OR_CALLS.test(last)) return false;
   const isTrailingOff = last === '…' || last === '‥' || (last === '.' && source[end - 2] === '.');
@@ -59,12 +61,12 @@ export function endsPhrase(source: string, kind: string): boolean {
  * a sign of its own at the end stays as it is. After a tag only the engine
  * knows the place, and in a line that is one quotation it differs by language.
  */
-function endMarkPlace(text: string): number | null {
+function endMarkPlace(text: string, language?: string): number | null {
   let closed = text.length;
   while (closed > 0 && SPACE.test(text[closed - 1] ?? '')) closed--;
   if (tagStart(text, closed) !== null) return null;
 
-  const closesAt = closingMarks(text);
+  const closesAt = closingMarks(text, language);
   let wordEnd = closed;
   let closers = 0;
   while (wordEnd > 0) {
@@ -72,7 +74,8 @@ function endMarkPlace(text: string): number | null {
     else if (!SPACE.test(text[wordEnd - 1] ?? '')) break;
     wordEnd--;
   }
-  if (!WORD_CHARACTER.test(characterBefore(text, wordEnd))) return null;
+  const isShortened = isAfterWord(text, wordEnd - 1);
+  if (!isShortened && !WORD_CHARACTER.test(characterBefore(text, wordEnd))) return null;
   if (closers === 0) return wordEnd;
 
   const line = text.slice(0, closed).trimStart();
@@ -84,9 +87,18 @@ function endMarkPlace(text: string): number | null {
   return isOneBracket && closers === 1 ? wordEnd : closed;
 }
 
+interface EndMark {
+  /** The full stop of the translation's language. */
+  fullStop: string;
+  /** The languages of the original and of the translation, when known: each tells which of its quotes open and which close. */
+  sourceLanguage?: string;
+  target?: string;
+}
+
 /** The translation with its language's full stop where the original finishes its phrase and the translation stops on a word. */
-export function withEndMark(text: string, source: string, kind: string, fullStop: string): string {
-  if (fullStop === '' || !endsPhrase(source, kind)) return text;
-  const place = endMarkPlace(text);
+export function withEndMark(text: string, source: string, kind: string, mark: EndMark): string {
+  const { fullStop, sourceLanguage, target } = mark;
+  if (fullStop === '' || !endsPhrase(source, kind, sourceLanguage)) return text;
+  const place = endMarkPlace(text, target);
   return place === null ? text : text.slice(0, place) + fullStop + text.slice(place);
 }
