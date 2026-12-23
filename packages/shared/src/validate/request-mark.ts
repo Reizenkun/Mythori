@@ -6,7 +6,7 @@ import { KEY_MAX_CHARACTERS } from '../schemas/project/projects.ts';
 // line of the text when it answers two numbers in one. A number alone is not taken for the mark: a
 // list in a game opens the same way. A new form of the request's rows needs its form here: the
 // request's own test compares the two.
-const LINE_BREAK = '\\r\\n\\u2028\\u2029';
+const LINE_BREAK = '\\r\\n\\u0085\\u2028\\u2029';
 const SPACES = `[^\\S${LINE_BREAK}]*`;
 
 /**
@@ -23,9 +23,12 @@ const SPEAKER = `\\(speaker:[^)${LINE_BREAK}]{0,${KEY_MAX_CHARACTERS + 1}}\\)`;
 // where they stopped, and the next call would begin there.
 const KINDS = new RegExp(KIND_BRACKET, 'gu');
 const SPEAKERS = new RegExp(SPEAKER, 'gu');
-/** A mark where a line of the text starts, with no letter before it. Its groups are its pieces. */
+/**
+ * A mark where a line of the text starts, with no letter before it. Its groups are its pieces. The
+ * line break is left out of it: `trim` takes every one off but U+0085.
+ */
 const MARKS = new RegExp(
-  `(?:^|[${LINE_BREAK}])[^\\p{L}${LINE_BREAK}]*(?:(${KIND_BRACKET})${SPACES}(${SPEAKER})?|(${SPEAKER}))`,
+  `(?<=^|[${LINE_BREAK}])[^\\p{L}${LINE_BREAK}]*(?:(${KIND_BRACKET})${SPACES}(${SPEAKER})?|(${SPEAKER}))`,
   'gu',
 );
 
