@@ -5,7 +5,7 @@ import type { Database } from '../../../database/index.ts';
 import { jobAttempts } from '../../../database/index.ts';
 import type { Claimed, Queue } from '../../../queue/index.ts';
 import { createQueue } from '../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createUsageSum } from '../../tools/usage-sum.ts';
 import type { CallFacts } from '../../types/model-calls.ts';
 import { closeCallsDatabase, openCallsDatabase } from '../calls-database.ts';
@@ -34,10 +34,10 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   claimed = await claimNew();
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 function aCall(fields: Pick<CallFacts, 'model' | 'usage'>): CallFacts {
-  const call = { attemptId: claimed.attemptId, seq: 1, field: 'junior' } as const;
+  const call = { attemptId: claimed.attemptId, seq: 1, field: 'junior', generation: 0 } as const;
   return { ...call, ...fields, outcome: 'ok', isRepaired: false };
 }
 

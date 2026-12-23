@@ -10,6 +10,14 @@
     "Interface language": "Язык интерфейса",
     "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
   },
+  "src/lib/components/page-links.svelte": {
+    "Sections": "Разделы",
+    "Settings": "Настройки",
+    "Work progress": "Ход работы"
+  },
+  "src/lib/components/technical-details.svelte": {
+    "Technical details": "Технические подробности"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "Нет связи со службой данных",
     "Something went wrong inside the program": "Внутри программы что-то пошло не так",
@@ -36,16 +44,136 @@
     "The data service ran into an error": "В службе данных произошла ошибка",
     "The data service refused the request": "Служба данных отклонила запрос"
   },
+  "src/lib/tools/failure-text/trouble.ts": {
+    "The request was stopped": "Запрос остановлен"
+  },
+  "src/lib/tools/model-fields/field-name.ts": {
+    "Extraction agent model": "Модель агента распаковки",
+    "Junior model": "Младшая модель",
+    "Middle model": "Средняя модель",
+    "Strong model": "Сильная модель",
+    "Uncensored model": "Модель без цензуры"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "Проверить снова",
     "Checking the data folder": "Проверяем папку данных",
     "Checking this folder": "Проверяем эту папку",
+    "Data folder": "Папка данных",
     "Folder for your data": "Папка для ваших данных",
     "Opening takes longer than usual": "Открытие идёт дольше обычного",
     "Opening the data folder": "Открываем папку данных",
     "Technical details": "Технические подробности",
     "Try again": "Повторить",
     "Use this folder": "Использовать эту папку"
+  },
+  "src/routes/settings/+page.svelte": {
+    "Mythori settings": "Настройки Mythori",
+    "Settings": "Настройки"
+  },
+  "src/routes/settings/components/key-form.svelte": {
+    "Cancel": "Отменить",
+    "New key": "Новый ключ",
+    "Save and check": "Сохранить и проверить"
+  },
+  "src/routes/settings/components/model-field-row.svelte": {
+    "Change": "Изменить",
+    "Choose a model": "Выбрать модель",
+    "Clearing the choice": "Убираем выбор",
+    "Loading the models of the service": "Загружаем модели сервиса",
+    "No model matches": "Такой модели нет в списке",
+    "Not chosen": "Не выбрана",
+    "Saving the choice": "Сохраняем выбор",
+    "The chosen model is not in the list of this service": "Выбранной модели нет в списке сервиса",
+    "This service has no models listed. Check the service": "У сервиса нет списка моделей. Проверьте сервис"
+  },
+  "src/routes/settings/components/model-fields.svelte": {
+    "Loading the chosen models": "Загружаем выбранные модели",
+    "Loading the chosen models again": "Загружаем выбранные модели заново",
+    "Models for the work": "Модели для работы",
+    "No model services yet. Add one above": "Сервисов моделей пока нет. Добавьте сервис выше",
+    "The chosen models did not load": "Не получилось загрузить выбранные модели",
+    "The list of chosen models may be out of date": "Список выбранных моделей мог устареть",
+    "Try again": "Повторить"
+  },
+  "src/routes/settings/components/model-picker.svelte": {
+    "Cancel": "Отменить",
+    "Choose a model": "Выберите модель",
+    "Choose a service": "Выберите сервис",
+    "Clear the choice": "Убрать выбор",
+    "Find a model": "Найти модель",
+    "Model": "Модель",
+    "Save": "Сохранить",
+    "Service": "Сервис",
+    "The choice may not have been cleared. Clear it again": "Возможно, выбор не убран. Уберите ещё раз",
+    "The choice may not have been saved. Save again": "Возможно, выбор не сохранён. Сохраните ещё раз",
+    "The choice was not cleared": "Выбор не убран",
+    "The choice was not saved": "Выбор не сохранён",
+    "The models of the service did not load": "Не получилось загрузить модели сервиса",
+    "Try again": "Повторить"
+  },
+  "src/routes/settings/components/service-card.svelte": {
+    "Add key": "Добавить ключ",
+    "Cancel": "Отменить",
+    "Check": "Проверить",
+    "Delete": "Удалить",
+    "Delete this service and its key?": "Удалить этот сервис и его ключ?",
+    "Delete this service?": "Удалить этот сервис?",
+    "Key saved": "Ключ сохранён",
+    "No key": "Ключа нет",
+    "Replace key": "Заменить ключ"
+  },
+  "src/routes/settings/components/service-form.svelte": {
+    "Add and check": "Добавить и проверить",
+    "Adding the service": "Добавляем сервис",
+    "Address": "Адрес",
+    "Key": "Ключ",
+    "Kind of service": "Вид сервиса",
+    "Name": "Название",
+    "New service": "Новый сервис",
+    "The service was added": "Сервис добавлен"
+  },
+  "src/routes/settings/components/service-list.svelte": {
+    "Loading the list again": "Загружаем список заново",
+    "Loading the model services": "Загружаем сервисы моделей",
+    "Model services": "Сервисы моделей",
+    "No model services yet": "Сервисов моделей пока нет",
+    "The list may be out of date": "Список мог устареть",
+    "The model services did not load": "Не получилось загрузить сервисы моделей",
+    "The service {name} is no longer there": "Сервиса {name} уже нет",
+    "Try again": "Повторить"
+  },
+  "src/routes/settings/tools/service-text.ts": {
+    "A key has no spaces, only English letters, digits and symbols": "В ключе нет пробелов, только английские буквы, цифры и символы",
+    "Checking the service": "Проверяем сервис",
+    "Data sent to this address is not protected": "Данные на этот адрес передаются без защиты",
+    "Deleting the service": "Удаляем сервис",
+    "Enter a name for the service": "Введите название сервиса",
+    "Enter the address, starting with http:// or https://": "Введите адрес. Он начинается с http:// или https://",
+    "Enter the key": "Введите ключ",
+    "Not checked yet": "Ещё не проверен",
+    "Not deleted: its models were chosen for the work. Change those choices first": "Не удалён: его модели были выбраны для работы. Сначала измените этот выбор",
+    "Other service": "Другой сервис",
+    "Saving the key": "Сохраняем ключ",
+    "Something typed here cannot be saved": "Что-то из введённого нельзя сохранить",
+    "The check gave no result. Check again": "Проверка не дала результата. Проверьте ещё раз",
+    "The key may not have been saved. Save it again": "Возможно, ключ не сохранён. Сохраните ещё раз",
+    "The key was not saved": "Ключ не сохранён",
+    "The saved key cannot be read": "Сохранённый ключ не читается",
+    "The service account has run out of funds": "На счёте сервиса закончились средства",
+    "The service asks for a key": "Сервис требует ключ",
+    "The service changed during the check. Check it again": "Сервис изменился во время проверки. Проверьте ещё раз",
+    "The service could not be checked": "Не получилось проверить сервис",
+    "The service did not accept the key": "Сервис не принял ключ",
+    "The service did not pass the check": "Сервис не прошёл проверку",
+    "The service did not send its list of models": "Сервис не прислал список моделей",
+    "The service does not answer": "Сервис не отвечает",
+    "The service does not answer at this address": "Сервис не отвечает по этому адресу",
+    "The service may have been added. See the list": "Возможно, сервис добавлен. Посмотрите список",
+    "The service may not have been deleted. See the list": "Возможно, сервис не удалён. Посмотрите список",
+    "The service sent the program to another address. The key was not sent there": "Сервис перенаправил программу на другой адрес. Ключ туда не отправлен",
+    "The service was not added": "Сервис не добавлен",
+    "The service was not deleted": "Сервис не удалён",
+    "The service works": "Сервис работает"
   },
   "src/routes/tools/setup-text.ts": {
     "Choose a folder outside the program settings": "Выберите папку вне настроек программы",
@@ -63,5 +191,33 @@
     "The path is longer than {limit, plural, one {# character} other {# characters}}": "Путь длиннее {limit, plural, one {# символа} few {# символов} many {# символов} other {# символа}}",
     "The path is too long": "Путь слишком длинный",
     "This folder was not checked, try again": "Эта папка не была проверена, попробуйте ещё раз"
+  },
+  "src/routes/work/+page.svelte": {
+    "Loading the progress": "Загружаем ход работы",
+    "Sending the command": "Отправляем команду",
+    "The progress did not load": "Не получилось загрузить ход работы",
+    "Try again": "Повторить",
+    "What is shown may be out of date": "Данные на экране могли устареть",
+    "Work progress": "Ход работы",
+    "Work progress in Mythori": "Ход работы в Mythori"
+  },
+  "src/routes/work/components/run-controls.svelte": {
+    "Pause": "Поставить на паузу",
+    "Resume": "Продолжить",
+    "Start work": "Начать работу",
+    "Stop": "Остановить",
+    "The command may not have gone through": "Команда могла не пройти",
+    "The command was received": "Команда принята",
+    "The work has already ended": "Работа уже закончилась"
+  },
+  "src/routes/work/components/stream-note.svelte": {
+    "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
+  },
+  "src/routes/work/tools/work-text.ts": {
+    "Work has ended": "Работа закончена",
+    "Work has not started": "Работа не начата",
+    "Work is paused": "Работа на паузе",
+    "Work is running": "Работа идёт",
+    "Work is stopping": "Работа останавливается"
   }
 }

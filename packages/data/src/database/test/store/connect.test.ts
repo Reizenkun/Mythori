@@ -24,7 +24,7 @@ const NOTHING_LISTENS_PORT = 1;
 const WAIT_RAN_OUT = 'timeout exceeded when trying to connect';
 const SHORT_WAIT_MS = 300;
 const LONGER_WAIT_MS = 600;
-/** A Node timer makes the pool's wait, and it can fire this much early by Date.now(). */
+/** A Node timer makes the pool's wait: it can fire this early by performance.now(), its clock. */
 const EARLY_TIMER_MS = 5;
 const OPENING_RAN_OUT = 'Connection terminated due to connection timeout';
 const POOL_POLL_MS = 10;
@@ -280,12 +280,12 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
       (await pool.connect()).release(true);
       await takeAll(pool, held);
       shortenWait(pool, SHORT_WAIT_MS);
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       const waiting = pool.connect();
       await expect(waiting).rejects.toThrow(
         `${ranOutAfter(SHORT_WAIT_MS)}: 2 of 2 taken, 0 idle, 0 being opened`,
       );
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
       await expect(waiting).rejects.toHaveProperty('cause.message', WAIT_RAN_OUT);
     } finally {
       giveBack(held);
@@ -455,11 +455,11 @@ describe('a wait for a connection of the pool', { timeout: DATABASE_TEST_TIMEOUT
         ...localPoolConfig(silent.port, SECRET),
         connectionTimeoutMillis: SHORT_WAIT_MS,
       };
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       await expect(connect(config, () => {})).rejects.toThrow(
         'the database did not answer: Connection terminated due to connection timeout',
       );
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
     } finally {
       await silent.close();
     }
@@ -485,11 +485,11 @@ describe('endPool', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const held: PoolClient[] = [];
     try {
       await takeAll(pool, held);
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       await expect(endPool(pool, SHORT_WAIT_MS)).rejects.toThrow(
         /^the database's connections were not all closed in 300 ms: 2 still taken, 0 being opened$/,
       );
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(SHORT_WAIT_MS - EARLY_TIMER_MS);
       giveBack(held);
       expect(pool.totalCount).toBe(0);
     } finally {

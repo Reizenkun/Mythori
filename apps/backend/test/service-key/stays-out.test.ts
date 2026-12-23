@@ -3,7 +3,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SERVER_PATIENCE_MS } from '@mythori/data/database/index.ts';
 import { locationAnswer } from '@mythori/shared/contract/location.ts';
 import { MACHINE_CONTRACT, MACHINE_PING_EVENT } from '@mythori/shared/contract/machine-link.ts';
-import { runAction, runSnapshot } from '@mythori/shared/contract/run-api.ts';
 import { serviceKind } from '@mythori/shared/schemas/model-services.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type {
@@ -13,45 +12,69 @@ import type {
 } from '@mythori/shared/types/model-services.ts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { callingJob } from './calling-job.ts';
 import { startEchoService } from './echo-service.ts';
 import {
   captureOutput,
   closeTraces,
   createTraces,
   FENCE,
+  openDataOf,
   ROOT_NAME,
   startRealProgram,
   TOKEN,
 } from './real-program.ts';
-import { CIPHER_FORM, piecesOfKey, readEveryRow, searchFiles } from './scans.ts';
+import {
+  EXPECTED_FACTS,
+  factsOf,
+  HOLD_LIMIT_MS,
+  JOB_END_LIMIT_MS,
+  workJob,
+} from './run-journey.ts';
+import {
+  CIPHER_FORM,
+  jsonOf,
+  keysIn,
+  nameOfKey,
+  piecesOfKey,
+  readEveryRow,
+  searchFiles,
+  shown,
+} from './scans.ts';
 import type { EchoMode, EchoService } from './types/echo-service.ts';
 import type { OutputCapture, RealProgram } from './types/real-program.ts';
+import type { Asked, SendOptions } from './types/requests.ts';
+import type { CallingJob, RunTraces } from './types/run-journey.ts';
 import type { FilesRead, RowsRead } from './types/scans.ts';
 
 // The whole backend is taken through one journey with made-up service keys, against a service
 // that writes every key back. The tests after it look for a piece of a key in everything the
 // journey left: the answers, the journal, the output, the rows and the files of the database.
 // A part the entry starts that has no route is in this journey only when its author starts it in
-// real-program.ts. The journey does not exercise the cleaning of a failure's words: no route makes
-// a model call, and a check of a service keeps a word only; that cleaning has its tests in the
-// data package.
-// The run of this journey has no jobs: its report gives no reasons, its snapshot lists no job at
-// work, and the only events are `run.state`. The change that starts the queue's loop in the entry
-// must bring a job here that fails through the echo service. Nothing turns red without it: the
-// routes of the run and of the events already count as asked.
+// real-program.ts; the queue's loop is started there, with the one kind of job of calling-job.ts.
+// No route makes a model call; the run's job makes them. The echo service first refuses as a
+// service that fails, so the job's role waits, then as a model that will not answer, so the job
+// fails for good. What that leaves is searched: the rows of the calls, the role's hold, the job's
+// reason, the run's report, the events and the loop's line in the journal.
+// Not covered: other kinds of service and other forms of an answer (the data package tests the
+// cleaning of a failure's words), words a kind writes itself instead of those it was handed, and
+// the answers to a pause, a resume and a stop of the run: the journey asks only the start.
 
 // A request on the loopback address; a check of a service has a limit of 20 s of its own.
 const REQUEST_LIMIT_MS = 30_000;
 const REQUESTS_AND_SEARCH_MS = 180_000;
 const MARGIN_MS = 60_000;
-// One opening of the database and one closing, each ending by the database's own limits.
-const JOURNEY_LIMIT_MS = 2 * SERVER_PATIENCE_MS + REQUESTS_AND_SEARCH_MS + MARGIN_MS;
+// One opening of the database and one closing, each ending by the database's own limits. The close
+// first waits for the loop's stop, 20 s at most, inside the margin.
+const JOURNEY_LIMIT_MS =
+  2 * SERVER_PATIENCE_MS + REQUESTS_AND_SEARCH_MS + HOLD_LIMIT_MS + JOB_END_LIMIT_MS + MARGIN_MS;
 const CLEANUP_TIMEOUT_MS = 2 * SERVER_PATIENCE_MS + MARGIN_MS;
 const POLL_MS = 100;
 
 // Made up, never real ones. No two share 8 characters, so a piece tells whose key it is. No piece
 // is all hexadecimal digits, so a row's random id cannot repeat one, and none holds the fence of
-// the folder's name.
+// the folder's name. A failure gives a key's name from here, never a piece of a key and never a
+// body, which may hold one: a text of the program is compared and told only through shown().
 const KEYS = {
   plain: 'sk-plain-Hq7Zt2Wm9Xv4Kp6Lr8Nj',
   // Holds characters that JSON or an address writes otherwise.
@@ -100,34 +123,11 @@ const UNASKED_ROUTE_MESSAGE =
   'a replay of the stored events. A route that can make a model call must make one through the ' +
   "echo service in its fail mode, so that the service's words reach whatever that route stores.";
 
-interface Asked {
-  method: string;
-  /** The route as buildApp spells it, its parameters not filled. */
-  route: string;
-  status: number;
-  /** The status line, every header and the body. */
-  text: string;
-  body: string;
-}
-
-interface SendOptions {
-  /** Fill `:id`, `:field` and `:action` of the route. */
-  params?: Record<string, string>;
-  body?: string;
-  /** The body's type; JSON when left out. */
-  type?: string;
-  /** The answer goes on until it is let go: only its first event is read, or up to `until`. */
-  stream?: boolean;
-  /** A text of the event a stream is read to, that event included. */
-  until?: string;
-  /** Asks a stream to replay the stored events after this id. */
-  lastEventId?: string;
-}
-
 interface Checked {
   kind: ServiceKind;
   mode: EchoMode;
-  word: ServiceCheckFailure | null;
+  /** The word the service's card gives, as shown() lets it out. */
+  word: string | null;
 }
 
 const traces = createTraces();
@@ -142,6 +142,8 @@ let capture: OutputCapture;
 let echo: EchoService;
 let other: EchoService;
 let program: RealProgram;
+let job: CallingJob;
+let run: RunTraces;
 let rows: RowsRead;
 let files: FilesRead;
 let storedCipher: string;
@@ -169,7 +171,7 @@ async function answerTo(
   options: SendOptions,
 ): Promise<Pick<Asked, 'status' | 'text' | 'body'>> {
   const { params = {}, body, type = 'application/json', stream = false } = options;
-  const { until = '', lastEventId } = options;
+  const { until = '', lastEventId, limitMs = REQUEST_LIMIT_MS } = options;
   const headers: Record<string, string> = { [LAUNCH_TOKEN_HEADER]: TOKEN };
   if (body !== undefined) {
     headers['content-type'] = type;
@@ -178,7 +180,7 @@ async function answerTo(
     headers['last-event-id'] = lastEventId;
   }
   const controller = new AbortController();
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_LIMIT_MS)]);
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(limitMs)]);
   const address = `${program.base}${filled(route, params)}`;
   const answer = await fetch(address, { method, headers, body, signal });
   const read = stream ? await eventsUntil(answer, until) : await answer.text();
@@ -218,7 +220,9 @@ async function eventsUntil(answer: Response, wanted: string): Promise<string> {
     }
   } catch (error) {
     const what = wanted === '' ? 'its first event' : `an event with "${wanted}"`;
-    throw new Error(`${what} did not come: ${String(error)}; it sent "${text}"`, { cause: error });
+    const names = [...text.matchAll(/^event: (.*)$/gm)].map(([, name = '']) => shown(name, KEYS));
+    const came = `it sent ${text.length} characters, with the events: ${names.join(', ')}`;
+    throw new Error(`${what} did not come: ${String(error)}; ${came}`, { cause: error });
   }
   await reader?.cancel();
   return text;
@@ -232,7 +236,8 @@ async function ask(
   options?: SendOptions,
 ): Promise<Asked> {
   const asked = await send(method, route, options);
-  expect(asked.status, `${method} ${route} answered ${asked.body}`).toBe(status);
+  const answered = `answered ${asked.status} with ${asked.body.length} characters`;
+  expect(asked.status, `${method} ${route} ${answered}`).toBe(status);
   return asked;
 }
 
@@ -266,16 +271,16 @@ function chooseFolder(status: number): Promise<Asked> {
 async function untilReady(): Promise<void> {
   const deadline = Date.now() + SERVER_PATIENCE_MS;
   for (;;) {
-    const { body } = await ask(200, 'GET', '/api/location');
-    const { state } = locationAnswer.parse(JSON.parse(body));
+    const { route, body } = await ask(200, 'GET', '/api/location');
+    const { state } = locationAnswer.parse(jsonOf(body, route));
     if (state === 'ready') {
       return;
     }
     if (state !== 'opening') {
-      throw new Error(`the database did not open: ${body}`);
+      throw new Error(`the database did not open: its state is ${state}`);
     }
     if (Date.now() >= deadline) {
-      throw new Error(`the database still opens after ${SERVER_PATIENCE_MS} ms: ${body}`);
+      throw new Error(`the database still opens after ${SERVER_PATIENCE_MS} ms`);
     }
     await delay(POLL_MS);
   }
@@ -292,7 +297,7 @@ async function addServices(): Promise<Record<ServiceKind, string>> {
 }
 
 function cardOf(asked: Asked): ModelService {
-  return JSON.parse(asked.body) as ModelService;
+  return jsonOf(asked.body, asked.route) as ModelService;
 }
 
 async function askRefusedAdditions(): Promise<void> {
@@ -331,7 +336,7 @@ async function failChecks(ids: Record<ServiceKind, string>): Promise<void> {
     for (const { mode } of checkRows()) {
       echo.mode = mode;
       const card = cardOf(await ask(200, 'POST', CHECK, { params: { id: ids[kind] } }));
-      checked.push({ kind, mode, word: card.statusDetail });
+      checked.push({ kind, mode, word: shown(card.statusDetail, KEYS) });
     }
   }
 }
@@ -347,22 +352,13 @@ async function askWithKeys(ids: Record<ServiceKind, string>): Promise<void> {
   await askJson(200, 'PATCH', SERVICE, { params: { id: ids.openai }, json: { name: 'renamed' } });
   const refused = { apiKey: KEYS.patchRefused };
   await askJson(422, 'PATCH', SERVICE, { params: { id: ids.google }, json: refused });
-  // The snapshot is read after the control calls, so that it holds a run.
-  for (const action of runAction.options) {
-    await ask(200, 'POST', '/api/run/:action', { params: { action } });
-  }
-  const run = await ask(200, 'GET', '/api/run');
-  expect(runSnapshot.parse(JSON.parse(run.body)).run).not.toBeNull();
-  // Its first frame is a ping that holds only the time: it is read on to an event the control
-  // calls stored.
-  const replay = { stream: true, until: 'event: run.state', lastEventId: '0' };
-  await ask(200, 'GET', '/api/events', replay);
 }
 
 async function passCheck(ids: Record<ServiceKind, string>): Promise<void> {
   echo.mode = { kind: 'models' };
   const params = { id: ids['openai-compatible'] };
-  expect(cardOf(await ask(200, 'POST', CHECK, { params }))).toMatchObject({ status: 'ok' });
+  const { status } = cardOf(await ask(200, 'POST', CHECK, { params }));
+  expect(shown(status, KEYS)).toBe('ok');
 }
 
 /** A request without a key follows the redirect: the other service would have got a followed key. */
@@ -389,10 +385,7 @@ async function chooseAndRemove(ids: Record<ServiceKind, string>): Promise<void> 
 
 /** Takes the services' table away, so that a stored key travels in a query that fails. */
 async function failAndReadRows(): Promise<void> {
-  const db = program.data.database()?.db;
-  if (db === undefined) {
-    throw new Error('the database is not open');
-  }
+  const { db } = openDataOf(program);
   await db.execute(sql`alter table model_services rename to model_services_gone`);
   const late = { name: 'late', kind: 'openai', baseUrl: null, apiKey: KEYS.late };
   await askJson(500, 'POST', SERVICES, { json: late });
@@ -416,8 +409,9 @@ function refuseClash(clashing: string[], withWhat: string): void {
   if (clashing.length === 0) {
     return;
   }
+  const names = new Set(clashing.map((piece) => nameOfKey(piece, KEYS)));
   throw new Error(
-    `${withWhat} holds or may hold pieces of the made-up keys: ${clashing.join(', ')}. The ` +
+    `${withWhat} holds or may hold pieces of the made-up keys: ${[...names].join(', ')}. The ` +
       "program repeats its folder's path in answers, in the journal and in the database's files, " +
       'and the search would report that as a leak, in some runs only where the random part of the ' +
       'name is involved. Change the made-up key, or FENCE and ROOT_NAME in real-program.ts; do ' +
@@ -437,10 +431,11 @@ async function journey(): Promise<void> {
     traces.closers.push(echo.close);
     other = await startEchoService();
     traces.closers.push(other.close);
-    program = await startRealProgram(traces);
+    job = callingJob();
+    program = await startRealProgram(traces, [job.kind]);
     refuseClash(
       PIECES.filter((piece) => program.root.includes(piece)),
-      program.root,
+      "the path of the proof's folder",
     );
     await askWithoutServices();
     const ids = await addServices();
@@ -451,8 +446,9 @@ async function journey(): Promise<void> {
     await passCheck(ids);
     await probeRedirect();
     await chooseAndRemove(ids);
+    run = await workJob({ ask, echo, program, job });
     const events = await ask(200, 'GET', '/machine/events', { stream: true });
-    expect(events.body).toContain(MACHINE_PING_EVENT);
+    expect(events.body.includes(MACHINE_PING_EVENT), 'the first event is a ping').toBe(true);
     countedUntil = answers.length;
     await failAndReadRows();
     await stopAndReadFiles();
@@ -463,17 +459,16 @@ async function journey(): Promise<void> {
 
 beforeAll(journey, JOURNEY_LIMIT_MS);
 
-/** The pieces of keys the text holds, and the first text of a stored key's form. */
+/** The names of the keys the text holds a piece of, and whether it holds a stored key's form. */
 function foundIn(text: string): string[] {
-  const pieces = PIECES.filter((piece) => text.includes(piece));
-  return [...pieces, ...(text.match(CIPHER_FORM) ?? [])];
+  return [...keysIn(text, KEYS), ...(CIPHER_FORM.test(text) ? ['the form of a stored key'] : [])];
 }
 
 test('what the process printed was captured', () => {
   const printed = capture.text();
-  expect(printed).toContain(ERROR_MARK);
-  expect(printed).toContain(CAUSE_MARK);
-  expect(printed).toContain(BYTES_MARK);
+  expect(printed.includes(ERROR_MARK), 'an error given to the console').toBe(true);
+  expect(printed.includes(CAUSE_MARK), "that error's cause").toBe(true);
+  expect(printed.includes(BYTES_MARK), 'bytes written to a stream').toBe(true);
 });
 
 test('every route of the backend was asked', () => {
@@ -498,13 +493,18 @@ test('each check of a service ended as the mode of the echo service says', () =>
   expect(checked).toEqual(expected);
 });
 
+test("a run's job failed through the echo service, and its words were kept with no key", () => {
+  const seen = { journal: program.journal, echo, job, keys: KEYS };
+  expect(factsOf(run, seen)).toEqual(EXPECTED_FACTS);
+});
+
 test('no answer holds a key or the text of a stored one', () => {
   const holding = answers.map(({ method, route, text }) => ({
     route: `${method} ${route}`,
     found: foundIn(text),
   }));
   expect(holding.filter(({ found }) => found.length > 0)).toEqual([]);
-  expect(answers).toHaveLength(sent);
+  expect(answers.length).toBe(sent);
 });
 
 test('neither the journal nor the output holds a key or the text of a stored one', () => {
@@ -515,15 +515,18 @@ test('neither the journal nor the output holds a key or the text of a stored one
   const records = journal.split('backend: unexpected error').length - 1;
   expect(records).toBeGreaterThanOrEqual(2);
   // Only PostgreSQL writes these lines, and the clusters are made with `--locale=C`.
-  expect(journal).toContain('database system is ready to accept connections');
-  expect(journal).toContain('STATEMENT:');
+  const ready = 'database system is ready to accept connections';
+  expect(journal.includes(ready), "PostgreSQL's line of its start").toBe(true);
+  expect(journal.includes('STATEMENT:'), "PostgreSQL's line of a failed query").toBe(true);
 });
 
 test('no row of the database holds a key', () => {
-  expect(PIECES.filter((piece) => rows.text.includes(piece))).toEqual([]);
-  expect(rows.text).toMatch(CIPHER_FORM);
+  expect(keysIn(rows.text, KEYS)).toEqual([]);
+  // Read while the job's role waited: its hold is gone by the end of the run.
+  expect(keysIn(run.rowsAtHold.text, KEYS)).toEqual([]);
+  expect(CIPHER_FORM.test(rows.text), 'the rows hold a stored key').toBe(true);
   // The rows are read as an echoing refusal left them: google, openrouter and anthropic.
-  expect(rows.text.split('bad_response')).toHaveLength(3 + 1);
+  expect(rows.text.split('bad_response').length - 1).toBe(3);
   const filledTables = rows.tables.filter((table) => table.rows > 0).map((table) => table.name);
   expect(filledTables).toEqual(
     expect.arrayContaining([
@@ -531,6 +534,9 @@ test('no row of the database holds a key', () => {
       'public.model_service_models',
       'public.model_choices',
       'public.runs',
+      'public.jobs',
+      'public.job_attempts',
+      'public.model_calls',
       // The payloads the event stream sends are among the rows searched.
       'public.events',
     ]),
@@ -538,7 +544,12 @@ test('no row of the database holds a key', () => {
 });
 
 test('no byte the program stored holds a key', () => {
-  expect(files.hits.filter(({ needle }) => needle !== storedCipher)).toEqual([]);
+  const leaks = files.hits.filter(({ needle }) => needle !== storedCipher);
+  // One entry for a file and a key: a whole key is found as each of its pieces.
+  const told = leaks.map(
+    ({ file, needle }) => `${nameOfKey(needle, KEYS)} in ${shown(file, KEYS)}`,
+  );
+  expect([...new Set(told)]).toEqual([]);
   // The stored key's own text is found, so the search does read the database's files.
   expect(files.hits.length).toBeGreaterThan(0);
   expect(files.files).toBeGreaterThan(0);
@@ -547,8 +558,8 @@ test('no byte the program stored holds a key', () => {
 
 test('the keys travelled and the service wrote them back', () => {
   const echoed = echo.requests.filter(({ mode, wasEchoed }) => mode === 'fail' && wasEchoed);
-  expect(new Set(echoed.map(({ key }) => key))).toEqual(
-    new Set([KEYS.plain, KEYS.awkward, KEYS.changed]),
+  expect(new Set(echoed.map(({ key }) => nameOfKey(key, KEYS)))).toEqual(
+    new Set(['plain', 'awkward', 'changed']),
   );
   expect(new Set(echoed.map(({ header }) => header))).toEqual(
     new Set(['authorization', 'x-api-key', 'x-goog-api-key']),
@@ -556,6 +567,8 @@ test('the keys travelled and the service wrote them back', () => {
 });
 
 test('no key reached the other service', () => {
-  expect(other.requests).toHaveLength(1);
-  expect(other.requests[0]).toMatchObject({ path: `/v1${LANDING_PATH}`, header: null });
+  expect(other.requests.length).toBe(1);
+  const [landed] = other.requests;
+  expect(shown(landed?.path ?? null, KEYS)).toBe(`/v1${LANDING_PATH}`);
+  expect(landed?.header).toBe(null);
 });

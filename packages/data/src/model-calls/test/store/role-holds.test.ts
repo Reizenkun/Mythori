@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { holdOf, placeHold, waitingRoles } from '../../store/role-holds.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { holdOf, placeHold, roleWaits } from '../../store/role-holds.ts';
 import { CUT_MARK } from '../../tools/logged-text.ts';
 import type { NewHold, Role, RoleHold } from '../../types/role-holds.ts';
 import {
@@ -28,12 +28,12 @@ type Written = Omit<NewHold, keyof Role>;
 /** A hold as an earlier call left it, due ten seconds after the base. */
 function stored(fields: Partial<Stored> = {}): Stored {
   const hold = { reason: 'transient', detail: 'the old detail', since: T };
-  return { ...hold, retryAt: at(10 * SECOND_MS), ...fields };
+  return { ...hold, retryAt: at(10 * SECOND_MS), failedJobIds: [], ...fields };
 }
 
 /** What a call that failed for the same reason writes. */
 function written(fields: Partial<Written> = {}): Written {
-  const least = { now: T, leastPauseMs: 10 * SECOND_MS };
+  const least = { now: T, leastPauseMs: 10 * SECOND_MS, generation: 0 };
   return { reason: 'transient', detail: 'the new detail', ...least, ...fields };
 }
 
@@ -52,7 +52,7 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await db.delete(roleHolds);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('a hold placed where the role has none', () => {
   test.each<{ case: string; call: Written; after: Stored }>([
@@ -190,8 +190,51 @@ describe('a hold placed where the role has one', () => {
     const another = { ...stored(), workspaceId: role.workspaceId, field: 'strong' as const };
     await db.insert(roleHolds).values([{ ...role, ...stored() }, elsewhere, another]);
     const renewed = await placeHold(db, { ...role, ...written({ now: at(10 * SECOND_MS) }) });
-    expect(renewed?.retryAt).toEqual(at(20 * SECOND_MS));
+    expect(renewed).toMatchObject({ retryAt: at(20 * SECOND_MS) });
     expect(await allHolds(db)).toEqual([renewed, another, elsewhere]);
+  });
+});
+
+describe('the jobs whose calls failed while the hold stands', () => {
+  // Past what an integer column holds.
+  const FAR_JOB = 3_000_000_000;
+
+  test.each<{ case: string; before: number[] | null; jobId?: number; after: number[] }>([
+    { case: 'of a new hold: the job', before: null, jobId: 7, after: [7] },
+    { case: 'of a new hold of no job: none', before: null, after: [] },
+    {
+      case: 'of a due hold written over by another job: both, the new one last',
+      before: [7],
+      jobId: FAR_JOB,
+      after: [7, FAR_JOB],
+    },
+    {
+      case: 'of a due hold written over by a listed job: that job alone',
+      before: [7, 8],
+      jobId: 7,
+      after: [7],
+    },
+    { case: 'of a due hold written over for no job: none', before: [7, 8], after: [] },
+  ])('$case', async ({ before, jobId, after }) => {
+    if (before !== null) {
+      await db.insert(roleHolds).values({ ...role, ...stored({ failedJobIds: before }) });
+    }
+    const call = written({ now: at(10 * SECOND_MS), jobId });
+    expect(await placeHold(db, { ...role, ...call })).toMatchObject({ failedJobIds: after });
+    expect(await allHolds(db)).toMatchObject([{ failedJobIds: after }]);
+  });
+
+  test('of a hold that stands and is left: the job is added once, and nothing else changes', async () => {
+    const standing = stored({ failedJobIds: [7] });
+    const elsewhere = { ...standing, workspaceId: other, field: role.field };
+    const another = { ...standing, workspaceId: role.workspaceId, field: 'strong' as const };
+    await db.insert(roleHolds).values([{ ...role, ...standing }, elsewhere, another]);
+    const call = written({ reason: 'timeout', now: at(5 * SECOND_MS), jobId: 8 });
+    const listed = { ...role, ...standing, failedJobIds: [7, 8] };
+    expect(await placeHold(db, { ...role, ...call })).toBeNull();
+    expect(await allHolds(db)).toEqual([listed, another, elsewhere]);
+    expect(await placeHold(db, { ...role, ...call })).toBeNull();
+    expect(await allHolds(db)).toEqual([listed, another, elsewhere]);
   });
 });
 
@@ -216,14 +259,14 @@ describe.each([
       await db.insert(roleHolds).values({ ...role, ...before });
     }
     const placed = await placeHold(db, { ...role, ...written({ detail, now }) });
-    expect(placed?.detail).toBe(kept);
+    expect(placed).toMatchObject({ detail: kept });
     expect(await allHolds(db)).toEqual([placed]);
   });
 });
 
 test('a hold changed by its caller while it is written is stored as it was given', async () => {
   await db.insert(roleHolds).values({ ...role, ...stored({ retryAt: at(40 * SECOND_MS) }) });
-  const call = written({ now: at(25 * SECOND_MS), trialAt: at(40 * SECOND_MS) });
+  const call = written({ now: at(25 * SECOND_MS), trialAt: at(40 * SECOND_MS), jobId: 7 });
   const hold: NewHold = { ...role, ...call };
   const placed = placeHold(db, hold);
   hold.now.setTime(0);
@@ -233,7 +276,10 @@ test('a hold changed by its caller while it is written is stored as it was given
   hold.reason = 'timeout';
   hold.detail = null;
   hold.leastPauseMs = 1;
-  const row = { ...role, ...stored({ detail: 'the new detail', retryAt: at(50 * SECOND_MS) }) };
+  hold.generation = 1;
+  hold.jobId = 8;
+  const after = { detail: 'the new detail', retryAt: at(50 * SECOND_MS), failedJobIds: [7] };
+  const row = { ...role, ...stored(after) };
   expect(await placed).toEqual(row);
   expect(await allHolds(db)).toEqual([row]);
 });
@@ -252,15 +298,18 @@ describe('the hold of a role', () => {
   });
 });
 
-describe('the waiting roles', () => {
+describe('the holds of the roles as the loop needs them', () => {
   test.each([
-    { case: 'a millisecond ahead', retryAt: at(1), fields: ['middle'] },
-    { case: 'now', retryAt: T, fields: [] },
-    { case: 'a millisecond ago', retryAt: at(-1), fields: [] },
-    { case: 'not set', retryAt: null, fields: [] },
-  ])('with a time to try again $case: $fields', async ({ retryAt, fields }) => {
-    await db.insert(roleHolds).values({ ...role, ...stored({ retryAt }) });
-    expect(await waitingRoles(db, role.workspaceId, T)).toEqual(fields);
+    { case: 'a millisecond ahead', retryAt: at(1), isWaiting: true },
+    { case: 'now', retryAt: T, isWaiting: false },
+    { case: 'a millisecond ago', retryAt: at(-1), isWaiting: false },
+    { case: 'not set', retryAt: null, isWaiting: false },
+  ])('with a time to try again $case: waiting is $isWaiting', async ({ retryAt, isWaiting }) => {
+    const failedJobIds = [8, 3_000_000_000];
+    await db.insert(roleHolds).values({ ...role, ...stored({ retryAt, failedJobIds }) });
+    expect(await roleWaits(db, role.workspaceId, T)).toEqual([
+      { field: 'middle', isWaiting, failedJobIds },
+    ]);
   });
 
   test('are of the one workspace, by field', async () => {
@@ -270,14 +319,17 @@ describe('the waiting roles', () => {
       { ...stored(), workspaceId: other, field: 'middle' },
       { ...stored(), workspaceId, field: 'junior' },
     ]);
-    expect(await waitingRoles(db, workspaceId, T)).toEqual(['junior', 'strong']);
+    expect(await roleWaits(db, workspaceId, T)).toMatchObject([
+      { field: 'junior' },
+      { field: 'strong' },
+    ]);
   });
 
   test('are read at the time as it was given, though the caller changes it', async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
     const now = at(0);
-    const waiting = waitingRoles(db, role.workspaceId, now);
+    const waiting = roleWaits(db, role.workspaceId, now);
     now.setTime(at(MINUTE_MS).getTime());
-    expect(await waiting).toEqual(['middle']);
+    expect(await waiting).toMatchObject([{ field: 'middle', isWaiting: true }]);
   });
 });

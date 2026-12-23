@@ -3,7 +3,10 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
 import { jobs } from '../../../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import { aloneTurn } from '../../../../tools/dispatcher/pass/alone-turn.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
@@ -28,6 +31,7 @@ import {
   runRow,
   standInQueue,
   until,
+  waitOf,
 } from '../work-bench.ts';
 
 const KIND = 'check';
@@ -50,7 +54,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await emptyWork(db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // The jobs' runs are waited for before the next test empties the tables.
 afterEach(async () => {
@@ -473,7 +477,7 @@ describe('a job that must run alone while a model role waits', {
   test("of two such jobs the look and the claim name only the free role's kinds, and its job is claimed", async () => {
     const made = benchOf([waits, free]);
     const { setup, term, claims, faults, startRun } = made;
-    setup.waiting = async () => ['junior'];
+    setup.waiting = async () => [waitOf('junior')];
     const asked = kindsAsked(made);
     const waiting = await enqueueAfter('alone', 2, 'waits');
     const alone = await enqueueAfter('alone', 2, 'free');
@@ -490,7 +494,7 @@ describe('a job that must run alone while a model role waits', {
   test('one whose role waits is not looked for, and the ordinary claims may follow', async () => {
     const made = benchOf([waits, free]);
     const { setup, term, claims, faults, startRun } = made;
-    setup.waiting = async () => ['junior'];
+    setup.waiting = async () => [waitOf('junior')];
     const asked = kindsAsked(made);
     const waiting = await enqueueAfter('alone', 2, 'waits');
     const run = await startRun(database.workspaceId);
@@ -516,7 +520,7 @@ describe('a job that must run alone while a model role waits', {
     const first = await startRun(database.workspaceId);
     const second = await startRun(database.otherWorkspaceId);
     setup.waiting = async (workspaceId) =>
-      workspaceId === first.workspaceId ? ['junior', 'middle'] : [];
+      workspaceId === first.workspaceId ? [waitOf('junior'), waitOf('middle')] : [];
     const on = { goesOn: () => true, onFailed: () => {} };
 
     expect(await aloneTurn(setup, term, [first], on)).toBe(true);

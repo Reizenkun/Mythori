@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import { JOBS_AT_WORK_LIMIT, roleHoldView, runSnapshot } from '@mythori/shared/contract/run-api.ts';
 import { jobIdentity } from '@mythori/shared/schemas/events.ts';
 import { jobStatus } from '@mythori/shared/schemas/jobs.ts';
@@ -12,7 +11,12 @@ import { ZodError } from 'zod';
 import type { Database } from '../../../database/index.ts';
 import { jobs, roleHolds, runs } from '../../../database/index.ts';
 import type { JobStatus } from '../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  TEST_DATABASE_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
 import { reportOf } from '../../store/report.ts';
 import { snapshotOf } from '../../store/snapshot.ts';
 import { createRunControl } from '../../tools/run-control.ts';
@@ -38,13 +42,6 @@ const NO_JOBS: RunReport = {
   unlisted: 0,
   reasons: [],
 };
-
-// How long a test waits for a statement to come to wait for a lock: over in milliseconds on a
-// quiet machine, in seconds under the load of a full run.
-const LOCK_WAIT_LIMIT_MS = 30_000;
-const LOCK_WAIT_POLL_MS = 10;
-// Longer than that wait, so that a wait that ran out says what it waited for.
-const SNAPSHOT_TEST_TIMEOUT_MS = 2 * LOCK_WAIT_LIMIT_MS;
 
 let database: RunsDatabase;
 let db: Database;
@@ -109,22 +106,7 @@ function atWork(ids: readonly number[], scopes: readonly string[]) {
   return ids.map((id, index) => ({ id, kind: KIND, scope: scopes[index] }));
 }
 
-/** Resolves once a statement on the test's server waits for a lock; throws when none does in time. */
-async function untilLockWait(): Promise<void> {
-  const deadline = performance.now() + LOCK_WAIT_LIMIT_MS;
-  while (performance.now() < deadline) {
-    const result = await db.execute<{ waiting: number }>(
-      sql`select count(*)::int as waiting from pg_locks where not granted`,
-    );
-    if ((result.rows[0]?.waiting ?? 0) > 0) {
-      return;
-    }
-    await delay(LOCK_WAIT_POLL_MS);
-  }
-  throw new Error(`no statement came to wait for a lock within ${LOCK_WAIT_LIMIT_MS} ms`);
-}
-
-describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, () => {
+describe('the snapshot of a workspace', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
   test('that never had a run holds none, and no job and no waiting role', async () => {
     expect(await snapshotOf(db, database.workspaceId)).toEqual({
       run: null,
@@ -283,16 +265,27 @@ describe('the snapshot of a workspace', { timeout: SNAPSHOT_TEST_TIMEOUT_MS }, (
 
   test('is of one moment: a job taken and a hold placed while it is read are in no part of it', async () => {
     const run = await startRun();
-    const reading = await db.transaction(async (transaction) => {
-      await transaction.execute(sql`lock table ${jobs} in access exclusive mode`);
+    const held = heldLock(
+      db,
+      (transaction) => transaction.execute(sql`lock table ${jobs} in access exclusive mode`),
+      {
+        beforeCommit: async (transaction) => {
+          await transaction.insert(jobs).values(jobRow({ scope: 'a', status: 'running', run }));
+          await transaction.insert(roleHolds).values(holdRow('junior'));
+        },
+      },
+    );
+    let reading: ReturnType<typeof snapshotOf>;
+    try {
+      await held.locked;
+      reading = snapshotOf(db, database.workspaceId);
       // Its first read, of the run, is over once it waits for the jobs.
-      const waiting = snapshotOf(db, database.workspaceId);
-      await untilLockWait();
-      await transaction.insert(jobs).values(jobRow({ scope: 'a', status: 'running', run }));
-      await transaction.insert(roleHolds).values(holdRow('junior'));
-      return { waiting };
-    });
-    expect(await reading.waiting).toMatchObject({
+      await untilWaiting(held, reading);
+    } finally {
+      held.release();
+      await held.done;
+    }
+    expect(await reading).toMatchObject({
       run: { id: run.id, report: NO_JOBS },
       jobsAtWork: [],
       holds: [],

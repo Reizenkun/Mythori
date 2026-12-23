@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, type Mock, test, vi } from 'vitest';
+import { LOOP_STOP_LIMIT_MS } from '../../src/tools/open-data/open-data.ts';
 import {
   DATABASE_CLOSE_LIMIT_MS,
   exitAfterLastLine,
@@ -257,23 +258,28 @@ test('a stop that is not in order has an exit code of its own', () => {
   expect(STOP_NOT_IN_ORDER_EXIT_CODE).toBe(75);
 });
 
-test('the stop closes the listener, then the database, each under its limit', async () => {
+test("the stop closes the listener, then the queue's loop, then the database, each under its limit", async () => {
   const closeServer = vi.fn(closes);
+  const stopLoop = vi.fn(closes);
   const closeData = vi.fn(closes);
   const server: ListeningServer = { port: 1, address: '127.0.0.1', close: closeServer };
-  const data = { ...fakeData({ state: 'ready', folder: resolve('data') }), close: closeData };
+  const ready = fakeData({ state: 'ready', folder: resolve('data') });
+  const data = { ...ready, stopLoop, close: closeData };
 
   const steps = stopSteps(server, data);
   expect(steps.map(({ name, limitMs }) => [name, limitMs])).toEqual([
     ['the listener', 5_000],
+    ["the queue's loop", 20_000],
     ['the database', 20_000],
   ]);
-  expect([LISTENER_CLOSE_LIMIT_MS, DATABASE_CLOSE_LIMIT_MS]).toEqual([5_000, 20_000]);
+  const limits = [LISTENER_CLOSE_LIMIT_MS, LOOP_STOP_LIMIT_MS, DATABASE_CLOSE_LIMIT_MS];
+  expect(limits).toEqual([5_000, 20_000, 20_000]);
 
+  const calls = () => [closeServer, stopLoop, closeData].map((step) => step.mock.calls.length);
   await steps[0]?.run();
-  expect(closeServer).toHaveBeenCalledOnce();
-  expect(closeData).not.toHaveBeenCalled();
+  expect(calls()).toEqual([1, 0, 0]);
   await steps[1]?.run();
-  expect(closeServer).toHaveBeenCalledOnce();
-  expect(closeData).toHaveBeenCalledOnce();
+  expect(calls()).toEqual([1, 1, 0]);
+  await steps[2]?.run();
+  expect(calls()).toEqual([1, 1, 1]);
 });

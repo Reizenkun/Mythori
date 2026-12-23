@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SERVER_PATIENCE_MS } from '@mythori/data/database/index.ts';
 import { LOCATION_PATH, locationAnswer } from '@mythori/shared/contract/location.ts';
+import { RUN_PATH, runSnapshot, runStateAnswer } from '@mythori/shared/contract/run-api.ts';
 import { LAUNCH_TOKEN_HEADER } from '@mythori/shared/tools/launch-token.ts';
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
 import {
@@ -27,6 +28,7 @@ const POSTMASTER_FILE = 'postmaster.pid';
 const LINKED = 'backend: the user machine is linked to data\n';
 const NOT_LINKED = 'is not linked to data';
 const STOP_ASKED = 'backend: stop asked\n';
+const LOOP_CLOSED = "backend: stop: the queue's loop is closed\n";
 const DATABASE_CLOSED = 'backend: stop: the database is closed\n';
 const STOPPED_IN_ORDER = 'backend: stopped in order\n';
 // What PostgreSQL says at its start of the stop before it: one of the two.
@@ -44,10 +46,18 @@ const POLL_MS = 100;
 const ANSWER_LIMIT_MS = 30_000;
 // The stop's own limits together, and room for a busy machine.
 const EXIT_LIMIT_MS = 60_000;
+// A run with no job ends at a pass of the loop, and passes come 2 s apart once the loop leads,
+// which it tries from the opening on: seconds on a quiet machine.
+const RUN_END_LIMIT_MS = 60_000;
 const MARGIN_MS = 60_000;
 // Two starts, each with its opening, its link to data and its stop, so that a named limit ends a
-// wait before the test's own timeout. The link has the start's limit.
-const TEST_LIMIT_MS = 2 * (2 * START_LIMIT_MS + OPENING_LIMIT_MS + EXIT_LIMIT_MS) + MARGIN_MS;
+// wait before the test's own timeout. The link has the start's limit. And once a run: the answer
+// to its start, its end, and the answer of the last snapshot.
+const TEST_LIMIT_MS =
+  2 * (2 * START_LIMIT_MS + OPENING_LIMIT_MS + EXIT_LIMIT_MS) +
+  2 * ANSWER_LIMIT_MS +
+  RUN_END_LIMIT_MS +
+  MARGIN_MS;
 // How long a server whose entry was killed may take to end after it.
 const SERVER_GONE_LIMIT_MS = 30_000;
 const CLEANUP_LIMIT_MS = 2 * KILL_DEADLINE_MS + MARGIN_MS;
@@ -168,6 +178,54 @@ async function untilOpened(run: EntryRun, url: string): Promise<LocationAnswer> 
   }
 }
 
+/** One request to a route of the run, under the launch token and ANSWER_LIMIT_MS: the body of a 200. */
+async function askRunRoute(run: EntryRun, method: 'GET' | 'POST', url: URL): Promise<unknown> {
+  const asked = `${method} ${url.pathname}`;
+  let status: number;
+  let text: string;
+  try {
+    const answer = await fetch(url, {
+      method,
+      headers: { [LAUNCH_TOKEN_HEADER]: TOKEN },
+      signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
+    });
+    status = answer.status;
+    text = await answer.text();
+  } catch (error) {
+    throw new Error(`${asked} got no answer; stderr:\n${run.stderr}`, { cause: error });
+  }
+  if (status !== 200) {
+    throw new Error(`${asked} answered ${status}: ${text}; stderr:\n${run.stderr}`);
+  }
+  return JSON.parse(text);
+}
+
+/**
+ * Starts a run and resolves once the snapshot shows that very run ended, with no job: only the
+ * queue's loop ends a run.
+ */
+async function runEndsByLoop(run: EntryRun, locationUrl: string): Promise<void> {
+  const started = await askRunRoute(run, 'POST', new URL(`${RUN_PATH}/start`, locationUrl));
+  const { runId } = runStateAnswer.parse(started);
+  // Read after the answer, so the request's way to the server is not inside the limit.
+  const deadline = Date.now() + RUN_END_LIMIT_MS;
+  for (;;) {
+    const answer = await askRunRoute(run, 'GET', new URL(RUN_PATH, locationUrl));
+    const snapshot = runSnapshot.parse(answer);
+    if (snapshot.run?.id === runId && snapshot.run.state === 'ended') {
+      expect(snapshot.run.report.jobs).toBe(0);
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `run ${runId} had not ended ${RUN_END_LIMIT_MS} ms after its start was answered; ` +
+          `its snapshot: ${JSON.stringify(snapshot)}; stderr:\n${run.stderr}`,
+      );
+    }
+    await delay(POLL_MS);
+  }
+}
+
 /** Asks for the stop and resolves once the entry has exited and its output is read whole. */
 async function stopInOrder(run: EntryRun): Promise<void> {
   // The stop is to find a link at work: only such a link could take the listener's close for a
@@ -178,6 +236,11 @@ async function stopInOrder(run: EntryRun): Promise<void> {
   expect(run.stderr).toContain(STOP_ASKED);
   expect(run.stderr.slice(run.stderr.indexOf(STOP_ASKED))).not.toContain(NOT_LINKED);
   expect(run.stderr).toContain(DATABASE_CLOSED);
+  // PostgreSQL's own lines come between the two. The exit code 0 says that the database's close
+  // found every connection given back, the one the loop held its lead by among them: the run's end
+  // before the stop shows that the loop led.
+  const [beforeDatabase = ''] = run.stderr.split(DATABASE_CLOSED);
+  expect(beforeDatabase).toContain(LOOP_CLOSED);
   expect(run.stderr.endsWith(STOPPED_IN_ORDER)).toBe(true);
 }
 
@@ -193,6 +256,7 @@ test('a stop asked on standard input closes the database, and the next start nee
   const first = await startEntry(launchLine);
   expect(await askLocation(first.url, folder)).toEqual({ state: 'opening', folder });
   expect(await untilOpened(first.run, first.url)).toEqual({ state: 'ready', folder });
+  await runEndsByLoop(first.run, first.url);
   expect(await postmasterFiles(folder)).toHaveLength(1);
 
   await stopInOrder(first.run);

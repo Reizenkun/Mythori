@@ -6,18 +6,22 @@ import {
   SERVICE_NEEDED_MESSAGE,
   SERVICE_NOT_FOUND_MESSAGE,
 } from '@mythori/shared/schemas/model-choices.ts';
-import type { ModelChoice } from '@mythori/shared/types/model-choices.ts';
+import type { ModelChoice, ModelField } from '@mythori/shared/types/model-choices.ts';
 import { eq } from 'drizzle-orm';
 import { type AnyElysia, Elysia } from 'elysia';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../database/index.ts';
-import { modelChoices, modelServices } from '../../database/index.ts';
+import { modelChoices, modelServices, roleHolds } from '../../database/index.ts';
 import type { InvalidRequestBody } from '../../invalid-request/index.ts';
 import { invalidRequestAnswer } from '../../invalid-request/index.ts';
 import { encryptServiceKey, randomMasterKey } from '../../keys/index.ts';
 import { modelServicesRoutes } from '../../model-services/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../test-database/index.ts';
 import { modelChoicesRoutes } from '../routes.ts';
 
 // Shaped like a service's key, so an answer that sends one back shows.
@@ -40,6 +44,12 @@ let app: AnyElysia;
 const masterKey = randomMasterKey();
 const answerTexts: string[] = [];
 const ciphers: string[] = [];
+/** What the routes told of the holds their saves removed. */
+const lifted: { workspaceId: string; fields: readonly ModelField[] }[] = [];
+
+function holdsLifted(ofWorkspace: string, fields: readonly ModelField[]): void {
+  lifted.push({ workspaceId: ofWorkspace, fields });
+}
 
 /** Sends a request to the routes; every answer's text is kept for the last test. */
 async function send(method: string, path: string, body?: unknown): Promise<Answer> {
@@ -92,8 +102,8 @@ beforeAll(async () => {
   database = await openTestDatabase();
   db = database.db;
   workspaceId = database.workspaceId;
-  const access = () => ({ db, workspaceId });
-  const servicesAccess = () => ({ db, workspaceId, masterKey });
+  const access = () => ({ db, workspaceId, holdsLifted });
+  const servicesAccess = () => ({ db, workspaceId, masterKey, holdsLifted });
   app = new Elysia()
     .use(invalidRequestAnswer())
     .use(modelChoicesRoutes(access))
@@ -105,9 +115,11 @@ afterAll(async () => {
 }, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
+  lifted.splice(0);
+  await db.delete(roleHolds);
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('the five fields', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a workspace that has chosen nothing shows the five fields empty, in their order', async () => {
@@ -152,7 +164,7 @@ describe('the five fields', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect(bodyOf(answer)).toEqual(shown);
     const list = await send('GET', CHOICES);
     const rows = await db.select().from(modelChoices);
-    expect(rows).toEqual([{ workspaceId, ...shown }]);
+    expect(rows).toEqual([{ workspaceId, ...shown, generation: 1 }]);
     for (const text of [answer.text, list.text, JSON.stringify(rows)]) {
       expect(text).not.toContain('"fallback"');
       expect(text).not.toContain('"alt"');
@@ -277,6 +289,36 @@ describe('the five fields', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     expect(await db.select().from(modelServices).where(eq(modelServices.id, serviceId))).toEqual(
       [],
     );
+  });
+});
+
+describe('the hold of the saved field', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
+  const choice = { modelId: 'vendor/model-1', params: {} };
+
+  async function aHold(field: ModelField): Promise<void> {
+    await db.insert(roleHolds).values({ workspaceId, field, reason: 'fatal_config' });
+  }
+
+  test('is told once when the save removed it, and the answer is the choice alone', async () => {
+    const serviceId = await aService();
+    await aHold('middle');
+    const answer = await send('PUT', `${CHOICES}/middle`, { ...choice, serviceId });
+    expect(answer.status).toBe(200);
+    expect(lifted).toEqual([{ workspaceId, fields: ['middle'] }]);
+    expect(bodyOf(answer)).toEqual({ field: 'middle', ...choice, serviceId });
+  });
+
+  test('is not told by a save with none to remove, nor by a refused one', async () => {
+    const serviceId = await aService();
+    await aHold('strong');
+    const saved = await send('PUT', `${CHOICES}/middle`, { ...choice, serviceId });
+    expect(saved.status).toBe(200);
+    const refused = [
+      await send('PUT', `${CHOICES}/strong`, { ...choice, serviceId: randomUUIDv7() }),
+      await send('PUT', `${CHOICES}/strong`, { ...choice, serviceId: null }),
+    ];
+    expect(refused.map((answer) => answer.status)).toEqual([422, 422]);
+    expect(lifted).toEqual([]);
   });
 });
 

@@ -1,7 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { and, asc, eq, type SQL } from 'drizzle-orm';
-import type { Database } from '../../database/index.ts';
-import { modelChoices, modelServices } from '../../database/index.ts';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
+import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import type { Database, Transaction } from '../../database/index.ts';
+import { modelChoices, modelServices, roleHolds } from '../../database/index.ts';
 import type { EncryptedServiceKey } from '../../keys/index.ts';
 import type {
   ChangeOutcome,
@@ -10,6 +11,20 @@ import type {
   ServiceChange,
   ServiceRow,
 } from '../types/model-services.ts';
+
+/**
+ * How long a change of a service waits for a row another transaction holds, the service's, that of
+ * a field's choice of it or that of the field's hold, before it gives up with PostgreSQL's error
+ * 55P03. Without a limit, a transaction that holds the row and never ends would hold the request
+ * for ever, with nothing on the screen.
+ *
+ * The save of a check waits for the service's own row with no limit. When the check passed, it then
+ * waits with this limit for the rows of the fields' choices and holds.
+ *
+ * The limit holds for each lock such a save waits for: behind several holders it can wait longer
+ * than this in all.
+ */
+export const SERVICE_LOCK_WAIT_LIMIT_MS = 5_000;
 
 type ServiceColumns = Partial<typeof modelServices.$inferInsert>;
 
@@ -100,6 +115,10 @@ function isKeyNeeded(current: ServiceRow, change: ServiceChange): boolean {
  * Sets the fields the change names. A change that names the address or the key makes the
  * service unchecked, whatever the new value; the list of models stays until the next good check.
  * A new address that needs a key and has none writes nothing.
+ *
+ * A change that names the address, the key or the answer mode is a save of the settings of every
+ * field that chose the service: each counts it, and the hold of each is removed in the same
+ * transaction.
  */
 export function changeService(
   db: Database,
@@ -107,9 +126,15 @@ export function changeService(
   id: string,
   change: ServiceChange,
 ): Promise<ChangeOutcome> {
+  // Copied before any wait: a caller that changes what it gave meanwhile changes nothing here.
+  const asked = structuredClone(change);
   return db.transaction(async (transaction) => {
+    // Limits each wait for a lock in the rest of the transaction; the command refuses a bound
+    // parameter, so its text is built from the constant alone.
+    await transaction.execute(sql.raw(`set local lock_timeout = ${SERVICE_LOCK_WAIT_LIMIT_MS}`));
     // The lock holds back another change of the service until this one ends, so the rule on its
-    // key is decided on the row as it is: a key set meanwhile is seen here.
+    // key is decided on the row as it is: a key set meanwhile is seen here. Every writer takes
+    // its locks in the same order: the service's row, the choice's row, the hold's row.
     const [current] = await transaction
       .select()
       .from(modelServices)
@@ -118,19 +143,62 @@ export function changeService(
     if (current === undefined) {
       return { kind: 'not_found' };
     }
-    if (isKeyNeeded(current, change)) {
+    if (isKeyNeeded(current, asked)) {
       return { kind: 'key_needed' };
     }
     const [changed] = await transaction
       .update(modelServices)
-      .set(columnsOf(change))
+      .set(columnsOf(asked))
       .where(serviceOfWorkspace(workspaceId, id))
       .returning();
     if (changed === undefined) {
       throw new Error('the model service locked for the change was not updated');
     }
-    return { kind: 'changed', service: changed };
+    const lifted = hasCallSetting(asked) ? await liftHolds(transaction, changed) : [];
+    return { kind: 'changed', service: changed, lifted };
   });
+}
+
+/** A new name of the service touches no call, so it lifts no wait. */
+function hasCallSetting(change: ServiceChange): boolean {
+  return (
+    change.baseUrl !== undefined || change.key !== undefined || change.structuredMode !== undefined
+  );
+}
+
+/**
+ * Counts a save of the settings of each field that chose the service, and removes those fields'
+ * holds. Gives the fields that had one, by field.
+ */
+async function liftHolds(transaction: Transaction, service: ServiceRow): Promise<ModelField[]> {
+  const { workspaceId } = service;
+  const saved = await transaction
+    .update(modelChoices)
+    .set({ generation: sql`${modelChoices.generation} + 1` })
+    .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.serviceId, service.id)))
+    .returning({ field: modelChoices.field });
+  const fields = saved.map((choice) => choice.field);
+  return await removeHolds(transaction, workspaceId, fields);
+}
+
+/**
+ * Removes the holds of those fields of the workspace and gives the fields that had one, by field.
+ * With no field it sends nothing. The caller has locked the fields' choices: no field is moved to
+ * another service between its reading and this.
+ */
+export async function removeHolds(
+  transaction: Transaction,
+  workspaceId: string,
+  fields: readonly ModelField[],
+): Promise<ModelField[]> {
+  if (fields.length === 0) {
+    return [];
+  }
+  const lifted = await transaction
+    .delete(roleHolds)
+    .where(and(eq(roleHolds.workspaceId, workspaceId), inArray(roleHolds.field, fields)))
+    .returning({ field: roleHolds.field });
+  return lifted.map((hold) => hold.field).sort();
 }
 
 /** Removes a service no model field has chosen; its models go with it. */

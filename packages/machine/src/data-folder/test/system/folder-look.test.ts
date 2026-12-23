@@ -1,9 +1,9 @@
 import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, type TestContext, test } from 'vitest';
+import { removeTemporaryFolders, temporaryFolder } from '../../../test-temporary-folder/index.ts';
 import { existingAncestor, lookAtFolder } from '../../system/folder-look.ts';
 import { missingDriveRoot } from '../missing-drive.ts';
-import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 

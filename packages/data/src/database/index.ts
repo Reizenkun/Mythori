@@ -13,9 +13,27 @@ export {
   modelServices,
   roleHolds,
 } from './store/schema/model-services.ts';
+export {
+  lineSourceHistory,
+  lines,
+  outputPlaces,
+  sceneEdges,
+  scenes,
+  speakers,
+} from './store/schema/project/lines.ts';
+export {
+  projectImportParts,
+  projectLanguages,
+  projectMembers,
+  projects,
+  sourceVersionFiles,
+  sourceVersions,
+} from './store/schema/project/projects.ts';
+export { lineTranslations, lineTranslationVersions } from './store/schema/project/translations.ts';
 export { settings } from './store/schema/settings.ts';
 export { jobAttempts, jobs, modelCalls, runs } from './store/schema/work.ts';
 export { SERVER_PATIENCE_MS } from './system/server.ts';
+export { ensureUtf8Manifests, manifestPath, UTF8_MANIFEST_TEXT } from './system/utf8-manifests.ts';
 export type {
   Database,
   ExistingDatabaseSetup,
@@ -25,5 +43,6 @@ export type {
   LocalDatabaseSetup,
   LogSink,
   OpenDatabase,
+  PostgresPrograms,
   Transaction,
 } from './types/database.ts';

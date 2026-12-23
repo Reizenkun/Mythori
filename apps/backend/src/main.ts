@@ -1,4 +1,6 @@
 import { openLocalDatabase } from '@mythori/data/database/index.ts';
+import { removeOldEvents } from '@mythori/data/events/index.ts';
+import { startLoop } from '@mythori/data/queue/index.ts';
 import {
   checkDataFolder,
   lookAtFolder,
@@ -59,7 +61,16 @@ async function start(): Promise<StartedBackend> {
     serviceFolder: launch.serviceFolder,
     programFolder: launch.programFolder,
     journal: writeJournal,
-    open: dataOpener({ open: openLocalDatabase }),
+    open: dataOpener({
+      open: openLocalDatabase,
+      removeOldEvents,
+      startLoop,
+      // The program has no kind of job yet: a run that is started ends at the loop's next pass.
+      kinds: [],
+      // Nobody sets a role's own number of calls at once yet: each role has the loop's default.
+      limits: async () => ({}),
+      journal: writeJournal,
+    }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   const backing = { data, masterKey: launch.masterKey };

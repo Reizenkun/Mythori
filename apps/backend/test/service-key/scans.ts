@@ -30,6 +30,51 @@ function windowsOf(text: string): string[] {
   return starts.map((start) => text.slice(start, start + PIECE_CHARACTERS));
 }
 
+/**
+ * The names of the keys of which the text holds a piece: for a failure's message, a name and never
+ * a piece.
+ */
+export function keysIn(text: string, keys: Readonly<Record<string, string>>): string[] {
+  return Object.entries(keys)
+    .filter(([, key]) => piecesOfKey(key).some((piece) => text.includes(piece)))
+    .map(([name]) => name);
+}
+
+/** The name of the key the value is, or is a piece of; `none` for null, `unknown` otherwise. */
+export function nameOfKey(value: string | null, keys: Readonly<Record<string, string>>): string {
+  if (value === null) {
+    return 'none';
+  }
+  const found = Object.entries(keys).find(
+    ([, key]) => key === value || piecesOfKey(key).includes(value),
+  );
+  return found?.[0] ?? 'unknown';
+}
+
+/**
+ * A text of the program as a compared value or a message gives it: itself when no piece of a key is
+ * in it, else that it holds one, and whose. A difference of two values prints both.
+ */
+export function shown<T extends string | null>(
+  text: T,
+  keys: Readonly<Record<string, string>>,
+): T | string {
+  const found = text === null ? [] : keysIn(text, keys);
+  return found.length === 0 ? text : `a text that holds a piece of a key: ${found.join(', ')}`;
+}
+
+/**
+ * The text read as JSON. One that is none is told by its length: the error of JSON itself quotes
+ * the text, which may hold a key.
+ */
+export function jsonOf(text: string, whose: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${whose} gave ${text.length} characters that are no JSON`);
+  }
+}
+
 /** Reads every row of every table outside PostgreSQL's own schemas. */
 export async function readEveryRow(db: Database): Promise<RowsRead> {
   const tables = await db.execute<{ schema: string; name: string }>(sql`

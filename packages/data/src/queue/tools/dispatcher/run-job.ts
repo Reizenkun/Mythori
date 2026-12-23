@@ -62,6 +62,11 @@ const HAND_BACK_FALLBACK: Fallback = {
   keepsWorkerDeaths: true,
 };
 const SPLIT_FALLBACK: Fallback = { errorClass: TRUNCATED, reason: SPLIT_FAILED };
+const NOWHERE_FALLBACK: Fallback = {
+  errorClass: TRUNCATED,
+  reason: NOWHERE_TO_SPLIT,
+  retry: 'never',
+};
 
 /**
  * How the work ended: what it returned, copied, or what it threw, and whether it was aborted;
@@ -179,10 +184,10 @@ async function publish<T extends StoredEventType>(
     const end = await Promise.race([published.then(() => 'stored' as const), late.promise]);
     if (end === 'late') {
       const error = new Error('the store did not answer; the event may still be stored later');
-      fault(attempt, 'event', `${type} was not stored within ${EVENT_WAIT_MS} ms`, error);
+      fault(attempt, 'event', `${type} was not published within ${EVENT_WAIT_MS} ms`, error);
     }
   } catch (error) {
-    fault(attempt, 'event', `${type} was not stored`, error);
+    fault(attempt, 'event', `${type} was not published`, error);
   } finally {
     clearTimeout(timer);
   }
@@ -391,9 +396,11 @@ async function divided(attempt: Attempt, usage: AttemptUsage | undefined): Promi
     await fallBack(attempt, error, SPLIT_FALLBACK, usage);
     return;
   }
+  // A failure that cannot be recorded is tried once more as itself: tried again as a job, it would
+  // make its paid call once more only to be cut off again.
   if (scopes === null) {
     const options = { retry: false, reason: NOWHERE_TO_SPLIT, usage };
-    await guarded(attempt, () => failed(attempt, TRUNCATED, options), INTERNAL_FALLBACK, usage);
+    await guarded(attempt, () => failed(attempt, TRUNCATED, options), NOWHERE_FALLBACK, usage);
     return;
   }
   await guarded(
@@ -439,6 +446,35 @@ function isAbortOf(thrown: unknown, signal: AbortSignal): boolean {
   } catch {
     return false;
   }
+}
+
+/** Why a reason the work gave is not one a job can stand with, or null when it is. */
+function refusalOf(reason: unknown): string | null {
+  if (typeof reason !== 'string') {
+    return 'it is not text';
+  }
+  if (reason.includes('\u0000')) {
+    return 'it holds a null character';
+  }
+  return reason.trim() === '' ? 'it is blank' : null;
+}
+
+/**
+ * The reason the work gave for its failure, as an option of the failure. One the store would
+ * refuse is left out, or the job would end with the fallback's class in place of its own: a fault
+ * says why, and does not show the reason.
+ */
+function reasonOption(attempt: Attempt, reason: string | undefined): Pick<FailOptions, 'reason'> {
+  if (reason === undefined) {
+    return {};
+  }
+  const refusal = refusalOf(reason);
+  if (refusal === null) {
+    return { reason };
+  }
+  const what = 'the reason its work gave for the failure is left out';
+  fault(attempt, 'job', what, new TypeError(refusal));
+  return {};
 }
 
 /** Records the job's end by what the work gave. */
@@ -493,8 +529,8 @@ async function recordEnd(attempt: Attempt, end: WorkEnd): Promise<void> {
     await divided(attempt, usage);
     return;
   }
-  const { errorClass } = outcome;
-  const options = { retry: attempt.canRetry, usage };
+  const { errorClass, reason } = outcome;
+  const options = { retry: attempt.canRetry, usage, ...reasonOption(attempt, reason) };
   await guarded(attempt, () => failed(attempt, errorClass, options), INTERNAL_FALLBACK, usage);
 }
 

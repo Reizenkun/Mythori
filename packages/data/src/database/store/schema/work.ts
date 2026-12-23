@@ -20,6 +20,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { users, workspaces } from './accounts.ts';
 import { oneOf, timestamptz, word } from './columns.ts';
+import { projects } from './project/projects.ts';
 
 export const runs = pgTable(
   'runs',
@@ -28,7 +29,6 @@ export const runs = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id),
-    // Projects come with a later stage, and with them this column's reference.
     projectId: uuid('project_id'),
     state: word('state', runState.options).notNull(),
     scope: jsonb('scope'),
@@ -42,6 +42,13 @@ export const runs = pgTable(
   (table) => [
     check('runs_state_check', oneOf(table.state, runState.options)),
     unique('runs_workspace_id_id_unique').on(table.workspaceId, table.id),
+    // No cascade, here and for a job: a project with runs or jobs is refused deletion, so none of
+    // them goes without a word.
+    foreignKey({
+      name: 'runs_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
   ],
 );
 
@@ -103,6 +110,11 @@ export const jobs = pgTable(
       columns: [table.workspaceId, table.runId],
       foreignColumns: [runs.workspaceId, runs.id],
     }),
+    foreignKey({
+      name: 'jobs_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
   ],
 );
 
@@ -159,6 +171,9 @@ export const modelCalls = pgTable(
     costUsd: numeric('cost_usd', { mode: 'number' }).notNull().default(0),
     response: text('response'),
     errorDetail: text('error_detail'),
+    // The count of saves of the field's settings the call read; null in a row from before the
+    // column.
+    generation: integer('generation'),
     // When the call was recorded, so that use can be counted over time.
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
