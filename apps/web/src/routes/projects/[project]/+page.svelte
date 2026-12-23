@@ -89,7 +89,7 @@
         onretry={() => void decisions.load()}
       />
     {:else if decisions.state.step === 'shown'}
-      {@const { groups, checkedVersion } = decisions.state.value}
+      {@const { groups, factsVersion, checkedVersion } = decisions.state.value}
       <p data-probe="decisions-open">
         {t('Questions without an answer: {count}', {
           count: groups.reduce((sum, { open }) => sum + open, 0),
@@ -98,6 +98,8 @@
       <!-- Without it a count of none would read as facts that lack nothing. -->
       {#if checkedVersion === null}
         <p data-probe="decisions-unchecked">{t('The facts have not been checked yet')}</p>
+      {:else if checkedVersion !== factsVersion}
+        <p data-probe="decisions-unchecked">{t('The facts changed after the last check.')}</p>
       {/if}
     {/if}
     {#if scenes.length === 0}

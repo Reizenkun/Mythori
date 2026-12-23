@@ -9,20 +9,9 @@ import type {
   Facts,
   FactsDoors,
   FactsState,
+  FieldValue,
 } from '../types/facts.ts';
-
-function heldBy(text: string | undefined): string | null {
-  return text === undefined || text.trim() === '' ? null : text;
-}
-
-// Only what the user changed: a field he left alone may hold another value by now, and the form
-// would write the old one back.
-function changedIn({ opened, texts }: FactForm): FactEdit['set'] {
-  const changed = Object.entries(texts).filter(
-    ([field, text]) => heldBy(text) !== heldBy(opened[field]),
-  );
-  return Object.fromEntries(changed.map(([field, text]) => [field, heldBy(text)]));
-}
+import { changedIn } from './form-values.ts';
 
 // The facts with an edit of one of them in its place. An id is of one fact, whatever its kind.
 function withSaved(answer: FactsAnswer, id: string, set: FactEdit['set']): FactsAnswer {
@@ -71,18 +60,18 @@ class PageFacts implements Facts {
       this.form = { ...form, note: { kind: 'unsaved' } };
       return false;
     }
-    const texts = Object.fromEntries(fields.map(({ name, value }) => [name, value ?? '']));
+    const values = Object.fromEntries(fields.map(({ name, value }) => [name, value ?? '']));
     const { language } = state.answer;
     this.saved = null;
     this.confirmation = null;
-    this.form = { kind, id, language, opened: texts, texts, isSaving: false, note: null };
+    this.form = { kind, id, language, opened: values, values, isSaving: false, note: null };
     return true;
   }
 
-  type(field: string, text: string): void {
+  type(field: string, value: FieldValue): void {
     const form = this.#idleForm();
     if (form !== null) {
-      this.form = { ...form, texts: { ...form.texts, [field]: text }, note: null };
+      this.form = { ...form, values: { ...form.values, [field]: value }, note: null };
     }
   }
 
@@ -117,7 +106,7 @@ class PageFacts implements Facts {
     await this.#keep(id, set, answer.value);
   }
 
-  async confirm(kind: ListedKind, id: string, field: string, value: string): Promise<void> {
+  async confirm(kind: ListedKind, id: string, field: string, value: FieldValue): Promise<void> {
     const { state, form } = this;
     if (state.step !== 'shown' || form !== null || this.#isConfirming()) {
       return;

@@ -21,24 +21,27 @@ export type FactsState =
   | { step: 'failed'; trouble: Trouble }
   | { step: 'shown'; answer: FactsAnswer; stale: Trouble | null };
 
+/** What a field of a form holds: a text, empty for an empty field, or whether a mark stands. */
+export type FieldValue = string | boolean;
+
 /** A field of a fact that its form changes. */
 export interface FactField {
   name: string;
   label: string;
-  value: string | null;
-  input: 'line' | 'text' | 'gender';
+  value: FieldValue | null;
+  input: 'line' | 'text' | 'gender' | 'role';
   /** The language of the value, when it is a text of the translation. */
   language?: string;
 }
 
-/** A fact while the user edits it. An empty text stands for an empty field. */
+/** A fact while the user edits it. */
 export interface FactForm {
   kind: ListedKind;
   id: string;
   language: string;
   /** The fields as they were when the form opened: only those that differ now are sent. */
-  opened: Readonly<Record<string, string>>;
-  texts: Readonly<Record<string, string>>;
+  opened: Readonly<Record<string, FieldValue>>;
+  values: Readonly<Record<string, FieldValue>>;
   isSaving: boolean;
   note: FormNote | null;
 }
@@ -77,7 +80,7 @@ export interface Facts {
    */
   open(kind: ListedKind, id: string, fields: readonly FactField[]): boolean;
   /** Takes what the user typed or chose; nothing is taken while the form is being saved. */
-  type(field: string, text: string): void;
+  type(field: string, value: FieldValue): void;
   /** Closes the form and drops its changes, unless it is being saved. */
   cancel(): void;
   /** Sends the changed fields. The row shows them and the form closes, or the form says why not. */
@@ -86,7 +89,7 @@ export interface Facts {
    * Says that a model's value is right: sends it as it stands, and it becomes the human's. Nothing
    * is sent while a form is open or another value is being confirmed.
    */
-  confirm(kind: ListedKind, id: string, field: string, value: string): Promise<void>;
+  confirm(kind: ListedKind, id: string, field: string, value: FieldValue): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;
 }

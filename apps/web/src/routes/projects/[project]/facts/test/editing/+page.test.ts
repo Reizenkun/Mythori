@@ -11,10 +11,12 @@ import {
   alertLines,
   button,
   formFields,
+  heldIn,
   press,
   pressRetry,
   rowOf,
   rows,
+  turn,
   type,
   words,
   wordsOf,
@@ -37,8 +39,8 @@ const FACTS = answerOf({
 });
 
 /** The page with these facts over a backend that takes edits. */
-async function served() {
-  const made = backend(FACTS);
+async function served(facts = FACTS) {
+  const made = backend(facts);
   await show();
   return made;
 }
@@ -64,9 +66,10 @@ describe('"Edit"', () => {
 
     await press(CARD, 'Edit');
 
-    const shown = formFields(CARD).map(({ name, value }) => [name, value]);
+    const shown = formFields(CARD).map((field) => [field.name, heldIn(field)]);
     expect(shown).toEqual([
       ['name', 'name 1'],
+      ['isRole', false],
       ['gender', 'male'],
       ['manner', 'short sentences'],
       ['note', ''],
@@ -243,7 +246,7 @@ describe('"Save"', () => {
     expect(edits()).toEqual([]);
     expect(readings()).toBe(1);
     expect(wordsOf('editor-status', rowOf(CARD))).toBe('Nothing was changed');
-    expect(formFields(CARD)).toHaveLength(5);
+    expect(formFields(CARD)).toHaveLength(6);
   });
 
   test.each([
@@ -334,6 +337,80 @@ describe('"Save"', () => {
   });
 });
 
+describe('the mark of a role', () => {
+  const fieldNames = () => formFields(CARD).map(({ name }) => name);
+
+  test('takes the gender out of the form and the card, and its lines are told', async () => {
+    const { edits, held } = await served();
+    held.lines = 3;
+    await press(CARD, 'Edit');
+
+    await turn(CARD, 'isRole');
+    expect(fieldNames()).toEqual(['name', 'isRole', 'manner', 'note', 'description']);
+    expect(document.activeElement).toBe(formFields(CARD)[1]);
+    await press(CARD, 'Save');
+
+    expect(edits()).toEqual([
+      {
+        path: `/characters/${CARD}`,
+        body: { language: 'pt-BR', set: { isRole: true, gender: null } },
+      },
+    ]);
+    expect(valuesOf('character')).toEqual([
+      'Name: name 1: From a model',
+      'A role, not one person: Yes: Set by a human',
+      'Manner of speech: short sentences: Set by a human',
+    ]);
+    const told = rowOf(CARD).querySelectorAll('[data-probe=editor-status] p');
+    expect([...told].map(words)).toEqual(['Saved', '3 lines say or name it']);
+  });
+
+  test('is sent alone for a card without a gender, also after one was chosen', async () => {
+    const { edits } = await served(answerOf({ characters: [characterOf(1)] }));
+    await press(CARD, 'Edit');
+    await type(CARD, 'gender', 'female');
+    await turn(CARD, 'isRole');
+
+    await press(CARD, 'Save');
+
+    expect(edits()[0]?.body).toEqual({ language: 'pt-BR', set: { isRole: true } });
+  });
+
+  test('that was set and taken off again leaves the card as it was', async () => {
+    const { edits } = await served();
+    await press(CARD, 'Edit');
+    await turn(CARD, 'isRole');
+    await turn(CARD, 'isRole');
+    expect(fieldNames()).toContain('gender');
+
+    await press(CARD, 'Save');
+
+    expect(edits()).toEqual([]);
+    expect(wordsOf('editor-status', rowOf(CARD))).toBe('Nothing was changed');
+  });
+
+  test('is taken off with the gender the card gets in its place', async () => {
+    const role = characterOf(1, { isRole: true, humanFields: ['isRole'] });
+    const { edits } = await served(answerOf({ characters: [role] }));
+    await press(CARD, 'Edit');
+    expect(fieldNames()).not.toContain('gender');
+    await turn(CARD, 'isRole');
+    await type(CARD, 'gender', 'male');
+
+    await press(CARD, 'Save');
+
+    expect(edits()[0]?.body).toEqual({
+      language: 'pt-BR',
+      set: { isRole: false, gender: 'male' },
+    });
+    expect(valuesOf('character')).toEqual([
+      'Name: name 1: From a model',
+      'A role, not one person: No: Set by a human',
+      'Gender: Male: Set by a human',
+    ]);
+  });
+});
+
 describe('an edit that was not saved', () => {
   test('for a text the program does not keep says so under its field', async () => {
     const { routes } = await served();
@@ -350,7 +427,7 @@ describe('an edit that was not saved', () => {
 
     const told = rowOf(CARD).querySelector('[data-probe=field-refused]');
     expect(words(told)).toBe('This text is too long or holds a character Mythori cannot keep');
-    expect(told?.previousElementSibling?.contains(formFields(CARD)[2] ?? null)).toBe(true);
+    expect(told?.previousElementSibling?.contains(formFields(CARD)[3] ?? null)).toBe(true);
     expect(rowOf(CARD).querySelectorAll('[role=alert]')).toHaveLength(1);
     expect(formFields(CARD)[0]?.value).toBe('by hand');
   });

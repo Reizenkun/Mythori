@@ -19,6 +19,10 @@
 
   const note = $derived(form.note);
   const refused = $derived(note?.kind === 'refused' ? note.fields : []);
+  // A role has no gender to choose.
+  const offered = $derived(
+    fields.filter(({ input }) => input !== 'gender' || form.values.isRole !== true),
+  );
 
   function save(event: SubmitEvent): void {
     event.preventDefault();
@@ -27,9 +31,10 @@
 </script>
 
 <form data-probe="fact-form" aria-labelledby={sourceid} onsubmit={save}>
-  {#each fields as { name, label, input, language }, index (name)}
+  {#each offered as { name, label, input, language }, index (name)}
     {@const id = index === 0 ? startid : `${startid}-${name}`}
-    {@const text = form.texts[name] ?? ''}
+    {@const held = form.values[name] ?? ''}
+    {@const text = typeof held === 'string' ? held : ''}
     <label class="block" for={id}>
       {label}
       {#if input === 'gender'}
@@ -45,6 +50,15 @@
             <option value={option}>{genderText(option)}</option>
           {/each}
         </select>
+      {:else if input === 'role'}
+        <input
+          type="checkbox"
+          {id}
+          {name}
+          checked={held === true}
+          disabled={form.isSaving}
+          onchange={(event) => facts.type(name, event.currentTarget.checked)}
+        >
       {:else if input === 'line'}
         <input
           type="text"

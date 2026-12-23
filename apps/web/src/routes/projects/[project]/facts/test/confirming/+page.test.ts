@@ -26,6 +26,7 @@ const TERM = factId(3);
 const FORM = factId(4);
 const HUMAN_FORM = factId(5);
 const NO_FORM = factId(6);
+const ROLE = factId(7);
 
 const FACTS = answerOf({
   characters: [
@@ -36,6 +37,7 @@ const FACTS = answerOf({
       humanFields: ['gender'],
     }),
     characterOf(2, { name: null, gender: 'female' }),
+    characterOf(7, { name: null, isRole: true }),
   ],
   terms: [termOf(3, { termKind: 'place' })],
   addresses: [
@@ -132,6 +134,13 @@ describe('"This is right"', () => {
       label: 'Gender',
       path: `/characters/${GIRL}`,
       set: { gender: 'female' },
+    },
+    {
+      of: 'the mark of a role sends the mark',
+      id: ROLE,
+      label: 'A role, not one person',
+      path: `/characters/${ROLE}`,
+      set: { isRole: true },
     },
     {
       of: 'a term sends its translation',

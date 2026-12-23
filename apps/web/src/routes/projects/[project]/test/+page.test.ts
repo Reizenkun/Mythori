@@ -47,10 +47,14 @@ function answerOf(project: ProjectSummary, scenes: SceneRow[]): Response {
 }
 
 /** The answer about open decisions, so many of each question, after a check unless it says none. */
-function decisionsOf(open: number[], checkedVersion: number | null = 1): Response {
+function decisionsOf(
+  open: number[],
+  checkedVersion: number | null = 1,
+  factsVersion = 1,
+): Response {
   const answer: DecisionsAnswer = {
     project: PROJECT,
-    factsVersion: 1,
+    factsVersion,
     checkedVersion,
     checkedAt: checkedVersion === null ? null : '2026-12-23T12:00:00.000Z',
     groups: open.map((count) => ({
@@ -236,6 +240,15 @@ describe('the decisions', () => {
     expect(unchecked()).toBe('The facts have not been checked yet');
   });
 
+  test('of facts that changed after the check are none, and that is said', async () => {
+    const { give } = await opened(() => decisionsOf([], 1, 2));
+
+    await give(0, answerOf(PROJECT, []));
+
+    expect(count()).toBe('Questions without an answer: 0');
+    expect(unchecked()).toBe('The facts changed after the last check.');
+  });
+
   test('whose number did not come say so beside the scenes, and it can be asked for again', async () => {
     let answer = refusal(500, 'server.unexpected');
     const gate = Promise.withResolvers<void>();
@@ -379,11 +392,15 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     }
     texts.push(words(document.querySelector('a[href$="/decisions"]')));
     await takeAway();
+    const changed = await opened(() => decisionsOf([1], 1, 2));
+    await changed.give(0, answerOf(PROJECT, []));
+    texts.push(words(document.querySelector('[data-probe=decisions-unchecked]')));
+    await takeAway();
     const failed = await opened(() => refusal(500, 'server.unexpected'));
     await failed.give(0, answerOf(PROJECT, []));
     texts.push(alertLines()[0] ?? null);
 
-    expect(new Set(texts).size).toBe(13);
+    expect(new Set(texts).size).toBe(14);
     for (const text of texts) {
       expect(isInScript(language, text ?? '')).toBe(true);
     }
