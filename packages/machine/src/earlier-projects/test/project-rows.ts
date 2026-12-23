@@ -1,4 +1,5 @@
 import type {
+  EarlierAddress,
   EarlierCharacter,
   EarlierEdge,
   EarlierLine,
@@ -95,7 +96,12 @@ export function characterRow(change: Partial<EarlierCharacter> = {}): EarlierCha
 /** A term a model added. */
 export function termRow(change: Partial<EarlierTerm> = {}): EarlierTerm {
   const texts = { source: '港', target: 'порт', forbidden: '[]', note: null };
-  return { id: 1, ...texts, locked: 0, ...change };
+  return { id: 1, ...texts, locked: 0, kind: null, ...change };
+}
+
+/** The form a model chose for the voice of the character above, for everyone it speaks to. */
+export function addressRow(change: Partial<EarlierAddress> = {}): EarlierAddress {
+  return { speaker: '灯台守', toward: '', form: 'вы', origin: 'model', quote: null, ...change };
 }
 
 /** A project with one scene, one line and no translation. */
@@ -118,6 +124,7 @@ export function projectRows(change: Partial<EarlierRows> = {}): EarlierRows {
     attempts: [{ attemptId: 'try-7', model: 'model-a' }],
     characters: [],
     glossary: [],
+    addresses: [],
     ...change,
   };
 }
