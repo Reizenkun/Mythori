@@ -62,6 +62,14 @@ describe('checkedChange', () => {
     },
   );
 
+  test('takes a reason as long as a text of a fact, and none longer or blank', () => {
+    const isTaken = (reason: string) => checkedChange(humanChange(TERM, { reason })) !== null;
+    expect(isTaken('字'.repeat(FACT_TEXT_MAX_CHARACTERS))).toBe(true);
+    for (const reason of ['字'.repeat(FACT_TEXT_MAX_CHARACTERS + 1), '', ' \n']) {
+      expect(isTaken(reason)).toBe(false);
+    }
+  });
+
   test.each<FactWrite>([
     {
       fact: 'character',
