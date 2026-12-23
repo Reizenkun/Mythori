@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { insertTestProject, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { openServerDatabase } from '../../store/open.ts';
 import { users, workspaces } from '../../store/schema/accounts.ts';
 import { events } from '../../store/schema/events.ts';
@@ -510,14 +510,15 @@ describe('one standing job per scope', () => {
   });
 
   test('refuses the same project twice', async () => {
-    const projectId = randomUUIDv7();
+    const projectId = await insertTestProject(db, { workspaceId, userId: place.userId });
     expect(await addJob({ kind: 'same project', projectId })).toBe('ok');
     expect(await addJob({ kind: 'same project', projectId })).toBe(UNIQUE_VIOLATION);
   });
 
   test('takes another project, another kind, another scope and another workspace', async () => {
     expect(await addJob({ kind: 'beside' })).toBe('ok');
-    expect(await addJob({ kind: 'beside', projectId: randomUUIDv7() })).toBe('ok');
+    const projectId = await insertTestProject(db, { workspaceId, userId: place.userId });
+    expect(await addJob({ kind: 'beside', projectId })).toBe('ok');
     expect(await addJob({ kind: 'beside, another kind' })).toBe('ok');
     expect(await addJob({ kind: 'beside', scope: 'another scope' })).toBe('ok');
     const otherWorkspace = await newWorkspace();

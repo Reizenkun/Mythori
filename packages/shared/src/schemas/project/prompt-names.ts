@@ -20,8 +20,10 @@ export const promptName = z.strictObject({
   aliases: z.array(storableText).max(PROMPT_NAME_ALIASES_LIMIT),
   /** Null when no translation is agreed. */
   target: storableText.nullable(),
-  /** What else the translator is told of it. */
+  /** What else the translator is told of it; for a character, where a line is the character's own. */
   note: storableText.nullable(),
+  /** What the translator is told of a character whom the lines only name; null for a term. */
+  mentionNote: storableText.nullable(),
 });
 
 /** A project's names in one language, in the order a prompt lists them. */

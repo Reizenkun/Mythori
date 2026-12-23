@@ -37,7 +37,15 @@ function translatedLines(from: number, to: number): RequestLine[] {
 
 function aName(source: string, fields: Partial<PromptName> = {}): PromptName {
   const target = `${source}-target`;
-  return { kind: 'character', source, aliases: [], target, note: null, ...fields };
+  return {
+    kind: 'character',
+    source,
+    aliases: [],
+    target,
+    note: null,
+    mentionNote: null,
+    ...fields,
+  };
 }
 
 describe('sceneRequest', () => {

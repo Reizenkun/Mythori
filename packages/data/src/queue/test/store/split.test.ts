@@ -1,10 +1,10 @@
-import { randomUUIDv7 } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs, runs, users } from '../../../database/index.ts';
 import {
   HELD_TEST_TIMEOUT_MS,
+  insertTestProject,
   TEST_DATABASE_TIMEOUT_MS,
   TEST_ROWS_TIMEOUT_MS,
 } from '../../../test-database/index.ts';
@@ -100,7 +100,7 @@ async function startedRun(): Promise<number> {
 }
 
 test('a split closes the job and queues its halves', async () => {
-  const projectId = randomUUIDv7();
+  const projectId = await insertTestProject(db, database);
   const whole = await claimedWhole({ projectId, priority: 7 });
   clock += WORK_MS;
   const [first, second] = await splitOwned(whole);

@@ -5,11 +5,27 @@ import { namesIn } from '../../tools/names-in.ts';
 type NamedLine = Parameters<typeof namesIn>[1][number];
 
 function aCharacter(source: string, fields: Partial<PromptName> = {}): PromptName {
-  return { kind: 'character', source, aliases: [], target: null, note: null, ...fields };
+  return {
+    kind: 'character',
+    source,
+    aliases: [],
+    target: null,
+    note: null,
+    mentionNote: null,
+    ...fields,
+  };
 }
 
 function aTerm(source: string, fields: Partial<PromptName> = {}): PromptName {
-  return { kind: 'term', source, aliases: [], target: `${source}-target`, note: null, ...fields };
+  return {
+    kind: 'term',
+    source,
+    aliases: [],
+    target: `${source}-target`,
+    note: null,
+    mentionNote: null,
+    ...fields,
+  };
 }
 
 function aLine(source: string, fields: Partial<NamedLine> = {}): NamedLine {

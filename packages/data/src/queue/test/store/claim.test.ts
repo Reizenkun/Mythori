@@ -10,6 +10,7 @@ import type { Database } from '../../../database/index.ts';
 import { jobAttempts, jobs, runs, workspaces } from '../../../database/index.ts';
 import {
   HELD_TEST_TIMEOUT_MS,
+  insertTestProject,
   TEST_DATABASE_TIMEOUT_MS,
   TEST_ROWS_TIMEOUT_MS,
   untilWaiting,
@@ -243,7 +244,7 @@ describe('claim', () => {
 
   test('takes only the project named', async () => {
     await queue.enqueue(database.job('translate', 'no project'));
-    const projectId = randomUUIDv7();
+    const projectId = await insertTestProject(db, database);
     await queue.enqueue(database.job('translate', 'project', { projectId }));
     const taken = await claimOne('w', { projectId });
     expect(taken.job.scope).toBe('project');
