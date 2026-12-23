@@ -51,7 +51,7 @@ const call = (fetch: typeof globalThis.fetch, extra: { timeoutMs: number; signal
   structuredCall({
     model: createLanguageModel('k', provider, 'm', fetch),
     system: 'Translate.',
-    user: '1. こんにちは',
+    user: '1. αβγ жзи 字',
     schema,
     structured: 'prompt',
     ...extra,
@@ -213,7 +213,7 @@ describe('a stop is told by the signal, whatever its reason holds', {
         structuredCall({
           model,
           system: 'Translate.',
-          user: '1. こんにちは',
+          user: '1. αβγ жзи 字',
           schema,
           structured: 'prompt',
           timeoutMs: STOP_CALL_LIMIT_MS,
@@ -244,7 +244,7 @@ function listening(answer: (body: Record<string, unknown>) => Response) {
   return { fetch, bodies };
 }
 
-const ONE_LINE = '{"items":[{"n":1,"text":"Привет"}]}';
+const ONE_LINE = '{"items":[{"n":1,"text":"字 жзи αβγ"}]}';
 
 // Anthropic's API reads nothing from its prompt cache unless a request marks where its unchanged start ends:
 // the translation of a game of 36,518 lines on Claude models read 0 of 10.3M input tokens from the cache.
@@ -259,7 +259,7 @@ test('a Claude service is shown where the system prompt ends, so the next reques
   const result = await structuredCall({
     model,
     system: 'Translate.',
-    user: '1. こんにちは',
+    user: '1. αβγ жзи 字',
     schema,
   });
   expect(result.kind).toBe('ok');
@@ -273,7 +273,7 @@ test('another kind of service gets the system prompt as before, with the shape o
   const result = await structuredCall({
     model: createLanguageModel('k', provider, 'm', fetch),
     system: 'Translate.',
-    user: '1. こんにちは',
+    user: '1. αβγ жзи 字',
     schema,
     structured: 'prompt',
   });
@@ -318,13 +318,13 @@ test('the call asks for a stream and reads the whole answer from it', async () =
   const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     bodies.push(body);
-    return chatAnswer(body, '{"items":[{"n":1,"text":"Привет"}]}');
+    return chatAnswer(body, '{"items":[{"n":1,"text":"字 жзи αβγ"}]}');
   }) as unknown as typeof globalThis.fetch;
   const result = await call(fetch, { timeoutMs: 10_000 });
   expect(bodies.map((b) => b.stream)).toEqual([true]);
   expect(result).toMatchObject({
     kind: 'ok',
-    data: { items: [{ n: 1, text: 'Привет' }] },
+    data: { items: [{ n: 1, text: '字 жзи αβγ' }] },
     usage: { inputTokens: 5, outputTokens: 5 },
   });
 });
@@ -445,7 +445,7 @@ test('an interrupted stream is a passing failure, though its text is a whole ans
       cut,
     ),
     system: 'Translate.',
-    user: '1. こんにちは',
+    user: '1. αβγ жзи 字',
     schema,
     structured: 'native',
   });

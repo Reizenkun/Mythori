@@ -83,9 +83,8 @@ mod tests {
     use std::process::Child;
 
     use super::*;
-    use crate::test::test_process::{
-        has_ended_within, open_process, start_grandchild, start_stand_in,
-    };
+    use crate::test::test_process::{has_ended_within, open_process};
+    use crate::test::test_stand_in::{start_grandchild, start_stand_in};
 
     const NO_GRACE: Duration = Duration::ZERO;
     const SHORT_GRACE: Duration = Duration::from_millis(300);
