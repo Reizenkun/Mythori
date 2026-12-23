@@ -5,8 +5,8 @@ import type { ChangedFact, Touch, TouchLine } from '../types/touched.ts';
 import { subjectIdOf } from './standing.ts';
 import { isTouched, touchesOf } from './touched.ts';
 
-// After so many lines the process gets a turn: a large game's lines take seconds, and its other
-// requests would wait for all of them.
+// After so many lines the process gets a turn: 39 thousand lines and 200 questions took 0.8 s, and
+// its other requests would wait for all of them.
 const LINES_PER_TURN = 2000;
 
 /** Whose lines make a question worth asking, and which lines it is about. */

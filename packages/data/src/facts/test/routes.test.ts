@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { checkAnswer, FACTS_CHANGED } from '@mythori/shared/contract/decisions-api.ts';
 import {
   changeAnswer,
   changeLinesAnswer,
@@ -6,6 +7,7 @@ import {
   FACT_CHANGE_NOT_FOUND,
   FACT_NOT_FOUND,
   FACTS_BUSY,
+  FACTS_NONE,
   factEditAnswer,
   factsAnswer,
 } from '@mythori/shared/contract/facts-api.ts';
@@ -25,15 +27,18 @@ import {
   heldLock,
   openTestDatabase,
   TEST_DATABASE_TIMEOUT_MS,
+  untilWaiting,
 } from '../../test-database/index.ts';
 import { buildTestProject } from '../../test-project/index.ts';
 import { factsRoutes } from '../routes.ts';
+import { changeFactIn } from '../store/change.ts';
 import { createFactsIn } from '../store/create.ts';
 import type { NewFacts } from '../types/facts.ts';
 import { factRows } from './fact-rows.ts';
 import { projectWithFacts } from './human-changes.ts';
 import { keepChange } from './kept-changes.ts';
 import { fullFacts, LANGUAGE, newProject, OTHER_LANGUAGE } from './new-facts.ts';
+import { askedProject, storedDecisions } from './projects/asked-project.ts';
 import { projectWithLines } from './projects/project-with-lines.ts';
 
 interface Answer {
@@ -446,5 +451,76 @@ describe('GET the changes of the facts', () => {
     }
     const wide = `/changes/2/lines?from=0&to=${LINES_WINDOW_MAX + 1}`;
     expect(await get(projectId, wide)).toEqual(refusedAt('query', 'to'));
+  });
+});
+
+describe('POST a check of the facts', () => {
+  async function check(projectId: string): Promise<Answer> {
+    const url = `http://localhost${PROJECTS_PATH}/${projectId}/facts/check`;
+    const response = await app.handle(new Request(url, { method: 'POST' }));
+    return { status: response.status, body: await response.json() };
+  }
+
+  const refusedWith = (status: number, code: string) => ({ status, body: { error: { code } } });
+
+  test('answers with how many decisions it opened and settled, and how many are open', async () => {
+    const { projectId } = await askedProject(database);
+
+    const answer = await check(projectId);
+
+    expect(answer).toEqual({ status: 200, body: { opened: 4, settled: 0, open: 4 } });
+    expect(checkAnswer.parse(answer.body)).toEqual(answer.body);
+    expect(await storedDecisions(database.db, projectId)).toHaveLength(4);
+  });
+
+  test("finds neither another workspace's project nor one that is not there", async () => {
+    const { db } = database;
+    const { projectId } = await askedProject(database);
+    const workspaceId = randomUUIDv7();
+    await db.insert(workspaces).values({ id: workspaceId, name: '', ownerId: database.userId });
+    await db.update(projects).set({ workspaceId }).where(eq(projects.id, projectId));
+
+    for (const id of [projectId, randomUUIDv7()]) {
+      expect(await check(id)).toEqual(refusedWith(404, PROJECT_NOT_FOUND));
+    }
+    expect(await storedDecisions(db, projectId)).toEqual([]);
+  });
+
+  test('is refused for a project that has never had a fact', async () => {
+    expect(await check(await newProject(database))).toEqual(refusedWith(409, FACTS_NONE));
+  });
+
+  describe('beside another write of the facts', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
+    test('is told that they changed, when the write was made meanwhile', async () => {
+      const { projectId, cardChange } = await askedProject(database);
+      const change = cardChange({ gender: 'female' });
+      const held = heldLock(database.db, (transaction) => changeFactIn(transaction, change));
+      let checking: Promise<Answer> | undefined;
+      try {
+        await held.locked;
+        checking = check(projectId);
+        await untilWaiting(held, checking);
+        held.release();
+        await held.done;
+        expect(await checking).toEqual(refusedWith(409, FACTS_CHANGED));
+      } finally {
+        held.release();
+        await Promise.allSettled([held.done, checking]);
+      }
+    });
+
+    // The hold outlasts the check's own limit, which therefore ends the wait.
+    test('is told that they are busy, when the write holds them for too long', async () => {
+      const { projectId, cardChange } = await askedProject(database);
+      const change = cardChange({ gender: 'female' });
+      const held = heldLock(database.db, (transaction) => changeFactIn(transaction, change));
+      try {
+        await held.locked;
+        expect(await check(projectId)).toEqual(refusedWith(409, FACTS_BUSY));
+      } finally {
+        held.release();
+        await held.done;
+      }
+    });
   });
 });

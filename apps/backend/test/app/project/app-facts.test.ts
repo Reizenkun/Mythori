@@ -3,7 +3,9 @@ import { createFactsIn } from '@mythori/data/facts/index.ts';
 import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '@mythori/data/test-database/index.ts';
 import { buildTestProject } from '@mythori/data/test-project/index.ts';
+import { checkAnswer, FACTS_CHECK_PATH } from '@mythori/shared/contract/decisions-api.ts';
 import {
+  CHARACTER_PATH,
   changeAnswer,
   changeLinesAnswer,
   changesAnswer,
@@ -110,6 +112,34 @@ test(
     expect(changeLinesAnswer.parse(await ask('GET', linesPath)).lines).toMatchObject([
       { position: 1, source: '港へ。', text: 'To the port 𠮷.', isWaiting: true },
     ]);
+    expect(backend.journal).toEqual([]);
+  },
+  SOCKET_TEST_TIMEOUT_MS,
+);
+
+test(
+  'the facts of a project are checked, and an edit answers what the check asks',
+  async () => {
+    const { db } = backend.data;
+    const project = await buildTestProject(db, database, { scenes: [[{ speaker: '灯台守' }]] });
+    const { id: projectId, language } = project;
+    const id = randomUUIDv7();
+    const unsaid = { gender: null, description: null, name: null, manner: null, note: null };
+    const card = { id, sourceName: '灯台守', aliases: [], ...unsaid, humanFields: [] };
+    const facts = { projectId, language, characters: [card], terms: [], addresses: [] };
+    await db.transaction((transaction) => createFactsIn(transaction, facts));
+
+    const checkPath = FACTS_CHECK_PATH.replace(':projectId', projectId);
+    const first = checkAnswer.parse(await ask('POST', checkPath));
+    expect(first).toEqual({ opened: 2, settled: 0, open: 2 });
+    const cardPath = CHARACTER_PATH.replace(':projectId', projectId).replace(':factId', id);
+    const edit = { language, set: { gender: 'male', name: 'keeper 𠮷' } };
+    expect(factEditAnswer.parse(await ask('PUT', cardPath, edit))).toEqual({
+      version: 2,
+      lines: 1,
+    });
+    const second = checkAnswer.parse(await ask('POST', checkPath));
+    expect(second).toEqual({ opened: 0, settled: 0, open: 0 });
     expect(backend.journal).toEqual([]);
   },
   SOCKET_TEST_TIMEOUT_MS,

@@ -1,3 +1,4 @@
+import { FACTS_CHANGED, FACTS_CHECK_PATH } from '@mythori/shared/contract/decisions-api.ts';
 import {
   ADDRESS_PATH,
   addressEdit,
@@ -22,6 +23,7 @@ import {
   PROJECT_NOT_FOUND,
   projectParams,
 } from '@mythori/shared/contract/projects-api.ts';
+import type { CheckAnswer } from '@mythori/shared/types/project/decisions-api.ts';
 import type {
   ChangeAnswer,
   ChangeLinesAnswer,
@@ -36,6 +38,7 @@ import type { ProjectsAccess, ProjectView } from '../projects/index.ts';
 import { projectAnswer, readProject } from '../projects/index.ts';
 import { changeFact } from './store/change.ts';
 import { listChanges, readChange, readChangeLines } from './store/changes-read.ts';
+import { checkFacts } from './store/decisions/check.ts';
 import { readFacts } from './store/read.ts';
 import type { ChangeView } from './types/changes.ts';
 import type { FactWrite } from './types/facts.ts';
@@ -46,7 +49,10 @@ const VALUE_MESSAGE = 'The program does not keep this value.';
 /** Why the facts changed, as their history keeps it: a human edited one on its page. */
 const EDIT_REASON = 'edit';
 
-type Refusal = Extract<Awaited<ReturnType<typeof changeFact>>, { kind: 'refused' }>['reason'];
+type Refusal = Extract<
+  Awaited<ReturnType<typeof changeFact | typeof checkFacts>>,
+  { kind: 'refused' }
+>['reason'];
 
 /** The project the request names, and the language it asks for. */
 interface Asked {
@@ -161,6 +167,8 @@ function answerRefused(reason: Refusal) {
       return status(404, { error: { code: FACT_NOT_FOUND } });
     case 'no_facts':
       return status(409, { error: { code: FACTS_NONE } });
+    case 'facts_changed':
+      return status(409, { error: { code: FACTS_CHANGED } });
     case 'language_not_in_project':
       return invalid('body', 'language', LANGUAGE_MESSAGE);
     case 'value_refused':
@@ -195,10 +203,24 @@ async function answerEdit(access: ProjectsAccess, { projectId, language, write }
   return answer;
 }
 
+async function answerCheck({ db, workspaceId }: ProjectsAccess, projectId: string) {
+  const project = await readProject(db, workspaceId, projectId);
+  if (project === null) {
+    return projectNotFound();
+  }
+  const outcome = await checkFacts(db, project.id);
+  if (outcome.kind === 'refused') {
+    return answerRefused(outcome.reason);
+  }
+  const { opened, settled, open } = outcome;
+  const answer: CheckAnswer = { opened, settled, open };
+  return answer;
+}
+
 /**
- * The facts of a project of the workspace the access names, a human's edits of them, and the lines
- * their changes touch. No route declares the schema of its answer: an answer that failed one would
- * come back as a rejected request.
+ * The facts of a project of the workspace the access names, a human's edits of them, the lines
+ * their changes touch, and the check of what they lack. No route declares the schema of its
+ * answer: an answer that failed one would come back as a rejected request.
  */
 export function factsRoutes(access: (request: Request) => ProjectsAccess) {
   return new Elysia()
@@ -239,5 +261,10 @@ export function factsRoutes(access: (request: Request) => ProjectsAccess) {
       ({ request, params: { projectId, factId: id }, body: { language, set } }) =>
         answerEdit(access(request), { projectId, language, write: { fact: 'address', id, set } }),
       { params: factParams, body: addressEdit },
+    )
+    .post(
+      FACTS_CHECK_PATH,
+      ({ request, params }) => answerCheck(access(request), params.projectId),
+      { params: projectParams },
     );
 }
