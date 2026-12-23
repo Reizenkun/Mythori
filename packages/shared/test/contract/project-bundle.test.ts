@@ -1,0 +1,278 @@
+import { describe, expect, test } from 'vitest';
+import {
+  BUNDLE_LINE_TOKENS_LIMIT,
+  BUNDLE_LINES_LIMIT,
+  BUNDLE_TEXT_MAX_CHARACTERS,
+  BUNDLE_VERSIONS_LIMIT,
+  linesBundle,
+} from '../../src/contract/project-bundle.ts';
+import type { LinesBundle } from '../../src/types/project-bundle.ts';
+
+type Path = ReadonlyArray<string | number>;
+type Holder = Record<string | number, unknown>;
+
+const NULL_CHARACTER = '\u0000';
+const LONE_SURROGATE = '\uD83D';
+
+// Parsing a list as long as its limit is the work itself, and a busy machine slows it down.
+const LONGEST_LIST_TEST_MS = 60_000;
+
+/** One of everything, and no field empty. */
+const FULL: LinesBundle = {
+  format: 1,
+  mark: 'earlier/7',
+  project: {
+    name: 'Lantern Bay',
+    kind: 'game_extraction',
+    sourceLanguage: 'ja',
+    targetLanguage: 'pt-BR',
+    notesLanguage: 'ko',
+    createdAt: 1_760_000_000_000,
+  },
+  places: [
+    {
+      name: 'message',
+      origin: 'adapter',
+      window: {
+        kinds: ['dialogue', 'narration'],
+        match: '^story/',
+        widthPx: 640,
+        maxLines: 3,
+        maxCharsPerLine: 40,
+        autoWrap: false,
+        fit: 'wraps',
+        wrapsAtWords: true,
+        lineBreak: '[r]',
+        pageBreak: '[p]',
+        maxBytes: 255,
+        font: {
+          file: 'fonts/body.ttf',
+          gameFont: false,
+          family: 'Body',
+          charset: 128,
+          sizePx: 24,
+          tracking: 0,
+        },
+        source: 'settings:12',
+      },
+    },
+  ],
+  scenes: [{ key: 'harbour', file: 'story/one.txt', title: '港の朝', givenTitle: 'Утро в порту' }],
+  edges: [
+    {
+      from: 'harbour',
+      to: 'harbour',
+      kind: 'choice',
+      confidence: 'certain',
+      viaLineKey: 'one:1',
+      condition: 'visited = 0',
+      origin: 'human',
+      isConfirmed: true,
+    },
+  ],
+  entrySceneKey: 'harbour',
+  lines: [
+    {
+      key: 'one:1',
+      sceneKey: 'harbour',
+      file: 'story/one.txt',
+      locator: 'story/one.txt:1',
+      kind: 'dialogue',
+      place: 'message',
+      speaker: '등대지기',
+      speakerDisplay: '？？？',
+      source: '船が着いたよ、{name}！',
+      tokens: ['{name}'],
+      voice: 'v001',
+      label: 'greeting',
+      commandSignature: 'say',
+      canJoinNext: false,
+      barrierAfter: 'voice',
+      canBlank: true,
+      maxBytes: 120,
+      notTranslatedReason: 'key',
+      translation: 'O navio chegou, {name}! 🚢',
+    },
+  ],
+  versions: [
+    {
+      key: '41',
+      lineKey: 'one:1',
+      text: 'O navio chegou, {name}! 🚢',
+      changedBy: 'on_human_word',
+      modelId: 'vendor/model-1',
+      reason: 'المراجعة',
+      isByCurrentOriginal: true,
+      createdAt: 1_760_000_001_000,
+    },
+  ],
+};
+
+const SMALLEST: LinesBundle = {
+  ...FULL,
+  places: [],
+  scenes: [],
+  edges: [],
+  entrySceneKey: null,
+  lines: [],
+  versions: [],
+};
+
+/** The objects of a bundle whose every field must be there. */
+const WHOLE_OBJECTS: Path[] = [
+  [],
+  ['project'],
+  ['places', 0],
+  ['scenes', 0],
+  ['edges', 0],
+  ['lines', 0],
+  ['versions', 0],
+];
+
+const NULLABLE_FIELDS: Path[] = [
+  ['places', 0, 'window'],
+  ['places', 0, 'window', 'font'],
+  ['scenes', 0, 'file'],
+  ['scenes', 0, 'title'],
+  ['scenes', 0, 'givenTitle'],
+  ['edges', 0, 'viaLineKey'],
+  ['edges', 0, 'condition'],
+  ['entrySceneKey'],
+  ['lines', 0, 'file'],
+  ['lines', 0, 'speaker'],
+  ['lines', 0, 'speakerDisplay'],
+  ['lines', 0, 'voice'],
+  ['lines', 0, 'label'],
+  ['lines', 0, 'barrierAfter'],
+  ['lines', 0, 'maxBytes'],
+  ['lines', 0, 'notTranslatedReason'],
+  ['lines', 0, 'translation'],
+  ['versions', 0, 'text'],
+  ['versions', 0, 'modelId'],
+  ['versions', 0, 'reason'],
+  ['versions', 0, 'isByCurrentOriginal'],
+];
+
+const named = (path: Path) => [path.join('.') || 'the bundle', path] as const;
+
+function holderAt(value: unknown, path: Path): Holder {
+  let holder = value as Holder;
+  for (const step of path) {
+    holder = holder[step] as Holder;
+  }
+  return holder;
+}
+
+/** The full bundle with the value at one path put in place of its own. */
+function fullWith(path: Path, value: unknown): unknown {
+  const bundle = structuredClone(FULL);
+  const name = path.at(-1) ?? '';
+  holderAt(bundle, path.slice(0, -1))[name] = value;
+  return bundle;
+}
+
+function fullWithout(path: Path, field: string): unknown {
+  const bundle = structuredClone(FULL);
+  delete holderAt(bundle, path)[field];
+  return bundle;
+}
+
+/** The paths of all texts inside a value. */
+function textPaths(value: unknown, path: Path = []): Path[] {
+  if (typeof value === 'string') {
+    return [path];
+  }
+  if (typeof value !== 'object' || value === null) {
+    return [];
+  }
+  const steps = Array.isArray(value) ? [...value.keys()] : Object.keys(value);
+  return steps.flatMap((step) => textPaths((value as Holder)[step], [...path, step]));
+}
+
+function refusedAt(bundle: unknown): string[] {
+  const issues = linesBundle.safeParse(bundle).error?.issues ?? [];
+  return [...new Set(issues.map((issue) => issue.path.join('.')))];
+}
+
+const missingFields = WHOLE_OBJECTS.flatMap((path) =>
+  Object.keys(holderAt(FULL, path)).map(
+    (field) => [[...path, field].join('.'), path, field] as const,
+  ),
+);
+
+describe('linesBundle', () => {
+  test('takes the smallest bundle and one that holds everything, and changes neither', () => {
+    expect(linesBundle.parse(SMALLEST)).toEqual(SMALLEST);
+    expect(linesBundle.parse(FULL)).toEqual(FULL);
+  });
+
+  test.each(NULLABLE_FIELDS.map(named))('takes null at %s', (_, path) => {
+    const bundle = fullWith(path, null);
+    expect(linesBundle.parse(bundle)).toEqual(bundle);
+  });
+
+  test.each(missingFields)('refuses a bundle without %s', (field, path, name) => {
+    expect(refusedAt(fullWithout(path, name))).toEqual([field]);
+  });
+
+  test.each(
+    [...WHOLE_OBJECTS, ['places', 0, 'window'], ['places', 0, 'window', 'font']].map(named),
+  )('refuses a field it does not know in %s', (_, path) => {
+    expect(refusedAt(fullWith([...path, 'extra'], 1))).toEqual([path.join('.')]);
+  });
+
+  test.each(textPaths(FULL).map(named))('refuses a null character at %s', (_, path) => {
+    const bundle = fullWith(path, NULL_CHARACTER);
+    expect(linesBundle.safeParse(bundle).success).toBe(false);
+  });
+
+  test.each([
+    ['another format', ['format'], 2],
+    ['a lone half of a surrogate pair in a line', ['lines', 0, 'source'], LONE_SURROGATE],
+    ['a lone half of a pair in a window', ['places', 0, 'window', 'lineBreak'], LONE_SURROGATE],
+    ['a language that is no tag', ['project', 'targetLanguage'], 'pt_BR'],
+    ['a moment that is not whole', ['versions', 0, 'createdAt'], 1.5],
+    ['a moment before 1970', ['project', 'createdAt'], -1],
+    ['a limit of no bytes', ['lines', 0, 'maxBytes'], 0],
+    ['a way between scenes of an unknown origin', ['edges', 0, 'origin'], 'model'],
+  ] as const)('refuses %s', (_, path, value) => {
+    expect(linesBundle.safeParse(fullWith(path, value)).success).toBe(false);
+  });
+
+  test("gives a language's tag back in its canonical form", () => {
+    const bundle = linesBundle.parse(fullWith(['project', 'targetLanguage'], 'PT-br'));
+    expect(bundle.project.targetLanguage).toBe('pt-BR');
+  });
+});
+
+describe('the bounds of linesBundle', () => {
+  test.each([
+    ['a line', ['lines', 0, 'source'], 'lines.0.source'],
+    ['a window', ['places', 0, 'window', 'match'], 'places.0.window'],
+  ] as const)('a text of %s is taken at the limit and refused above it', (_, path, refused) => {
+    const longest = '字'.repeat(BUNDLE_TEXT_MAX_CHARACTERS);
+    expect(refusedAt(fullWith(path, longest))).toEqual([]);
+    expect(refusedAt(fullWith(path, `${longest}字`))).toEqual([refused]);
+  });
+
+  test('the tokens of a line are taken at the limit and refused above it', () => {
+    const tokens = Array.from({ length: BUNDLE_LINE_TOKENS_LIMIT }, (_, index) => `{${index}}`);
+    expect(refusedAt(fullWith(['lines', 0, 'tokens'], tokens))).toEqual([]);
+    expect(refusedAt(fullWith(['lines', 0, 'tokens'], [...tokens, '{}']))).toEqual([
+      'lines.0.tokens',
+    ]);
+  });
+
+  test.each([
+    ['lines', BUNDLE_LINES_LIMIT, FULL.lines[0]],
+    ['versions', BUNDLE_VERSIONS_LIMIT, FULL.versions[0]],
+  ] as const)(
+    'the %s are taken at the limit of %i and refused above it',
+    { timeout: LONGEST_LIST_TEST_MS },
+    (list, limit, item) => {
+      const items = Array.from({ length: limit }, () => item);
+      expect(refusedAt({ ...SMALLEST, [list]: items })).toEqual([]);
+      expect(refusedAt({ ...SMALLEST, [list]: [...items, item] })).toEqual([list]);
+    },
+  );
+});

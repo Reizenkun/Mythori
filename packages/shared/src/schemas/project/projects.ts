@@ -27,6 +27,9 @@ export const utteranceOrigin = z.enum(['adapter', 'derived']);
 /** How a place where the game shows text is known: from the adapter, or from the kind of its lines. */
 export const placeOrigin = z.enum(['adapter', 'line_kind']);
 
+/** How a step from one scene to another is known: from the adapter, or a human drew it. */
+export const edgeOrigin = z.enum(['adapter', 'human']);
+
 /** The most text a place takes; null where the number is not known. */
 const placeCapacity = z.strictObject({
   unit: z.enum(['glyphs', 'bytes']),
