@@ -1,5 +1,6 @@
 import type { LanguagePair } from '../types/typography/typography.ts';
-import { isCjk, type Writing, writingOf } from '../writing/index.ts';
+import type { Writing } from '../types/writing/writing.ts';
+import { isCjk, writingOf } from '../writing/index.ts';
 import { CLOSING_MARK, characterBefore, tagStart, WORD_CHARACTER } from './end-mark.ts';
 
 // Marks of the original's writing that a model carried into the translation:

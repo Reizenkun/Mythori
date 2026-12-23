@@ -5,7 +5,8 @@ import type {
   ForbiddenForm,
   ValidateOptions,
 } from '../types/validate/chunk.ts';
-import { type Writing, writingOf } from '../writing/index.ts';
+import type { Writing } from '../types/writing/writing.ts';
+import { writingOf } from '../writing/index.ts';
 import { ABBREVIATION } from './cut-sentence.ts';
 import { isIdentifier } from './identifier.ts';
 import { holdsName } from './name-forms.ts';

@@ -1,5 +1,6 @@
 import type { TypographyChange, TypographyOptions } from '../types/typography/typography.ts';
-import { isCjk, type Writing, writingOf } from '../writing/index.ts';
+import type { Writing } from '../types/writing/writing.ts';
+import { isCjk, writingOf } from '../writing/index.ts';
 import { OPEN_CLOSE, withEndMark } from './end-mark.ts';
 import { withoutSourceMarks } from './source-marks.ts';
 

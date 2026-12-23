@@ -1,50 +1,8 @@
+import type { LanguageRules, LanguageTable, ScriptTable } from '../types/writing/writing.ts';
+
 // What a language is written with, per script (ISO 15924) and, where a
 // language adds letters or quotes its own way, per language. Data only;
 // index.ts resolves a language tag against it.
-
-export type LineWrap = 'spaces' | 'anywhere' | 'words';
-
-export interface ScriptTable {
-  /** The script's base letters: those most languages written in it share. */
-  letters: string;
-  /** Punctuation its typography writes besides the quotes: dashes, ellipsis, its own marks. */
-  punctuation: string;
-  /** Outer and inner quotes, each as the opening and the closing mark. */
-  quotes: [string, string];
-  /** Average advance of a letter in em, for a width estimate without a font file. */
-  em: number;
-  wrap: LineWrap;
-  /** The mark that ends a statement; absent, a full stop (.); empty, the writing ends a sentence with no mark. */
-  fullStop?: string;
-  /** Absent, a comma (,). */
-  comma?: string;
-}
-
-/** What a language does its own way, beyond its letters and quotes. A language the tables do not know does none of it. */
-export interface LanguageRules {
-  /** ?.. and !..: an ellipsis after a question or exclamation mark takes two dots. */
-  twoDotsAfterMark?: boolean;
-  /** ?! where both marks end a sentence, never !?. */
-  questionFirst?: boolean;
-  /** A space before ; : ! ? and inside « ». */
-  spacedPunctuation?: boolean;
-  /** A model's refusal of the work, written in the language: a regular expression, matched ignoring case. */
-  refusal?: string;
-  /** A model's note to the reader, written in the language: a regular expression, matched ignoring case. */
-  note?: string;
-  /** Particles the language joins to a word with a hyphen, which a word in Latin letters never takes. */
-  particles?: string[];
-}
-
-export interface LanguageTable extends LanguageRules {
-  /** Letters the language adds to its script's base letters. */
-  letters?: string;
-  punctuation?: string;
-  quotes?: [string, string];
-  /** The full stop and the comma, where the language writes others than its script. */
-  fullStop?: string;
-  comma?: string;
-}
 
 const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 // Letters every Cyrillic alphabet shares; Russian, Ukrainian and the rest add their own.
