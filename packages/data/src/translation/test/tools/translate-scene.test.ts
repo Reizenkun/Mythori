@@ -9,7 +9,7 @@ import {
   lineTranslationVersions,
   projects,
 } from '../../../database/index.ts';
-import { createFactsIn } from '../../../facts/index.ts';
+import { changeFact, createFactsIn } from '../../../facts/index.ts';
 import type { ErrorClass } from '../../../model-layer/index.ts';
 import { replacePromptNames } from '../../../prompt-names/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
@@ -45,14 +45,18 @@ async function textsOf(work: Work): Promise<(string | null)[]> {
   return lines.map(({ translation }) => translation?.text ?? null);
 }
 
-/** The facts version of each line's translation, in the scene's order, as each table keeps it. */
+/**
+ * The facts version of each line's translation, in the scene's order, as each table keeps it: the
+ * latest one of several.
+ */
 async function factsVersionsOf(work: Work): Promise<(number | null | undefined)[][]> {
   const kept: (number | null | undefined)[][] = [];
   for (const table of [lineTranslations, lineTranslationVersions]) {
     const rows = await database.db
       .select({ lineId: table.lineId, factsVersion: table.factsVersion })
       .from(table)
-      .where(inArray(table.lineId, work.lineIds));
+      .where(inArray(table.lineId, work.lineIds))
+      .orderBy(asc(table.factsVersion));
     const versions = new Map(rows.map(({ lineId, factsVersion }) => [lineId, factsVersion]));
     kept.push(work.lineIds.map((lineId) => versions.get(lineId)));
   }
@@ -366,6 +370,45 @@ describe('the job that translates a scene', () => {
       [1, 1],
       [1, 1],
     ]);
+  });
+});
+
+describe('a fact changed while the model answers', () => {
+  test('leaves the lines with the version their request told, and is in the next one', async () => {
+    const work = await sceneWork(database, [{ source: 'Hello, Gate' }, {}]);
+    const { projectId, language } = work;
+    const { db, userId } = database;
+    const id = randomUUIDv7();
+    const gate = { id, source: 'Gate', termKind: null, target: 'The Arch' };
+    const terms = [{ ...gate, forbidden: [], note: null, humanFields: [] }];
+    const facts = { projectId, language, characters: [], terms, addresses: [] };
+    await db.transaction((transaction) => createFactsIn(transaction, facts));
+    const correction = {
+      projectId,
+      language,
+      reason: 'edit',
+      source: { changedBy: 'human', authorId: userId },
+      write: { fact: 'term', id, set: { target: 'The Portal' } },
+    } as const;
+    let changed: Awaited<ReturnType<typeof changeFact>> | undefined;
+    const outcome = await work.pass(async (rows) => {
+      changed = await changeFact(db, correction);
+      return answerTo(rows);
+    });
+    expect(changed).toMatchObject({ kind: 'changed', version: 2 });
+    expect(outcome).toMatchObject({ kind: 'done' });
+    expect(await factsVersionsOf(work)).toEqual([
+      [1, 1],
+      [1, 1],
+    ]);
+    await work.askAgain();
+    expect(await work.pass()).toMatchObject({ kind: 'done' });
+    expect(await factsVersionsOf(work)).toEqual([
+      [2, 2],
+      [2, 2],
+    ]);
+    const told = work.requests.map(({ user }) => /^- Gate → .*$/m.exec(user)?.[0]);
+    expect(told).toEqual(['- Gate → The Arch', '- Gate → The Portal']);
   });
 });
 
