@@ -1,5 +1,7 @@
-/** Why the file was not copied, or its copy was not kept. */
-export type HeldCopyRefusal =
+import type { DatabaseSync } from 'node:sqlite';
+
+/** Why the bytes of the file were not taken. */
+export type HeldRefusal =
   /** Another program has the file open. */
   | 'held_open'
   /** A rollback journal lies beside the file: its last write did not end. */
@@ -11,18 +13,23 @@ export type HeldCopyRefusal =
   | 'no_file'
   /** The file is no database, or not one of the program's earlier generation. */
   | 'not_this_format'
-  | 'copy_failed'
-  /** The copy was stopped, or its time limit ran out. */
-  | 'copy_not_finished';
+  | 'too_large'
+  | 'read_failed'
+  /** The reading was stopped, or its time limit ran out. */
+  | 'read_not_finished';
 
 /**
- * A copy of the file, made while no other program could open the file, in a folder of its own;
- * or why there is none, with a sentence a person can act on. `remove` takes the copy and its
- * folder away and rejects when they stay; it may be called again.
+ * Every byte of the file, read while no other program could open it, and the file's full path
+ * with links followed; or why there are none, with a sentence a person can act on.
  */
-export type HeldCopy =
-  | { kind: 'copied'; path: string; remove: () => Promise<void> }
-  | { kind: 'refused'; reason: HeldCopyRefusal; detail: string };
+export type HeldBytes =
+  | { kind: 'read'; bytes: Uint8Array<ArrayBuffer>; place: string }
+  | { kind: 'refused'; reason: HeldRefusal; detail: string };
+
+/** The file as a database in memory, which the caller closes, or why it was not opened. */
+export type EarlierOpen =
+  | { kind: 'opened'; database: DatabaseSync }
+  | { kind: 'refused'; reason: 'not_this_format' | 'cannot_know' | 'read_failed'; detail: string };
 
 // The rows below are as the file stores them: a flag is 0 or 1, a time is milliseconds since
 // 1970, a list or an object is its JSON text. Nothing in them is checked or converted.
@@ -33,6 +40,8 @@ export interface EarlierProject {
   sourceLang: string;
   targetLang: string;
   createdAt: number;
+  /** The key of the scene the game starts at, when the settings name one: a text is expected. */
+  graphEntry: unknown;
 }
 
 export interface EarlierScene {
@@ -78,6 +87,8 @@ export interface EarlierLine {
   translation: string | null;
   /** `skipped` for a line closed as a key. */
   phase: string;
+  /** `approved` or `locked` by a person, or `none`. */
+  review: string;
   /** A JSON list of the marks that say why the translation is out of date. */
   stale: string;
 }
@@ -140,6 +151,19 @@ export interface EarlierNotCarried {
   builtLines: number;
   sceneRoutes: number;
   memoryEntries: number;
+  /** Lines whose text was joined into another line's. */
+  mergedLines: number;
+  /** Joins of lines in any state, the undone ones too. */
+  mergeGroups: number;
+  /** Windows whose width was measured in the game. */
+  measuredWindows: number;
+}
+
+/** How many lines have a newest entry of this origin, with a job named in it or without. */
+export interface EarlierLastChange {
+  origin: string;
+  hasJob: number;
+  lines: number;
 }
 
 /** The numbers of one project, each counted in the file by a query of its own. */
@@ -155,5 +179,8 @@ export interface EarlierCounts {
   translations: number;
   /** Entries of the lines' history. */
   versions: number;
+  /** Windows described by the adapter in use. */
+  windows: number;
+  lastChangeByOrigin: EarlierLastChange[];
   notCarried: EarlierNotCarried;
 }

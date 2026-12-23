@@ -1,16 +1,19 @@
-export { copyHeld } from './system/held-copy.ts';
-export { countRows, listProjects, readRows } from './system/read-rows.ts';
+export { openEarlier } from './store/earlier-database.ts';
+export { countRows, listProjects, readRows } from './store/read-rows.ts';
+export { readHeld } from './system/held-bytes.ts';
 export type {
   EarlierAttempt,
   EarlierCounts,
   EarlierEdge,
   EarlierJob,
+  EarlierLastChange,
   EarlierLine,
   EarlierNotCarried,
+  EarlierOpen,
   EarlierProject,
   EarlierRevision,
   EarlierRows,
   EarlierScene,
-  HeldCopy,
-  HeldCopyRefusal,
+  HeldBytes,
+  HeldRefusal,
 } from './types/earlier.ts';

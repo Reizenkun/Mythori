@@ -71,227 +71,101 @@ const SCHEMA = `
     status text not null default 'pending', created_at integer not null);
   create table app_translation_memory (id integer primary key autoincrement,
     project_id text not null, source_hash text not null, source text not null,
-    translation text not null, created_at integer not null);`;
+    translation text not null, created_at integer not null);
+  create table app_merge_groups (id integer primary key autoincrement,
+    project_id text not null references app_projects(id) on delete cascade,
+    scene_id text not null, head_uid text not null, member_uids text not null, text text,
+    pre_merge_snapshot text not null, status text not null default 'active');
+  create table app_window_profiles (project_id text not null, window text not null,
+    width_px real not null, low_px real not null, high_px real, method text not null,
+    evidence text not null, font_key text not null, calibrated_at integer not null,
+    primary key (project_id, window));`;
 
-type Row = Record<string, string | number | null>;
+const PROJECT_ROWS = `
+  insert into app_projects (id, name, game_path, source_lang, target_lang, settings,
+      active_adapter, created_at) values
+    ('${SECOND_PROJECT}', 'Second', 'C:/Games/Two', 'en', 'de', '{}', null, 2000),
+    ('${FIRST_PROJECT}', 'First', 'C:/Games/One', 'ja', 'ru', '{"graphEntry":"start"}',
+      'adapter-b', 1000);
+  insert into app_adapter_versions (project_id, hash, manifest, created_at) values
+    ('${FIRST_PROJECT}', 'adapter-a', '{"windows":{"old":{}}}', 1000),
+    ('${FIRST_PROJECT}', 'adapter-b', '{"windows":{"talk":{},"menu":{}}}', 1000);
+  insert into app_scenes (id, project_id, key, file, title, generated_title, ord, route) values
+    ('s2', '${FIRST_PROJECT}', 'end', null, null, 'The door', 1, 'alt'),
+    ('s1', '${FIRST_PROJECT}', 'start', 'a.txt', 'Opening', null, 0, null),
+    ('s3', '${SECOND_PROJECT}', 'other', null, null, null, 0, 'standard');
+  insert into app_scene_edges (project_id, from_key, to_key, kind, confidence, via_line_uid,
+      condition, source, confirmed) values
+    ('${FIRST_PROJECT}', 'start', 'end', 'jump', 'certain', null, null, 'extractor', 0),
+    ('${SECOND_PROJECT}', 'other', 'other', 'jump', 'certain', null, null, 'extractor', 0),
+    ('${FIRST_PROJECT}', 'end', 'start', 'choice', 'inferred', 'l3', 'has_key', 'user', 1);`;
 
-function insert(database: DatabaseSync, table: string, rows: Row[]): void {
-  for (const row of rows) {
-    const columns = Object.keys(row);
-    const places = columns.map(() => '?').join(', ');
-    const statement = `insert into ${table} (${columns.join(', ')}) values (${places})`;
-    database.prepare(statement).run(...Object.values(row));
-  }
-}
+const LINE_ROWS = `
+  insert into app_lines (uid, project_id, scene_id, ord, locator, kind, source, source_hash,
+      tokens, translation, insert_text, phase, review, stale, flags, updated_at) values
+    ('l3', '${FIRST_PROJECT}', 's2', 0, 'a:3', 'choice', 'Open it', 'h',
+      '[]', null, null, 'skipped', 'none', '[]', '[]', 5000),
+    ('l2', '${FIRST_PROJECT}', 's1', 1, 'a:2', 'narration', 'Rain.', 'h',
+      '[]', 'Regen.', null, 'qa_done', 'approved', '["source"]', '[]', 5000),
+    ('l1', '${FIRST_PROJECT}', 's1', 0, 'a:1', 'dialogue', 'Hello{n}there', 'h',
+      '["{n}"]', 'Hallo', 'Hallo', 'translated', 'none', '[]', '[]', 5000),
+    ('x1', '${SECOND_PROJECT}', 's3', 0, 'b:1', 'dialogue', 'Yes', 'h',
+      '[]', 'Ja', 'Ja', 'translated', 'none', '[]', '[]', 5000);
+  update app_lines set speaker_id = 'Bob' where uid = 'x1';
+  update app_lines set speaker_id = 'Ann', speaker_display = '???', voice = 'ann_001',
+    label = 'intro', cmd_sig = 'face', mergeable_with_next = 1, barrier_after = 'wait',
+    can_blank = 1, max_bytes = 40 where uid = 'l1';`;
 
-function insertProjects(database: DatabaseSync): void {
-  const base = { game_path: 'C:\\Games\\Invented', settings: '{}' };
-  insert(database, 'app_projects', [
-    {
-      ...base,
-      id: SECOND_PROJECT,
-      name: 'Second',
-      source_lang: 'en',
-      target_lang: 'de',
-      created_at: 2000,
-    },
-    { ...base, id: FIRST_PROJECT, name: 'First', active_adapter: 'adapter-b', created_at: 1000 },
-  ]);
-  const adapters = ['a', 'b'].map((name) => ({
-    project_id: FIRST_PROJECT,
-    hash: `adapter-${name}`,
-    manifest: `{"windows":{"${name}":{}}}`,
-    created_at: 1000,
-  }));
-  insert(database, 'app_adapter_versions', adapters);
-}
+// The first line has two entries of one time. The newest entry of the second line has an earlier
+// time than the one before it, and its job and its attempt are gone.
+const HISTORY_ROWS = `
+  insert into app_jobs (id, project_id, kind, scope, status, basis, created_at) values
+    (7, '${FIRST_PROJECT}', 'translate', 'start', 'done', '{"propose":"length"}', 3000),
+    (8, '${FIRST_PROJECT}', 'translate', 'end', 'done', null, 3000),
+    (9, '${SECOND_PROJECT}', 'translate', 'other', 'done', null, 3000);
+  insert into app_job_attempts (attempt_id, job_id, worker, status, model, started_at) values
+    ('try-7', 7, 'w', 'ok', 'model-a', 3000),
+    ('try-8', 8, 'w', 'ok', 'model-b', 3000),
+    ('try-9', 9, 'w', 'ok', 'model-c', 3000);
+  insert into app_line_revisions (id, line_uid, text, origin, job_id, attempt_id, reason,
+      created_at) values
+    (1, 'l1', 'Hi', 'translator', 7, 'try-7', null, 4000),
+    (2, 'x1', 'Ja', 'translator', 9, 'try-9', null, 4000),
+    (3, 'l1', 'Hallo', 'user', null, null, 'review: edit', 4000),
+    (4, 'l2', 'Rain', 'bulk', null, null, 'replace: a', 3500),
+    (5, 'l2', 'Regen.', 'translator', 5, 'try-5', null, 3400);`;
 
-function insertScenes(database: DatabaseSync): void {
-  insert(database, 'app_scenes', [
-    {
-      id: 's2',
-      project_id: FIRST_PROJECT,
-      key: 'end',
-      generated_title: 'The door',
-      ord: 1,
-      route: 'alt',
-    },
-    {
-      id: 's1',
-      project_id: FIRST_PROJECT,
-      key: 'start',
-      file: 'a.txt',
-      title: 'Opening',
-      ord: 0,
-    },
-    { id: 's3', project_id: SECOND_PROJECT, key: 'other', ord: 0, route: 'standard' },
-  ]);
-  const edge = { kind: 'jump', confidence: 'certain', source: 'extractor' };
-  insert(database, 'app_scene_edges', [
-    { ...edge, project_id: FIRST_PROJECT, from_key: 'start', to_key: 'end' },
-    { ...edge, project_id: SECOND_PROJECT, from_key: 'other', to_key: 'other' },
-    {
-      project_id: FIRST_PROJECT,
-      from_key: 'end',
-      to_key: 'start',
-      kind: 'choice',
-      confidence: 'inferred',
-      via_line_uid: 'l3',
-      condition: 'has_key',
-      source: 'user',
-      confirmed: 1,
-    },
-  ]);
-}
+const NOT_CARRIED_ROWS = `
+  insert into app_suggestions (project_id, target, refs, payload, origin, status, created_at)
+    values
+    ('${FIRST_PROJECT}', 'line', '[]', '{}', 'qa', 'pending', 4000),
+    ('${FIRST_PROJECT}', 'line', '[]', '{}', 'qa', 'rejected', 4000),
+    ('${FIRST_PROJECT}', 'line', '[]', '{}', 'qa', 'accepted', 4000),
+    ('${SECOND_PROJECT}', 'line', '[]', '{}', 'qa', 'pending', 4000);
+  insert into app_run_events (channel, type, payload, created_at) values
+    ('project:${FIRST_PROJECT}', 'log', '{}', 4000),
+    ('project:${SECOND_PROJECT}', 'log', '{}', 4000),
+    ('app', 'log', '{}', 4000);
+  insert into app_step_profiles (scope, step, provider_id, params) values
+    ('global', 'translator', 'service', '{}'), ('global', 'qa', null, '{}'),
+    ('${FIRST_PROJECT}', 'qa', null, '{}'), ('${SECOND_PROJECT}', 'qa', null, '{}');
+  insert into app_translation_memory (project_id, source_hash, source, translation, created_at)
+    values
+    ('${FIRST_PROJECT}', 'h', 'Yes', 'Ja', 4000), ('${SECOND_PROJECT}', 'h', 'Yes', 'Ja', 4000);
+  insert into app_merge_groups (project_id, scene_id, head_uid, member_uids, pre_merge_snapshot,
+      status) values
+    ('${FIRST_PROJECT}', 's1', 'l1', '[]', '{}', 'dissolved'),
+    ('${FIRST_PROJECT}', 's1', 'l1', '[]', '{}', 'active'),
+    ('${SECOND_PROJECT}', 's3', 'x1', '[]', '{}', 'active');
+  insert into app_window_profiles (project_id, window, width_px, low_px, method, evidence,
+      font_key, calibrated_at) values
+    ('${FIRST_PROJECT}', 'talk', 600, 590, 'rulers', '{}', 'f', 4000),
+    ('${SECOND_PROJECT}', 'talk', 600, 590, 'rulers', '{}', 'f', 4000);`;
 
-function insertLines(database: DatabaseSync): void {
-  const base = { source_hash: 'h', tokens: '[]', stale: '[]', flags: '[]', updated_at: 5000 };
-  const first = { ...base, project_id: FIRST_PROJECT };
-  insert(database, 'app_lines', [
-    {
-      ...first,
-      uid: 'l3',
-      scene_id: 's2',
-      ord: 0,
-      locator: 'a:3',
-      kind: 'choice',
-      source: 'Open it',
-      phase: 'skipped',
-    },
-    {
-      ...first,
-      uid: 'l2',
-      scene_id: 's1',
-      ord: 1,
-      locator: 'a:2',
-      kind: 'narration',
-      source: 'Rain.',
-      translation: 'Regen.',
-      stale: '["source"]',
-      phase: 'qa_done',
-    },
-    {
-      ...first,
-      uid: 'l1',
-      scene_id: 's1',
-      ord: 0,
-      locator: 'a:1',
-      kind: 'dialogue',
-      speaker_id: 'Ann',
-      speaker_display: '???',
-      voice: 'ann_001',
-      label: 'intro',
-      cmd_sig: 'face',
-      source: 'Hello{n}there',
-      tokens: '["{n}"]',
-      mergeable_with_next: 1,
-      barrier_after: 'wait',
-      can_blank: 1,
-      max_bytes: 40,
-      translation: 'Hallo',
-      insert_text: 'Hallo',
-      phase: 'translated',
-    },
-    {
-      ...base,
-      project_id: SECOND_PROJECT,
-      uid: 'x1',
-      scene_id: 's3',
-      ord: 0,
-      locator: 'b:1',
-      kind: 'dialogue',
-      speaker_id: 'Bob',
-      source: 'Yes',
-      translation: 'Ja',
-      insert_text: 'Ja',
-    },
-  ]);
-}
-
-function insertHistory(database: DatabaseSync): void {
-  const job = { kind: 'translate', status: 'done', created_at: 3000 };
-  insert(database, 'app_jobs', [
-    { ...job, id: 7, project_id: FIRST_PROJECT, scope: 'start', basis: '{"propose":"length"}' },
-    { ...job, id: 8, project_id: FIRST_PROJECT, scope: 'end' },
-    { ...job, id: 9, project_id: SECOND_PROJECT, scope: 'other' },
-  ]);
-  const attempt = { worker: 'w', status: 'ok', started_at: 3000 };
-  insert(database, 'app_job_attempts', [
-    { ...attempt, attempt_id: 'try-7', job_id: 7, model: 'model-a' },
-    { ...attempt, attempt_id: 'try-8', job_id: 8, model: 'model-b' },
-    { ...attempt, attempt_id: 'try-9', job_id: 9, model: 'model-c' },
-  ]);
-  // Two entries of one time, and an entry whose job and attempt are gone.
-  insert(database, 'app_line_revisions', [
-    {
-      line_uid: 'l1',
-      text: 'Hi',
-      origin: 'translator',
-      job_id: 7,
-      attempt_id: 'try-7',
-      created_at: 4000,
-    },
-    {
-      line_uid: 'x1',
-      text: 'Ja',
-      origin: 'translator',
-      job_id: 9,
-      attempt_id: 'try-9',
-      created_at: 4000,
-    },
-    { line_uid: 'l1', text: 'Hallo', origin: 'user', reason: 'review: edit', created_at: 4000 },
-    {
-      line_uid: 'l2',
-      text: 'Regen.',
-      origin: 'translator',
-      job_id: 5,
-      attempt_id: 'try-5',
-      created_at: 3500,
-    },
-  ]);
-}
-
-function insertNotCarried(database: DatabaseSync): void {
-  const proposal = { target: 'line', refs: '[]', payload: '{}', origin: 'qa', created_at: 4000 };
-  insert(database, 'app_suggestions', [
-    { ...proposal, project_id: FIRST_PROJECT, status: 'pending' },
-    { ...proposal, project_id: FIRST_PROJECT, status: 'rejected' },
-    { ...proposal, project_id: FIRST_PROJECT, status: 'accepted' },
-    { ...proposal, project_id: SECOND_PROJECT, status: 'pending' },
-  ]);
-  const event = { type: 'log', payload: '{}', created_at: 4000 };
-  insert(database, 'app_run_events', [
-    { ...event, channel: `project:${FIRST_PROJECT}` },
-    { ...event, channel: `project:${SECOND_PROJECT}` },
-    { ...event, channel: 'app' },
-  ]);
-  insert(database, 'app_step_profiles', [
-    { scope: 'global', step: 'translator', provider_id: 'service', params: '{}' },
-    { scope: 'global', step: 'qa', params: '{}' },
-    { scope: FIRST_PROJECT, step: 'qa', params: '{}' },
-    { scope: SECOND_PROJECT, step: 'qa', params: '{}' },
-  ]);
-  const memory = { source_hash: 'h', source: 'Yes', translation: 'Ja', created_at: 4000 };
-  insert(database, 'app_translation_memory', [
-    { ...memory, project_id: FIRST_PROJECT },
-    { ...memory, project_id: SECOND_PROJECT },
-  ]);
-}
-
-function insertService(database: DatabaseSync): void {
-  insert(database, SERVICES_TABLE, [
-    {
-      id: 'service',
-      name: SERVICE_MARKER,
-      kind: SERVICE_MARKER,
-      base_url: SERVICE_MARKER,
-      agent_api: SERVICE_MARKER,
-      api_key: SERVICE_MARKER,
-      headers: SERVICE_MARKER,
-      created_at: 1000,
-    },
-  ]);
-}
+const SERVICE_ROW = `
+  insert into ${SERVICES_TABLE} (id, name, kind, base_url, agent_api, api_key, headers, created_at)
+    values ('service', '${SERVICE_MARKER}', '${SERVICE_MARKER}', '${SERVICE_MARKER}',
+      '${SERVICE_MARKER}', '${SERVICE_MARKER}', '${SERVICE_MARKER}', 1000);`;
 
 /** Runs statements on a file with a connection of the test's own, closed before it returns. */
 export function changeFile(file: string, statements: string): void {
@@ -304,22 +178,20 @@ export function changeFile(file: string, statements: string): void {
 }
 
 /**
- * Builds a small file of the earlier generation with two invented projects, in the write-ahead
- * mode that program sets. Closed in order: no journal is left beside it.
+ * Builds a small file of the earlier generation with two invented projects, with the write-ahead
+ * journal that program sets unless another is asked for. Closed in order: no journal is left
+ * beside it.
  */
-export function buildEarlierFile(file: string): void {
+export function buildEarlierFile(file: string, journal: 'wal' | 'delete' = 'wal'): void {
   const database = new DatabaseSync(file);
   try {
-    database.exec('pragma journal_mode = wal');
+    database.exec(`pragma journal_mode = ${journal}`);
     // One write to the disk for all of it: a commit for each row takes seconds on a busy one.
     database.exec('begin');
-    database.exec(SCHEMA);
-    insertService(database);
-    insertProjects(database);
-    insertScenes(database);
-    insertLines(database);
-    insertHistory(database);
-    insertNotCarried(database);
+    for (const statements of [SCHEMA, SERVICE_ROW, PROJECT_ROWS, LINE_ROWS, HISTORY_ROWS]) {
+      database.exec(statements);
+    }
+    database.exec(NOT_CARRIED_ROWS);
     database.exec('commit');
   } finally {
     database.close();
@@ -327,12 +199,8 @@ export function buildEarlierFile(file: string): void {
 }
 
 /** Puts in the place of the table of scenes a view of that name over the model services. */
-export function hideServicesBehindScenes(file: string): void {
-  changeFile(
-    file,
-    `alter table app_scenes rename to app_scenes_before;
-     create view app_scenes as select id, 'project-one' as project_id, api_key as key,
-       name as file, base_url as title, headers as generated_title, 0 as ord, kind as route
-       from ${SERVICES_TABLE};`,
-  );
-}
+export const SERVICES_BEHIND_SCENES = `
+  alter table app_scenes rename to app_scenes_before;
+  create view app_scenes as select id, 'project-one' as project_id, api_key as key,
+    name as file, base_url as title, headers as generated_title, 0 as ord, kind as route
+    from ${SERVICES_TABLE};`;
