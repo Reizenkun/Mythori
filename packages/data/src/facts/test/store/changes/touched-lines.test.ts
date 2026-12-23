@@ -143,6 +143,23 @@ describe('the lines kept with a change', () => {
     expect(await touchedBy(2)).toEqual(touched);
   });
 
+  test.each<[string, Card, Record<string, LineName[]>]>([
+    ['with no gender given: none', { isRole: false }, {}],
+    [
+      'with the gender of the one person: as its gender',
+      { isRole: false, gender: 'other' },
+      inEveryLanguage(SAID_OR_NAMED),
+    ],
+  ])('a card that is a role no more, %s', async (_, set, touched) => {
+    const { ids, changeOf, touchedBy } = await inTwoLanguages();
+    const asRole = changeOf(card({ isRole: true, gender: null })(ids));
+    expect(await changeFact(database.db, asRole)).toMatchObject({ kind: 'changed', version: 2 });
+    const lines = new Set(Object.values(touched).flat()).size;
+    const outcome = await changeFact(database.db, changeOf(card(set)(ids)));
+    expect(outcome).toMatchObject({ kind: 'changed', version: 3, lines });
+    expect(await touchedBy(3)).toEqual(touched);
+  });
+
   describe('a card that a title is said of', () => {
     const TITLED = [...SAID_OR_NAMED, ...WITH_TERM];
 
@@ -342,6 +359,10 @@ describe('the lines kept with a change', () => {
 
   test.each<[string, (ids: Ids) => FactWrite]>([
     ['a card confirmed to be one person', card({ isRole: false })],
+    [
+      'a card with no gender made a role',
+      ({ otherCard: id }) => ({ fact: 'character', id, set: { isRole: true } }),
+    ],
     ['a term confirmed to be said of nobody', term({ bearers: [] })],
     ['no form for a woman, said where none stood', term({ forms: { female: null } })],
     ['no person who narrates, said where none stood', narrator({ person: null })],

@@ -126,16 +126,33 @@ describe('a card that is a role, its titles and the scenes it narrates', () => {
     aLine(),
   ];
 
+  const ONE = { isRole: false };
+  const ROLE = { isRole: true };
+
   test.each([
-    { name: 'made one, when no gender was known', before: false, after: true, touched: 7 },
-    { name: 'one no more', before: true, after: false, touched: 7 },
-    { name: 'confirmed', before: true, after: true, touched: 0 },
+    { name: 'made one, when no gender was known', before: ONE, after: ROLE },
+    { name: 'one no more, with no gender given', before: ROLE, after: ONE },
+    { name: 'confirmed', before: ROLE, after: ROLE },
+  ])('$name: touches no line, for no request tells it', ({ before, after }) => {
+    expect(touchesOf({ before, after, humanBefore: [] }, guard)).toEqual([]);
+  });
+
+  test.each([
+    {
+      name: 'made one, its gender emptied',
+      before: { ...ONE, gender: 'male' },
+      after: { ...ROLE, gender: null },
+    },
+    {
+      name: 'one no more, with the gender of the one person',
+      before: { ...ROLE, gender: null },
+      after: { ...ONE, gender: 'female' },
+    },
   ])('$name: touches what it says, names it, holds a title or is narrated by it', (row) => {
-    const { before, after, touched } = row;
-    const change = { before: { isRole: before }, after: { isRole: after }, humanBefore: [] };
-    const touches = touchesOf(change, guard);
+    const { before, after } = row;
+    const touches = touchesOf({ before, after, humanBefore: [] }, guard);
     const lines = LINES.filter((line) => isTouched(line, touches));
-    expect(lines).toEqual(LINES.slice(0, touched));
+    expect(lines).toEqual(LINES.slice(0, 7));
   });
 });
 

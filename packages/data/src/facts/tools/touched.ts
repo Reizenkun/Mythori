@@ -75,8 +75,10 @@ function cardTouches(
       // A title is translated by who bears it, and a narration by who says «I» in it: neither line
       // need name the character.
       case 'gender':
-      case 'isRole':
         return isNew(change, field) ? [says, named, ...titled, ...narrates] : [];
+      // A request goes by the gender, which the same change empties when the card had one.
+      case 'isRole':
+        return [];
       case 'name':
         return isNew(change, field) ? [says, named] : [];
       case 'note': {
