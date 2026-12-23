@@ -41,6 +41,8 @@ export interface MappedCounts {
   undoneToHuman: number;
   /** Lines a person approved whose text is still marked as a model's. */
   approvedWithModelMark: number;
+  /** Lines a human or his request changed once, whose newest text is marked as a model's. */
+  modelAfterHuman: number;
 
   placesFromWindows: number;
   /** Places made for a kind of line, because no window shows some lines of it. */

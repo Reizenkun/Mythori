@@ -21,6 +21,7 @@ const ALLOWED_TABLES: ReadonlySet<string> = new Set([
   'app_window_profiles',
   'app_characters',
   'app_glossary',
+  'app_address',
   // SQLite's own: the entries of a JSON text that a query gives it.
   'json_each',
 ]);

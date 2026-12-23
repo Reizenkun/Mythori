@@ -191,6 +191,18 @@ export interface EarlierNotCarried {
   mergeGroups: number;
   /** Windows whose width was measured in the game. */
   measuredWindows: number;
+  /** Who addresses whom in which form, those a human set among them. */
+  addressForms: number;
+  addressFormsByHuman: number;
+  /** One when the settings hold a style guide for the translator, none when they do not. */
+  styleGuides: number;
+  /**
+   * Lines whose translation is marked as out of date for another reason than a changed original:
+   * that one is told of the line's newest version.
+   */
+  linesOutOfDate: number;
+  /** Lines left for a human to look at. */
+  linesNeedingAttention: number;
 }
 
 /** How many lines have a newest entry of this origin, with a job named in it or without. */

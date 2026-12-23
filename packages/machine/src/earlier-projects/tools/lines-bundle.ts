@@ -88,7 +88,7 @@ export function linesBundleOf(rows: EarlierRows): MappedProject {
     lines: linesOf(rows, placeOfLine),
     versions: versionsOf(rows, history.sources, newest),
   };
-  const marks = marksOf(lines, newest);
+  const marks = marksOf(rows, history.sources, newest);
   const mapped = { ...marks, ...placeCounts, ...edgeCounts, ...history.counts, entryScene };
   return { bundle, mapped };
 }
@@ -319,14 +319,22 @@ type Marks = Pick<
   | 'undoneToModel'
   | 'undoneToHuman'
   | 'approvedWithModelMark'
+  | 'modelAfterHuman'
 >;
 
 // By how an entry came to be, never by its origin: the report holds these against the file's own
 // counts by origin, and a form read wrongly shows there only when it is in none of them.
-function marksOf(lines: readonly EarlierLine[], newest: NewestEntries): Marks {
+function marksOf(
+  { lines, revisions }: EarlierRows,
+  sources: readonly VersionSource[],
+  newest: NewestEntries,
+): Marks {
+  const notByModel = revisions.filter((_, index) => sources[index]?.changedBy !== 'model');
+  const onceByHuman = new Set(notByModel.map(({ lineUid }) => lineUid));
   const marked = lines.flatMap(({ uid, review }) => {
     const last = newest.get(uid);
-    return last === undefined ? [] : [{ ...last.source, isApproved: review === APPROVED }];
+    const line = { isApproved: review === APPROVED, isOnceByHuman: onceByHuman.has(uid) };
+    return last === undefined ? [] : [{ ...last.source, ...line }];
   });
   const count = (isCounted: (line: (typeof marked)[number]) => boolean) =>
     marked.filter(isCounted).length;
@@ -343,5 +351,6 @@ function marksOf(lines: readonly EarlierLine[], newest: NewestEntries): Marks {
     undoneToModel: count((line) => line.making === 'undo' && line.changedBy === 'model'),
     undoneToHuman: count((line) => line.making === 'undo' && line.changedBy === 'human'),
     approvedWithModelMark: count((line) => line.isApproved && line.changedBy === 'model'),
+    modelAfterHuman: count((line) => line.isOnceByHuman && line.changedBy === 'model'),
   };
 }

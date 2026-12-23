@@ -329,6 +329,24 @@ test('counts the approved lines whose text is still marked as a model made it', 
   expect(mappedFrom({ lines, revisions }).mapped.approvedWithModelMark).toBe(2);
 });
 
+test("counts the lines a human or his request changed before a model's newest text", () => {
+  const lines = ['after-human', 'after-request', 'by-human', 'by-model'].map((uid) =>
+    lineRow({ uid, translation: 'Дождь.' }),
+  );
+  const revisions = [
+    entryRow({ id: 1, lineUid: 'after-human', ...HUMAN }),
+    entryRow({ id: 2, lineUid: 'after-human', ...HUMAN, text: 'Ливень.' }),
+    entryRow({ id: 3, lineUid: 'after-human' }),
+    entryRow({ id: 4, lineUid: 'after-request', ...HUMAN, origin: 'bulk', reason: 'replace: a' }),
+    entryRow({ id: 5, lineUid: 'after-request' }),
+    entryRow({ id: 6, lineUid: 'by-human' }),
+    entryRow({ id: 7, lineUid: 'by-human', ...HUMAN }),
+    entryRow({ id: 8, lineUid: 'by-model', text: 'Ливень.' }),
+    entryRow({ id: 9, lineUid: 'by-model' }),
+  ];
+  expect(mappedFrom({ lines, revisions }).mapped.modelAfterHuman).toBe(2);
+});
+
 describe('the counts of lines by their newest entry', () => {
   const NONE = {
     human: 0,
@@ -339,6 +357,7 @@ describe('the counts of lines by their newest entry', () => {
     madeByRun: 0,
     undoneToModel: 0,
     undoneToHuman: 0,
+    modelAfterHuman: 0,
   };
   const ASSISTANT = { origin: 'assistant', ...NO_JOB };
   const human = { ...HUMAN, text: 'A' };
@@ -364,12 +383,20 @@ describe('the counts of lines by their newest entry', () => {
     ['a text put back in doubt', [human, edit, { ...model, ...undo }], { putBackInDoubt: 1 }],
     ['a proposal put back', [proposal, edit, { ...proposal, ...undo }], { acceptedProposal: 1 }],
     ['a proposal the assistant gave back', [proposal, ...byAssistant], { otherOnHumanWord: 1 }],
-    ['an instruction of the run put back', [run, edit, { ...run, ...undo }], { madeByRun: 1 }],
-    ['one of the run the assistant gave back', [run, ...byAssistant], { undoneToModel: 1 }],
+    [
+      'an instruction of the run put back',
+      [run, edit, { ...run, ...undo }],
+      { madeByRun: 1, modelAfterHuman: 1 },
+    ],
+    [
+      'one of the run the assistant gave back',
+      [run, ...byAssistant],
+      { undoneToModel: 1, modelAfterHuman: 1 },
+    ],
     [
       'a text of a model put back after the assistant had given it back',
       [model, ...byAssistant, edit, { ...ASSISTANT, ...undo, text: 'A' }],
-      { undoneToModel: 1 },
+      { undoneToModel: 1, modelAfterHuman: 1 },
     ],
   ];
 

@@ -88,13 +88,17 @@ const SCHEMA = `
     project_id text not null references app_projects(id) on delete cascade,
     source text not null, target text not null, forbidden text not null,
     allow_foreign integer not null default 0, note text, locked integer not null default 0,
-    version integer not null default 1, kind text);`;
+    version integer not null default 1, kind text);
+  create table app_address (
+    project_id text not null references app_projects(id) on delete cascade, speaker text not null,
+    toward text not null default '', form text not null, origin text not null, quote text,
+    primary key (project_id, speaker, toward));`;
 
 const PROJECT_ROWS = `
   insert into app_projects (id, name, game_path, source_lang, target_lang, settings,
       active_adapter, created_at) values
     ('${SECOND_PROJECT}', 'Second', 'C:/Games/Two', 'en', 'de', '{}', null, 2000),
-    ('${FIRST_PROJECT}', 'First', 'C:/Games/One', 'ja', 'ru', '{"graphEntry":"start"}',
+    ('${FIRST_PROJECT}', 'First', 'C:/Games/One', 'ja', 'ru', '{"graphEntry":"start","styleGuide":"Short."}',
       'adapter-b', 1000);
   insert into app_adapter_versions (project_id, hash, manifest, created_at) values
     ('${FIRST_PROJECT}', 'adapter-a', '{"windows":{"old":{}}}', 1000),
@@ -182,7 +186,12 @@ const NAME_ROWS = `
   insert into app_glossary (project_id, source, target, forbidden, note, locked) values
     ('${FIRST_PROJECT}', 'lighthouse', 'Leuchtturm', '[]', 'one word', 1),
     ('${SECOND_PROJECT}', 'pier', 'Steg', '[]', null, 0),
-    ('${FIRST_PROJECT}', 'harbour', 'Hafen', '["Port"]', 'where ships are', 0);`;
+    ('${FIRST_PROJECT}', 'harbour', 'Hafen', '["Port"]', 'where ships are', 0);
+  insert into app_address (project_id, speaker, toward, form, origin) values
+    ('${FIRST_PROJECT}', 'Ann', '', 'du', 'model'),
+    ('${FIRST_PROJECT}', 'Ann', 'Bea', 'Sie', 'user'),
+    ('${FIRST_PROJECT}', 'kind:choice', '', 'du', 'translation'),
+    ('${SECOND_PROJECT}', 'Bob', '', 'Sie', 'user');`;
 
 const SERVICE_ROW = `
   insert into ${SERVICES_TABLE} (id, name, kind, base_url, agent_api, api_key, headers, created_at)
