@@ -36,7 +36,7 @@ import type {
 } from '../types/changes.ts';
 import type { TouchLine } from '../types/touched.ts';
 import { readTitlesOf } from './bearers.ts';
-import { touchLinesOf } from './touched-lines.ts';
+import { readNames, touchLinesOf } from './touched-lines.ts';
 
 /** A project's changes as one language of its translation has them. */
 interface Asked {
@@ -212,13 +212,14 @@ async function countSeveralBearers(
     return 0;
   }
   const sceneOrder = await readSceneOrder(transaction, projectId);
+  const others = await readNames(transaction, projectId);
   const touched = inArray(lines.id, touchedIds(transaction, asked, version));
   const ofChange = await touchLinesOf(transaction, and(eq(lines.projectId, projectId), touched));
   const isOfSeveral = (line: TouchLine) =>
     shared.some(
       (title) =>
         bearersAt(title, line.sceneId, sceneOrder).length > 1 &&
-        isTouched(line, [{ by: 'term', source: title.source }]),
+        isTouched(line, [{ by: 'term', source: title.source, others }]),
     );
   return ofChange.filter(isOfSeveral).length;
 }

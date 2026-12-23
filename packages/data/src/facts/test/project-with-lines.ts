@@ -31,6 +31,8 @@ const LINES = {
     speakerDisplay: '港の人',
     source: 'やあ。',
   },
+  'holds the term only in a name': { speaker: 'ミナト', source: '港川が来た。' },
+  'holds the term only in a longer one': { speaker: 'ミナト', source: '港町へ行こう。' },
   'narration of nothing': { source: '海は静かだ。' },
   'narration of an unknown speaker': { source: '夜になった。' },
   'closed for translation': { speaker: 'ミナ', source: 'ミナと港。', notTranslatedReason: 'key' },
@@ -44,8 +46,8 @@ const NAMES = Object.keys(LINES) as LineName[];
 /**
  * A project of the test's own from its developer's files, into the first language: the lines
  * above, and facts of version 1. They are the card of ミナ and that of ミナト, whose name holds
- * hers; the term 港; and the forms of address of ミナ and of the narration nobody speaks. A human
- * set her name alone.
+ * hers; the term 港, and the card of 港川 and the term 港町, which hold it; and the forms of address
+ * of ミナ and of the narration nobody speaks. A human set her name alone.
  */
 export async function projectWithLines(database: TestDatabase) {
   const { db, userId, workspaceId } = database;
@@ -77,8 +79,8 @@ export async function projectWithLines(database: TestDatabase) {
   const ofMina = newAddress({ voice: { speakerId: mina.id }, form: '너' });
   const ofNarration = newAddress();
   const facts = newFacts(projectId, {
-    characters: [mina, minato],
-    terms: [term],
+    characters: [mina, minato, newCharacter({ sourceName: '港川' })],
+    terms: [term, newTerm({ source: '港町' })],
     addresses: [ofMina, ofNarration],
   });
   const made = await db.transaction((transaction) => createFactsIn(transaction, facts));

@@ -179,11 +179,13 @@ test('a change tells how many of its lines hold its title where several bear it'
       { speaker: 'A', speakerDisplay: '館長', source: 'やあ。' },
       { source: '港は静かだ。' },
       { speaker: 'アキ', source: 'うん。' },
+      { speaker: 'アキ', source: '館長室だ。' },
     ],
   );
   const other = newCharacter({ sourceName: 'アキ' });
   const title = newTerm({ source: '館長' });
-  const facts = newFacts(projectId, { characters: [other], terms: [title] });
+  const terms = [title, newTerm({ source: '館長室' })];
+  const facts = newFacts(projectId, { characters: [other], terms });
   await db.transaction((transaction) => createFactsIn(transaction, facts));
   const source = { changedBy: 'human', authorId: database.userId } as const;
   /** The lines of the human's change, and those of them where several bear the title. */
@@ -204,8 +206,9 @@ test('a change tells how many of its lines hold its title where several bear it'
   const named = await numbersAfter({ ...ofTitle, set: { termKind: 'person', bearers } });
   expect(named).toEqual([3, 2]);
   const ofBearer = { fact: 'character', id: other.id, set: { gender: 'female' } } as const;
-  // What she says herself, with no title in it, is among her lines and is not counted.
-  expect(await numbersAfter(ofBearer)).toEqual([4, 2]);
+  // What she says herself, with no title in it or only inside a longer term, is among her lines
+  // and is not counted.
+  expect(await numbersAfter(ofBearer)).toEqual([5, 2]);
   // Another term, though one of its lines holds the title too.
   const ofTerm = { fact: 'term', id: term, set: { target: '부두' } } as const;
   expect(await numbersAfter(ofTerm)).toEqual([2, 0]);

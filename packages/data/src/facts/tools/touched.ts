@@ -18,7 +18,7 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
       return cardTouches(change, changed);
     case 'term':
       return (fields as TermField[]).flatMap((field) => {
-        const holds: Touch = { by: 'term', source: changed.source };
+        const holds: Touch = { by: 'term', source: changed.source, others: changed.others };
         switch (field) {
           case 'termKind':
           case 'bearers':
@@ -62,13 +62,15 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
 
 function cardTouches(
   change: Change,
-  { card, others, titles, narrated }: Extract<ChangedFact, { fact: 'character' }>,
+  { card, others, titles, terms, narrated }: Extract<ChangedFact, { fact: 'character' }>,
 ): Touch[] {
   const { source: designation } = card;
   const says: Touch = { by: 'speaker', designation };
   const otherNames = others.flatMap((other) => namesOf(other));
-  const named: Touch = { by: 'names', designation, ownNames: namesOf(card), otherNames };
-  const titled = titles.map((source): Touch => ({ by: 'term', source }));
+  const ownNames = namesOf(card);
+  const named: Touch = { by: 'names', designation, ownNames, otherNames };
+  const allNames = [...ownNames, ...otherNames, ...terms];
+  const titled = titles.map((source): Touch => ({ by: 'term', source, others: allNames }));
   const narrates = narrated.length > 0 ? [narrationOf(narrated)] : [];
   const touches = (Object.keys(change.after) as FieldOf<'character'>[]).flatMap((field) => {
     switch (field) {
@@ -152,7 +154,7 @@ function isTouchedBy(line: TouchLine, touch: Touch): boolean {
       );
     case 'term':
       return [line.source, line.speakerDisplay ?? ''].some(
-        (text) => termsIn(text, [touch]).length > 0,
+        (text) => termsIn(text, [touch], touch.others).length > 0,
       );
     case 'unspoken':
       return line.speakerState === 'none' && line.kind === touch.lineKind;

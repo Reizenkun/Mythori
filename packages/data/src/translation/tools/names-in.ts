@@ -11,18 +11,18 @@ type NamedLine = Pick<RequestLine, 'source' | 'speaker' | 'speakerDisplay'>;
 
 /**
  * The names the lines hold, in the order given. A character is found as the speaker of a line, or
- * by any of its names in a line's text; a term, in a line or in the name a speaker is shown under.
+ * by any of its names in a line's text; a term, in a line or in the name a speaker is shown under,
+ * and in a script without spaces not only inside a longer name of a character or a longer term.
  */
 export function namesIn(names: readonly PromptName[], lines: readonly NamedLine[]): NamesInChunk {
   // A row of the prompt begins with the name: one without it would name nobody.
   const written = names.filter(({ source }) => source.trim() !== '');
+  const characters = written.filter(({ kind }) => kind === 'character');
   return {
-    characters: charactersIn(
-      written.filter(({ kind }) => kind === 'character'),
-      lines,
-    ),
+    characters: charactersIn(characters, lines),
     glossary: glossaryIn(
       written.filter(({ kind }) => kind === 'term'),
+      characters.flatMap((character) => namesOf(character)),
       lines,
     ),
   };
@@ -70,10 +70,17 @@ function isMentioned(
   return standing.some((name) => texts.some((text) => isNamedIn(text, name, others)));
 }
 
-/** A term without an agreed translation is left out: it tells nothing. */
-function glossaryIn(terms: readonly PromptName[], lines: readonly NamedLine[]): ListedTerm[] {
+/**
+ * A term without an agreed translation is left out: it tells nothing. A shorter term inside it is
+ * not told in its place: its translation is of another thing.
+ */
+function glossaryIn(
+  terms: readonly PromptName[],
+  characterNames: readonly string[],
+  lines: readonly NamedLine[],
+): ListedTerm[] {
   const texts = lines.flatMap(({ source, speakerDisplay }) => [source, speakerDisplay ?? '']);
-  return termsIn(texts.join('\n'), terms).flatMap(({ source, target, note }) =>
+  return termsIn(texts.join('\n'), terms, characterNames).flatMap(({ source, target, note }) =>
     target === null ? [] : [{ source, target, note }],
   );
 }

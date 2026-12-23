@@ -11,6 +11,7 @@ import {
   termBearers,
   terms,
 } from '../../database/index.ts';
+import { namesOf } from '../../name-matching/index.ts';
 import { isTouched, touchesOf } from '../tools/touched.ts';
 import type { AppliedChange } from '../types/facts.ts';
 import type { ChangedFact, TouchLine } from '../types/touched.ts';
@@ -90,6 +91,29 @@ async function readLanguages(transaction: Transaction, projectId: string): Promi
   return rows.map(({ language }) => language);
 }
 
+/** The project's characters by the names the original has for them. */
+async function readCards(transaction: Transaction, projectId: string) {
+  return await transaction
+    .select({ id: characters.id, source: characters.sourceName, aliases: characters.aliases })
+    .from(characters)
+    .where(eq(characters.projectId, projectId));
+}
+
+/** The project's terms, as the original writes them. */
+async function readTerms(transaction: Transaction, projectId: string) {
+  return await transaction
+    .select({ id: terms.id, source: terms.source })
+    .from(terms)
+    .where(eq(terms.projectId, projectId));
+}
+
+/** All that the project's originals name: every name of a character and every term. */
+export async function readNames(transaction: Transaction, projectId: string): Promise<string[]> {
+  const cards = await readCards(transaction, projectId);
+  const rows = await readTerms(transaction, projectId);
+  return [...cards.flatMap((card) => namesOf(card)), ...rows.map(({ source }) => source)];
+}
+
 /** What the lines say or name of the changed fact, as the original writes it. */
 async function readChangedFact(
   transaction: Transaction,
@@ -98,22 +122,21 @@ async function readChangedFact(
 ): Promise<ChangedFact> {
   switch (fact) {
     case 'character': {
-      const cards = await transaction
-        .select({ id: characters.id, source: characters.sourceName, aliases: characters.aliases })
-        .from(characters)
-        .where(eq(characters.projectId, projectId));
+      const cards = await readCards(transaction, projectId);
       const others = cards.filter(({ id }) => id !== factId);
       const card = present(cards.find(({ id }) => id === factId));
       const titles = await readTitles(transaction, projectId, factId);
+      const rows = await readTerms(transaction, projectId);
+      const sources = rows.map(({ source }) => source);
       const narrated = await readNarrated(transaction, projectId, factId);
-      return { fact, card, others, titles, narrated };
+      return { fact, card, others, titles, terms: sources, narrated };
     }
     case 'term': {
-      const [term] = await transaction
-        .select({ source: terms.source })
-        .from(terms)
-        .where(and(eq(terms.projectId, projectId), eq(terms.id, factId)));
-      return { fact, ...present(term) };
+      const cards = await readCards(transaction, projectId);
+      const rows = await readTerms(transaction, projectId);
+      const { source } = present(rows.find(({ id }) => id === factId));
+      const otherTerms = rows.filter(({ id }) => id !== factId).map((term) => term.source);
+      return { fact, source, others: [...cards.flatMap((card) => namesOf(card)), ...otherTerms] };
     }
     case 'address': {
       const [address] = await transaction

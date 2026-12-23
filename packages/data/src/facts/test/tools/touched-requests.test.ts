@@ -15,6 +15,7 @@ interface Facts {
   /** The one the title is said of. */
   bearer: CharacterView;
   term: TermView;
+  unspacedTerm: TermView;
   title: TermView;
   ofCard: AddressView;
   ofNarration: AddressView;
@@ -28,12 +29,13 @@ const OF_NOBODY = {
   note: null,
   humanFields: [],
 };
-function otherCard(sourceName: string, gender: Gender): CharacterView {
+function otherCard(sourceName: string, gender: Gender | null = null): CharacterView {
   const names = { id: sourceName, sourceName, aliases: [], name: null };
   return { ...OF_NOBODY, ...names, isSpeaker: true, gender };
 }
 const OREN = otherCard('Oren', 'female');
 const MIRABEL = otherCard('Mirabel', 'male');
+const MINATOGAWA = otherCard('港川');
 const namesOfCard = ({ sourceName: source, aliases }: CharacterView) => ({ source, aliases });
 const MIRA = { source: 'Mira', aliases: ['Captain'] };
 const VOICE = { speakerId: 'card', sourceName: MIRA.source };
@@ -45,6 +47,9 @@ function bearing(characterId: string, scene: string | null = null): TermView['be
   return { characterId, sourceName: characterId, firstSceneId: scene, lastSceneId: scene };
 }
 
+const TERM = { termKind: null, bearers: [], target: 'T', forms: {}, note: 'n', humanFields: [] };
+/** A term that holds another; nobody has translated it yet. */
+const LONGER_TERM: TermView = { ...TERM, id: 'longer term', source: '港町', target: null };
 const FACTS: Facts = {
   card: {
     id: 'card',
@@ -60,25 +65,16 @@ const FACTS: Facts = {
     humanFields: [],
   },
   bearer: OREN,
-  term: {
-    id: 'term',
-    source: 'Tower',
-    termKind: null,
-    bearers: [],
-    target: 'T',
-    forms: {},
-    note: 'n',
-    humanFields: [],
-  },
+  term: { ...TERM, id: 'term', source: 'Tower' },
+  unspacedTerm: { ...TERM, id: 'unspaced term', source: '港' },
   title: {
+    ...TERM,
     id: 'title',
     source: 'Keeper',
     termKind: 'person',
     bearers: [bearing('Oren')],
     target: 'K',
     forms: { male: 'Km', female: 'Kf' },
-    note: 'n',
-    humanFields: [],
   },
   ofCard: { id: 'of card', voice: VOICE, form: 'du', humanFields: [] },
   ofNarration: { id: 'of kind', voice: { lineKind: 'narration' }, form: 'Sie', humanFields: [] },
@@ -87,19 +83,22 @@ const CHANGED: Record<keyof Facts, ChangedFact> = {
   card: {
     fact: 'character',
     card: MIRA,
-    others: [OREN, MIRABEL].map(namesOfCard),
+    others: [OREN, MIRABEL, MINATOGAWA].map(namesOfCard),
     titles: [],
+    terms: [],
     narrated: [],
   },
   bearer: {
     fact: 'character',
     card: namesOfCard(OREN),
-    others: [MIRA, namesOfCard(MIRABEL)],
+    others: [MIRA, ...[MIRABEL, MINATOGAWA].map(namesOfCard)],
     titles: ['Keeper'],
+    terms: ['Keeper'],
     narrated: [],
   },
-  term: { fact: 'term', source: 'Tower' },
-  title: { fact: 'term', source: 'Keeper' },
+  term: { fact: 'term', source: 'Tower', others: [] },
+  unspacedTerm: { fact: 'term', source: '港', others: ['港川', LONGER_TERM.source] },
+  title: { fact: 'term', source: 'Keeper', others: [] },
   ofCard: { fact: 'address', voice: VOICE },
   ofNarration: { fact: 'address', voice: { lineKind: 'narration' } },
 };
@@ -115,6 +114,10 @@ const LINES: (RequestLine & TouchLine)[] = [
   { id: "holds her name in another's", source: 'Where is Mirabel?' },
   { id: 'holds the term', source: 'To the Tower.' },
   { id: 'shows the term as its speaker', speakerDisplay: 'Tower' },
+  { id: 'holds the term without spaces', source: '港へ行こう。' },
+  { id: 'holds it only in a name', source: '港川が来た。' },
+  { id: 'holds it only in a longer term', source: '港町へ行こう。' },
+  { id: 'shows a name that holds it as its speaker', speakerDisplay: '港川' },
   { id: 'holds the title', ...by('Mira'), source: 'Ask the Keeper.' },
   { id: 'shows the title as its speaker', ...by('Mira'), speakerDisplay: 'Keeper' },
   { id: 'holds the title late', ...by('Mira'), source: 'The Keeper left.', sceneId: LATE },
@@ -137,11 +140,11 @@ const LINES: (RequestLine & TouchLine)[] = [
 
 /** The request for the line alone, in its scene. */
 function requestFor(line: RequestLine & TouchLine, facts: Facts): string {
-  const { card, bearer, term, title, ofCard, ofNarration } = facts;
+  const { card, bearer, term, unspacedTerm, title, ofCard, ofNarration } = facts;
   const view = {
     version: 1,
-    characters: [card, bearer, MIRABEL],
-    terms: [term, title],
+    characters: [card, bearer, MIRABEL, MINATOGAWA],
+    terms: [term, unspacedTerm, LONGER_TERM, title],
     addresses: [ofCard, ofNarration],
   };
   const { names, unspoken } = promptFacts(view, line.sceneId ?? '', SCENE_ORDER);
@@ -193,6 +196,8 @@ describe('the lines a change touches are those whose request tells the fact othe
     ['bearer', 'gender', [null, 'male', 'female']],
     ['term', 'target', [null, 'T', 'U']],
     ['term', 'note', NOTES],
+    ['unspacedTerm', 'target', [null, 'T', 'U']],
+    ['unspacedTerm', 'note', NOTES],
     ['title', 'termKind', ['person', 'place']],
     ['title', 'bearers', [[], [bearing('Oren')]]],
     ['title', 'forms.female', [null, 'Kf', 'Kw']],
