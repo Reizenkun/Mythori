@@ -159,7 +159,7 @@ export function afterText(field: string, value: unknown, names = NO_NAMES): stri
   return cardsIn(field, value)?.length === 0 ? noCharacterText() : valueText(field, value, names);
 }
 
-/** How many lines say or name the changed fact, or are narrated by the changed narrator. */
+/** How many lines say or name the fact; for who narrates a scene, how many are its narration. */
 export function touchedText(lines: number, fact?: FactKind): string {
   if (fact === 'narrator') {
     return t('{lines, plural, one {# line of narration} other {# lines of narration}}', { lines });

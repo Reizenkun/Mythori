@@ -243,13 +243,13 @@ describe('a correction', () => {
           after,
         },
       ];
-      const { factsReadings, open } = await show(changeOf({ rows }), []);
+      const change = changeOf({ rows, lines: 0, waiting: 0, waitingKept: 0 });
+      const { factsReadings, open } = await show(change, []);
 
       await open();
 
       expect(facts()).toEqual([['First scene', ...told]]);
       expect(hrefOf('First scene')).toBe(`/projects/${PROJECT_ID}/scenes/${idOf(10)}`);
-      expect(counts()[0]).toBe('3 lines of narration');
       expect(factsReadings()).toBe(readings);
     },
   );

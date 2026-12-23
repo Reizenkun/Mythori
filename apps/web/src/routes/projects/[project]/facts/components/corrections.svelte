@@ -88,7 +88,7 @@
             <p>
               <time datetime={new Date(change.at).toISOString()}>{momentText(change.at)}</time>
             </p>
-            <p>{touchedText(change.lines, change.rows[0]?.fact)}</p>
+            <p>{touchedText(change.lines)}</p>
             <p>{waitingText(change.waiting)}</p>
           </li>
         {/each}

@@ -98,19 +98,18 @@
   {:else if shown.step === 'shown'}
     {@const { project, change, names } = shown.value}
     {@const { sourceLanguage } = project}
-    {@const fact = change.rows[0]?.fact}
     <p data-probe="project-name">{project.name}</p>
     <p data-probe="correction-moment">
       <time datetime={new Date(change.at).toISOString()}>{momentText(change.at)}</time>
     </p>
-    {#each changedFacts(change.rows) as changed (changed.factId)}
-      <ChangedFact fact={changed} {names} {projectId} {sourceLanguage} />
+    {#each changedFacts(change.rows) as fact (fact.factId)}
+      <ChangedFact {fact} {names} {projectId} {sourceLanguage} />
     {/each}
     <div data-probe="correction-counts">
-      {#if change.lines === 0 && fact !== 'narrator'}
+      {#if change.lines === 0}
         <p>{t('No line says or names it')}</p>
       {:else}
-        <p>{touchedText(change.lines, fact)}</p>
+        <p>{touchedText(change.lines)}</p>
         <p>{waitingText(change.waiting)}</p>
         <p>
           {t(
