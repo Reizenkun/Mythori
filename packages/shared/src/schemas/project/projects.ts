@@ -13,6 +13,12 @@ export const storableText = z
     error: 'A text holds no null character and no lone half of a surrogate pair.',
   });
 
+/** The longest key. In UTF-8 it is at most 1,500 bytes, and a row of an index holds 2,704. */
+export const KEY_MAX_CHARACTERS = 500;
+
+/** A text that names a thing in its project and stands in an index: a key, a place, a speaker. */
+export const keyText = storableText.min(1).max(KEY_MAX_CHARACTERS);
+
 /** Where a project's text comes from: a game unpacked by an adapter, or files its developer gave. */
 export const projectKind = z.enum(['game_extraction', 'developer_files']);
 

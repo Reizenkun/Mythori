@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { placeRules, storableText } from '../../../src/schemas/project/projects.ts';
+import {
+  KEY_MAX_CHARACTERS,
+  keyText,
+  placeRules,
+  storableText,
+} from '../../../src/schemas/project/projects.ts';
 
 const NULL_CHARACTER = '\u0000';
 const LONE_HIGH_SURROGATE = '\uD83D';
@@ -21,6 +26,22 @@ describe('storableText', () => {
     ['a lone low surrogate', `a${LONE_LOW_SURROGATE}b`],
   ])('refuses %s', (_, text) => {
     expect(storableText.safeParse(text).success).toBe(false);
+  });
+});
+
+describe('keyText', () => {
+  test('takes a key of the greatest length, which an index can hold in any script', () => {
+    const key = '字'.repeat(KEY_MAX_CHARACTERS);
+    expect(keyText.parse(key)).toBe(key);
+    expect(new TextEncoder().encode(key)).toHaveLength(1500);
+  });
+
+  test.each([
+    ['an empty key', ''],
+    ['a key longer than the greatest', 'k'.repeat(KEY_MAX_CHARACTERS + 1)],
+    ['a key the database cannot keep', `scene${NULL_CHARACTER}`],
+  ])('refuses %s', (_, key) => {
+    expect(keyText.safeParse(key).success).toBe(false);
   });
 });
 
