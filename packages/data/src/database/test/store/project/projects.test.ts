@@ -108,9 +108,13 @@ async function newVersion(projectId: string): Promise<string> {
   return id;
 }
 
-function insertFile(projectId: string, versionId: string) {
-  const file = { path: 'script/first.txt', size: 1, hash: 'hash' };
-  return db.insert(sourceVersionFiles).values({ projectId, versionId, ...file });
+function insertFile(
+  projectId: string,
+  versionId: string,
+  values: Partial<typeof sourceVersionFiles.$inferInsert> = {},
+) {
+  const required = { path: 'script/first.txt', size: 1, hash: 'hash' };
+  return db.insert(sourceVersionFiles).values({ projectId, versionId, ...required, ...values });
 }
 
 function insertPart(
@@ -244,8 +248,41 @@ describe('a column of words takes the words of its list and no other', () => {
   test('project_import_parts.part', async () => {
     const projectId = await newProject();
     expect(await sqlState(insertPart(projectId, { part: 'lines' }))).toBe('ok');
-    expect(await sqlState(insertPart(projectId, { part: 'facts' }))).toBe('ok');
+    const facts = insertPart(projectId, { part: 'facts', baseDigest: 'digest' });
+    expect(await sqlState(facts)).toBe('ok');
     expect(await sqlState(insertPart(projectId, { part: NOT_A_WORD }))).toBe(CHECK_VIOLATION);
+  });
+});
+
+describe('a value that means nothing is refused', () => {
+  let projectId: string;
+  let versionId: string;
+
+  beforeAll(async () => {
+    projectId = await newProject();
+    versionId = await newVersion(projectId);
+  }, TEST_ROWS_TIMEOUT_MS);
+
+  test.each<[string, Statement]>([
+    ['source_versions.number: 0', () => insertVersion(projectId, { number: 0 })],
+    ['source_version_files.size: -1', () => insertFile(projectId, versionId, { size: -1 })],
+    ['source_version_files.path: empty', () => insertFile(projectId, versionId, { path: '' })],
+    ['project_import_parts.format: 0', () => insertPart(projectId, { format: 0 })],
+    [
+      'project_import_parts.base_digest: none for the facts',
+      () => insertPart(projectId, { part: 'facts' }),
+    ],
+    [
+      'project_import_parts.base_digest: one for the lines',
+      () => insertPart(projectId, { part: 'lines', baseDigest: 'digest' }),
+    ],
+  ])('%s', async (_name, statement) => {
+    expect(await sqlState(statement())).toBe(CHECK_VIOLATION);
+  });
+
+  test('a file of no bytes is taken', async () => {
+    const emptyFile = insertFile(projectId, versionId, { path: 'empty.txt', size: 0 });
+    expect(await sqlState(emptyFile)).toBe('ok');
   });
 });
 

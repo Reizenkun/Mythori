@@ -1,4 +1,5 @@
 import { projectKind } from '@mythori/shared/schemas/project/projects.ts';
+import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   bigint,
@@ -30,7 +31,8 @@ export const projects = pgTable(
     sourceLanguage: text('source_language').notNull(),
     // The language the facts' notes are written in, whatever languages the project has.
     notesLanguage: text('notes_language').notNull(),
-    // Empty until the project's first version of its source is written.
+    // Empty when no version is the current one. The database also takes that beside versions that
+    // exist, so it is for whoever writes one to set it.
     currentSourceVersionId: uuid('current_source_version_id'),
     // What an imported project is found again by; empty for one that was not imported.
     importMark: text('import_mark'),
@@ -94,14 +96,18 @@ export const sourceVersions = pgTable(
       .notNull()
       .references((): AnyPgColumn => projects.id, { onDelete: 'cascade' }),
     number: integer('number').notNull(),
+    // Empty for a version nobody named: its number is all it is called by.
     name: text('name'),
     writtenBy: uuid('written_by')
       .notNull()
       .references(() => users.id),
     writtenAt: timestamptz('written_at').notNull().defaultNow(),
+    // When the version's files were listed. Empty: no snapshot was taken, and nothing is known of
+    // its files. Set, with no file rows: the folder was empty.
     snapshotTakenAt: timestamptz('snapshot_taken_at'),
   },
   (table) => [
+    check('source_versions_number_check', sql`${table.number} >= 1`),
     unique('source_versions_project_id_id_unique').on(table.projectId, table.id),
     unique('source_versions_project_id_number_unique').on(table.projectId, table.number),
   ],
@@ -120,6 +126,8 @@ export const sourceVersionFiles = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.versionId, table.path] }),
+    check('source_version_files_path_check', sql`${table.path} <> ''`),
+    check('source_version_files_size_check', sql`${table.size} >= 0`),
     foreignKey({
       name: 'source_version_files_version_fk',
       columns: [table.projectId, table.versionId],
@@ -146,5 +154,10 @@ export const projectImportParts = pgTable(
   (table) => [
     primaryKey({ columns: [table.projectId, table.part] }),
     check('project_import_parts_part_check', oneOf(table.part, IMPORT_PARTS)),
+    check('project_import_parts_format_check', sql`${table.format} >= 1`),
+    check(
+      'project_import_parts_base_digest_check',
+      sql`(${table.part} = 'facts') = (${table.baseDigest} is not null)`,
+    ),
   ],
 );

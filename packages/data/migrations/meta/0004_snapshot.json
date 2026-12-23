@@ -1,5 +1,5 @@
 {
-  "id": "eb3da5ea-0126-44b4-9212-16ecb5d1f8be",
+  "id": "538922bf-c00e-416f-821d-d80905cedaef",
   "prevId": "e983874a-2800-431d-8d34-595edd0ff933",
   "version": "7",
   "dialect": "postgresql",
@@ -683,6 +683,14 @@
         "project_import_parts_part_check": {
           "name": "project_import_parts_part_check",
           "value": "\"project_import_parts\".\"part\" in ('lines', 'facts')"
+        },
+        "project_import_parts_format_check": {
+          "name": "project_import_parts_format_check",
+          "value": "\"project_import_parts\".\"format\" >= 1"
+        },
+        "project_import_parts_base_digest_check": {
+          "name": "project_import_parts_base_digest_check",
+          "value": "(\"project_import_parts\".\"part\" = 'facts') = (\"project_import_parts\".\"base_digest\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -1048,7 +1056,16 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "source_version_files_path_check": {
+          "name": "source_version_files_path_check",
+          "value": "\"source_version_files\".\"path\" <> ''"
+        },
+        "source_version_files_size_check": {
+          "name": "source_version_files_size_check",
+          "value": "\"source_version_files\".\"size\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.source_versions": {
@@ -1148,7 +1165,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "source_versions_number_check": {
+          "name": "source_versions_number_check",
+          "value": "\"source_versions\".\"number\" >= 1"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.settings": {
