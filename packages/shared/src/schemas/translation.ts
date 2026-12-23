@@ -23,3 +23,11 @@ export const translationChunkOutput = z.object({
   items: z.array(translatedItem),
 });
 export type TranslationChunkOutput = z.infer<typeof translationChunkOutput>;
+
+/**
+ * The answer as a prompt shows it: what every chunk is asked for. The words of the source or a
+ * note are asked for in that request's own words and read by translationChunkOutput.
+ */
+export const translationChunkShape = z.object({
+  items: z.array(translatedItem.pick({ n: true, text: true, mergeWithNext: true })),
+});
