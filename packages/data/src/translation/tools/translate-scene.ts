@@ -13,21 +13,34 @@ import type { TranslationRefusal } from '../../line-write/index.ts';
 import { writeTranslationIn } from '../../line-write/index.ts';
 import { readScene, readSceneLines } from '../../lines/index.ts';
 import type { AttemptCalls } from '../../model-calls/index.ts';
+import { ANSWER_CLASSES } from '../../model-calls/index.ts';
+import type { ErrorClass } from '../../model-layer/index.ts';
 import { linesRead } from '../../model-layer/index.ts';
 import { readProject } from '../../projects/index.ts';
 import { readPromptNames } from '../../prompt-names/index.ts';
 import type { Job, JobContext, JobKind, JobOutcome } from '../../queue/index.ts';
-import type { SceneJobTools, SceneProgress } from '../types/scene-job.ts';
-import type { AskedLine, SceneRequest, TranslatedItem } from '../types/translation.ts';
+import type { MissedReason, SceneJobTools, SceneProgress } from '../types/scene-job.ts';
+import type { AskedLine, LineSpan, SceneRequest, TranslatedItem } from '../types/translation.ts';
 import { answeredLines } from './answered-lines.ts';
 import { checkpointOf, NO_PROGRESS, progressAfter, progressOf } from './scene-progress.ts';
-import { CHUNK_LINES, FOLLOWING_LINES, PREVIOUS_LINES, sceneRequest } from './scene-request.ts';
+import {
+  CHUNK_LINES,
+  FOLLOWING_LINES,
+  PART_LINES,
+  PREVIOUS_LINES,
+  sceneRequest,
+} from './scene-request.ts';
 import { translatorSystemPrompt, translatorUserPrompt } from './translator-prompt.ts';
 
 /** The model field that translates. */
 const ROLE = 'junior';
 /** The class the queue gives an attempt whose work threw. */
 const INTERNAL = 'internal';
+/**
+ * After so many requests in a row the model failed to answer, a failed one is not asked again in
+ * parts until it answers one: a scene it refuses whole is paid for once and not five times.
+ */
+const FAILURES_IN_A_ROW_LIMIT = 5;
 
 /** What the route that asks for the job writes down with it. */
 const jobBasis = z.object({ language: z.string() });
@@ -56,9 +69,23 @@ interface Attempt extends ScenePlace {
   system: string;
 }
 
-type ChunkEnd =
-  | { kind: 'passed'; progress: SceneProgress }
-  | { kind: 'ended'; outcome: JobOutcome };
+/** Where an attempt stands. Only `progress` outlives it: a later one asks whole chunks again. */
+interface Standing {
+  progress: SceneProgress;
+  /** The positions below it are asked for in parts: the model failed to answer them at once. */
+  partsUntil: number;
+  /** The requests the model failed to answer since it last answered one. */
+  failuresInARow: number;
+}
+
+/** A request for the lines of a chunk, and the position the job goes on from after it. */
+interface Chunk extends SceneRequest {
+  until: number;
+}
+
+type ChunkEnd = { kind: 'goesOn'; standing: Standing } | { kind: 'ended'; outcome: JobOutcome };
+
+const HANDED_BACK: ChunkEnd = { kind: 'ended', outcome: HAND_BACK };
 
 /** A line whose text was not written, and why. */
 interface RefusedLine {
@@ -100,21 +127,22 @@ async function translateScene(
 ): Promise<JobOutcome> {
   const { job } = context.claimed;
   const { id: jobId, workspaceId } = job;
-  let progress = progressOf(job.checkpoint) ?? NO_PROGRESS;
+  const progress = progressOf(job.checkpoint) ?? NO_PROGRESS;
+  let standing: Standing = { progress, partsUntil: 0, failuresInARow: 0 };
   const scene = await sceneOf(tools.db, job);
   const attempt: Attempt = { tools, context, calls, jobId, workspaceId, ...scene };
-  while (progress.next < attempt.lines) {
+  while (standing.progress.next < attempt.lines) {
     if (context.signal.aborted || context.shouldHandBack()) {
       return HAND_BACK;
     }
-    const end = await translateChunk(attempt, progress);
+    const end = await translateChunk(attempt, standing);
     if (end.kind === 'ended') {
       return end.outcome;
     }
-    progress = end.progress;
+    standing = end.standing;
   }
   // A chunk with nothing to ask for makes no checkpoint of its own.
-  const isKept = await context.checkpoint(checkpointOf(progress), nothing);
+  const isKept = await context.checkpoint(checkpointOf(standing.progress), nothing);
   return isKept ? { kind: 'done', write: nothing } : HAND_BACK;
 }
 
@@ -143,22 +171,23 @@ async function sceneOf(
   return { projectId, sceneId, language, lines: scene.lines, names, system };
 }
 
-/** Goes through the chunk that begins where the job stands. */
-async function translateChunk(attempt: Attempt, progress: SceneProgress): Promise<ChunkEnd> {
+/**
+ * Asks for the lines from where the job stands and writes the answer. A chunk the model failed to
+ * answer is left where it is, to be asked for in parts, or its lines are passed over as missed.
+ */
+async function translateChunk(attempt: Attempt, standing: Standing): Promise<ChunkEnd> {
   const { context, calls, system } = attempt;
-  const request = await requestOf(attempt, progress.next);
-  if (request.prompt === null) {
-    const next = progress.next + CHUNK_LINES;
-    const { kept } = request;
-    return {
-      kind: 'passed',
-      progress: progressAfter(progress, { next, written: 0, kept, missed: [] }),
-    };
+  const { progress } = standing;
+  const chunk = await chunkOf(attempt, spanOf(standing));
+  if (chunk.prompt === null) {
+    const { until: next, kept } = chunk;
+    const passed = progressAfter(progress, { next, written: 0, kept, missed: [] });
+    return { kind: 'goesOn', standing: { ...standing, progress: passed } };
   }
   const result = await calls.call({
     field: ROLE,
     system,
-    user: translatorUserPrompt(request.prompt),
+    user: translatorUserPrompt(chunk.prompt),
     schema: translationChunkOutput,
     shown: translationChunkShape,
     signal: context.signal,
@@ -167,28 +196,78 @@ async function translateChunk(attempt: Attempt, progress: SceneProgress): Promis
   if (result.kind === 'failed') {
     const { classified, reason } = result;
     const { errorClass } = classified;
-    return { kind: 'ended', outcome: { kind: 'failed', errorClass, reason } };
+    const missedReason = missedReasonOf(errorClass);
+    return missedReason === null
+      ? { kind: 'ended', outcome: { kind: 'failed', errorClass, reason } }
+      : await afterFailure(attempt, standing, chunk, missedReason);
   }
   if (result.kind !== 'ok' || context.signal.aborted) {
-    return { kind: 'ended', outcome: HAND_BACK };
+    return HANDED_BACK;
   }
-  const written = await writeChunk(attempt, progress, request, result.data.items);
+  const written = await writeChunk(attempt, progress, chunk, result.data.items);
   return written === null
-    ? { kind: 'ended', outcome: HAND_BACK }
-    : { kind: 'passed', progress: written };
+    ? HANDED_BACK
+    : { kind: 'goesOn', standing: { ...standing, progress: written, failuresInARow: 0 } };
 }
 
-async function requestOf(attempt: Attempt, from: number): Promise<SceneRequest> {
+/** The lines of the next request: a whole chunk, or a part of one the model failed to answer. */
+function spanOf({ progress: { next }, partsUntil }: Standing): LineSpan {
+  const until = next < partsUntil ? Math.min(next + PART_LINES, partsUntil) : next + CHUNK_LINES;
+  return { from: next, until };
+}
+
+/**
+ * How the lines of a request are counted that the model failed to answer; null for a failure of
+ * the service, which says nothing of the lines.
+ */
+function missedReasonOf(errorClass: ErrorClass): MissedReason | null {
+  if (!ANSWER_CLASSES.includes(errorClass)) {
+    return null;
+  }
+  switch (errorClass) {
+    case 'refusal':
+      return 'refused';
+    case 'truncated':
+      return 'cutOff';
+    default:
+      return 'unreadable';
+  }
+}
+
+/**
+ * Where the job goes on after a request the model failed to answer: one line may be what it fails
+ * at, so the others are asked for again in parts. A part that fails as well is missed whole.
+ */
+async function afterFailure(
+  { context }: Attempt,
+  standing: Standing,
+  { asked, kept, until }: Chunk,
+  reason: MissedReason,
+): Promise<ChunkEnd> {
+  if (context.signal.aborted) {
+    return HANDED_BACK;
+  }
+  const { progress, failuresInARow } = standing;
+  const failed = { ...standing, failuresInARow: failuresInARow + 1 };
+  if (asked.length > PART_LINES && failuresInARow < FAILURES_IN_A_ROW_LIMIT) {
+    return { kind: 'goesOn', standing: { ...failed, partsUntil: until } };
+  }
+  const passed = progressAfter(progress, { next: until, written: 0, kept, missed: asked, reason });
+  const isKept = await context.checkpoint(checkpointOf(passed), nothing);
+  return isKept ? { kind: 'goesOn', standing: { ...failed, progress: passed } } : HANDED_BACK;
+}
+
+async function chunkOf(attempt: Attempt, span: LineSpan): Promise<Chunk> {
   const { tools, projectId, sceneId, language, names } = attempt;
   const rows = await readSceneLines(tools.db, {
     projectId,
     sceneId,
     language,
-    from: from - PREVIOUS_LINES,
-    to: from + CHUNK_LINES + FOLLOWING_LINES,
+    from: span.from - PREVIOUS_LINES,
+    to: span.until + FOLLOWING_LINES,
   });
   const lines = rows.map((row) => ({ ...row, isClosed: row.notTranslatedReason !== null }));
-  return sceneRequest(lines, from, names);
+  return { ...sceneRequest(lines, span, names), until: span.until };
 }
 
 /**
@@ -198,11 +277,10 @@ async function requestOf(attempt: Attempt, from: number): Promise<SceneRequest> 
 async function writeChunk(
   attempt: Attempt,
   progress: SceneProgress,
-  { asked, kept }: SceneRequest,
+  { asked, kept, until: next }: Chunk,
   items: readonly TranslatedItem[],
 ): Promise<SceneProgress | null> {
   const { context, calls, jobId, projectId, language } = attempt;
-  const next = progress.next + CHUNK_LINES;
   const { texts, missed } = answeredLines(asked, items);
   const planned = progressAfter(progress, { next, written: texts.length, kept, missed });
   const source = { changedBy: 'model', modelId: calls.usage().modelId ?? null, jobId } as const;

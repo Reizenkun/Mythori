@@ -140,7 +140,16 @@ test('the way from the request for a translation to the texts on the page and an
     status: 'done',
     errorClass: null,
     reason: null,
-    progress: { next: 40, written: 3, kept: 0, missed: 0, missedAt: [] },
+    progress: {
+      next: 40,
+      written: 3,
+      kept: 0,
+      missed: 0,
+      refused: 0,
+      cutOff: 0,
+      unreadable: 0,
+      missedAt: [],
+    },
   });
 
   const [line] = lines;

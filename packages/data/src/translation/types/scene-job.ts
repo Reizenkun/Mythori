@@ -8,6 +8,9 @@ import type { RunControl } from '../../runs/index.ts';
 /** How far the job of a scene came: what its checkpoint holds and a page shows. */
 export type SceneProgress = NonNullable<SceneJob['progress']>;
 
+/** Why no line of a request was written: its count in the progress. */
+export type MissedReason = 'refused' | 'cutOff' | 'unreadable';
+
 /** What the kind of job that translates a scene works with. */
 export interface SceneJobTools {
   db: Database;

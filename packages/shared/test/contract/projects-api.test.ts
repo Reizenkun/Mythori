@@ -61,7 +61,16 @@ const job: SceneJob = {
   status: 'running',
   errorClass: null,
   reason: null,
-  progress: { next: 80, written: 65, kept: 12, missed: 3, missedAt: [4, 18, 77] },
+  progress: {
+    next: 80,
+    written: 60,
+    kept: 12,
+    missed: 8,
+    refused: 4,
+    cutOff: 2,
+    unreadable: 1,
+    missedAt: [4, 18, 71, 72, 73, 74, 77, 78],
+  },
 };
 
 test('the paths of the routes', () => {
@@ -201,6 +210,16 @@ describe('the translation of a scene', () => {
   ])('shows $name', ({ shown }) => {
     expect(sceneTranslationAnswer.parse({ job: shown })).toEqual({ job: shown });
   });
+
+  test.each(['refused', 'cutOff', 'unreadable'])(
+    'tells the count of the lines missed as %s',
+    (reason) => {
+      const { [reason]: _, ...rest } = job.progress as Record<string, unknown>;
+      expect(sceneTranslationAnswer.safeParse({ job: { ...job, progress: rest } }).success).toBe(
+        false,
+      );
+    },
+  );
 
   test('lists as many missed lines as the limit, by numbers from 1', () => {
     const numbers = Array.from({ length: MISSED_AT_LIMIT + 1 }, (_, index) => index + 1);

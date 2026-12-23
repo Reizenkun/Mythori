@@ -27,11 +27,36 @@ test('counts every missed line and lists the first of them by the numbers a page
   expect(progress.missedAt.slice(0, 4)).toEqual([5, 8, 41, 42]);
 });
 
+test.each(['refused', 'cutOff', 'unreadable'] as const)(
+  'counts the lines of a request missed whole as missed and as %s',
+  (reason) => {
+    const before = { ...NO_PROGRESS, missed: 1, [reason]: 1, missedAt: [2] };
+    const chunk = {
+      next: 40,
+      written: 0,
+      kept: 3,
+      missed: [missedLine(30), missedLine(31)],
+      reason,
+    };
+    const after = { next: 40, kept: 3, missed: 3, [reason]: 3, missedAt: [2, 31, 32] };
+    expect(progressAfter(before, chunk)).toEqual({ ...NO_PROGRESS, ...after });
+  },
+);
+
 test.each([
-  ['with missed lines', { next: 40, written: 38, kept: 0, missed: 2, missedAt: [1, 40] }],
+  [
+    'with missed lines',
+    { ...NO_PROGRESS, next: 40, written: 34, missed: 6, refused: 3, cutOff: 2, missedAt: [1, 40] },
+  ],
   ['with none', { ...NO_PROGRESS }],
 ])('reads back from the checkpoint the progress written there: %s', (_, progress) => {
   expect(progressOf(checkpointOf(progress))).toEqual(progress);
+});
+
+test('a checkpoint without the counts of the requests missed whole has them as zeros', () => {
+  const checkpoint = { next: 40, written: 38, kept: 0, missed: 2, missedAt: '1,40' };
+  const progress = { ...checkpoint, missedAt: [1, 40], refused: 0, cutOff: 0, unreadable: 0 };
+  expect(progressOf(checkpoint)).toEqual(progress);
 });
 
 test('a job without a checkpoint has no progress', () => {

@@ -53,7 +53,8 @@ interface Parts {
 
 /**
  * Asks for the translation of the project's scene and waits for the end of its run. The echo
- * service refuses each call as a model that will not answer, so the job fails for good.
+ * service refuses the call as a model that will not answer, so the job counts the one line it asked
+ * for as refused.
  */
 export async function askTranslation(parts: Parts): Promise<SceneTraces> {
   const { ask, echo, project, choice, lastEventId } = parts;

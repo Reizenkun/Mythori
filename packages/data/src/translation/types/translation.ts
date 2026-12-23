@@ -84,6 +84,12 @@ export interface AskedLine {
   expected: ExpectedLine;
 }
 
+/** The positions of a scene from `from` up to `until`, which is not among them. */
+export interface LineSpan {
+  from: number;
+  until: number;
+}
+
 export interface SceneRequest {
   /** The lines the prompt asks for, in the order of their numbers. */
   asked: AskedLine[];

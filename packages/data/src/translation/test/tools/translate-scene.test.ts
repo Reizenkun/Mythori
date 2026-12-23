@@ -1,11 +1,14 @@
+import { MISSED_AT_LIMIT } from '@mythori/shared/contract/projects-api.ts';
 import { LINES_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { lines as linesTable, lineTranslationVersions } from '../../../database/index.ts';
+import type { ErrorClass } from '../../../model-layer/index.ts';
 import { replacePromptNames } from '../../../prompt-names/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import type { TestLine } from '../../../test-project/index.ts';
+import { NO_PROGRESS } from '../../tools/scene-progress.ts';
 import { CHUNK_LINES } from '../../tools/scene-request.ts';
 import { answerTo, answerWith, MODEL_ID, sceneWork, textOf } from '../scene-work.ts';
 
@@ -40,6 +43,27 @@ function textsFor(from: number, to: number): string[] {
   return Array.from({ length: to - from }, (_, index) => textOf(`line ${from + index + 1}`));
 }
 
+function numbersFrom(first: number, count: number): number[] {
+  return Array.from({ length: count }, (_, index) => first + index);
+}
+
+function failedAs(errorClass: ErrorClass) {
+  return { kind: 'failed', classified: { errorClass, detail: 'a detail' } } as const;
+}
+
+type Rows = Parameters<typeof answerTo>[0];
+
+/** The numbers of the first and the last line asked for, as their sources tell them: `81-120`. */
+function rangeOf(rows: Rows): string {
+  const numbers = rows.map(({ source }) => source.replace('line ', ''));
+  return `${numbers[0]}-${numbers.at(-1)}`;
+}
+
+/** A model that fails the requests of the ranges and answers the others. */
+function failingOn(errorClass: ErrorClass, ...ranges: string[]) {
+  return (rows: Rows) => (ranges.includes(rangeOf(rows)) ? failedAs(errorClass) : answerTo(rows));
+}
+
 describe('the job that translates a scene', () => {
   test('goes through 90 lines in three calls and writes each as the model of the job', async () => {
     const work = await sceneWork(database, newLines(90));
@@ -58,7 +82,7 @@ describe('the job that translates a scene', () => {
       expect(version).toMatchObject({ changedBy: 'model', modelId: MODEL_ID, jobId: work.jobId });
     }
     const progress = await work.progress();
-    expect(progress).toEqual({ next: 120, written: 90, kept: 0, missed: 0, missedAt: [] });
+    expect(progress).toEqual({ ...NO_PROGRESS, next: 120, written: 90 });
     const { projectId, sceneId, language } = work;
     const told = { channel: LINES_CHANNEL, payload: { projectId, sceneId, language } };
     expect(work.events).toEqual([told, told, told].map((event) => expect.objectContaining(event)));
@@ -164,20 +188,14 @@ describe('the job that translates a scene', () => {
     expect(await work.progress()).toBeNull();
   });
 
-  test.each(['truncated', 'refusal'] as const)(
-    'ends with the class of a failed call: %s',
-    async (errorClass) => {
-      const work = await sceneWork(database, newLines(2));
-      const outcome = await work.pass(() => ({
-        kind: 'failed',
-        classified: { errorClass, detail: 'a detail' },
-        reason: 'the words of the service',
-      }));
-      const reason = 'the words of the service';
-      expect(outcome).toEqual({ kind: 'failed', errorClass, reason, usage: usageOf(1) });
-      expect(await textsOf(work)).toEqual([null, null]);
-    },
-  );
+  test('ends with the class and the reason of a failure of the service, and misses no line', async () => {
+    const work = await sceneWork(database, newLines(2));
+    const reason = 'the words of the service';
+    const outcome = await work.pass(() => ({ ...failedAs('transient'), reason }));
+    expect(outcome).toEqual({ kind: 'failed', errorClass: 'transient', reason, usage: usageOf(1) });
+    expect(await textsOf(work)).toEqual([null, null]);
+    expect(await work.progress()).toBeNull();
+  });
 
   test('ends with the reason of a call that threw, and tells it', async () => {
     const work = await sceneWork(database, newLines(2));
@@ -254,5 +272,115 @@ describe('the job that translates a scene', () => {
     expect(request?.system).toContain('from Japanese into Korean');
     expect(request?.user).toContain('1. [dialogue] (speaker: The Guard) Hello, Gate');
     expect(request?.user).toContain('- Gate → The Portal');
+  });
+});
+
+describe('a request the model fails to answer', () => {
+  test('is asked again in parts, and only the part that fails too is missed', async () => {
+    const work = await sceneWork(database, newLines(200));
+    const outcome = await work.pass(failingOn('refusal', '81-120', '101-110'));
+    expect(outcome).toMatchObject({ kind: 'done', usage: usageOf(9) });
+    const parts = ['81-90', '91-100', '101-110', '111-120'];
+    const spans = ['1-40', '41-80', '81-120', ...parts, '121-160', '161-200'];
+    expect(work.requests.map(({ rows }) => rangeOf(rows))).toEqual(spans);
+    const texts = [...textsFor(0, 100), ...newLines(10).map(() => null), ...textsFor(110, 200)];
+    expect(await textsOf(work)).toEqual(texts);
+    const missed = { missed: 10, refused: 10, missedAt: numbersFrom(101, 10) };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: 200, written: 190, ...missed });
+  });
+
+  test.each([
+    ['a chunk whose answer was cut off', 'truncated', 120, ['81-120']],
+    ['chunks far from each other', 'invalid_json', 400, ['41-80', '161-200', '281-320']],
+  ] as const)(
+    'leaves nothing missed when every part is answered: %s',
+    async (_, errorClass, lines, failing) => {
+      const work = await sceneWork(database, newLines(lines));
+      expect(await work.pass(failingOn(errorClass, ...failing))).toMatchObject({ kind: 'done' });
+      expect(work.requests).toHaveLength(lines / CHUNK_LINES + 4 * failing.length);
+      expect(await textsOf(work)).toEqual(textsFor(0, lines));
+      expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: lines, written: lines });
+    },
+  );
+
+  test.each([
+    ['truncated', 'cutOff'],
+    ['invalid_json', 'unreadable'],
+    ['schema_violation', 'unreadable'],
+    ['validation', 'unreadable'],
+  ] as const)('counts the lines of a part that ended as %s as %s', async (errorClass, reason) => {
+    const work = await sceneWork(database, newLines(CHUNK_LINES));
+    const outcome = await work.pass(failingOn(errorClass, '1-40', '11-20'));
+    expect(outcome).toMatchObject({ kind: 'done' });
+    const missed = { missed: 10, [reason]: 10, missedAt: numbersFrom(11, 10) };
+    const progress = { ...NO_PROGRESS, next: CHUNK_LINES, written: 30, ...missed };
+    expect(await work.progress()).toEqual(progress);
+  });
+
+  test('is asked in parts no more after five failures in a row: a scene refused whole costs little', async () => {
+    const work = await sceneWork(database, newLines(480));
+    const outcome = await work.pass(() => failedAs('refusal'));
+    expect(outcome).toMatchObject({ kind: 'done', usage: usageOf(16) });
+    const missed = { missed: 480, refused: 480, missedAt: numbersFrom(1, MISSED_AT_LIMIT) };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: 480, ...missed });
+  });
+
+  test('is asked in parts again once the model has answered one', async () => {
+    const work = await sceneWork(database, newLines(120));
+    const first = ['1-40', '1-10', '11-20', '21-30', '31-40'];
+    const outcome = await work.pass(failingOn('refusal', ...first, '81-120'));
+    expect(outcome).toMatchObject({ kind: 'done' });
+    const last = ['81-120', '81-90', '91-100', '101-110', '111-120'];
+    const spans = work.requests.map(({ rows }) => rangeOf(rows));
+    expect(spans).toEqual([...first, '41-80', ...last]);
+    expect(await work.progress()).toMatchObject({ written: 80, missed: 40, refused: 40 });
+  });
+
+  test('is missed after one call when it asks for no more lines than a part', async () => {
+    const human: TestLine = { versions: [{ text: 'by a human', changedBy: 'human' }] };
+    const work = await sceneWork(database, [...newLines(8), ...newLines(32).fill(human)]);
+    const outcome = await work.pass(() => failedAs('refusal'));
+    expect(outcome).toMatchObject({ kind: 'done', usage: usageOf(1) });
+    const missed = { missed: 8, refused: 8, missedAt: numbersFrom(1, 8) };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: 40, kept: 32, ...missed });
+  });
+
+  test('keeps the parts gone through when its role waits: the next pass begins after them', async () => {
+    const work = await sceneWork(database, newLines(60));
+    const failing = failingOn('refusal', '1-40', '1-10');
+    const first = await work.pass((rows) =>
+      rangeOf(rows) === '21-30' ? { kind: 'waits', reason: 'rate_limit' } : failing(rows),
+    );
+    expect(first).toEqual({ kind: 'handBack', usage: usageOf(4) });
+    const missed = { missed: 10, refused: 10, missedAt: numbersFrom(1, 10) };
+    const progress = { ...NO_PROGRESS, next: 20, written: 10, ...missed };
+    expect(await work.progress()).toEqual(progress);
+    expect(await work.pass()).toMatchObject({ kind: 'done', usage: usageOf(1) });
+    expect(work.requests.slice(4).map(({ rows }) => rangeOf(rows))).toEqual(['21-60']);
+    expect(await work.progress()).toMatchObject({ next: 60, written: 50, missed: 10 });
+  });
+
+  test('ends the attempt when the job was taken from it before a missed part was counted', async () => {
+    const work = await sceneWork(database, newLines(CHUNK_LINES));
+    const outcome = await work.pass(async (_, call) => {
+      if (call === 2) {
+        await work.queue.cancel(work.jobId);
+      }
+      return failedAs('refusal');
+    });
+    expect(outcome).toEqual({ kind: 'handBack', usage: usageOf(2) });
+    expect(await work.progress()).toBeNull();
+  });
+
+  test('misses no line when the stop of the run came with it', async () => {
+    const work = await sceneWork(database, newLines(2));
+    const stop = new AbortController();
+    const model = () => {
+      stop.abort();
+      return failedAs('refusal');
+    };
+    const outcome = await work.pass(model, { signal: stop.signal });
+    expect(outcome).toEqual({ kind: 'handBack', usage: usageOf(1) });
+    expect(await work.progress()).toBeNull();
   });
 });

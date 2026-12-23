@@ -512,17 +512,15 @@ test("a run's job failed through the echo service, and its words were kept with 
 });
 
 test('the translation a route asked for called the model through the echo service', () => {
-  const status = shown(translation.job?.status ?? null, KEYS);
-  const errorClass = shown(translation.job?.errorClass ?? null, KEYS);
-  expect({ status, errorClass }).toEqual({ status: 'failed', errorClass: 'refusal' });
+  const { job: sceneJob } = translation;
+  const status = shown(sceneJob?.status ?? null, KEYS);
+  expect({ status, refused: sceneJob?.progress?.refused }).toEqual({ status: 'done', refused: 1 });
   const calls = translation.requests.map(({ path, wasEchoed, key }) => ({
     isChat: path.endsWith('/chat/completions'),
     wasEchoed,
     key: nameOfKey(key, KEYS),
   }));
-  // One for each try of the job.
-  const call = { isChat: true, wasEchoed: true, key: 'awkward' };
-  expect(calls).toEqual([call, call, call]);
+  expect(calls).toEqual([{ isChat: true, wasEchoed: true, key: 'awkward' }]);
 });
 
 test('no answer holds a key or the text of a stored one', () => {
