@@ -2,11 +2,13 @@ import {
   LINE_CHANGED,
   LINE_CLOSED,
   LINE_ORIGINAL_CHANGED,
+  LINE_REFUSED,
   lineEdit,
   TRANSLATION_IN_PROGRESS,
 } from '@mythori/shared/contract/projects-api.ts';
 import type {
   LineEditAnswer,
+  LineIssue,
   LineView,
   SceneJob,
   SceneTranslationAnswer,
@@ -25,12 +27,12 @@ const ORIGIN = 'http://127.0.0.1:4100';
 type FetchCall = Parameters<Parameters<typeof stubFetch>[0]>[0];
 type Route = (call: FetchCall) => Response | Promise<Response>;
 
-export function refusal(httpStatus: number, code: string): Response {
-  return Response.json({ error: { code } }, { status: httpStatus });
+export function refusal(httpStatus: number, code: string, details: object = {}): Response {
+  return Response.json({ error: { code, ...details } }, { status: httpStatus });
 }
 
 // Writes a human's edit into the lines, or refuses it as the backend does.
-function written(lines: LineView[], call: FetchCall): Response {
+function written(lines: LineView[], found: LineIssue[], call: FetchCall): Response {
   const edit = lineEdit.parse(JSON.parse(call.body ?? ''));
   const index = lines.findIndex(({ id }) => call.url.endsWith(`/lines/${id}/translation`));
   const line = lines[index];
@@ -46,6 +48,10 @@ function written(lines: LineView[], call: FetchCall): Response {
   const seq = line.translation?.seq ?? null;
   if (seq !== edit.expectedSeq) {
     return refusal(409, LINE_CHANGED);
+  }
+  const checks = found.filter(({ code }) => !edit.keptAgainst?.includes(code));
+  if (checks.length > 0) {
+    return refusal(422, LINE_REFUSED, { checks });
   }
   const translation = { text: edit.text, seq: (seq ?? 0) + 1, lastChangedBy: 'human' } as const;
   lines[index] = { ...line, translation };
@@ -86,8 +92,8 @@ function started(held: Held): Response {
 
 /**
  * The backend behind the page, with one scene whose translation was never asked for and a run that
- * goes. It answers at once from `lines` and `held`, which a test may change, and a test may put
- * another answer in place of a route's own.
+ * goes. It answers at once from `lines`, `held` and `found`, which a test may change, and a test may
+ * put another answer in place of a route's own.
  */
 export function backend(lineCount: number) {
   const sceneId = newSceneId();
@@ -100,7 +106,9 @@ export function backend(lineCount: number) {
     const window = { from: Number(query.get('from')), to: Number(query.get('to')) };
     return Response.json(answerOf(sceneId, lines, window));
   };
-  const ownSave: Route = (call) => written(lines, call);
+  // What the checks find in whatever text is saved.
+  const found: LineIssue[] = [];
+  const ownSave: Route = (call) => written(lines, found, call);
   const held: Held = { job: null, run: workOf('running') };
   const ownTranslation: Route = () => {
     const answer: SceneTranslationAnswer = { job: held.job };
@@ -154,6 +162,7 @@ export function backend(lineCount: number) {
     sceneId,
     lines,
     held,
+    found,
     routes,
     ownLines,
     ownSave,

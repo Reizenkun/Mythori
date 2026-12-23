@@ -3,9 +3,12 @@ import {
   LINE_CHANGED,
   LINE_CLOSED,
   LINE_ORIGINAL_CHANGED,
+  LINE_REFUSED,
+  lineRefusedChecks,
   TRANSLATE_SCENE_KIND,
 } from '@mythori/shared/contract/projects-api.ts';
 import type {
+  LineIssueCode,
   LinesAnswer,
   LineView,
   TranslationView,
@@ -45,7 +48,11 @@ function withLaterOf(shown: LineView[], read: LineView[]): LineView[] {
 }
 
 function noteOf(trouble: Trouble): DraftNote {
-  switch (trouble.status === 'refused' ? trouble.refusal.code : null) {
+  if (trouble.status !== 'refused') {
+    return { kind: 'trouble', trouble };
+  }
+  const { code, details } = trouble.refusal;
+  switch (code) {
     case LINE_CHANGED:
       return { kind: 'changed', isShown: false };
     case LINE_ORIGINAL_CHANGED:
@@ -54,6 +61,12 @@ function noteOf(trouble: Trouble): DraftNote {
       return { kind: 'closed' };
     case LINE_BUSY:
       return { kind: 'busy' };
+    case LINE_REFUSED: {
+      const checks = lineRefusedChecks.safeParse(details.checks).data;
+      return checks === undefined
+        ? { kind: 'trouble', trouble }
+        : { kind: 'refused_by_checks', checks };
+    }
     default:
       return { kind: 'trouble', trouble };
   }
@@ -142,8 +155,8 @@ class SceneState implements Scene {
     return this.#moveTrouble;
   }
 
-  async save(lineId: string): Promise<void> {
-    const edit = this.drafts.send(lineId);
+  async save(lineId: string, keptAgainst?: readonly LineIssueCode[]): Promise<void> {
+    const edit = this.drafts.send(lineId, keptAgainst);
     if (edit === null) {
       return;
     }

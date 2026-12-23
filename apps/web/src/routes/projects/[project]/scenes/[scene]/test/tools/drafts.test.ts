@@ -1,3 +1,4 @@
+import type { LineIssue, LineIssueCode } from '@mythori/shared/types/project/projects-api.ts';
 import { describe, expect, test } from 'vitest';
 import { createDrafts, keptDrafts } from '../../tools/drafts.svelte.ts';
 import { lineOf, newSceneId } from '../fakes/scene-lines.ts';
@@ -87,6 +88,80 @@ describe('send()', () => {
     drafts.cancel(LINE.id);
 
     expect(drafts.byLine[LINE.id]).toMatchObject({ text: 'typed', isSaving: true, note: null });
+  });
+});
+
+describe('a text the checks refused', () => {
+  const letter = { code: 'line.source_left', found: '이' } as const;
+  const mark = { code: 'line.request_mark', found: '[dialogue]' } as const;
+
+  // The draft after one refusal that named this check.
+  function refusedOnce(check: LineIssue) {
+    const drafts = open();
+    drafts.edit(LINE.id, 'typed');
+    drafts.send(LINE.id);
+    drafts.refused(LINE.id, { kind: 'refused_by_checks', checks: [check] }, [LINE]);
+    return drafts;
+  }
+
+  test('is sent with the checks it is kept against, and the note stays until the answer', () => {
+    const drafts = refusedOnce(letter);
+    const keptAgainst: LineIssueCode[] = [letter.code];
+
+    const edit = drafts.send(LINE.id, keptAgainst);
+    keptAgainst.push(mark.code);
+
+    expect(edit).toEqual({
+      language: 'pt-BR',
+      text: 'typed',
+      expectedSeq: 1,
+      sourceRevision: 1,
+      keptAgainst: ['line.source_left'],
+    });
+    expect(drafts.byLine[LINE.id]).toMatchObject({
+      isSaving: true,
+      note: { kind: 'refused_by_checks', checks: [letter] },
+    });
+  });
+
+  test('and then another check refuses it: the note names both', () => {
+    const drafts = refusedOnce(mark);
+    drafts.send(LINE.id, [mark.code]);
+
+    drafts.refused(LINE.id, { kind: 'refused_by_checks', checks: [letter] }, [LINE]);
+
+    expect(drafts.byLine[LINE.id]).toMatchObject({
+      text: 'typed',
+      isSaving: false,
+      note: { kind: 'refused_by_checks', checks: [mark, letter] },
+    });
+  });
+
+  test('is saved again in the ordinary way: the note is that of the last answer alone', () => {
+    const drafts = refusedOnce(mark);
+
+    expect(drafts.send(LINE.id)).not.toHaveProperty('keptAgainst');
+    expect(drafts.byLine[LINE.id]?.note).toBeNull();
+    drafts.refused(LINE.id, { kind: 'refused_by_checks', checks: [letter] }, [LINE]);
+
+    expect(drafts.byLine[LINE.id]?.note).toEqual({ kind: 'refused_by_checks', checks: [letter] });
+  });
+
+  test('is told of its line instead when the line changed, whatever it was kept against', () => {
+    const drafts = refusedOnce(letter);
+    drafts.send(LINE.id, [letter.code]);
+
+    drafts.refused(LINE.id, { kind: 'changed', isShown: false }, [LINE]);
+
+    expect(drafts.byLine[LINE.id]?.note).toEqual({ kind: 'changed', isShown: false });
+  });
+
+  test('has no note once it is another text', () => {
+    const drafts = refusedOnce(letter);
+
+    drafts.edit(LINE.id, 'typed anew');
+
+    expect(drafts.byLine[LINE.id]).toMatchObject({ text: 'typed anew', note: null });
   });
 });
 

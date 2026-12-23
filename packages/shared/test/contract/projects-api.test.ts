@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
+  LINE_ISSUE_FOUND_LIMIT,
   LINE_TRANSLATION_PATH,
   LINES_WINDOW_MAX,
   lineEdit,
   lineParams,
+  lineRefusedChecks,
   linesAnswer,
   linesQuery,
   MISSED_AT_LIMIT,
@@ -70,6 +72,9 @@ const job: SceneJob = {
     refused: 4,
     cutOff: 2,
     unreadable: 1,
+    outdated: 1,
+    sourceLeft: 0,
+    requestMark: 0,
     missedAt: [4, 18, 71, 72, 73, 74, 77, 78],
   },
 };
@@ -181,13 +186,38 @@ describe('lineEdit', () => {
     expect(lineEdit.parse({ ...edit, expectedSeq: null })).toEqual({ ...edit, expectedSeq: null });
   });
 
+  test('takes the checks the text is kept against', () => {
+    const kept = { ...edit, keptAgainst: ['line.source_left', 'line.request_mark'] };
+    expect(lineEdit.parse(kept)).toEqual(kept);
+  });
+
   test.each([
     { name: 'a blank text', changed: { text: ' \n' } },
     { name: 'no word on the translation the human saw', changed: { expectedSeq: undefined } },
     { name: 'no original the human saw', changed: { sourceRevision: undefined } },
     { name: 'no language', changed: { language: undefined } },
+    { name: 'a check there is none of', changed: { keptAgainst: ['line.unknown'] } },
   ])('refuses $name', ({ changed }) => {
     expect(lineEdit.safeParse({ ...edit, ...changed }).success).toBe(false);
+  });
+});
+
+describe('what the checks of an edit found', () => {
+  const issue = (found: string) => ({ code: 'line.source_left', found });
+
+  test('is told by a check and a piece of the text, counted by whole characters', () => {
+    const found = '😀'.repeat(LINE_ISSUE_FOUND_LIMIT);
+    const checks = [issue(found), { code: 'line.request_mark', found: '[dialogue]' }];
+    expect(lineRefusedChecks.parse(checks)).toEqual(checks);
+  });
+
+  test.each([
+    ['nothing', []],
+    ['a longer piece', [issue('a'.repeat(LINE_ISSUE_FOUND_LIMIT + 1))]],
+    ['a check there is none of', [{ ...issue('a'), code: 'line.unknown' }]],
+    ['more than the page reads', Array.from({ length: 9 }, () => issue('a'))],
+  ])('is not %s', (_, checks) => {
+    expect(lineRefusedChecks.safeParse(checks).success).toBe(false);
   });
 });
 
@@ -214,7 +244,7 @@ describe('the translation of a scene', () => {
     expect(sceneTranslationAnswer.parse({ job: shown })).toEqual({ job: shown });
   });
 
-  test.each(['refused', 'cutOff', 'unreadable'])(
+  test.each(['refused', 'cutOff', 'unreadable', 'outdated', 'sourceLeft', 'requestMark'])(
     'tells the count of the lines missed as %s',
     (reason) => {
       const { [reason]: _, ...rest } = job.progress as Record<string, unknown>;

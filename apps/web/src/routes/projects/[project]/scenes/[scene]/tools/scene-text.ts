@@ -1,4 +1,8 @@
-import type { SceneHead, TranslationView } from '@mythori/shared/types/project/projects-api.ts';
+import type {
+  LineIssue,
+  SceneHead,
+  TranslationView,
+} from '@mythori/shared/types/project/projects-api.ts';
 import { t } from 'yapyak';
 import type { DraftNote } from '../types/drafts.ts';
 
@@ -42,12 +46,26 @@ export function draftNoteText(note: DraftNote): string {
       return t('This line is closed and takes no translation');
     case 'busy':
       return t('Another change of this line is being written. Try again.');
+    case 'refused_by_checks':
+      return t('The checks did not take this text');
     case 'trouble':
       return note.trouble.status === 'refused'
         ? t('The text was not saved')
         : t('The text may not have been saved');
     default:
       return note satisfies never;
+  }
+}
+
+/** What a check found in the text of a line. */
+export function lineIssueText({ code, found }: LineIssue): string {
+  switch (code) {
+    case 'line.source_left':
+      return t('It holds a letter of the original: {found}', { found });
+    case 'line.request_mark':
+      return t('It opens with a mark of the request: {found}', { found });
+    default:
+      return code satisfies never;
   }
 }
 

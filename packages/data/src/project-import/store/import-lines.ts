@@ -81,7 +81,7 @@ async function presentImport(
   }
   const { projectId } = part;
   const kind = part.digest === digest ? 'already_imported' : 'already_differs';
-  return { kind, projectId, counts: await countProject(db, projectId) };
+  return { kind, projectId, counts: await countProject(db, projectId), digest };
 }
 
 async function writeProject(
@@ -129,7 +129,7 @@ async function writeProject(
   }
   await writeLinesPart(transaction, { projectId, format, digest, counts });
   await gatherStatistics(transaction);
-  return { kind: 'imported', projectId, counts };
+  return { kind: 'imported', projectId, counts, digest };
 }
 
 /**

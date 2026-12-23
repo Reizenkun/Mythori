@@ -2,7 +2,8 @@
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../../../../lib/components/technical-details.svelte';
   import { troubleDetail, troubleText } from '../../../../../../lib/tools/failure-text/index.ts';
-  import { draftNoteText } from '../tools/scene-text.ts';
+  import { handOverFocus } from '../../../../../../lib/tools/focus/index.ts';
+  import { draftNoteText, lineIssueText } from '../tools/scene-text.ts';
   import type { LineDraft } from '../types/drafts.ts';
   import type { Scene } from '../types/scene.ts';
 
@@ -16,10 +17,21 @@
   let { scene, draft, fieldid }: Props = $props();
 
   const note = $derived(draft.note);
+  const checks = $derived(note?.kind === 'refused_by_checks' ? note.checks : []);
+
+  // "Save as it is" leaves with its note, and may have the focus when another note comes.
+  handOverFocus(() => void note);
 
   function save(event: SubmitEvent): void {
     event.preventDefault();
     void scene.save(draft.lineId);
+  }
+
+  function saveAsItIs(): void {
+    void scene.save(
+      draft.lineId,
+      checks.map(({ code }) => code),
+    );
   }
 </script>
 
@@ -46,6 +58,9 @@
   {#if note !== null}
     <div role="alert" data-probe="editor-note" data-value={note.kind}>
       <p>{draftNoteText(note)}</p>
+      {#each checks as check (check)}
+        <p>{lineIssueText(check)}</p>
+      {/each}
       {#if note.kind === 'trouble'}
         <p>{troubleText(note.trouble)}</p>
         <TechnicalDetails detail={troubleDetail(note.trouble)} isEnglish={true} />
@@ -54,6 +69,11 @@
   {/if}
   <!-- Not disabled while the text is saved: a disabled button loses the keyboard's focus. -->
   <button type="submit" aria-disabled={draft.isSaving ? 'true' : undefined}>{t('Save')}</button>
+  {#if checks.length > 0}
+    <button type="button" aria-disabled={draft.isSaving ? 'true' : undefined} onclick={saveAsItIs}>
+      {t('Save as it is')}
+    </button>
+  {/if}
   <button
     type="button"
     aria-disabled={draft.isSaving ? 'true' : undefined}

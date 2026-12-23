@@ -15,7 +15,14 @@ import {
 import { startTestServer } from '../test-server.ts';
 
 const TABLES = [
+  'address_translations',
+  'addresses',
+  'character_translations',
+  'characters',
   'events',
+  'fact_change_lines',
+  'fact_changes',
+  'facts',
   'job_attempts',
   'jobs',
   'line_source_history',
@@ -40,6 +47,8 @@ const TABLES = [
   'source_version_files',
   'source_versions',
   'speakers',
+  'term_translations',
+  'terms',
   'users',
   'workspaces',
 ];
@@ -164,7 +173,7 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
   let serverCatalog: Catalog;
   let serverRecord: Record<string, unknown>[];
 
-  test('a new local data folder gets the twenty-seven tables, and a record row for each migration', async () => {
+  test('a new local data folder gets the thirty-six tables, and a record row for each migration', async () => {
     dataFolder = await temporaryDataFolder();
     const database = await openLocal(dataFolder);
     expect(await tablesOf(database.db)).toEqual(TABLES);
@@ -181,7 +190,7 @@ describe("the program's migrations", { timeout: DATABASE_TEST_TIMEOUT_MS }, () =
     await again.close();
   });
 
-  test('an empty database opened by its string gets the twenty-seven tables', async () => {
+  test('an empty database opened by its string gets the thirty-six tables', async () => {
     connectionString = await testServer.newDatabase();
     const database = await openByString(connectionString);
     expect(await tablesOf(database.db)).toEqual(TABLES);

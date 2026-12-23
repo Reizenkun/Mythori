@@ -73,6 +73,7 @@ export async function readSceneLines(db: Database, window: SceneWindow): Promise
       id: lines.id,
       position: lines.position,
       kind: lines.kind,
+      speakerState: lines.speakerState,
       speaker: speakers.designation,
       speakerDisplay: lines.speakerDisplay,
       source: lines.source,
