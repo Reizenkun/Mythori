@@ -318,7 +318,7 @@ async function stopLoop(state: LoopState, ended: Promise<void>): Promise<void> {
  */
 export function startLoop(setup: LoopSetup): Loop {
   const timing = timingOf(setup.timing);
-  const { queue, control, registry, hub, limits, worker } = setup;
+  const { queue, control, registry, hub, limits, waiting, worker } = setup;
   const onFault = unthrowing(setup.onFault);
   const { leaseMs, abortLimitMs, limitsWaitMs, callLimitMs } = timing;
   const runner: JobRunner = { queue, hub, leaseMs, abortLimitMs, onFault };
@@ -335,6 +335,7 @@ export function startLoop(setup: LoopSetup): Loop {
       registry,
       runner,
       limits,
+      waiting,
       limitsWaitMs,
       callLimitMs,
       worker,

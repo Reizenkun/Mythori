@@ -65,7 +65,10 @@ export interface DispatcherTiming {
   leadRetryMs: number;
   /** Given to every job's run as its abort limit; 0 is allowed. Shorter than the drain limit. */
   abortLimitMs: number;
-  /** How long a pass waits for the limits of one workspace. */
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
   /**
    * How long a call of the pass to the database may take before it is told as a fault; the pass
@@ -82,6 +85,9 @@ export interface DispatcherTiming {
 
 /** The calls at once each role may make in a workspace; a role left out has the default. */
 export type RoleLimits = Partial<Record<ModelField, number>>;
+
+/** The model fields of a workspace whose jobs wait now. */
+export type WaitingRoles = (workspaceId: string) => Promise<readonly ModelField[]>;
 
 /**
  * The places of the jobs in hand. A place is counted per workspace and per role; a kind with no
@@ -126,7 +132,17 @@ export interface PassSetup {
   runner: JobRunner;
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
-  /** How long a pass waits for the limits of one workspace. */
+  /**
+   * The model fields of the workspace that wait now. The pass asks before each look for a job that
+   * must run alone and before each ordinary claim, and leaves the kinds of those fields out. A job
+   * the look found is claimed on the look's answer. When no kind in question has a role it does not
+   * ask.
+   */
+  waiting: WaitingRoles;
+  /**
+   * How long a pass waits for the limits of one workspace, and for each reading of its roles that
+   * wait.
+   */
   limitsWaitMs: number;
   /** How long a call of the pass may take before it is told as a fault. */
   callLimitMs: number;
@@ -148,6 +164,13 @@ export interface LoopSetup {
   hub: EventHub;
   /** The calls at once each role may make in the workspace. */
   limits: (workspaceId: string) => Promise<RoleLimits>;
+  /**
+   * The model fields of the workspace that wait now. The loop asks before each look for a job that
+   * must run alone and before each ordinary claim, and claims no job of their kinds on that answer.
+   * A job the look found is claimed on the look's answer. When no kind in question has a role it
+   * does not ask.
+   */
+  waiting: WaitingRoles;
   /** The worker the jobs are claimed for: one name for one start of the program. */
   worker: string;
   /**
