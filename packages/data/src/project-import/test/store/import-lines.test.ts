@@ -1,5 +1,5 @@
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import {
@@ -237,6 +237,27 @@ describe('a bundle imported', () => {
       { key: 'l2', text: 'texto 5', seq: 2, by: 'on_human_word', revision: null },
       { key: 'l4', text: null, seq: 2, by: 'human', revision: null },
       { key: 'l5', text: 'texto 6', seq: 1, by: 'model', revision: 1 },
+    ]);
+  });
+
+  test('is known to the statistics the plans of its reads are made by', async () => {
+    const mark = 'statistics';
+    await imported(smallBundle(mark));
+    // The table is small: the values that more than one of its rows holds are all listed.
+    const { rows } = await db.execute<{ tablename: string }>(sql`
+      select tablename from pg_stats
+      where attname = 'project_id'
+        and ${idIn(mark, 'project', mark)} = any (most_common_vals::text::text[])
+      order by tablename
+    `);
+    expect(rows.map(({ tablename }) => tablename)).toEqual([
+      'line_translation_versions',
+      'line_translations',
+      'lines',
+      'output_places',
+      'scene_edges',
+      'scenes',
+      'speakers',
     ]);
   });
 
