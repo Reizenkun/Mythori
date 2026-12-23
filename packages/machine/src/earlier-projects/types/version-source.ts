@@ -6,11 +6,11 @@ export type Making =
   | 'human'
   /** A proposal a human accepted. */
   | 'proposal'
-  /** Any other change a human asked for. */
+  /** Any other change a human asked for, a join of lines among them. */
   | 'word'
   /** An instruction the run gave itself. */
   | 'run'
-  /** An edit undone: who made the text is another entry's to say. */
+  /** The assistant's edit undone: who made the text is another entry's to say. */
   | 'undo';
 
 export interface VersionSource {

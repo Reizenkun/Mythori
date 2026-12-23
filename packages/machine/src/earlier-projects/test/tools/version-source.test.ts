@@ -4,10 +4,11 @@ import type { EarlierRevision } from '../../types/earlier.ts';
 import { entryRow, projectRows, refusalFrom } from '../project-rows.ts';
 
 const NO_JOB = { jobId: null, attemptId: null };
-const WORD = { changedBy: 'on_human_word', making: 'word' };
-const PROPOSAL = { changedBy: 'on_human_word', making: 'proposal' };
+const WORD = { changedBy: 'on_human_word', making: 'word', modelId: null };
+const PROPOSAL = { changedBy: 'on_human_word', making: 'proposal', modelId: null };
 const MODEL = { changedBy: 'model', making: 'model', modelId: 'model-a' };
-const HUMAN = { changedBy: 'human', making: 'human' };
+const RUN = { changedBy: 'model', making: 'run', modelId: 'model-a' };
+const HUMAN = { changedBy: 'human', making: 'human', modelId: null };
 
 const JOBS = [
   { id: 7, basis: null },
@@ -26,57 +27,38 @@ function history(...changes: Partial<EarlierRevision>[]): EarlierRevision[] {
 }
 
 describe('who made an entry', () => {
-  const instruction = 'instruction: 더 짧게';
+  const byJob = { origin: 'bulk', reason: 'instruction: 더 짧게', jobId: 9, attemptId: 'try-9' };
   const FORMS: { entry: Partial<EarlierRevision>; made: object }[] = [
-    { entry: { origin: 'translator' }, made: { ...MODEL, reason: null } },
-    { entry: { origin: 'translator', reason: 'undo' }, made: { ...MODEL, reason: 'undo' } },
+    { entry: { origin: 'translator' }, made: MODEL },
     { entry: { origin: 'typography' }, made: { ...MODEL, reason: 'typography' } },
-    { entry: { origin: 'typography', reason: 'undo' }, made: { ...MODEL, reason: 'typography' } },
     { entry: { origin: 'qa', reason: 'length' }, made: { ...MODEL, reason: 'check: length' } },
     {
       entry: { origin: 'qa', reason: 'length', ...NO_JOB },
-      made: { ...PROPOSAL, modelId: null, reason: 'check: length' },
+      made: { ...PROPOSAL, reason: 'check: length' },
     },
-    {
-      entry: { origin: 'translator', reason: 'conflict: job', ...NO_JOB },
-      made: { ...PROPOSAL, modelId: null, reason: 'conflict: job' },
-    },
-    { entry: { origin: 'user', ...NO_JOB }, made: { ...HUMAN, modelId: null, reason: null } },
-    {
-      entry: { origin: 'user', reason: 'review: edit', ...NO_JOB },
-      made: { ...HUMAN, modelId: null, reason: 'review: edit' },
-    },
-    {
-      entry: { origin: 'bulk', reason: 'replace: あ → い', ...NO_JOB },
-      made: { ...WORD, modelId: null, reason: 'replace: あ → い' },
-    },
-    {
-      entry: { origin: 'bulk', reason: instruction, jobId: 9, attemptId: 'try-9' },
-      made: { ...WORD, modelId: 'model-a', reason: instruction },
-    },
-    {
-      entry: { origin: 'bulk', reason: instruction, jobId: 7 },
-      made: { ...WORD, modelId: 'model-a', reason: instruction },
-    },
-    {
-      entry: { origin: 'bulk', reason: instruction, jobId: 8, attemptId: 'try-8' },
-      made: { changedBy: 'model', making: 'run', modelId: 'model-a', reason: instruction },
-    },
-    {
-      entry: { origin: 'assistant', reason: 'assistant #3: μικρό', ...NO_JOB },
-      made: { ...WORD, modelId: null, reason: 'assistant #3: μικρό' },
-    },
+    { entry: { origin: 'translator', reason: 'conflict: job', ...NO_JOB }, made: PROPOSAL },
+    { entry: { origin: 'user', ...NO_JOB }, made: HUMAN },
+    { entry: { origin: 'user', reason: 'review: edit', ...NO_JOB }, made: HUMAN },
+    { entry: { origin: 'user', reason: 'merge', ...NO_JOB }, made: WORD },
+    { entry: { origin: 'bulk', reason: 'replace: あ → い', ...NO_JOB }, made: WORD },
+    { entry: byJob, made: { ...WORD, modelId: 'model-a' } },
+    { entry: { ...byJob, jobId: 8, attemptId: 'try-8' }, made: RUN },
+    { entry: { origin: 'assistant', reason: 'assistant #3: μικρό', ...NO_JOB }, made: WORD },
+    { entry: { origin: 'assistant', reason: 'redo #3', ...NO_JOB }, made: WORD },
   ];
 
   test.each(FORMS)('%j', ({ entry, made }) => {
     const { sources, counts } = sourcesOfEntries(history(entry));
-    expect(sources).toEqual([made]);
+    expect(sources).toEqual([{ reason: entry.reason ?? null, ...made }]);
     expect(counts).toEqual({ modelUnknown: 0, jobGone: 0, undoneToUnknown: 0 });
   });
 
-  test('takes an instruction whose job is gone for a human one, and counts it', () => {
-    const gone = { origin: 'bulk', reason: 'instruction: x', jobId: 99, attemptId: 'try-9' };
-    const { sources, counts } = sourcesOfEntries(history(gone));
+  test.each([
+    ['is gone', 99],
+    ['has no basis', 7],
+  ])('takes an instruction whose job %s for a human one, and counts it', (_, jobId) => {
+    const silent = { origin: 'bulk', reason: 'instruction: x', jobId, attemptId: 'try-9' };
+    const { sources, counts } = sourcesOfEntries(history(silent));
     expect(sources).toEqual([{ ...WORD, modelId: 'model-a', reason: 'instruction: x' }]);
     expect(counts.jobGone).toBe(1);
   });
@@ -113,7 +95,129 @@ describe('who made an entry', () => {
   });
 });
 
-describe('an edit undone', () => {
+describe('a text put back', () => {
+  const edit = { origin: 'user', text: 'B', ...NO_JOB };
+  const instruction = { origin: 'bulk', reason: 'instruction: x' };
+  const TWO_MODELS = [
+    { attemptId: 'try-7', model: 'model-a' },
+    { attemptId: 'try-9', model: 'model-b' },
+  ];
+
+  // Each origin with its usual reason, and what an entry with that reason is.
+  const ORIGINS: { usual: Partial<EarlierRevision>; made: object }[] = [
+    { usual: { origin: 'user', ...NO_JOB }, made: HUMAN },
+    { usual: { origin: 'assistant', reason: 'assistant #1', ...NO_JOB }, made: WORD },
+    { usual: { origin: 'bulk', reason: 'replace: a', ...NO_JOB }, made: WORD },
+    { usual: { ...instruction, jobId: 9 }, made: WORD },
+    { usual: { ...instruction, jobId: 8 }, made: RUN },
+    { usual: { origin: 'qa', reason: 'length', ...NO_JOB }, made: PROPOSAL },
+    { usual: { origin: 'translator', reason: 'conflict: job', ...NO_JOB }, made: PROPOSAL },
+    { usual: { origin: 'qa', reason: 'length' }, made: MODEL },
+    { usual: { origin: 'translator' }, made: MODEL },
+    { usual: { origin: 'typography' }, made: MODEL },
+  ];
+  const PUT_BACK = ORIGINS.flatMap(({ usual, made }) =>
+    ['undo', 'unmerge'].map((reason) => {
+      const written = { ...usual, text: 'A' };
+      return { written, back: { ...written, attemptId: null, reason }, made };
+    }),
+  );
+
+  test.each(PUT_BACK)('as $back is what it was as $written', ({ written, back, made }) => {
+    const { sources, counts } = sourcesOfEntries(history(written, edit, back));
+    const modelId = written.jobId === null ? null : 'model-a';
+    expect(sources[2]).toMatchObject({ ...made, modelId });
+    expect(counts).toEqual({ modelUnknown: 0, jobGone: 0, undoneToUnknown: 0 });
+  });
+
+  test.each(PUT_BACK)('as $back is as $written though no such entry is there', (row) => {
+    const { sources, counts } = sourcesOfEntries(history(edit, row.back));
+    expect(sources[1]).toMatchObject({ ...row.made, modelId: null });
+    const modelUnknown = row.written.jobId === null ? 0 : 1;
+    expect(counts).toEqual({ modelUnknown, jobGone: 0, undoneToUnknown: 1 });
+  });
+
+  test('keeps its own reason, and is no finding of a check', () => {
+    const { sources } = sourcesOfEntries(history({ origin: 'qa', reason: 'undo' }));
+    expect(sources[0]?.reason).toBe('undo');
+  });
+
+  test('has the model of its own job when two jobs wrote it', () => {
+    const first = { jobId: 7, attemptId: 'try-7', text: 'A' };
+    const second = { jobId: 9, attemptId: 'try-9', text: 'A' };
+    const undo = { attemptId: null, reason: 'undo', text: 'A' };
+    const revisions = history(first, second, edit, { ...undo, jobId: 7 }, { ...undo, jobId: 9 });
+    const { sources } = sourcesOf(projectRows({ revisions, attempts: TWO_MODELS }));
+    expect(sources.slice(3).map((source) => source.modelId)).toEqual(['model-a', 'model-b']);
+  });
+
+  test('is not taken from an entry of another job or another origin', () => {
+    const others = [{ jobId: 9, text: 'A' }, { origin: 'typography', text: 'A' }, edit];
+    const undo = { attemptId: null, reason: 'undo', text: 'A' };
+    const { sources, counts } = sourcesOfEntries(history(...others, undo));
+    expect(sources[3]).toMatchObject({ ...MODEL, modelId: null });
+    expect(counts).toEqual({ modelUnknown: 1, jobGone: 0, undoneToUnknown: 1 });
+  });
+
+  test('has the model its own attempt names before the one of the entry it is from', () => {
+    const back = { reason: 'unmerge', text: 'A', attemptId: 'try-9' };
+    const revisions = history({ text: 'A' }, edit, back);
+    const { sources } = sourcesOf(projectRows({ revisions, attempts: TWO_MODELS }));
+    expect(sources[2]?.modelId).toBe('model-b');
+  });
+
+  test("is a human's again when he takes back a proposal he had accepted", () => {
+    const human = { origin: 'user', text: 'A', ...NO_JOB };
+    const accepted = { origin: 'qa', reason: 'length', text: 'B', ...NO_JOB };
+    const { sources } = sourcesOfEntries(history(human, accepted, { ...human, reason: 'undo' }));
+    expect(sources[2]).toMatchObject(HUMAN);
+  });
+
+  test("keeps a model's text a model's when the assistant had given it back before", () => {
+    const byAssistant = { origin: 'assistant', ...NO_JOB };
+    const { sources } = sourcesOfEntries(
+      history(
+        { text: 'A' },
+        { ...byAssistant, text: 'B', reason: 'assistant #3' },
+        { ...byAssistant, text: 'A', reason: 'undo #3' },
+        { ...edit, text: 'C' },
+        { ...byAssistant, text: 'A', reason: 'undo' },
+      ),
+    );
+    expect(sources[4]).toMatchObject({ changedBy: 'model', modelId: 'model-a' });
+  });
+
+  describe('when a join is undone', () => {
+    const join = { origin: 'user', reason: 'merge', ...NO_JOB };
+
+    test("is the model's it was before the join", () => {
+      const back = { attemptId: null, reason: 'unmerge', text: 'A' };
+      const { sources } = sourcesOfEntries(history({ text: 'A' }, { ...join, text: 'AB' }, back));
+      expect(sources).toEqual([
+        { ...MODEL, reason: null },
+        { ...WORD, reason: 'merge' },
+        { ...MODEL, reason: 'unmerge' },
+      ]);
+    });
+
+    test("is not the join's, though the join has the same text", () => {
+      const human = { origin: 'user', text: 'A', ...NO_JOB };
+      const joined = { ...join, text: 'A' };
+      const { sources } = sourcesOfEntries(
+        history(human, joined, { ...human, reason: 'unmerge' }, { ...human, reason: 'undo' }),
+      );
+      expect(sources[2]).toMatchObject(HUMAN);
+    });
+
+    test("is the join's when a later decision on the joined text is undone", () => {
+      const joined = { ...join, text: 'AB' };
+      const { sources } = sourcesOfEntries(history(joined, edit, { ...joined, reason: 'undo' }));
+      expect(sources[2]).toMatchObject(WORD);
+    });
+  });
+});
+
+describe('an edit the assistant undid', () => {
   const edit = { origin: 'assistant', reason: 'assistant #3', text: 'B', ...NO_JOB };
   const undo = { origin: 'assistant', reason: 'undo #3', text: 'A', ...NO_JOB };
 
@@ -172,14 +276,18 @@ describe('a form nobody has said the meaning of', () => {
     { origin: 'typography', reason: 'merge' },
     { origin: 'qa' },
     { origin: 'qa', reason: '' },
-    { origin: 'qa', reason: 'undo' },
     { origin: 'user' },
-    { origin: 'user', reason: 'merge', ...NO_JOB },
+    { origin: 'user', reason: 'merge' },
+    { origin: 'user', reason: 'undo' },
+    { origin: 'user', reason: 'review: manual', ...NO_JOB },
     { origin: 'bulk', reason: 'instruction: x', ...NO_JOB },
     { origin: 'bulk', reason: 'replace: a → b' },
     { origin: 'bulk', ...NO_JOB },
     { origin: 'assistant', reason: 'assistant #3' },
-    { origin: 'assistant', reason: 'redo #3', ...NO_JOB },
+    { origin: 'assistant', reason: 'undo' },
+    { origin: 'typography', reason: 'unmerge', ...NO_JOB },
+    { origin: 'import', reason: 'reimport match', ...NO_JOB },
+    { origin: 'import', reason: 'undo', ...NO_JOB },
   ];
 
   test.each(UNKNOWN)('%j', (entry) => {
@@ -187,12 +295,36 @@ describe('a form nobody has said the meaning of', () => {
     expect(reason).toBe('unknown_history_form');
   });
 
-  test('is named with the number of its entries, and a long reason is cut', () => {
-    const redo = { origin: 'assistant', reason: 'redo #3', ...NO_JOB };
-    const long = { origin: 'user', reason: 'я'.repeat(100), ...NO_JOB };
-    const { message } = refusalFrom(() => sourcesOfEntries(history(redo, {}, redo, long)));
-    expect(message).toContain('assistant without a job and the reason "redo #3": 2');
-    expect(message).toContain(`user without a job and the reason "${'я'.repeat(60)}…": 1`);
-    expect(message).not.toContain('translator');
+  const NAMED: { entry: Partial<EarlierRevision>; name: string }[] = [
+    { entry: { origin: 'import' }, name: 'import with a job and no reason' },
+    {
+      entry: { origin: 'typography', reason: 'undo', ...NO_JOB },
+      name: 'typography without a job and the reason "undo"',
+    },
+    {
+      entry: { origin: 'bulk', reason: 'instruction: СЕКРЕТ', ...NO_JOB },
+      name: 'bulk without a job and a reason that starts with "instruction: "',
+    },
+    {
+      entry: { origin: 'bulk', reason: 'replace: СЕКРЕТ → СЕКРЕТ' },
+      name: 'bulk with a job and a reason that starts with "replace: "',
+    },
+    {
+      entry: { origin: 'user', reason: 'СЕКРЕТ', ...NO_JOB },
+      name: 'user without a job and another reason',
+    },
+    { entry: { origin: 'СЕКРЕТ' }, name: 'another origin with a job and no reason' },
+  ];
+
+  test.each(NAMED)('is named as $name, and nothing of the file is shown', ({ entry, name }) => {
+    const { message } = refusalFrom(() => sourcesOfEntries(history(entry, {}, entry)));
+    expect(message).toContain(`(${name}: 2)`);
+    expect(message).not.toContain('СЕКРЕТ');
+  });
+
+  test('is named in a short sentence, however long its words are', () => {
+    const long = { origin: 'я'.repeat(100_000), reason: 'ж'.repeat(100_000) };
+    const { message } = refusalFrom(() => sourcesOfEntries(history(long)));
+    expect(message.length).toBeLessThan(300);
   });
 });

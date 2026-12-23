@@ -9,7 +9,7 @@ export type EarlierReadRefusal =
   | 'merged_lines'
   /** The history has entries of a form nobody has said the meaning of. */
   | 'unknown_history_form'
-  /** A window names its lines by an expression that is none. */
+  /** A window names its lines by an expression that is none, or that fails when it is used. */
   | 'bad_window_pattern'
   /** A line's translation is not the text of its newest entry. */
   | 'history_disagrees'
@@ -27,11 +27,13 @@ export interface MappedCounts {
   acceptedProposal: number;
   /** Any other text written because a human asked for it. */
   otherOnHumanWord: number;
+  /** Those of them whose newest entry has the human's own origin: a join of lines he made. */
+  userLastOnWord: number;
   /** An instruction the run gave itself: a model's text. */
   madeByRun: number;
-  /** An edit undone, and the text it gave back is a model's. */
+  /** The assistant's newest change gave back a text that is a model's. */
   undoneToModel: number;
-  /** An edit undone, and the text it gave back is a human's. */
+  /** The assistant's newest change gave back a text that is a human's. */
   undoneToHuman: number;
   /** Lines a person approved whose text is still marked as a model's. */
   approvedWithModelMark: number;
@@ -50,11 +52,14 @@ export interface MappedCounts {
   edgeAnswers: { confirmed: number; rejected: number; notKnown: number };
 
   // Each of these counts entries of the history.
-  /** Written by a job, and the file does not name the model. */
+  /** Written by a job, and neither its attempt nor the entry it puts back names the model. */
   modelUnknown: number;
-  /** An instruction whose job is gone, so who gave it is not known: taken for a human's. */
+  /** An instruction whose job is gone or silent, so who gave it is not known: taken for a human's. */
   jobGone: number;
-  /** An edit undone, and no earlier entry holds the text: taken for one on a human's word. */
+  /**
+   * A text put back, and the line has no earlier entry it can be from. The assistant's undo is then
+   * taken for a change on a human's word, and any other for what its origin and its job tell.
+   */
   undoneToUnknown: number;
 
   /** Whether the file names the scene the game starts at, and the project has it. */

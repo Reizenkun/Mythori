@@ -74,8 +74,17 @@ export function placesOf(rows: EarlierRows): PlacesOfLines {
  */
 function windowOf(windows: readonly Window[], line: EarlierLine): Window | undefined {
   const ofKind = windows.filter((window) => window.kinds.includes(line.kind));
-  const placed = ofKind.find((window) => window.pattern?.test(line.locator) === true);
+  const placed = ofKind.find((window) => isTakenBy(window, line.locator));
   return placed ?? ofKind.find((window) => window.pattern === null);
+}
+
+// An expression may compile and still be too large for the engine, which says so at its first use.
+function isTakenBy({ name, pattern }: Window, locator: string): boolean {
+  try {
+    return pattern?.test(locator) === true;
+  } catch {
+    throw badPattern(name, 'fails when it is used');
+  }
 }
 
 // A window may bear the name of a kind it does not show, and two places of one name are one.
@@ -116,9 +125,14 @@ function patternOf(name: string, match: string): RegExp {
   try {
     return new RegExp(match);
   } catch {
-    throw new EarlierRefusal(
-      'bad_window_pattern',
-      `the window ${cut(name, NAME_CHARACTERS)} of the adapter names its lines by a pattern that is no regular expression: correct it in the adapter`,
-    );
+    throw badPattern(name, 'is no regular expression');
   }
+}
+
+// The engine's own message quotes the pattern, which is not passed on.
+function badPattern(window: string, fault: string): EarlierRefusal {
+  return new EarlierRefusal(
+    'bad_window_pattern',
+    `the window ${cut(window, NAME_CHARACTERS)} of the adapter names its lines by a pattern that ${fault}: correct it in the adapter`,
+  );
 }

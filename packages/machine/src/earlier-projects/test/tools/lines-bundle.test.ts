@@ -1,7 +1,7 @@
 import { linesBundle } from '@mythori/shared/contract/project-bundle.ts';
 import { describe, expect, test } from 'vitest';
 import { linesBundleOf } from '../../tools/lines-bundle.ts';
-import type { EarlierRows } from '../../types/earlier.ts';
+import type { EarlierRevision, EarlierRows } from '../../types/earlier.ts';
 import { edgeRow, entryRow, lineRow, projectRows, refusalFrom, sceneRow } from '../project-rows.ts';
 
 const NO_JOB = { jobId: null, attemptId: null };
@@ -326,6 +326,58 @@ test('counts the approved lines whose text is still marked as a model made it', 
   expect(mappedFrom({ lines, revisions }).mapped.approvedWithModelMark).toBe(2);
 });
 
+describe('the counts of lines by their newest entry', () => {
+  const NONE = {
+    human: 0,
+    acceptedProposal: 0,
+    otherOnHumanWord: 0,
+    userLastOnWord: 0,
+    madeByRun: 0,
+    undoneToModel: 0,
+    undoneToHuman: 0,
+  };
+  const ASSISTANT = { origin: 'assistant', ...NO_JOB };
+  const human = { ...HUMAN, text: 'A' };
+  const model = { text: 'A' };
+  const join = { ...human, reason: 'merge' };
+  const run = { ...model, origin: 'bulk', reason: 'instruction: x' };
+  const proposal = { ...human, origin: 'qa', reason: 'length' };
+  const edit = { ...HUMAN, text: 'B' };
+  const undo = { reason: 'undo', attemptId: null };
+  const byAssistant = [
+    { ...ASSISTANT, reason: 'assistant #1', text: 'B' },
+    { ...ASSISTANT, reason: 'undo #1', text: 'A' },
+  ];
+  const joined = { otherOnHumanWord: 1, userLastOnWord: 1 };
+
+  const LINES: [string, Partial<EarlierRevision>[], object][] = [
+    ['a text of a model', [model], {}],
+    ['an edit of a human', [human], { human: 1 }],
+    ['his edit put back', [human, edit, { ...human, ...undo }], { human: 1 }],
+    ['his edit the assistant gave back', [human, ...byAssistant], { human: 1, undoneToHuman: 1 }],
+    ['a join', [join], joined],
+    ['a join put back', [join, edit, { ...join, ...undo }], joined],
+    ['a proposal put back', [proposal, edit, { ...proposal, ...undo }], { acceptedProposal: 1 }],
+    ['a proposal the assistant gave back', [proposal, ...byAssistant], { otherOnHumanWord: 1 }],
+    ['an instruction of the run put back', [run, edit, { ...run, ...undo }], { madeByRun: 1 }],
+    ['one of the run the assistant gave back', [run, ...byAssistant], { undoneToModel: 1 }],
+    [
+      'a text of a model put back after the assistant had given it back',
+      [model, ...byAssistant, edit, { ...ASSISTANT, ...undo, text: 'A' }],
+      { undoneToModel: 1 },
+    ],
+  ];
+
+  test.each(LINES)('for %s', (_, entries, counts) => {
+    const { mapped } = mappedFrom({
+      lines: [lineRow({ translation: 'A' })],
+      revisions: entries.map((entry, index) => entryRow({ ...entry, id: index + 1 })),
+      jobs: [{ id: 7, basis: '{"fit":"run"}' }],
+    });
+    expect(mapped).toMatchObject({ ...NONE, ...counts });
+  });
+});
+
 describe('a project is refused', () => {
   test('when the file does not hold it', () => {
     const { reason } = refusalFrom(() => linesBundleOf(projectRows({ project: null })));
@@ -363,6 +415,48 @@ describe('a project is refused', () => {
     expect(message).toContain(`${found.other} have another text there`);
     expect(message).toContain(`${found.cleared} have a history and no translation`);
     expect(message).toContain(`${found.unexplained} have a translation and no history`);
+  });
+
+  test('with the places of the first five lines whose history disagrees', () => {
+    const scenes = [
+      sceneRow({ key: 'к'.repeat(500) }),
+      sceneRow({ id: 's2', key: 'конец', ord: 1 }),
+    ];
+    const lines = [
+      lineRow({ uid: 'in-order' }),
+      ...['1', '2', '3'].map((uid) => lineRow({ uid, translation: 'секрет' })),
+      ...['4', '5', '6'].map((uid) => lineRow({ uid, sceneId: 's2', translation: 'секрет' })),
+    ];
+    const { message } = refusalFrom(() => linesBundleOf(projectRows({ scenes, lines })));
+    const first = `the scene ${'к'.repeat(60)}…`;
+    const named = [2, 3, 4].map((n) => `line ${n} of ${first}`);
+    const last = 'line 1 of the scene конец, line 2 of the scene конец';
+    expect(message).toMatch(new RegExp(`The first of them: ${named.join(', ')}, ${last}$`));
+    expect(message).not.toContain('секрет');
+  });
+
+  test('with what to do for a line whose translation is gone', () => {
+    const wayOut =
+      'Translate the lines without a translation again in the program the file belongs to';
+    const rows = projectRows({ revisions: [entryRow()] });
+    expect(refusalFrom(() => linesBundleOf(rows)).message).toContain(wayOut);
+    const lines = [lineRow({ sceneId: 'gone', translation: 'секрет' })];
+    const { message } = refusalFrom(() => linesBundleOf({ ...rows, lines }));
+    expect(message).toContain('line 1 of a scene that is gone');
+    expect(message).not.toContain(wayOut);
+  });
+
+  const FLAGS = [
+    { column: 'mergeable_with_next', change: { mergeableWithNext: 2 } },
+    { column: 'can_blank', change: { canBlank: 2 } },
+  ];
+
+  test.each(FLAGS)('when the flag $column of a line is neither 0 nor 1', ({ column, change }) => {
+    const rows = projectRows({ lines: [lineRow(change)] });
+    const { reason, message } = refusalFrom(() => linesBundleOf(rows));
+    expect(reason).toBe('not_this_format');
+    expect(message).toContain(`the column ${column} of the table app_lines`);
+    expect(message).toContain('in the row l1');
   });
 
   const COLUMNS = [
