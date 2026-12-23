@@ -1,8 +1,8 @@
-import type { LocalDatabase } from '@mythori/data/database/index.ts';
 import { reasonOf } from '@mythori/data/errors/index.ts';
 import type { FolderProblem, FolderVerdict } from '@mythori/machine/src/data-folder/index.ts';
 import { defaultDataFolder } from '@mythori/machine/src/data-folder/index.ts';
 import type { LocationAnswer } from '@mythori/shared/types/location.ts';
+import type { OpenData } from '../../types/open-data.ts';
 import type { ChooseOutcome, LocalData, LocalDataSetup } from '../types/location.ts';
 
 /** How long the record of the chosen folder may take to be read or written. */
@@ -36,9 +36,9 @@ interface Holder {
   suggested: string;
   answer: LocationAnswer;
   /** Set only while the state is ready and close() is not asked. */
-  database: LocalDatabase | null;
+  database: OpenData | null;
   /** The latest opening, with the database it got, or null when it did not open. */
-  opening: Promise<LocalDatabase | null> | null;
+  opening: Promise<OpenData | null> | null;
   /** Set by the first close(): nothing is chosen or shown as ready after it. */
   closing: Promise<void> | null;
   /** The choice in flight, from its first look until it returns; it never rejects. */
@@ -296,9 +296,9 @@ function beginOpening(holder: Holder, folder: string): void {
 // ready: close() closes it. The opening has no limit here, and two of its waits have none in the
 // database's code either: the cluster's creation and the wait for the migrations' lock. Until
 // they end, the state stays `opening`.
-async function openDatabase(holder: Holder, folder: string): Promise<LocalDatabase | null> {
+async function openDatabase(holder: Holder, folder: string): Promise<OpenData | null> {
   const { open, journal } = holder.setup;
-  let database: LocalDatabase;
+  let database: OpenData;
   try {
     database = await open({ dataFolder: folder, onLog: journal });
   } catch (error) {

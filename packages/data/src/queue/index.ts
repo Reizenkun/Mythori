@@ -1,7 +1,17 @@
 export { createQueue } from './store/queue.ts';
+export { startLoop } from './tools/dispatcher/loop.ts';
 export { createRegistry } from './tools/registry.ts';
 export { SPLIT_REASON } from './tools/split-reason.ts';
 export { StaleBasisError } from './tools/stale-basis.ts';
+export type {
+  DispatcherTiming,
+  Fault,
+  FaultSink,
+  Loop,
+  LoopSetup,
+  RoleLimits,
+  WaitingRoles,
+} from './types/dispatcher.ts';
 export type { JobContext, JobKind, JobOutcome, KindRegistry } from './types/kinds.ts';
 export type { LeadLock } from './types/lead.ts';
 export type {

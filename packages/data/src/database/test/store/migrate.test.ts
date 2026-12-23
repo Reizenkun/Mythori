@@ -14,7 +14,7 @@ import {
 import type { TestServer } from '../../types/test-server.ts';
 import {
   DATABASE_TEST_TIMEOUT_MS,
-  removeTemporaryDataFolders,
+  removeTemporaryDataFoldersAfter,
   temporaryDataFolder,
 } from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
@@ -90,8 +90,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(() => testServer?.stop());
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {

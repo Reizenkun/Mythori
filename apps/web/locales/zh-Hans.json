@@ -93,6 +93,7 @@
     "The service did not send its list of models": "服务没有返回模型列表",
     "The service does not answer": "服务没有响应",
     "The service does not answer at this address": "服务在此地址没有响应",
+    "The service sent the program to another address. The key was not sent there": "服务把程序转到了另一个地址，密钥没有发送到那里",
     "The service works": "服务可用"
   },
   "src/routes/tools/setup-text.ts": {

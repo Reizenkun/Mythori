@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../database/index.ts';
-import { jobs, runs, workspaces } from '../../database/index.ts';
+import { jobs, roleHolds, runs, workspaces } from '../../database/index.ts';
 import type { EventStore, NewEvent } from '../../events/index.ts';
 import { EventHub } from '../../events/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
@@ -30,9 +30,12 @@ export async function closeRunsDatabase(): Promise<void> {
   await opened?.close();
 }
 
-/** For beforeEach: no run and no job is left; the user and both workspaces stay. */
+/**
+ * For beforeEach: no run, no job and no hold of a model role is left; the user and both workspaces
+ * stay.
+ */
 export async function emptyRuns(db: Database): Promise<void> {
-  await db.execute(sql`truncate ${runs}, ${jobs} restart identity cascade`);
+  await db.execute(sql`truncate ${runs}, ${jobs}, ${roleHolds} restart identity cascade`);
 }
 
 // The runs only publish: a read of the events back is a mistake of the test.
@@ -50,7 +53,6 @@ export function recordingHub(): { hub: EventHub; published: NewEvent[] } {
     },
     page: readNothing,
     bounds: readNothing,
-    prune: readNothing,
   };
   return { hub: new EventHub(store), published };
 }
@@ -61,7 +63,6 @@ export function failingHub(error: Error): EventHub {
     insert: () => Promise.reject(error),
     page: readNothing,
     bounds: readNothing,
-    prune: readNothing,
   };
   return new EventHub(store);
 }
