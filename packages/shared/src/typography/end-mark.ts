@@ -48,7 +48,7 @@ export const characterBefore = (text: string, end: number) =>
  * its own brackets inside; null when no tag ends there. The nearest of the two
  * brackets decides, so a run of closing ones is not read to its start for each.
  */
-function tagStart(text: string, end: number): number | null {
+export function tagStart(text: string, end: number): number | null {
   const brackets = TAG_BRACKETS.find(([, close]) => close === text[end - 1]);
   if (brackets === undefined) return null;
   const [open, close] = brackets;

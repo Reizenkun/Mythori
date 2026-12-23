@@ -403,6 +403,13 @@ describe("marks of the original's language", () => {
     );
   });
 
+  test('a full stop before an ellipsis is kept apart from it, so one pass settles the line', () => {
+    const options = { target: 'ru', sourceLanguage: 'ja' };
+    const once = t('Дождь。...Тишина', 'narration', options);
+    expect(once).toBe('Дождь. ...Тишина');
+    expect(t(once, 'narration', options)).toBe(once);
+  });
+
   test("stay without the original's language", () => {
     expect(applyTypography('«Да»。', 'dialogue', { target: 'ru' })).toEqual({
       text: '«Да»。',

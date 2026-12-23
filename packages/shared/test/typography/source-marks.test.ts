@@ -19,6 +19,17 @@ describe('the full stop and the comma of Japanese in a translation into Russian'
     ['after a space', 'Дождь кончился 。', 'Дождь кончился.'],
     ['before the next sentence', 'Дождь кончился。Стало тихо', 'Дождь кончился. Стало тихо'],
     ['twice', 'Дождь кончился。 。', 'Дождь кончился.'],
+    ['between an ellipsis and a word', 'Дождь...。Потом', 'Дождь... Потом'],
+    // Joined, the full stop and the ellipsis would read as one run of dots on the next pass.
+    ['before an ellipsis', 'Дождь。...Тишина', 'Дождь. ...Тишина'],
+    ['between two ellipses', 'Дождь...。...Тишина', 'Дождь... ...Тишина'],
+    ['before an ellipsis of one character', 'Дождь。…Тишина', 'Дождь. …Тишина'],
+    // What stands before a tag decides, and the tag stays where it is.
+    ['after a tag', '<b>дождь</b>。', '<b>дождь</b>.'],
+    ['after a line break', 'дождь[n]。', 'дождь[n].'],
+    ['after an ellipsis and a tag', 'дождь...</b>。', 'дождь...</b>'],
+    ['after a tag alone', '<b>。', '<b>.'],
+    ['after a tag and a space', 'дождь</b> 。Потом', 'дождь</b>. Потом'],
     ['a comma', 'Да、дождь', 'Да, дождь'],
     ['a comma with a space', 'Да、 дождь', 'Да, дождь'],
   ])('%s', (_name, text, expected) => {
@@ -29,6 +40,7 @@ describe('the full stop and the comma of Japanese in a translation into Russian'
     'На вывеске 「あめ。」 и зонт',
     'На вывеске あめ。 И зонт',
     'На вывеске 雨、あめ и зонт',
+    'そうだね</b>。',
     'Зонт・Дождь',
     'Дождь кончился.',
     '',
@@ -83,6 +95,8 @@ describe('a very long run', () => {
     ['spaces and tabs with no mark', `Да${' \t'.repeat(TIMES)}Да`, `Да${' \t'.repeat(TIMES)}Да`],
     ['spaces before a mark', `Да${' '.repeat(TIMES)}。`, 'Да.'],
     ['spaces before a mark that stays', `あめ${' '.repeat(TIMES)}。`, `あめ${' '.repeat(TIMES)}。`],
+    ['tags before a mark', `${'<a>'.repeat(TIMES)}。`, `${'<a>'.repeat(TIMES)}.`],
+    ['tags and marks', '<a>。'.repeat(TIMES / 2), `<a>.${'<a>'.repeat(TIMES / 2 - 1)}`],
   ])('of %s', (_name, text, expected) => {
     expect(replaced(text, 'ja', 'ru') === expected).toBe(true);
   });

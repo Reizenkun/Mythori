@@ -1,6 +1,6 @@
 import type { LanguagePair } from '../types/typography/typography.ts';
 import { isCjk, type Writing, writingOf } from '../writing/index.ts';
-import { CLOSING_MARK, characterBefore, WORD_CHARACTER } from './end-mark.ts';
+import { CLOSING_MARK, characterBefore, tagStart, WORD_CHARACTER } from './end-mark.ts';
 
 // Marks of the original's writing that a model carried into the translation:
 // 。 and 、 from Japanese, । from Hindi. The full stop and the comma become the
@@ -18,11 +18,26 @@ function originalsLetters(from: Writing, into: Writing): RegExp | null {
   return new RegExp(`[${scripts.map((s) => `\\p{scx=${s}}`).join('')}]`, 'u');
 }
 
+const isBlank = (ch: string | undefined) => ch === ' ' || ch === '\t';
+
+/** Where the text before `end` stops, the spaces and whole tags after it passed over; no further back than `from`. */
+function textEnd(text: string, end: number, from: number): number {
+  let at = end;
+  while (at > from) {
+    const tag = tagStart(text, at);
+    if (tag !== null && tag >= from) at = tag;
+    else if (isBlank(text[at - 1])) at--;
+    else break;
+  }
+  return at;
+}
+
 /**
  * Puts another text in place of each `mark` and of the spaces before it. `put`
- * is given the characters around them ('' at an end of the text) and answers
- * null where the mark stays. Every character is read once: no regular
- * expression looks for the spaces.
+ * is given the character before them, tags passed over, and the one after the
+ * mark ('' at an end of the text), and answers null where the mark stays. No
+ * regular expression looks for the spaces: the line is read by index, and never
+ * back past the mark before.
  */
 function replaceMark(
   text: string,
@@ -33,9 +48,10 @@ function replaceMark(
   let done = 0;
   for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + mark.length)) {
     let start = at;
-    while (start > done && (text[start - 1] === ' ' || text[start - 1] === '\t')) start--;
+    while (start > done && isBlank(text[start - 1])) start--;
     const next = at + mark.length;
-    const own = put(characterBefore(text, start), [...text.slice(next, next + 2)][0] ?? '');
+    const before = characterBefore(text, textEnd(text, start, done));
+    const own = put(before, [...text.slice(next, next + 2)][0] ?? '');
     if (own === null) continue;
     out += text.slice(done, start) + own;
     done = next;
@@ -55,13 +71,16 @@ export function withoutSourceMarks(text: string, pair: LanguagePair): string {
   const letters = originalsLetters(from, into);
   const isKept = (before: string) => WORD_CHARACTER.test(before) && letters?.test(before) === true;
   const gap = (after: string) => (WORD_CHARACTER.test(after) && !isCjk(into) ? ' ' : '');
+  // An ellipsis right after a full stop would join it: one run of dots on the next pass.
+  const gapAfterStop = (after: string) =>
+    (after === '.' || after === '…') && !isCjk(into) ? ' ' : gap(after);
   let own = text;
   // A writing that ends a sentence with no mark has nothing to put in its place.
   if (isOriginalsOwn(from.fullStop, into) && into.fullStop !== '')
     own = replaceMark(own, from.fullStop, (before, after) => {
       if (isKept(before)) return null;
       const isEnd = before === '' || WORD_CHARACTER.test(before) || CLOSING_MARK.test(before);
-      return isEnd ? into.fullStop + gap(after) : '';
+      return (isEnd ? into.fullStop : '') + gapAfterStop(after);
     });
   if (isOriginalsOwn(from.comma, into))
     own = replaceMark(own, from.comma, (before, after) =>
