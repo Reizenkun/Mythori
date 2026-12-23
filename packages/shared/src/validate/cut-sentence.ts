@@ -1,4 +1,5 @@
 import type { CutDefect, CutRow } from '../types/validate/cut-sentence.ts';
+import { tagEnd } from '../typography/characters.ts';
 
 // A sentence the game cuts across two lines is one unit of translation. A
 // model that reads only one of the lines, or corrects one alone, ends the
@@ -25,8 +26,8 @@ const UNFINISHED = /[\p{Lu}\p{Ll}\p{Lt}\p{N},、，،]$/u;
  * next line going on in lower case makes it a cut: 49 pairs of one game.
  */
 const ELIDED = /\p{L}['’]$/u;
-const TRAILING_MARKUP = /(?:\s|<[^<>]*>|\[[^[\]]*\])+$/u;
-const LEADING_MARKUP = /^(?:\s|<[^<>]*>|\[[^[\]]*\])+/u;
+const TRAILING_MARKUP = /(?:\s|<[^<>]*>|\[[^[\]]*\]|⟦[^⟦⟧]*⟧)+$/u;
+const LEADING_MARKUP = /^(?:\s|<[^<>]*>|\[[^[\]]*\]|⟦[^⟦⟧]*⟧)+/u;
 /** A lower-case letter, or a letter of a script without case: no new sentence starts here. */
 const GOES_ON = /^[\p{Ll}\p{Lo}]/u;
 const STARTS_LOWER = /^[\s\p{Pi}\p{Ps}"'—–-]*\p{Ll}/u;
@@ -42,7 +43,10 @@ const TRAILS_OFF = /(?:\.\.|…|‥)$/u;
 const STARTS_TRAILING = /^(?:\.\.|…|‥)/u;
 const ELLIPSIS = /\.{2,}|…+|‥+/gu;
 const OPENING = /^[\s\p{Pi}\p{Ps}"'—–-]+/u;
-const OPENS_WITH_TAG = /^\s*[<[⟦]/u;
+const TAG_OPENING = /[<[⟦]/u;
+/** A tag's bracket and its name, which an attribute may follow: <color=#f00>, <i class="x">. */
+const TAG_NAME = /^([<[])([^\s=/<>[\]]+)/u;
+const CLOSING_TAG = /<\/[^<>]*>|\[\/[^[\]]*\]/gu;
 const TAG = /<[^<>]*>|\[[^[\]]*\]|⟦[^⟧]*⟧/gu;
 const WORD = /\p{L}+/gu;
 const LETTER = /\p{L}/u;
@@ -142,15 +146,36 @@ function isDoubled(first: CutRow, second: CutRow): boolean {
 }
 
 /**
+ * Whether the text opens with a tag that stands for a text of its own (a
+ * player's name, a placeholder). One that its closing tag follows later in the
+ * text only formats what is between them, and is passed over.
+ */
+function opensWithInsert(text: string): boolean {
+  const closedAt = new Map<string, number>();
+  for (const tag of text.matchAll(CLOSING_TAG)) closedAt.set(tag[0].toLowerCase(), tag.index);
+  let at = 0;
+  for (;;) {
+    while (/\s/u.test(text[at] ?? '')) at++;
+    if (!TAG_OPENING.test(text[at] ?? '')) return false;
+    const end = tagEnd(text, at);
+    const [, bracket, name] = TAG_NAME.exec(text.slice(at, end ?? at)) ?? [];
+    if (end === null || name === undefined) return true;
+    const closing = bracket === '<' ? `</${name}>` : `[/${name}]`;
+    if ((closedAt.get(closing.toLowerCase()) ?? 0) < end) return true;
+    at = end;
+  }
+}
+
+/**
  * Whether the translation of `line` goes on in lower case from the line
  * before, where the source ends a sentence there and starts the next on
  * `line`: the rows are out of step. In one game 113 of 116 such pairs were
  * written by two jobs, one row having taken the words of the other. A line
- * that opens with a tag (a player's name) goes on after it in lower case
+ * that opens with an insert (a player's name) goes on after it in lower case
  * rightly, and a script without case says nothing.
  */
 export function isOutOfStep(before: string, line: CutRow): boolean {
-  if (OPENS_WITH_TAG.test(line.text)) return false;
+  if (opensWithInsert(line.text)) return false;
   const end = before.replace(TAG, '').replace(CLOSING, '');
   const isSourceClosed = SENTENCE_END.test(end) && !TRAILS_OFF.test(end) && !ABBREVIATION.test(end);
   const sourceStart = line.source.replace(TAG, '').match(LETTER)?.[0] ?? '';

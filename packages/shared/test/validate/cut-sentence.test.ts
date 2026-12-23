@@ -52,6 +52,17 @@ describe('a sentence cut across two lines', () => {
       isCutAcross('Nobody told me <strong>that</strong>', '<speed=2>the harbour would freeze.'),
     ).toBe(true);
   });
+
+  test.each(['<b>', '[n]', '⟦1⟧', '⟦1⟧⟦2⟧', ' ⟦1⟧ [n]', '<b> ⟦1⟧ '])(
+    'is one with %j where the lines meet, in each writing of a tag',
+    (tags) => {
+      expect(unfinished(`Nobody told${tags}`)).toBe(true);
+      expect(unfinished(`Nobody told me.${tags}`)).toBe(false);
+      expect(isCutAcross(`Nobody told${tags}`, 'that the harbour would freeze.')).toBe(true);
+      expect(isCutAcross('Nobody told', `${tags}that the harbour would freeze.`)).toBe(true);
+      expect(isCutAcross('Nobody told', `${tags}That the harbour would freeze.`)).toBe(false);
+    },
+  );
 });
 
 describe('the translation of a cut sentence', () => {
@@ -180,6 +191,42 @@ describe('two lines whose source ends a sentence on the first and starts one on 
         second: 'So, <player>, the harbour froze.',
       }),
     ).toBeNull();
+  });
+
+  test.each([
+    ['a tag', '<b>что</b> гавань замёрзнет.'],
+    ['a tag in square brackets', '[b]что[/b] гавань замёрзнет.'],
+    ['a tag with an attribute', '<color=#f00>dass</color> der Hafen zufriert.'],
+    ['a tag closed in other letters', '<B>dass der Hafen</b> zufriert.'],
+    ['two tags', '<b><i>что гавань</i></b> замёрзнет.'],
+    ['two tags with a space between', ' [b] <i class="x">что</i>[/b] гавань замёрзнет.'],
+  ])('are out of step when the second opens with %s that only formats it', (_name, text) => {
+    expect(isOutOfStep(WHOLE.first, { source: WHOLE.second, text })).toBe(true);
+  });
+
+  test.each([
+    ['the text it stands for', '<player>, гавань замёрзла.'],
+    ['a placeholder', '⟦1⟧, der Hafen ist zugefroren.'],
+    ['formatting, and then the text it stands for', '<b><player></b>, гавань замёрзла.'],
+    ['an opening tag nothing closes', '<b>что гавань замёрзнет.'],
+    ['a tag closed by one of another name', '<b>что</bold> гавань замёрзнет.'],
+    ['a tag closed in other brackets', '<b>что[/b] гавань замёрзнет.'],
+    ['a closing tag', '</b>что <b>гавань</b> замёрзнет.'],
+    ['a bracket that ends no tag', '<что гавань замёрзнет.'],
+  ])('say nothing when the second opens with %s', (_name, text) => {
+    expect(isOutOfStep(WHOLE.first, { source: WHOLE.second, text })).toBe(false);
+  });
+
+  test('are judged in one pass over a very long run of tags', () => {
+    const judged = (text: string) =>
+      isOutOfStep(WHOLE.first, { source: WHOLE.second, text: `${text}что` });
+    const TIMES = 50_000;
+    expect(judged('<b>'.repeat(TIMES))).toBe(false);
+    expect(judged('</b><b>'.repeat(TIMES))).toBe(false);
+    expect(judged('<b></b>'.repeat(TIMES))).toBe(false);
+    expect(judged('<'.repeat(TIMES))).toBe(false);
+    expect(judged('</'.repeat(TIMES))).toBe(false);
+    expect(judged(`${'<b>'.repeat(TIMES)}что${'</b>'.repeat(TIMES)}`)).toBe(true);
   });
 
   test('say nothing in a script without case, on either side', () => {
