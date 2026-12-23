@@ -64,7 +64,8 @@ export const lineParams = projectParams.extend({ lineId: z.uuid() });
 /** A language left out is the first the project is translated into; the answer names it. */
 export const scenesQuery = z.object({ language: languageTag.optional() });
 
-const queriedPosition = z.coerce.number().int().nonnegative().max(POSITION_MAX);
+/** A place in a list, as a query names it. */
+export const queriedPosition = z.coerce.number().int().nonnegative().max(POSITION_MAX);
 
 /**
  * The lines from the position `from` up to `to`, which is not read itself. A window past the

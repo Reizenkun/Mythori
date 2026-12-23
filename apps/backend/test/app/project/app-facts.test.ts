@@ -3,7 +3,14 @@ import { createFactsIn } from '@mythori/data/facts/index.ts';
 import type { TestDatabase } from '@mythori/data/test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '@mythori/data/test-database/index.ts';
 import { buildTestProject } from '@mythori/data/test-project/index.ts';
-import { checkAnswer, FACTS_CHECK_PATH } from '@mythori/shared/contract/decisions-api.ts';
+import {
+  checkAnswer,
+  DECISION_ROWS_PATH,
+  DECISIONS_PATH,
+  decisionsAnswer,
+  FACTS_CHECK_PATH,
+  rowsAnswer,
+} from '@mythori/shared/contract/decisions-api.ts';
 import {
   CHARACTER_PATH,
   changeAnswer,
@@ -119,7 +126,7 @@ test(
 );
 
 test(
-  'the facts of a project are checked, and an edit answers what the check asks',
+  'the facts of a project are checked, and an edit answers the decisions the check opened',
   async () => {
     const { db } = backend.data;
     const project = await buildTestProject(db, database, { scenes: [[{ speaker: '灯台守' }]] });
@@ -133,12 +140,30 @@ test(
     const checkPath = FACTS_CHECK_PATH.replace(':projectId', projectId);
     const first = checkAnswer.parse(await ask('POST', checkPath));
     expect(first).toEqual({ opened: 2, settled: 0, open: 2 });
+    const decisionsPath = DECISIONS_PATH.replace(':projectId', projectId);
+    expect(decisionsAnswer.parse(await ask('GET', decisionsPath))).toMatchObject({
+      project: { id: projectId },
+      factsVersion: 1,
+      checkedVersion: 1,
+      groups: [
+        { question: 'character_gender', language: null, open: 1, lines: 1 },
+        { question: 'character_name', language, open: 1, lines: 1 },
+      ],
+    });
+    const rowsPath = DECISION_ROWS_PATH.replace(':projectId', projectId);
+    const window = `question=character_name&language=${language}&from=0&to=200`;
+    expect(rowsAnswer.parse(await ask('GET', `${rowsPath}?${window}`))).toMatchObject({
+      rows: [{ language, lines: 1, character: { id, sourceName: '灯台守', name: null } }],
+      total: 1,
+    });
     const cardPath = CHARACTER_PATH.replace(':projectId', projectId).replace(':factId', id);
     const edit = { language, set: { gender: 'male', name: 'keeper 𠮷' } };
     expect(factEditAnswer.parse(await ask('PUT', cardPath, edit))).toEqual({
       version: 2,
       lines: 1,
     });
+    const answered = decisionsAnswer.parse(await ask('GET', decisionsPath));
+    expect(answered).toMatchObject({ factsVersion: 2, checkedVersion: 1, groups: [] });
     const second = checkAnswer.parse(await ask('POST', checkPath));
     expect(second).toEqual({ opened: 0, settled: 0, open: 0 });
     expect(backend.journal).toEqual([]);
