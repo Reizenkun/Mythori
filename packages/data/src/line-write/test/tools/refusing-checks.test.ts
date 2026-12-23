@@ -1,3 +1,4 @@
+import { BUNDLE_LINE_TOKENS_LIMIT } from '@mythori/shared/contract/project-bundle.ts';
 import {
   LINE_ISSUE_FOUND_LIMIT,
   lineRefusedChecks,
@@ -6,11 +7,23 @@ import { TRANSLATION_MAX_CHARACTERS } from '@mythori/shared/schemas/project/proj
 import { describe, expect, test } from 'vitest';
 import { refusingIssues } from '../../tools/refusing-checks.ts';
 
-/** What the checks find in the text, for the pair of languages written as `ja>ru`. */
-function issuesIn(pair: string, text: string, source = 'source') {
-  const [sourceLanguage = '', language = ''] = pair.split('>');
-  return refusingIssues({ text, source, sourceLanguage, language });
+/** What a line has beside its translation. */
+interface Original {
+  source?: string;
+  tokens?: readonly string[];
 }
+
+/** What the checks find in the text, for the pair of languages written as `ja>ru`. */
+function issuesIn(pair: string, text: string, { source = 'source', tokens = [] }: Original = {}) {
+  const [sourceLanguage = '', language = ''] = pair.split('>');
+  return refusingIssues({ text, source, tokens, sourceLanguage, language });
+}
+
+/**
+ * How long the longest text with the most tokens may take. It took 1.2 s; the platform's own
+ * search, whose time grows with what a token repeats, 20 s.
+ */
+const TOKENS_LIMIT_MS = 8000;
 
 const letter = (found: string) => ({ code: 'line.source_left', found });
 const mark = (found: string) => ({ code: 'line.request_mark', found });
@@ -73,6 +86,92 @@ describe('letters of the original', () => {
   });
 });
 
+/** So many tokens of the form `<t0>`, each another one. */
+const tokensOf = (count: number) => Array.from({ length: count }, (_, index) => `<t${index}>`);
+
+describe('the tokens of the line', () => {
+  test.each([
+    ['ja>ru', 'Доброе утро, [主人公].', ['[主人公]']],
+    ['ja>ru', '<color=赤>Опасно</color>', ['<color=赤>', '</color>']],
+    ['ja>ru', '%名前% засмеялся', ['%名前%']],
+    ['ja>ko', '{主人公} 왔다', ['{主人公}']],
+    ['ja>ru', '@名前@ засмеялся', ['@名前@']],
+    ['ja>ru', '\\N[主人公] пришёл', ['\\N[主人公]']],
+    ['ru>en', '[имя], hello', ['[имя]']],
+    // One token is the beginning of the other.
+    ['ja>ru', '＄主人公２ и ＄主人公', ['＄主人公', '＄主人公２']],
+    ['ja>ru', '＄主人公２ и ＄主人公', ['＄主人公２', '＄主人公']],
+    // Places that overlap, of one token and of two.
+    ['ja>ru', '名名名 и', ['名名']],
+    ['ja>ru', 'あいあ и', ['あい', 'いあ']],
+    ['ja>ru', '[主人公]', ['[主人公]']],
+    ['ja>ru', '[主人公]ー', ['[主人公]']],
+  ])('are no letters left of the original %s: %s', (pair, text, tokens) => {
+    expect(issuesIn(pair, text, { tokens })).toEqual([]);
+  });
+
+  test.each([
+    ['a token the line does not list', 'Доброе утро, [主人公].', [], '主'],
+    ['a token changed inside', 'Доброе утро, [主人公さん].', ['[主人公]'], '主'],
+    ['a word elsewhere', 'Доброе утро, [主人公]. おはよう', ['[主人公]'], 'お'],
+    ['a letter right after a token', '%名前%名 засмеялся', ['%名前%'], '名'],
+    ['a letter right before a token', '名%名前% засмеялся', ['%名前%'], '名'],
+    ['a letter between tokens', '[主人公][主人公]あ[主人公]', ['[主人公]'], 'あ'],
+    ['a letter after places that overlap', 'あいあう и', ['あい', 'いあ'], 'う'],
+    ['a rare letter beside a token that holds it', '𠮷野 и 𠮷', ['𠮷野'], '𠮷'],
+    ['a letter beside an empty token', 'Приветあ', [''], 'あ'],
+    // What a removal brings together was no token in the text as written.
+    ['a token around another', '[主<b>人公] пришёл', ['<b>', '[主人公]'], '主'],
+    ['a token around another, listed first', '[主<b>人公] пришёл', ['[主人公]', '<b>'], '主'],
+    ['a token made of two others', '<<b>名> пришёл', ['<b>', '<名>'], '名'],
+  ])('cover no letter but their own: %s', (_, text, tokens, found) => {
+    expect(issuesIn('ja>ru', text, { tokens })).toEqual([letter(found)]);
+  });
+
+  test('are read as far as a line can list them, a repeated one once', () => {
+    const text = '%名前% засмеялся';
+    const last = '%名前%';
+    const others = tokensOf(BUNDLE_LINE_TOKENS_LIMIT);
+    expect(issuesIn('ja>ru', text, { tokens: [...others.slice(1), last] })).toEqual([]);
+    expect(issuesIn('ja>ru', text, { tokens: [...others, last] })).toEqual([letter('名')]);
+    const repeated = Array.from({ length: 2 * BUNDLE_LINE_TOKENS_LIMIT }, () => '<b>');
+    expect(issuesIn('ja>ru', text, { tokens: [...repeated, last] })).toEqual([]);
+  });
+
+  test('hide no mark of the request', () => {
+    const tokens = ['[dialogue]'];
+    expect(issuesIn('ja>ru', '[dialogue] Привет', { tokens })).toEqual([mark('[dialogue]')]);
+  });
+
+  test('are found in the longest text within seconds, as many as a line can list', () => {
+    const filled = (unit: string) => unit.repeat(TRANSLATION_MAX_CHARACTERS / unit.length);
+    const tokensBy = (made: (index: number) => string) =>
+      Array.from({ length: BUNDLE_LINE_TOKENS_LIMIT }, (_, index) => made(index));
+    const cases = [
+      ['runs of one letter', filled('あ'), tokensBy((index) => 'あ'.repeat(index + 1)), []],
+      [
+        'runs another letter breaks',
+        filled('あ'),
+        tokensBy((index) => `${'あ'.repeat(500)}い${'あ'.repeat(index)}`),
+        [letter('あ')],
+      ],
+      [
+        'pairs with an end the text lacks',
+        filled('あい'),
+        tokensBy((index) => `${'あい'.repeat(index + 1)}う`),
+        [letter('あ')],
+      ],
+    ] as const;
+    for (const [name, text, tokens, issues] of cases) {
+      const startedAt = performance.now();
+      const found = issuesIn('ja>ru', text, { tokens });
+      const elapsedMs = performance.now() - startedAt;
+      expect(found, name).toEqual(issues);
+      expect(elapsedMs, name).toBeLessThan(TOKENS_LIMIT_MS);
+    }
+  }, 30_000);
+});
+
 describe('a mark of the request', () => {
   test.each([
     ['ja>ru', '3. [dialogue] (speaker: Mio) Включи свет', '3. [dialogue] (speaker: Mio)'],
@@ -82,7 +181,7 @@ describe('a mark of the request', () => {
   });
 
   test('is none where the original opens with the same', () => {
-    expect(issuesIn('ja>ru', '[system] Запуск', '[system] 起動')).toEqual([]);
+    expect(issuesIn('ja>ru', '[system] Запуск', { source: '[system] 起動' })).toEqual([]);
   });
 
   test('comes after the letters when the text has both', () => {

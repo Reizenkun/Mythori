@@ -290,6 +290,16 @@ test("a mark the line's own original opens with is written", async () => {
   await written(writeBy(byModel, lineId, null, { text: '[system] 시작' }), 1);
 });
 
+test("a token of the line in the original's letters is written, and only where the line lists it", async () => {
+  const source = 'おはよう、[主人公]。';
+  const text = '안녕, [主人公].';
+  const lineId = await newLine(database.db, project, { source, tokens: ['[主人公]'] });
+  await written(writeBy(byModel, lineId, null, { text }), 1);
+  const unlisted = await newLine(database.db, project, { source });
+  const issues: LineIssue[] = [{ code: 'line.source_left', found: '主' }];
+  await refused(writeBy(byModel, unlisted, null, { text }), 'checks_refused', issues);
+});
+
 test('a model writes a text of marks alone, the long-vowel mark of kana among them', async () => {
   const lineId = await newLine(database.db, project);
   await written(writeBy(byModel, lineId, null, { text: 'ー'.repeat(8) }), 1);
