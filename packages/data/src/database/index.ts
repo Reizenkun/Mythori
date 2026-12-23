@@ -20,6 +20,8 @@ export {
   characters,
   characterTranslations,
   facts,
+  sceneNarrators,
+  termBearers,
   terms,
   termTranslations,
 } from './store/schema/project/facts.ts';

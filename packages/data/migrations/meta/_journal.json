@@ -71,6 +71,13 @@
       "when": 1798008295984,
       "tag": "0009_fact-marks-kept",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798009549561,
+      "tag": "0010_title-bearers-and-narrator",
+      "breakpoints": true
     }
   ]
 }

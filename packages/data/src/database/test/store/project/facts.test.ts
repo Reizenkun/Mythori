@@ -238,6 +238,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       sourceName: 'name',
       aliases: [],
       gender: null,
+      isRole: false,
       description: null,
       humanFields: [],
     });
@@ -290,6 +291,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       termId: project.termId,
       language: LANGUAGE,
       target: null,
+      forms: {},
       forbidden: [],
       note: null,
       humanFields: [],
@@ -317,7 +319,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
 });
 
 describe('a fact has a row in the table of its own kind and in no other', () => {
-  test('a head row of a kind outside the three is refused', async () => {
+  test('a head row of a kind outside the list is refused', async () => {
     const { projectId } = own;
     const head = db.insert(facts).values({ id: randomUUIDv7(), projectId, kind: NOT_A_WORD });
     expect(await sqlState(head)).toBe(CHECK_VIOLATION);

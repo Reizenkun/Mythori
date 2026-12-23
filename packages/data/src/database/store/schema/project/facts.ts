@@ -1,9 +1,17 @@
-import { factKind, gender, termKind } from '@mythori/shared/schemas/project/facts.ts';
+import {
+  factKind,
+  gender,
+  narratorPerson,
+  termKind,
+} from '@mythori/shared/schemas/project/facts.ts';
 import { lineKind } from '@mythori/shared/schemas/project/normalized.ts';
+import type { FormGender } from '@mythori/shared/types/project/facts.ts';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   foreignKey,
+  index,
   jsonb,
   pgTable,
   primaryKey,
@@ -13,15 +21,18 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { isJson, oneOf, word } from '../columns.ts';
+import { scenes } from './lines.ts';
 import { projectLanguages, projects } from './projects.ts';
 
-// The game's facts: the characters, the terms and the forms of address a translation keeps to. What
-// the original says of a fact stands once, in the table of its kind. What a language of the
-// translation says of it stands in a row of that language, so one language never changes another.
+// The game's facts: the characters, the terms, the forms of address and the narrators a translation
+// keeps to. What the original says of a fact stands once, in the table of its kind. What a language
+// of the translation says of it stands in a row of that language, so one language never changes
+// another.
 
 const characterKind = factKind.extract(['character']);
 const termFactKind = factKind.extract(['term']);
 const addressKind = factKind.extract(['address']);
+const narratorKind = factKind.extract(['narrator']);
 
 /**
  * The names of the row's fields that a human set or had set by his word, an emptied one among
@@ -64,6 +75,8 @@ export const characters = pgTable(
     aliases: jsonb('aliases').$type<string[]>().notNull().default([]),
     // Empty while nobody has said it.
     gender: word('gender', gender.options),
+    // Different people of one name stand behind the card, as behind a voice from a crowd.
+    isRole: boolean('is_role').notNull().default(false),
     description: text('description'),
     humanFields: humanFields(),
   },
@@ -71,6 +84,7 @@ export const characters = pgTable(
     check('characters_kind_check', oneOf(table.kind, characterKind.options)),
     check('characters_aliases_check', isJson(table.aliases, 'array')),
     check('characters_gender_check', oneOf(table.gender, gender.options)),
+    check('characters_role_check', sql`not ${table.isRole} or ${table.gender} is null`),
     check('characters_human_fields_check', isJson(table.humanFields, 'array')),
     unique('characters_project_id_id_unique').on(table.projectId, table.id),
     unique('characters_project_id_source_name_unique').on(table.projectId, table.sourceName),
@@ -114,6 +128,60 @@ export const terms = pgTable(
 );
 
 /**
+ * Whom a term is said of: a character in the whole game, or in a stretch of its scenes. A stretch
+ * goes from the first scene to the last in the project's order of scenes, both included.
+ */
+export const termBearers = pgTable(
+  'term_bearers',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    termId: uuid('term_id').notNull(),
+    characterId: uuid('character_id').notNull(),
+    // Both empty for the whole game.
+    firstSceneId: uuid('first_scene_id'),
+    lastSceneId: uuid('last_scene_id'),
+  },
+  (table) => [
+    check(
+      'term_bearers_stretch_check',
+      sql`num_nonnulls(${table.firstSceneId}, ${table.lastSceneId}) in (0, 2)`,
+    ),
+    // Two indexes: one over the scenes alone would take two empty stretches for different ones.
+    uniqueIndex('term_bearers_whole_game')
+      .on(table.termId, table.characterId)
+      .where(sql`${table.firstSceneId} is null`),
+    uniqueIndex('term_bearers_stretch')
+      .on(table.termId, table.characterId, table.firstSceneId, table.lastSceneId)
+      .where(sql`${table.firstSceneId} is not null`),
+    index('term_bearers_project_term').on(table.projectId, table.termId),
+    foreignKey({
+      name: 'term_bearers_term_fk',
+      columns: [table.projectId, table.termId],
+      foreignColumns: [terms.projectId, terms.id],
+    }).onDelete('cascade'),
+    // Deletes nothing with it: a card a term is said of is not deleted under it.
+    foreignKey({
+      name: 'term_bearers_character_fk',
+      columns: [table.projectId, table.characterId],
+      foreignColumns: [characters.projectId, characters.id],
+    }),
+    foreignKey({
+      name: 'term_bearers_first_scene_fk',
+      columns: [table.projectId, table.firstSceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
+    }),
+    foreignKey({
+      name: 'term_bearers_last_scene_fk',
+      columns: [table.projectId, table.lastSceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
+    }),
+  ],
+);
+
+/**
  * The voices whose form of address is kept, one row for each: a character, or a kind of lines that
  * nobody speaks.
  */
@@ -149,6 +217,53 @@ export const addresses = pgTable(
     foreignKey({
       name: 'addresses_speaker_fk',
       columns: [table.projectId, table.speakerId],
+      foreignColumns: [characters.projectId, characters.id],
+    }),
+  ],
+);
+
+/** Who narrates the scenes, one row for each scene that has one named. */
+export const sceneNarrators = pgTable(
+  'scene_narrators',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    kind: word('kind', narratorKind.options).notNull().default('narrator'),
+    sceneId: uuid('scene_id').notNull(),
+    // Empty while nobody has said it.
+    person: word('person', narratorPerson.options),
+    // The card of the one who says «I»; empty too when he is none of the characters.
+    characterId: uuid('character_id'),
+    humanFields: humanFields(),
+  },
+  (table) => [
+    check('scene_narrators_kind_check', oneOf(table.kind, narratorKind.options)),
+    check('scene_narrators_person_check', oneOf(table.person, narratorPerson.options)),
+    // Not by `=`: with an empty person it would give neither true nor false, and the check passes
+    // whatever is not false.
+    check(
+      'scene_narrators_character_check',
+      sql`${table.characterId} is null or ${table.person} is not distinct from 'first'`,
+    ),
+    check('scene_narrators_human_fields_check', isJson(table.humanFields, 'array')),
+    unique('scene_narrators_project_id_id_unique').on(table.projectId, table.id),
+    unique('scene_narrators_project_id_scene_id_unique').on(table.projectId, table.sceneId),
+    foreignKey({
+      name: 'scene_narrators_fact_fk',
+      columns: [table.projectId, table.id, table.kind],
+      foreignColumns: [facts.projectId, facts.id, facts.kind],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'scene_narrators_scene_fk',
+      columns: [table.projectId, table.sceneId],
+      foreignColumns: [scenes.projectId, scenes.id],
+    }),
+    // Deletes nothing with it: the card of a narrator is not deleted under it.
+    foreignKey({
+      name: 'scene_narrators_character_fk',
+      columns: [table.projectId, table.characterId],
       foreignColumns: [characters.projectId, characters.id],
     }),
   ],
@@ -196,6 +311,8 @@ export const termTranslations = pgTable(
     language: text('language').notNull(),
     // Empty when no translation is agreed: the row then holds the note and the forbidden ones.
     target: text('target'),
+    // The translations by the gender of the one the term is said of; the target stands for the rest.
+    forms: jsonb('forms').$type<Partial<Record<FormGender, string>>>().notNull().default({}),
     // The translations of the term that must not be used.
     forbidden: jsonb('forbidden').$type<string[]>().notNull().default([]),
     note: text('note'),
@@ -203,6 +320,7 @@ export const termTranslations = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.termId, table.language] }),
+    check('term_translations_forms_check', isJson(table.forms, 'object')),
     check('term_translations_forbidden_check', isJson(table.forbidden, 'array')),
     check('term_translations_human_fields_check', isJson(table.humanFields, 'array')),
     foreignKey({
