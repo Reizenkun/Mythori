@@ -290,6 +290,7 @@ describe('linesBundle', () => {
     ['a limit of no bytes', ['lines', 0, 'maxBytes'], 0],
     ['more bytes than a column holds', ['lines', 0, 'maxBytes'], LARGEST_COLUMN_INTEGER + 1],
     ['a way between scenes of an unknown origin', ['edges', 0, 'origin'], 'model'],
+    ['an answer about a step that is none of the three', ['edges', 0, 'answer'], 'inferred'],
   ] as const)('refuses %s', (_, path, value) => {
     expect(linesBundle.safeParse(fullWith(path, value)).success).toBe(false);
   });
@@ -329,7 +330,6 @@ describe('a step between two scenes', () => {
     ['an adapter row that says nothing', { origin: 'adapter', confidence: null, answer: null }],
     ['a confidence in a human row', { origin: 'human', confidence: 'certain', answer: 'rejected' }],
     ['a human row without an answer', { origin: 'human', confidence: null, answer: null }],
-    ['a mark of confirmation beside the answer', { isConfirmed: true }],
   ])('is refused with %s', (_, fields) => {
     expect(refusedAt(withStep(fields))).toEqual(['edges.0']);
   });
