@@ -238,7 +238,10 @@ describe('the decisions of a group', () => {
 });
 
 describe('the decisions about a title', () => {
-  /** A project into two languages, checked after its term became a title with the bearers. */
+  /**
+   * A project into two languages, checked after its term became a title with the bearers; with
+   * none given, nobody has said who bears it.
+   */
   async function checkedTitle(bearersOf: (ids: Ids) => Term['bearers']) {
     const project = await projectWithLines(database);
     const { projectId, ids, changeOf } = project;
@@ -247,7 +250,7 @@ describe('the decisions about a title', () => {
       const outcome = await changeFact(db, changeOf(write, language));
       expect(outcome).toMatchObject({ kind: 'changed' });
     };
-    const bearers = bearersOf(ids) ?? [];
+    const bearers = bearersOf(ids);
     await change({ fact: 'character', id: ids.otherCard, set: { gender: 'male' } });
     await change({ fact: 'term', id: ids.term, set: { termKind: 'person', bearers } });
     await checkFacts(db, projectId);
@@ -261,7 +264,7 @@ describe('the decisions about a title', () => {
   }
 
   test('nobody bears tell it with its translation in the language of the view', async () => {
-    const { ids, read } = await checkedTitle(() => []);
+    const { ids, read } = await checkedTitle(() => undefined);
     const row = {
       id: expect.any(String),
       question: 'term_bearer',

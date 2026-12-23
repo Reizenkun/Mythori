@@ -87,7 +87,12 @@ async function readCards(querier: Querier, projectId: string): Promise<CheckFact
 
 async function readTerms(querier: Querier, projectId: string): Promise<CheckFacts['terms']> {
   const words = await querier
-    .select({ id: terms.id, source: terms.source, termKind: terms.termKind })
+    .select({
+      id: terms.id,
+      source: terms.source,
+      termKind: terms.termKind,
+      humanFields: terms.humanFields,
+    })
     .from(terms)
     .where(eq(terms.projectId, projectId))
     .orderBy(asc(terms.id));

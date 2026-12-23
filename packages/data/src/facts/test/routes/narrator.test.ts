@@ -108,7 +108,7 @@ describe('PUT who narrates a scene', () => {
 
     const answer = await put(projectId, sceneId, { set });
 
-    expect(answer).toEqual({ status: 200, body: { version: 2, lines: 1 } });
+    expect(answer).toEqual({ status: 200, body: { version: 2, lines: 0 } });
     expect(await readNarrator(database.db, projectId, sceneId)).toEqual({
       person: 'first',
       character: { id: cardId, sourceName: 'ミナ' },

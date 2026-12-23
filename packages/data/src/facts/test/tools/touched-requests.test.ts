@@ -85,14 +85,12 @@ const CHANGED: Record<keyof Facts, ChangedFact> = {
     card: MIRA,
     others: [OREN, MIRABEL, MINATOGAWA].map(namesOfCard),
     titles: [],
-    narrated: [],
   },
   bearer: {
     fact: 'character',
     card: namesOfCard(OREN),
     others: [MIRA, ...[MIRABEL, MINATOGAWA].map(namesOfCard)],
     titles: [{ source: 'Keeper', others: [] }],
-    narrated: [],
   },
   term: { fact: 'term', source: 'Tower', others: [] },
   unspacedTerm: { fact: 'term', source: '港', others: ['港川', LONGER_TERM.source] },
@@ -187,6 +185,7 @@ describe('the lines a change touches are those whose request tells the fact othe
   const NOTES = [null, '', ' ', 'n', 'p'];
   test.each<[keyof Facts, string, unknown[]]>([
     ['card', 'gender', [null, 'male', 'female', 'not_shown']],
+    ['card', 'isRole', [false, true]],
     ['card', 'description', [null, 'd', 'e']],
     ['card', 'name', [null, 'M', 'N']],
     ['card', 'manner', [null, 'm', 'k']],

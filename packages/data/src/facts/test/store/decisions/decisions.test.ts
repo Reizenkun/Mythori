@@ -318,6 +318,43 @@ describe('the questions about a title', () => {
     expect(await asked()).toEqual(['term_bearer null: settled']);
   });
 
+  test('who bears it is settled by the word that none of the characters does, for good', async () => {
+    const { projectId, ids, changeOf, keptLines } = await projectWithLines(database);
+    const change = (set: Term) => changeFact(db, changeOf({ fact: 'term', id: ids.term, set }));
+    const ofBearer = async () =>
+      (await decisionRows(projectId)).filter(({ question }) => question === 'term_bearer');
+    await change({ termKind: 'person' });
+    await checkFacts(db, projectId);
+    expect(await ofBearer()).toMatchObject([{ factId: ids.term, state: 'open' }]);
+    const linesBefore = await keptLines();
+
+    const none = { bearers: [] };
+    expect(await change(none)).toMatchObject({
+      kind: 'changed',
+      version: 3,
+      changes: [{ factId: ids.term, language: null, before: none, after: none }],
+      lines: 0,
+      settled: 1,
+    });
+    const settled = await ofBearer();
+    expect(settled).toMatchObject([{ state: 'settled', settledVersion: 3 }]);
+    expect(await keptLines()).toBe(linesBefore);
+    const { terms, changes } = await factRows(db, projectId);
+    const marked = { id: ids.term, humanFields: ['termKind', 'bearers'] };
+    expect(terms).toContainEqual(expect.objectContaining(marked));
+    expect(changes.at(-1)).toMatchObject({ version: 3, before: none, after: none });
+
+    expect(await change(none)).toEqual({ kind: 'unchanged' });
+    expect(await checkFacts(db, projectId)).toMatchObject({ kind: 'checked', opened: 0 });
+
+    const named = { bearers: [{ characterId: ids.card }] };
+    expect(await change(named)).toMatchObject({ kind: 'changed', version: 4, settled: 0 });
+    const { termBearers } = await factRows(db, projectId);
+    expect(termBearers).toMatchObject([{ termId: ids.term, characterId: ids.card }]);
+    expect(await checkFacts(db, projectId)).toMatchObject({ kind: 'checked' });
+    expect(await ofBearer()).toEqual(settled);
+  });
+
   test('its forms are settled in each language by itself, once every gender has one', async () => {
     const { settledBy, asked } = await checkedTitle(({ term, card, otherCard }) => {
       const bearers = [{ characterId: card }, { characterId: otherCard }];

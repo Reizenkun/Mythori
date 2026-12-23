@@ -33,7 +33,8 @@ function term(id: string, source: string, values: Partial<Term> & { of?: string 
   const { of, ...fields } = values;
   const bearers =
     of === undefined ? [] : [{ characterId: of, firstSceneId: null, lastSceneId: null }];
-  return { id, source, termKind: 'person', bearers, targets: {}, forms: {}, ...fields };
+  const unsaid = { targets: {}, forms: {}, humanFields: [] };
+  return { id, source, termKind: 'person', bearers, ...unsaid, ...fields };
 }
 
 /** The facts of a project into one language: the card of ミナ, and one whose name holds hers. */
@@ -87,7 +88,7 @@ describe('a question about a card', () => {
     expect(await foundIn([GENDER, NAME], factsOf(), lines)).toEqual([]);
   });
 
-  test('of its gender is about its titles and the scenes it narrates too, of its name not', async () => {
+  test('of its gender is about its titles too, of its name not; no scene it narrates is', async () => {
     const facts = factsOf({
       terms: [
         term('title', '船長', { of: 'mina' }),
@@ -108,7 +109,7 @@ describe('a question about a card', () => {
       line('nobody narrates', '夜だった。', { sceneId: "nobody's" }),
     ];
     expect(await foundIn([GENDER, NAME], facts, lines)).toEqual([
-      { ...GENDER, lineIds: ['said', 'holds her title', 'she narrates'] },
+      { ...GENDER, lineIds: ['said', 'holds her title'] },
       { ...NAME, lineIds: ['said'] },
     ]);
   });
