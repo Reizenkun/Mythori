@@ -1,7 +1,7 @@
 import type { TypographyChange, TypographyOptions } from '../types/typography/typography.ts';
 import type { Writing } from '../types/writing/writing.ts';
 import { isCjk, writingOf } from '../writing/index.ts';
-import { OPEN_CLOSE, withEndMark } from './end-mark.ts';
+import { withEndMark } from './end-mark.ts';
 import { withoutSourceMarks } from './source-marks.ts';
 
 // Deterministic typography for the literary translation, by the rules of
@@ -39,6 +39,15 @@ const FULLWIDTH: Record<string, string> = {
   '．': '.',
   '／': '/',
 };
+
+const OPEN_CLOSE: [string, string][] = [
+  ['「', '」'],
+  ['『', '』'],
+  ['«', '»'],
+  ['„', '“'],
+  ['"', '"'],
+  ['“', '”'],
+];
 
 // Latin letters that look exactly like Cyrillic ones. і, ј and ѕ are letters
 // of some Cyrillic alphabets only (Ukrainian, Kazakh, Serbian, Macedonian).

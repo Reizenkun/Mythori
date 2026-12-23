@@ -441,6 +441,27 @@ describe('the end mark of a phrase the original finished', () => {
     expect(into('th', 'เธอเอาร่มมา')).toBe('เธอเอาร่มมา');
   });
 
+  test('a line that is one quotation takes none, whichever quotes its language writes', () => {
+    const kept = { source: '「雨だった。」', dialogueBrackets: 'keep' } as const;
+    for (const [target, text] of [
+      ['ru', '«Шёл дождь»'],
+      ['en', '“It was raining”'],
+      ['de', '„Es hat geregnet“'],
+      ['da', '»Det regnede«'],
+      ['sv', '”Det regnade”'],
+      ['fi', '”Satoi vettä”'],
+      ['hu', '„Esett az eső”'],
+      ['pl', '„Padał deszcz”'],
+      ['ro', '„A plouat”'],
+      ['hr', '„Padala je kiša”'],
+    ] as const) {
+      expect(applyTypography(text, 'narration', { ...kept, target }).text).toBe(text);
+      expect(applyTypography(text, 'dialogue', { ...kept, target }).text).toBe(text);
+    }
+    const inner = { target: 'en', source: '『雨だった。』' };
+    expect(applyTypography('『It was raining』', 'narration', inner).text).toBe('‘It was raining’');
+  });
+
   test('a line the project keeps in quotes takes none, and settles in one pass with every policy', () => {
     for (const dialogueBrackets of ['remove', 'guillemets', 'keep'] as const) {
       for (const text of ['«Я принесла зонт»', 'Я принесла „зонт“', '(Я принесла зонт)', 'Зонт ']) {

@@ -43,6 +43,22 @@ describe('an original that finishes its phrase', () => {
     // The second half of a reply cut in two.
     ['…雨だから」', 'dialogue'],
     ['雨だから」', 'dialogue'],
+    ['下雨了”', 'dialogue'],
+    ['og det regnede.«', 'narration'],
+    ['because of the rain"', 'dialogue'],
+    // A quote that opens a quotation in one language closes it in another.
+    ['»Det regnede.«', 'narration'],
+    ['»Es hat geregnet.«', 'narration'],
+    ['‚Es hat geregnet.‘', 'narration'],
+    ['”Det regnade.”', 'narration'],
+    ['«\u00a0Il pleuvait.\u00a0»', 'narration'],
+    ['« Il pleuvait. »', 'narration'],
+    ['»Det regner«', 'dialogue'],
+    ['„Es regnet“', 'dialogue'],
+    ['»<i>Det regner</i>«', 'dialogue'],
+    ['"But—"', 'dialogue'],
+    ['他说：“下雨了”', 'dialogue'],
+    ['他说："下雨了"', 'dialogue'],
   ])('%s (%s)', (source, kind) => {
     expect(endsPhrase(source, kind)).toBe(true);
     expect(marked('Шёл дождь', source, kind)).toBe('Шёл дождь.');
@@ -80,6 +96,20 @@ describe('an original that does not', () => {
     // The first half of a reply cut in two.
     ['「…雨だから、', 'dialogue'],
     ['「雨だから', 'dialogue'],
+    // A first half that stops on the quote it opens, in the way of each language.
+    ['He said, “', 'dialogue'],
+    ['He said, "', 'dialogue'],
+    ["He said, '", 'dialogue'],
+    ['He left. “', 'narration'],
+    ['Он ушёл. «', 'narration'],
+    ['Er sagte: „', 'dialogue'],
+    ['Han sagde: »', 'dialogue'],
+    ['»Ja«, sagde han, »', 'dialogue'],
+    ['”Ja”, sade han, ”', 'dialogue'],
+    ['"Yes," he said, "', 'dialogue'],
+    ['他说：“', 'dialogue'],
+    ['他说“', 'dialogue'],
+    ['他说“好”，又说“', 'dialogue'],
     // Nothing but signs, or nothing.
     ['」', 'dialogue'],
     ['[n]', 'dialogue'],
@@ -99,6 +129,10 @@ describe('the end of the translation', () => {
   test.each([
     ['a word', 'Шёл дождь', 'Шёл дождь.'],
     ['a digit', 'Осталось 5', 'Осталось 5.'],
+    ['a per cent', 'Осталось 50%', 'Осталось 50%.'],
+    ['a degree', 'На улице 30°', 'На улице 30°.'],
+    ['a price', 'Зонт стоит 5 €', 'Зонт стоит 5 €.'],
+    ['an age', 'Только для 18+', 'Только для 18+.'],
     ['a letter outside the basic plane', 'Это 𝐀', 'Это 𝐀.'],
     ['a word that ends in a vowel sign', 'बारिश का', 'बारिश का.'],
     ['a letter with its accent apart', 'Трамваи\u0306', 'Трамваи\u0306.'],
@@ -108,6 +142,11 @@ describe('the end of the translation', () => {
     ['a quotation', 'Он сказал „да“', 'Он сказал „да“.'],
     ['a quotation in outer quotes', 'Он сказал «да»', 'Он сказал «да».'],
     ['two quotations', '«Дождь» и «снег»', '«Дождь» и «снег».'],
+    ['two quotations in the same mark', '”Ja” och ”nej”', '”Ja” och ”nej”.'],
+    ['two Danish quotations', '»Ja« og »nej«', '»Ja« og »nej«.'],
+    ['a Danish quotation', 'Han sagde »ja«', 'Han sagde »ja«.'],
+    ['a German inner quotation', 'Er sagte ‚ja‘', 'Er sagte ‚ja‘.'],
+    ['a quotation in another writing', 'На вывеске „雨“', 'На вывеске „雨“.'],
     ['a quotation with spaces inside', 'Il a dit « oui »', 'Il a dit « oui ».'],
     ['a thought in brackets', '(Шёл дождь)', '(Шёл дождь.)'],
     ['a thought in full-width brackets', '（Шёл дождь）', '（Шёл дождь.）'],
@@ -139,6 +178,21 @@ describe('the end of the translation', () => {
     '„Шёл дождь“',
     '「Шёл дождь」',
     '"Шёл дождь"',
+    "'Шёл дождь'",
+    '”Det regnade”',
+    '’Det regnade’',
+    '„Esett az eső”',
+    '»Det regnede«',
+    '›Det regnede‹',
+    '‚Es hat geregnet‘',
+    '‘It was raining’',
+    '‘It’s raining’',
+    '« Il pleuvait »',
+    // It stops on the quote it opens.
+    'Он сказал «',
+    'Er sagte„',
+    'He said “',
+    'Han sagde »',
     '',
     '   ',
   ])('stays as it is: %j', (text) => {
@@ -173,6 +227,13 @@ describe('a very long run at the end of a line', () => {
     ['.', false, (run: string) => run],
     ['a.', false, (run: string) => run],
     ['«', false, (run: string) => run],
+    ['"', true, (run: string) => run],
+    ['»', false, (run: string) => run],
+    ['» ', false, (run: string) => run],
+    ['” ', true, (run: string) => run],
+    ['")', true, (run: string) => run],
+    ['a"', true, (run: string) => `${run}.`],
+    ['</a>»', true, (run: string) => run],
   ])('%j', (piece, isFinished, expected) => {
     const run = WORD + piece.repeat(TIMES);
     expect(endsPhrase(run, 'dialogue')).toBe(isFinished);

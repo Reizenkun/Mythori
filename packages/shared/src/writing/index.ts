@@ -105,6 +105,28 @@ function tableFor(script: string): ScriptTable | null {
 const pair = (s: string): [string, string] => [s.charAt(0), s.charAt(1)];
 const unique = (s: string) => [...new Set(s)].join('');
 
+/** Every pair of quotes a language of the tables writes, outer or inner. The same mark opens in one and closes in another. */
+export const QUOTE_PAIRS: [string, string][] = [
+  ...new Set(
+    [
+      ...Object.values(SCRIPTS),
+      ...Object.values(LANGUAGES).flatMap((own) => Object.values(own)),
+    ].flatMap((table) => table.quotes ?? []),
+  ),
+].map(pair);
+
+/** A letter of a script that puts no spaces between words, so none before an opening quote either. */
+export const UNSPACED_LETTER = new RegExp(
+  `[${[
+    ...DICTIONARY_SCRIPTS,
+    ...Object.keys(SCRIPTS).filter((script) => SCRIPTS[script]?.wrap === 'anywhere'),
+  ]
+    .flatMap((script) => SCRIPT_MIXES[script] ?? [script])
+    .map((script) => `\\p{scx=${script}}`)
+    .join('')}]`,
+  'u',
+);
+
 /** How the language with this BCP 47 tag is written; see the file comment for the fallbacks. */
 export function writingOf(tag: string): Writing {
   const cached = cache.get(tag);

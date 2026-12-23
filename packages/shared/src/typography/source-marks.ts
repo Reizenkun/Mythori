@@ -1,7 +1,7 @@
 import type { LanguagePair } from '../types/typography/typography.ts';
 import type { Writing } from '../types/writing/writing.ts';
 import { isCjk, writingOf } from '../writing/index.ts';
-import { CLOSING_MARK, characterBefore, tagStart, WORD_CHARACTER } from './end-mark.ts';
+import { characterBefore, tagStart, WORD_CHARACTER } from './characters.ts';
 
 // Marks of the original's writing that a model carried into the translation:
 // 。 and 、 from Japanese, । from Hindi. The full stop and the comma become the
@@ -18,6 +18,14 @@ function originalsLetters(from: Writing, into: Writing): RegExp | null {
   if (scripts.length === 0) return null;
   return new RegExp(`[${scripts.map((s) => `\\p{scx=${s}}`).join('')}]`, 'u');
 }
+
+/**
+ * Where a sentence needs no full stop more: after a mark that ends it, or a
+ * sign the end mark leaves as it stands (end-mark.ts): an ellipsis, a dash, a
+ * comma, a tilde, a note, a heart. A sign read out as a word (50%) is none of them.
+ */
+const HAS_ITS_END =
+  /[\p{Sentence_Terminal}…‥\p{Pd}~～*,:;，：；、،؛]|\ufe0e|\ufe0f|(?=[\u2190-\u21ff\u2300-\u2bff\u{1f000}-\u{1faff}])\p{S}/u;
 
 const isBlank = (ch: string | undefined) => ch === ' ' || ch === '\t';
 
@@ -62,9 +70,9 @@ function replaceMark(
 
 /**
  * The translation with its own full stop and comma in place of the original's.
- * A full stop after another mark («...。») is taken out: the sentence has its
- * end already. A mark after a letter of the original's writing belongs to text
- * kept in the original's language, and stays.
+ * A full stop after a mark that ends the sentence («...。») is taken out. A mark
+ * after a letter of the original's writing belongs to text kept in the
+ * original's language, and stays.
  */
 export function withoutSourceMarks(text: string, pair: LanguagePair): string {
   const from = writingOf(pair.source);
@@ -80,8 +88,7 @@ export function withoutSourceMarks(text: string, pair: LanguagePair): string {
   if (isOriginalsOwn(from.fullStop, into) && into.fullStop !== '')
     own = replaceMark(own, from.fullStop, (before, after) => {
       if (isKept(before)) return null;
-      const isEnd = before === '' || WORD_CHARACTER.test(before) || CLOSING_MARK.test(before);
-      return (isEnd ? into.fullStop : '') + gapAfterStop(after);
+      return (HAS_ITS_END.test(before) ? '' : into.fullStop) + gapAfterStop(after);
     });
   if (isOriginalsOwn(from.comma, into))
     own = replaceMark(own, from.comma, (before, after) =>
