@@ -29,7 +29,7 @@ const PATIENT_CALL_LIMIT_MS = 30 * SECOND_MS;
 const SILENT_LIMIT_MS = 300;
 const TEST_TIMEOUT_MS = 60_000;
 
-const GOOD_DATA = { items: [{ n: 1, text: 'first' }] };
+const GOOD_DATA = { items: [{ n: 1, text: '字 жзи αβγ' }] };
 const GOOD: StubChatAnswer = { kind: 'text', content: JSON.stringify(GOOD_DATA) };
 const PROSE: StubChatAnswer = { kind: 'text', content: 'No JSON here, only words.' };
 const WORDS = 'The workers are resting.';
@@ -99,7 +99,7 @@ function aRequest(
   return {
     field: 'strong',
     system: 'Translate each line.',
-    user: '1. one',
+    user: '1. αβγ жзи 字',
     schema: translationChunkOutput,
     timeoutMs: PATIENT_CALL_LIMIT_MS,
     ...fields,

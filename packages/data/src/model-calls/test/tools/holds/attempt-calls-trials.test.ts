@@ -92,7 +92,7 @@ async function calledTimes(asked: CallOptions[], times: number): Promise<void> {
 }
 
 function read(): CallResult {
-  return { kind: 'ok', data: { items: [{ n: 1, text: 'first' }] }, usage: { ms: 1 } };
+  return { kind: 'ok', data: { items: [{ n: 1, text: '字 жзи αβγ' }] }, usage: { ms: 1 } };
 }
 
 function failed(
@@ -116,7 +116,7 @@ function aRequest(fields: Partial<Request> = {}): Request {
   return {
     field: 'strong',
     system: 'Translate each line.',
-    user: '1. one',
+    user: '1. αβγ жзи 字',
     schema: translationChunkOutput,
     ...fields,
   };

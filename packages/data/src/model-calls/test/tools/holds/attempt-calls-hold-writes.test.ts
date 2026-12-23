@@ -50,7 +50,7 @@ const OK = { kind: 'ok' };
 const REQUEST: RoleCall<typeof translationChunkOutput> = {
   field: 'strong',
   system: 'Translate each line.',
-  user: '1. one',
+  user: '1. αβγ жзи 字',
   schema: translationChunkOutput,
 };
 
@@ -58,7 +58,7 @@ type CallResult = StructuredCallResult<unknown>;
 
 const READ: CallResult = {
   kind: 'ok',
-  data: { items: [{ n: 1, text: 'first' }] },
+  data: { items: [{ n: 1, text: '字 жзи αβγ' }] },
   usage: { ms: 1 },
 };
 const FAILED: CallResult = {

@@ -2,7 +2,7 @@ import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { KEY_MARK, resetGates } from '../../../model-layer/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer, StubRequest } from '../../../test-service/index.ts';
 import { STUB_TOKENS, startServiceStub } from '../../../test-service/index.ts';
@@ -25,22 +25,20 @@ const SILENT_LIMIT_MS = 300;
 const ARRIVAL_LIMIT_MS = 20_000;
 // Past the arrival and the call's own limit after it.
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
 // A stopped call is stored with less than its own limit: one that ran into the limit was not
 // stopped by its caller, though it would be stored as stopped too.
 const STOPPED_MAX_MS = PATIENT_CALL_LIMIT_MS - 5_000;
 
 const GOOD_DATA = {
   items: [
-    { n: 1, text: 'first' },
-    { n: 2, text: 'second' },
+    { n: 1, text: '字 жзи αβγ' },
+    { n: 2, text: '文 клм δεζ' },
   ],
 };
 const GOOD = JSON.stringify(GOOD_DATA);
 const PROSE = 'No JSON here, only words.';
 // An answer cut in the middle of its second line.
-const CUT = '{"items":[{"n":1,"text":"first"},{"n":2,"te';
+const CUT = '{"items":[{"n":1,"text":"字 жзи αβγ"},{"n":2,"te';
 const REFUSED = 'The service refuses this request:';
 const KEY_REPEATED = 'Invalid API key provided';
 
@@ -69,7 +67,7 @@ beforeEach(async () => {
   const claimed = await bench.claimNew();
   attemptId = claimed.attemptId;
   point = bench.calls().ofAttempt(claimed);
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(async () => {
   await Promise.all(started.splice(0).map((stub) => stub.close()));
@@ -95,7 +93,7 @@ function aRequest(fields: Partial<RoleCall<Schema>> = {}): RoleCall<Schema> {
   return {
     field: 'strong',
     system: 'Translate each line.',
-    user: '1. one\n2. two',
+    user: '1. αβγ жзи 字\n2. δεζ клм 文',
     schema: translationChunkOutput,
     timeoutMs: PATIENT_CALL_LIMIT_MS,
     ...fields,

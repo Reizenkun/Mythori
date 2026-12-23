@@ -10,7 +10,7 @@ import type {
 } from '../../../model-layer/index.ts';
 import { KEY_MARK } from '../../../model-layer/index.ts';
 import type { Claimed } from '../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import { DETAIL_MAX_CHARACTERS, RESPONSE_MAX_CHARACTERS } from '../../tools/call-row.ts';
 import { CUT_MARK } from '../../tools/logged-text.ts';
@@ -33,8 +33,6 @@ const FOREIGN_KEY_VIOLATION = '23503';
 const NOT_WRITTEN = 'a model call was made, and its record could not be written: ';
 
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
 
 /** How much of the key stands before the cut of a long text: over the shortest piece taken out. */
 const KEY_HEAD_CHARACTERS = 12;
@@ -45,7 +43,7 @@ const DETAIL = 'why it failed';
 const REQUEST: RoleCall<typeof translationChunkOutput> = {
   field: 'strong',
   system: 'Translate each line.',
-  user: '1. one',
+  user: '1. αβγ жзи 字',
   schema: translationChunkOutput,
 };
 
@@ -65,7 +63,7 @@ beforeEach(async () => {
   await bench.clearChoices();
   claimed = await bench.claimNew();
   await bench.choose('strong', await bench.aServiceAt(ADDRESS, KEY), 'model-a');
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(() => {
   expect(bench.faults.splice(0)).toEqual([]);

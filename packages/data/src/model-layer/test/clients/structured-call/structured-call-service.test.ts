@@ -36,22 +36,23 @@ const ARRIVAL_LIMIT_MS = 2000;
 
 const GOOD_DATA = {
   items: [
-    { n: 1, text: 'first' },
-    { n: 2, text: 'second' },
+    { n: 1, text: '字 жзи αβγ' },
+    { n: 2, text: '文 клм δεζ' },
   ],
 };
 const GOOD = JSON.stringify(GOOD_DATA);
 
 // The comma and the quote before `mergeWithNext` are lost: JSON cannot read it, a line at a
 // time can.
-const LOST_COMMA = '{"items":[{"n":1,"text":"first,"mergeWithNext":true},{"n":2,"text":"second"}]}';
+const LOST_COMMA =
+  '{"items":[{"n":1,"text":"字 жзи αβγ,"mergeWithNext":true},{"n":2,"text":"文 клм δεζ"}]}';
 
 const OTHER_SHAPE = JSON.stringify({ lines: GOOD_DATA.items });
 
 const PROSE = 'No JSON here, only words.';
 
 // An answer cut by the token limit in the middle of its second line.
-const CUT = '{"items":[{"n":1,"text":"first"},{"n":2,"te';
+const CUT = '{"items":[{"n":1,"text":"字 жзи αβγ"},{"n":2,"te';
 
 // An answer that is no stream, cut inside its first choice.
 const CUT_BODY = '{"id":"stub","object":"chat.completion","choices":[{"mess';
@@ -99,7 +100,7 @@ function translate(
   return structuredCall({
     model,
     system: 'Translate each line.',
-    user: '1. one\n2. two',
+    user: '1. αβγ жзи 字\n2. δεζ клм 文',
     schema: translationChunkOutput,
     structured: options.structured ?? 'prompt',
     timeoutMs: options.timeoutMs ?? CALL_LIMIT_MS,
@@ -157,8 +158,8 @@ describe('the call against a service over HTTP', () => {
     });
     expect(linesRead(rawOf(result))).toEqual({
       items: [
-        { n: 1, text: 'first,', mergeWithNext: true },
-        { n: 2, text: 'second' },
+        { n: 1, text: '字 жзи αβγ,', mergeWithNext: true },
+        { n: 2, text: '文 клм δεζ' },
       ],
     });
   });
@@ -335,7 +336,7 @@ describe('the call against a service over HTTP', () => {
     timeout: PATIENT_TEST_TIMEOUT_MS,
   }, async () => {
     const answer =
-      '{"items":[{"n":1,"text":"A key is required,"mergeWithNext":true},{"n":2,"text":"second"}]}';
+      '{"items":[{"n":1,"text":"A key is required,"mergeWithNext":true},{"n":2,"text":"文 клм δεζ"}]}';
     const stub = await startServiceStub({
       apiKey: WORDY_KEY,
       models: [{ id: MODEL_ID }],
@@ -352,7 +353,7 @@ describe('the call against a service over HTTP', () => {
     expect(linesRead(rawOf(result))).toEqual({
       items: [
         { n: 1, text: 'A key is required,', mergeWithNext: true },
-        { n: 2, text: 'second' },
+        { n: 2, text: '文 клм δεζ' },
       ],
     });
     expect(withoutKeyOf(model, answer)).not.toBe(answer);
