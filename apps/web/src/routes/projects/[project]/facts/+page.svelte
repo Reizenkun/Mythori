@@ -32,8 +32,8 @@
     ),
   );
 
-  // A good reading takes "Try again" off the page. "Edit" gives its place to the form, and takes it
-  // back.
+  // A good reading takes "Try again" off the page, and a value that became the human's its button.
+  // "Edit" gives its place to the form, and takes it back.
   handOverFocus(() => {
     void facts.state;
     void facts.openId;

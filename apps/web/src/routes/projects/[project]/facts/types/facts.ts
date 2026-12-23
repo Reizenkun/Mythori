@@ -65,6 +65,16 @@ export interface FactForm {
   note: FormNote | null;
 }
 
+/**
+ * A model's value the human said is right, while it is sent as it stands; `note` is null then, and
+ * tells why it did not become his when that failed.
+ */
+export interface Confirmation {
+  id: string;
+  field: string;
+  note: FormNote | null;
+}
+
 export interface Facts {
   readonly state: FactsState;
   /** A reading is out. */
@@ -73,13 +83,19 @@ export interface Facts {
   readonly form: FactForm | null;
   /** The fact whose form is open. */
   readonly openId: string | null;
-  /** The fact whose form the last save closed, with the answer; until another form is opened. */
+  /** The value being confirmed, or the one whose confirmation failed, until the next press. */
+  readonly confirmation: Confirmation | null;
+  /**
+   * The fact of the last save or confirmation, with the answer; until another form is opened or
+   * another value confirmed.
+   */
   readonly saved: ({ id: string } & FactEditAnswer) | null;
   /** Reads the facts, unless a reading is out. */
   load(): Promise<void>;
   /**
    * Opens the form of a fact. A form that is open closes, unless it is being saved or holds
-   * changes: then it stays, says so, and the answer is false.
+   * changes: then it stays, says so, and the answer is false. No form opens while a value is being
+   * confirmed.
    */
   open(kind: FactKind, id: string, fields: readonly FactField[]): boolean;
   /** Takes what the user typed or chose; nothing is taken while the form is being saved. */
@@ -88,6 +104,11 @@ export interface Facts {
   cancel(): void;
   /** Sends the changed fields. The row shows them and the form closes, or the form says why not. */
   save(): Promise<void>;
+  /**
+   * Says that a model's value is right: sends it as it stands, and it becomes the human's. Nothing
+   * is sent while a form is open or another value is being confirmed.
+   */
+  confirm(kind: FactKind, id: string, field: string, value: string): Promise<void>;
   /** Drops every answer still to come and asks nothing more. */
   stop(): void;
 }

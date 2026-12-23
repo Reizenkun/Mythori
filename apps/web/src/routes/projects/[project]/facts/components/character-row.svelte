@@ -18,8 +18,20 @@
 
   const uid = $props.id();
 
+  const isHeld = $derived(facts.form !== null || facts.confirmation?.note === null);
+
   function isHuman(field: keyof CharacterView): boolean {
     return character.humanFields.includes(field);
+  }
+
+  // What the button beside a value does. An empty value has no button.
+  function confirming(
+    field: 'name' | 'gender' | 'manner' | 'note' | 'description',
+  ): (() => void) | undefined {
+    const value = character[field];
+    return value === null
+      ? undefined
+      : () => void facts.confirm('character', character.id, field, value);
   }
 
   function fields(): FactField[] {
@@ -37,6 +49,7 @@
 <li
   id={factRowId(character.id)}
   data-probe="character"
+  data-focus-to="{uid}-edit"
   class="border-t border-(--text-dimmed) py-2"
 >
   <p id="{uid}-source" lang={sourceLanguage} data-probe="fact-source">{character.sourceName}</p>
@@ -53,6 +66,8 @@
       label={t('Name')}
       value={character.name}
       isHuman={isHuman('name')}
+      onconfirm={confirming('name')}
+      {isHeld}
       missing={t('No translation yet')}
       {language}
     />
@@ -60,19 +75,38 @@
       label={t('Gender')}
       value={character.gender === null ? null : genderText(character.gender)}
       isHuman={isHuman('gender')}
+      onconfirm={confirming('gender')}
+      {isHeld}
       missing={t('Not known')}
     />
-    <FactValue label={t('Manner of speech')} value={character.manner} isHuman={isHuman('manner')} />
+    <FactValue
+      label={t('Manner of speech')}
+      value={character.manner}
+      isHuman={isHuman('manner')}
+      onconfirm={confirming('manner')}
+      {isHeld}
+    />
     <FactValue
       label={t('Note to the translator')}
       value={character.note}
       isHuman={isHuman('note')}
+      onconfirm={confirming('note')}
+      {isHeld}
     />
     <FactValue
       label={t('Description')}
       value={character.description}
       isHuman={isHuman('description')}
+      onconfirm={confirming('description')}
+      {isHeld}
     />
   </dl>
-  <FactEditor {facts} kind="character" id={character.id} sourceid="{uid}-source" {fields} />
+  <FactEditor
+    {facts}
+    kind="character"
+    id={character.id}
+    sourceid="{uid}-source"
+    editid="{uid}-edit"
+    {fields}
+  />
 </li>

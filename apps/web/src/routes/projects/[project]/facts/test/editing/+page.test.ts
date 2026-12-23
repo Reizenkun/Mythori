@@ -400,11 +400,13 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     setLocale(language);
     await settle();
     // "Edit" while the form is closed, "Save" while it is open.
+    const first = (id: string) =>
+      rowOf(id).querySelector<HTMLButtonElement>('button:not([data-probe=confirm-value])');
     const pressFirst = async (id: string): Promise<void> => {
-      rowOf(id).querySelector('button')?.click();
+      first(id)?.click();
       await settle();
     };
-    const texts: (string | null)[] = [words(rowOf(CARD).querySelector('button'))];
+    const texts: (string | null)[] = [words(first(CARD))];
     const status = () => wordsOf('editor-status', rowOf(CARD));
     await pressFirst(CARD);
     texts.push(...[...rowOf(CARD).querySelectorAll('button, option')].map(words));

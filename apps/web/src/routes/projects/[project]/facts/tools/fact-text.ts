@@ -22,8 +22,8 @@ export function termKindText(kind: TermKind): string {
   }
 }
 
-/** Why the edit in a form was not saved. A form tells of a refused field beside the field. */
-export function formNoteText(note: Exclude<FormNote, { kind: 'unchanged' | 'refused' }>): string {
+/** Why an edit was not saved. A form tells of a refused field beside the field, not by this. */
+export function formNoteText(note: Exclude<FormNote, { kind: 'unchanged' }>): string {
   switch (note.kind) {
     case 'unsaved':
       return t('This form has changes. Save or cancel them first.');
@@ -31,6 +31,8 @@ export function formNoteText(note: Exclude<FormNote, { kind: 'unchanged' | 'refu
       return t('This fact is no longer in the project');
     case 'busy':
       return t('Another change of the facts is being written. Try again.');
+    case 'refused':
+      return t('The change was not saved');
     case 'trouble':
       return note.trouble.status === 'refused'
         ? t('The change was not saved')

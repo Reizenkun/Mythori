@@ -228,7 +228,8 @@
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "모델이 정함",
     "Left empty": "비워 두었습니다",
-    "Set by a human": "사람이 정함"
+    "Set by a human": "사람이 정함",
+    "This is right": "맞습니다"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
     "Kind": "종류",

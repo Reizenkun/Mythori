@@ -228,7 +228,8 @@
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "由模型给出",
     "Left empty": "留空",
-    "Set by a human": "由人设定"
+    "Set by a human": "由人设定",
+    "This is right": "正确"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
     "Kind": "类别",

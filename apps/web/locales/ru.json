@@ -228,7 +228,8 @@
   "src/routes/projects/[project]/facts/components/fact-value.svelte": {
     "From a model": "От модели",
     "Left empty": "Оставлено пустым",
-    "Set by a human": "Задано человеком"
+    "Set by a human": "Задано человеком",
+    "This is right": "Верно"
   },
   "src/routes/projects/[project]/facts/components/term-row.svelte": {
     "Kind": "Вид",

@@ -1,11 +1,9 @@
 <script lang="ts">
   import { gender } from '@mythori/shared/schemas/project/facts.ts';
   import { t } from 'yapyak';
-  import TechnicalDetails from '../../../../../lib/components/technical-details.svelte';
   import { genderText } from '../../../../../lib/tools/fact-text/index.ts';
-  import { troubleDetail, troubleText } from '../../../../../lib/tools/failure-text/index.ts';
-  import { formNoteText } from '../tools/fact-text.ts';
   import type { FactField, FactForm, Facts } from '../types/facts.ts';
+  import FormNote from './form-note.svelte';
 
   interface Props {
     facts: Facts;
@@ -78,13 +76,7 @@
     {/if}
   {/each}
   {#if note !== null && note.kind !== 'unchanged' && note.kind !== 'refused'}
-    <div role="alert" data-probe="form-note" data-value={note.kind}>
-      <p>{formNoteText(note)}</p>
-      {#if note.kind === 'trouble'}
-        <p>{troubleText(note.trouble)}</p>
-        <TechnicalDetails detail={troubleDetail(note.trouble)} isEnglish={true} />
-      {/if}
-    </div>
+    <FormNote {note} />
   {/if}
   <!-- Not disabled while the edit is saved: a disabled button loses the keyboard's focus. -->
   <button type="submit" aria-disabled={form.isSaving ? 'true' : undefined}>{t('Save')}</button>
