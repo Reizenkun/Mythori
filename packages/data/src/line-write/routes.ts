@@ -62,17 +62,20 @@ function tellChanged(
   try {
     hub.transient({ workspaceId, channel: LINES_CHANNEL, type: 'lines.changed', payload });
   } catch (error) {
-    onFault({ message: `a line was saved, but no page was told: ${reasonOf(error)}` });
+    onFault({ message: `a line was saved, but not every page was told: ${reasonOf(error)}` });
   }
 }
 
 async function answerEdit(access: LineWriteAccess, place: LinePlace, edit: LineEdit) {
   const { db, workspaceId, userId } = access;
-  const { projectId, lineId } = place;
+  const { lineId } = place;
   const { language, text, expectedSeq, sourceRevision } = edit;
-  if ((await readProject(db, workspaceId, projectId)) === null) {
+  const project = await readProject(db, workspaceId, place.projectId);
+  if (project === null) {
     return status(404, { error: { code: PROJECT_NOT_FOUND } });
   }
+  // The path may spell the id in capitals: a page knows the project by the spelling kept here.
+  const { id: projectId } = project;
   const outcome = await writeTranslation(db, {
     projectId,
     lineId,

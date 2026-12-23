@@ -154,6 +154,17 @@ describe('an edit that is saved', () => {
     expect(heard[0]?.payload).toEqual(payload);
   });
 
+  test('names the project as the database does, however the path spells its id', async () => {
+    const { projectId, sceneId } = project;
+    const inCapitals = projectId.toUpperCase();
+    expect(inCapitals).not.toBe(projectId);
+    const answer = await put(await translatedLine(), EDIT, inCapitals);
+    expect(answer.status).toBe(200);
+    expect(heard.map(({ payload }) => payload)).toEqual([
+      { projectId, sceneId, language: LANGUAGE },
+    ]);
+  });
+
   test('of a line without a scene tells no page', async () => {
     const lineId = await translatedLine({ sceneId: null });
     await saved(lineId);
