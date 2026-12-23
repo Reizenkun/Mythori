@@ -7,8 +7,17 @@ import type { Pool, PoolClient } from 'pg';
 import { reasonOf } from '../../errors/index.ts';
 import type { LogSink } from '../types/database.ts';
 
+// Set by the build that puts the backend into one file: the migrations' place, seen from that
+// file. From the sources it is not declared.
+declare const MYTHORI_MIGRATIONS_PLACE: string | undefined;
+
 /** The program's own migrations, which come with it. */
-export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../migrations', import.meta.url));
+export const MIGRATIONS_FOLDER = fileURLToPath(
+  new URL(
+    typeof MYTHORI_MIGRATIONS_PLACE === 'string' ? MYTHORI_MIGRATIONS_PLACE : '../../../migrations',
+    import.meta.url,
+  ),
+);
 
 /**
  * The advisory lock under which a program brings the tables up to date. Measured: of four
