@@ -157,7 +157,6 @@
   },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
     "Kept as a human left them: {kept}": "Оставлено, как сделал человек: {kept}",
-    "Not written, the model gave no text: {missed}": "Не записано, модель не дала текста: {missed}",
     "The last try failed. The translation will be tried again.": "Последняя попытка не удалась. Перевод будет повторён.",
     "The translation failed": "Перевод не удался"
   },
@@ -189,6 +188,10 @@
   "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
     "In the queue": "В очереди",
     "Lines not written: {numbers}": "Не записаны строки: {numbers}",
+    "Not written, the answer could not be read: {count}": "Не записано, ответ не удалось прочитать: {count}",
+    "Not written, the answer was cut off: {count}": "Не записано, ответ оборвался: {count}",
+    "Not written, the model gave no text: {count}": "Не записано, модель не дала текста: {count}",
+    "Not written, the model refused these lines: {count}": "Не записано, модель отказалась от этих строк: {count}",
     "Reading the state of the translation": "Загружаем состояние перевода",
     "Sending the command": "Отправляем команду",
     "The command may not have gone through": "Команда могла не пройти",

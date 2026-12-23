@@ -5,7 +5,12 @@
   import TechnicalDetails from '../../../../../../lib/components/technical-details.svelte';
   import { jobFailureText, joinedDetail } from '../../../../../../lib/tools/failure-text/index.ts';
   import { standstillOf } from '../tools/translation.svelte.ts';
-  import { missedAtText, progressText, writtenText } from '../tools/translation-text.ts';
+  import {
+    missedAtText,
+    missedTexts,
+    progressText,
+    writtenText,
+  } from '../tools/translation-text.ts';
   import type { Translation } from '../types/translation.ts';
   import TranslationStandstill from './translation-standstill.svelte';
 
@@ -23,6 +28,7 @@
   const isOver = $derived(job.status !== 'queued' && job.status !== 'running');
   // The counts of a job that is over.
   const counts = $derived(isOver ? job.progress : null);
+  const missed = $derived(counts === null ? [] : missedTexts(counts));
   const missedAt = $derived(counts === null ? null : missedAtText(counts));
 </script>
 
@@ -60,9 +66,9 @@
     {#if counts.kept > 0}
       <p>{t('Kept as a human left them: {kept}', { kept: counts.kept })}</p>
     {/if}
-    {#if counts.missed > 0}
-      <p>{t('Not written, the model gave no text: {missed}', { missed: counts.missed })}</p>
-    {/if}
+    {#each missed as text (text)}
+      <p>{text}</p>
+    {/each}
     {#if missedAt !== null}
       <p>{missedAt}</p>
     {/if}

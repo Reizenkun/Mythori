@@ -185,6 +185,31 @@ describe('the state of the translation', () => {
     expect(counts()).toEqual([]);
   });
 
+  test.each([
+    [{}, 'Not written, the model gave no text: 2'],
+    [{ refused: 2 }, 'Not written, the model refused these lines: 2'],
+    [{ cutOff: 2 }, 'Not written, the answer was cut off: 2'],
+    [{ unreadable: 2 }, 'Not written, the answer could not be read: 2'],
+  ])('names the one reason of the missed lines: %j', async (reason, said) => {
+    const progress = progressOf(480, { missed: 2, ...reason, missedAt: [5, 17] });
+    await standing(jobOf('done', { progress }));
+
+    expect(counts()).toEqual([said, 'Lines not written: 5, 17']);
+  });
+
+  test('shares the missed lines out among their reasons', async () => {
+    const reasons = { missed: 10, refused: 2, cutOff: 3, unreadable: 4 };
+    await standing(jobOf('done', { progress: progressOf(480, { ...reasons, missedAt: [5] }) }));
+
+    expect(counts()).toEqual([
+      'Not written, the model gave no text: 1',
+      'Not written, the model refused these lines: 2',
+      'Not written, the answer was cut off: 3',
+      'Not written, the answer could not be read: 4',
+      'The first lines not written: 5',
+    ]);
+  });
+
   test('says that the numbers of missed lines are only the first', async () => {
     const missedAt = Array.from({ length: 20 }, (_, index) => index + 1);
     await standing(jobOf('done', { progress: progressOf(480, { missed: 21, missedAt }) }));
@@ -444,8 +469,9 @@ function texts(): (string | null)[] {
 
 test.each(['ru', 'zh-Hans', 'ko'] as const)('the translation speaks %s', async (locale) => {
   setLocale(locale);
-  const missed = { written: 465, kept: 12, missed: 3 };
-  const some = progressOf(480, { ...missed, missedAt: [5, 17, 81] });
+  const reasons = { missed: 10, refused: 2, cutOff: 3, unreadable: 4 };
+  const missed = { written: 458, kept: 12, ...reasons };
+  const some = progressOf(480, { ...missed, missedAt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
   const first = progressOf(480, { ...missed, missedAt: [5] });
   const waits = workOf('running', [holdOf('junior', 'no_model')]);
   const served = await standing(jobOf('failed', { errorClass: 'internal', progress: some }));

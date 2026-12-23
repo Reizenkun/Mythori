@@ -17,7 +17,26 @@ export function progressText(progress: Progress | null, total: number): string {
   return t('Translating: line {next} of {total}', { next, total });
 }
 
-/** The numbers of the lines the model gave no text for; null when there are none. */
+/** How many lines were not written, a text for each reason that has any. */
+export function missedTexts({ missed, refused, cutOff, unreadable }: Progress): string[] {
+  const withoutText = missed - refused - cutOff - unreadable;
+  const texts: string[] = [];
+  if (withoutText > 0) {
+    texts.push(t('Not written, the model gave no text: {count}', { count: withoutText }));
+  }
+  if (refused > 0) {
+    texts.push(t('Not written, the model refused these lines: {count}', { count: refused }));
+  }
+  if (cutOff > 0) {
+    texts.push(t('Not written, the answer was cut off: {count}', { count: cutOff }));
+  }
+  if (unreadable > 0) {
+    texts.push(t('Not written, the answer could not be read: {count}', { count: unreadable }));
+  }
+  return texts;
+}
+
+/** The numbers of the lines that were not written; null when there are none. */
 export function missedAtText({ missed, missedAt }: Progress): string | null {
   if (missedAt.length === 0) {
     return null;
