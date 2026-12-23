@@ -42,16 +42,19 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
             return field satisfies never;
         }
       });
-    case 'narrator':
-      return (fields as FieldOf<'narrator'>[]).flatMap((field) => {
+    case 'narrator': {
+      const narration = narrationOf([changed.sceneId]);
+      const touches = (fields as FieldOf<'narrator'>[]).flatMap((field) => {
         switch (field) {
           case 'person':
           case 'characterId':
-            return isNew(change, field) ? [{ by: 'narration', sceneId: changed.sceneId }] : [];
+            return isNew(change, field) ? [narration] : [];
           default:
             return field satisfies never;
         }
       });
+      return [...new Set(touches)];
+    }
     default:
       return changed satisfies never;
   }
@@ -66,7 +69,7 @@ function cardTouches(
   const otherNames = others.flatMap((other) => namesOf(other));
   const named: Touch = { by: 'names', designation, ownNames: namesOf(card), otherNames };
   const titled = titles.map((source): Touch => ({ by: 'term', source }));
-  const narrates = narrated.map((sceneId): Touch => ({ by: 'narration', sceneId }));
+  const narrates = narrated.length > 0 ? [narrationOf(narrated)] : [];
   const touches = (Object.keys(change.after) as FieldOf<'character'>[]).flatMap((field) => {
     switch (field) {
       // A title is translated by who bears it, and a narration by who says «I» in it: neither line
@@ -119,6 +122,11 @@ const isNotBlank = (note: string) => note.trim() !== '';
 /** What makes a term's note one: a request writes any that has a character. */
 const isNotEmpty = (note: string) => note !== '';
 
+/** One touch for all the scenes: every line is held against each touch. */
+function narrationOf(sceneIds: readonly string[]): Touch {
+  return { by: 'narration', sceneIds: new Set(sceneIds) };
+}
+
 function spokenBy(voice: AddressView['voice']): Touch {
   return 'speakerId' in voice
     ? { by: 'speaker', designation: voice.sourceName }
@@ -150,7 +158,8 @@ function isTouchedBy(line: TouchLine, touch: Touch): boolean {
       return line.speakerState === 'none' && line.kind === touch.lineKind;
     case 'narration':
       return (
-        line.sceneId === touch.sceneId &&
+        line.sceneId !== null &&
+        touch.sceneIds.has(line.sceneId) &&
         isTouchedBy(line, { by: 'unspoken', lineKind: 'narration' })
       );
   }

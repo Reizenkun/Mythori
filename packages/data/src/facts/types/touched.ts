@@ -54,5 +54,5 @@ export type Touch =
   | { by: 'term'; source: string }
   /** Those of the kind that nobody speaks. A line whose speaker the files do not name is none. */
   | { by: 'unspoken'; lineKind: LineKind }
-  /** Those of the scene's narration that nobody speaks. */
-  | { by: 'narration'; sceneId: string };
+  /** Those of the scenes' narration that nobody speaks. */
+  | { by: 'narration'; sceneIds: ReadonlySet<string> };

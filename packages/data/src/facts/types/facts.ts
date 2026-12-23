@@ -163,8 +163,9 @@ export interface FactChange {
 /**
  * The fact, and what its fields are to hold: null empties one, and one left out stays as it is.
  * Whether a card is a role, its gender and its description are the same for every language. A role
- * has no gender: the change that makes a card one empties its gender, and one that would leave it a
- * gender is refused. An emptied form of address says that the voice keeps no fixed one.
+ * has no gender, and none is emptied by itself: the change that makes a card with a gender a role is
+ * refused unless it sets `gender: null` too, and so is one that gives a role a gender. An emptied
+ * form of address says that the voice keeps no fixed one.
  *
  * What a term names and whom it is said of are the same for every language too. `bearers` takes the
  * place of the whole list, whose order says nothing. Of `forms`, each gender is a field of its own,

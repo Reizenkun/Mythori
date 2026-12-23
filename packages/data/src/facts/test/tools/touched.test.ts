@@ -68,7 +68,7 @@ describe('the lines a change of a fact touches', () => {
   });
 
   test("are those of the scene's narration that nobody speaks", () => {
-    const touches: Touch[] = [{ by: 'narration', sceneId: 'scene-1' }];
+    const touches: Touch[] = [{ by: 'narration', sceneIds: new Set(['scene-1']) }];
     const inScene = { sceneId: 'scene-1' };
     expect(isTouched(aLine(inScene), touches)).toBe(true);
     expect(isTouched(aLine({ sceneId: 'scene-2' }), touches)).toBe(false);
