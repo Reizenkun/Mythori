@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, test, vi } from 'vitest';
+// Loaded here, where no row's limit runs: the first load also transforms them and all they import,
+// which took 2.6 s of the first row's 5 s in a full run. A start only evaluates them anew.
+import '../../tools/languages/index.ts';
+import 'yapyak';
 
 const KEY = 'mythori.locale';
 
