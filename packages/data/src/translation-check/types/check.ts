@@ -79,7 +79,6 @@ export interface ReadConfirms {
  * - `slipped`: the answer's numbers slipped at this line or before it, so its text may be another's;
  * - `text_refused`: the text is blank, too long or no text the database keeps;
  * - `unchanged`: the text is the one the notes are on;
- * - `tokens_changed`: a mark the game reads was lost, added or changed;
  * - a code of the checks every translation passes before it is written.
  */
 export type FixFault =
@@ -90,5 +89,4 @@ export type FixFault =
   | 'slipped'
   | 'text_refused'
   | 'unchanged'
-  | 'tokens_changed'
   | LineIssueCode;
