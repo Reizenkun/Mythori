@@ -63,7 +63,7 @@ export function lineIssueText({ code, found }: LineIssue): string {
     case 'line.source_left':
       return t('It holds a letter of the original: {found}', { found });
     case 'line.request_mark':
-      return t('It opens with a mark of the request: {found}', { found });
+      return t('It holds a mark of the request: {found}', { found });
     default:
       return code satisfies never;
   }

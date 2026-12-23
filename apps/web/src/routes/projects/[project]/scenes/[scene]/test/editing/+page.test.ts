@@ -308,7 +308,7 @@ describe('a text the checks refuse', () => {
   const MARK: LineIssue = { code: 'line.request_mark', found: '3. [dialogue]' };
   const TOLD = 'The checks did not take this text';
   const LETTER_TOLD = 'It holds a letter of the original: ア';
-  const MARK_TOLD = 'It opens with a mark of the request: 3. [dialogue]';
+  const MARK_TOLD = 'It holds a mark of the request: 3. [dialogue]';
 
   // The page after "Save" of a text in which the checks find these.
   async function refusedFor(...found: LineIssue[]) {
@@ -340,7 +340,7 @@ describe('a text the checks refuse', () => {
 
     expect(alertLines('editor-note')).toEqual([
       TOLD,
-      'It opens with a mark of the request: [narration, <b>{found}</b> & é]',
+      'It holds a mark of the request: [narration, <b>{found}</b> & é]',
     ]);
     expect(probe('editor-note')?.querySelector('b')).toBeNull();
   });

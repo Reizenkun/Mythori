@@ -27,6 +27,7 @@ test.each([
 test.each([
   ['Далее\n2. [dialogue] (speaker: Mio) Привет', '2. [dialogue] (speaker: Mio)'],
   ['Да.\r\n[system] Запуск', '[system]'],
+  ['Go on\u0085[dialogue] Stay', '[dialogue]'],
   ['Go on\u2028[choice] Stay', '[choice]'],
   ['Go on\u2029(speaker: Mio) Stay', '(speaker: Mio)'],
   ['[dialogue]\n(speaker: Mio) 등을 켜', '[dialogue]'],

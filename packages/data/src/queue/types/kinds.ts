@@ -1,5 +1,13 @@
 import type { ModelField } from '@mythori/shared/types/model-choices.ts';
-import type { AttemptUsage, Claimed, HalfScopes, Job, JobCheckpoint, JobWrite } from './queue.ts';
+import type {
+  AttemptUsage,
+  CheckpointWrite,
+  Claimed,
+  HalfScopes,
+  Job,
+  JobCheckpoint,
+  JobWrite,
+} from './queue.ts';
 
 /** What the work of a kind gets for one attempt at one job. */
 export interface JobContext {
@@ -14,10 +22,11 @@ export interface JobContext {
   /** True once the run is paused or stopping: a long job stops between two calls and hands itself back. */
   shouldHandBack(): boolean;
   /**
-   * queue.checkpoint for this attempt: false when the attempt no longer owns the job, and once the
-   * work has ended or was given up.
+   * queue.checkpoint for this attempt: the place the write returns is stored; `where` is stored
+   * when it returns none. False when the attempt no longer owns the job, and once the work has
+   * ended or was given up.
    */
-  checkpoint(where: JobCheckpoint, write: JobWrite): Promise<boolean>;
+  checkpoint(where: JobCheckpoint, write: CheckpointWrite): Promise<boolean>;
 }
 
 /** How the work of one attempt ended, with what it spent. */

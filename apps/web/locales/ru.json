@@ -303,7 +303,7 @@
     "Changed by a model": "Изменено моделью",
     "Changed on a human's word": "Изменено по слову человека",
     "It holds a letter of the original: {found}": "В нём есть буква оригинала: {found}",
-    "It opens with a mark of the request: {found}": "Он начинается с метки запроса: {found}",
+    "It holds a mark of the request: {found}": "В нём есть метка запроса: {found}",
     "The checks did not take this text": "Проверки не приняли этот текст",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "Строка изменилась, пока вы её правили. Её новый текст показан выше. Сохраните ещё раз, чтобы заменить его.",
     "The line changed while you were editing. Read the lines again.": "Строка изменилась, пока вы её правили. Загрузите строки заново.",

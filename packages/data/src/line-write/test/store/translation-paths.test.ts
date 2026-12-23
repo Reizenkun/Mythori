@@ -273,6 +273,19 @@ test.each([...MODELS_PATHS, ...WORDS_PATHS])(
   },
 );
 
+test.each(WORDS_PATHS)(
+  "%s with his consent leaves the human's line where the checks refuse the text",
+  async (_, sourceOf) => {
+    const [{ left: text, found }] = PAIRS;
+    const issues: LineIssue[] = [{ code: 'line.source_left', found }];
+    for (const changedBy of HUMANS_CHANGES) {
+      const lineId = await lineLastChangedBy(changedBy);
+      const write = writeBy(withConsent(sourceOf), lineId, 2, { text });
+      await refused(write, 'checks_refused', issues);
+    }
+  },
+);
+
 test("the languages are the project's own: what one original leaves is a clean text in another", async () => {
   const [japanese, russian] = PAIRS;
   for (const [{ sourceLanguage }, { left: text }] of [
@@ -288,6 +301,16 @@ test("the languages are the project's own: what one original leaves is a clean t
 test("a mark the line's own original opens with is written", async () => {
   const lineId = await newLine(database.db, project, { source: '[system] 起動' });
   await written(writeBy(byModel, lineId, null, { text: '[system] 시작' }), 1);
+});
+
+test("a token of the line in the original's letters is written, and only where the line lists it", async () => {
+  const source = 'おはよう、[主人公]。';
+  const text = '안녕, [主人公].';
+  const lineId = await newLine(database.db, project, { source, tokens: ['[主人公]'] });
+  await written(writeBy(byModel, lineId, null, { text }), 1);
+  const unlisted = await newLine(database.db, project, { source });
+  const issues: LineIssue[] = [{ code: 'line.source_left', found: '主' }];
+  await refused(writeBy(byModel, unlisted, null, { text }), 'checks_refused', issues);
 });
 
 test('a model writes a text of marks alone, the long-vowel mark of kana among them', async () => {

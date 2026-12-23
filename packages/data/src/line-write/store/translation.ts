@@ -31,7 +31,7 @@ const FIRST_SEQ = 1;
 
 type Line = Pick<
   typeof lines.$inferSelect,
-  'sceneId' | 'source' | 'sourceRevision' | 'notTranslatedReason' | 'removedInVersionId'
+  'sceneId' | 'source' | 'tokens' | 'sourceRevision' | 'notTranslatedReason' | 'removedInVersionId'
 >;
 type Current = Pick<typeof lineTranslations.$inferSelect, 'currentSeq' | 'lastChangedBy'>;
 /** What the version to write has beside what was asked. */
@@ -128,6 +128,7 @@ async function lockLine(
     .select({
       sceneId: lines.sceneId,
       source: lines.source,
+      tokens: lines.tokens,
       sourceRevision: lines.sourceRevision,
       notTranslatedReason: lines.notTranslatedReason,
       removedInVersionId: lines.removedInVersionId,
@@ -208,10 +209,10 @@ function mayReplaceHumans(source: VersionSource): boolean {
 /** What the checks refuse the text for, but for what its human keeps it against. */
 function issuesOf(
   { text, language, source }: TranslationWrite,
-  line: Line,
+  { source: original, tokens }: Line,
   sourceLanguage: string,
 ): LineIssue[] {
-  const issues = refusingIssues({ text, source: line.source, sourceLanguage, language });
+  const issues = refusingIssues({ text, source: original, tokens, sourceLanguage, language });
   const kept = source.changedBy === 'human' ? (source.keptAgainst ?? []) : [];
   return issues.filter(({ code }) => !kept.includes(code));
 }

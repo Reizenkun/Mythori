@@ -5,6 +5,7 @@ import { StaleBasisError } from '../tools/stale-basis.ts';
 import type {
   AttemptEnd,
   AttemptUsage,
+  CheckpointWrite,
   Claimed,
   FailEnd,
   FailOptions,
@@ -74,22 +75,26 @@ export function complete(
 
 /**
  * Records where the job stands, with the caller's write in the same transaction, while the
- * attempt owns it; the lease is left as it is. False when the attempt no longer owns the job: the
- * write is not made.
+ * attempt owns it; the lease is left as it is. The place the write returns is stored; `where` is
+ * stored when it returns none. False when the attempt no longer owns the job: the write is not
+ * made.
  */
 export function checkpoint(
   store: QueueStore,
   claimed: Claimed,
   where: JobCheckpoint,
-  write: JobWrite,
+  write: CheckpointWrite,
 ): Promise<boolean> {
   return store.db.transaction(async (transaction) => {
     const row = await lockJob(transaction, claimed.job.id);
     if (!owns(row, claimed)) {
       return false;
     }
-    await write(transaction);
-    await transaction.update(jobs).set({ checkpoint: where }).where(eq(jobs.id, row.id));
+    const place = await write(transaction);
+    await transaction
+      .update(jobs)
+      .set({ checkpoint: place ?? where })
+      .where(eq(jobs.id, row.id));
     return true;
   });
 }
