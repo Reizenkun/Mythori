@@ -31,7 +31,7 @@ export function answeredLines(
  * the two is most likely the text of the next line, and then each text after it stands a number
  * too early. The same text given again moves nothing.
  */
-function firstSlip(items: readonly TranslatedItem[]): number {
+export function firstSlip(items: readonly Pick<TranslatedItem, 'n' | 'text'>[]): number {
   const textOfNumber = new Map<number, string>();
   let slip = Number.POSITIVE_INFINITY;
   for (const { n, text } of items) {

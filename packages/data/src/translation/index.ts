@@ -1,5 +1,6 @@
 export { translationRoutes } from './routes.ts';
 export { readToldFacts } from './store/told-facts.ts';
+export { firstSlip } from './tools/answered-lines.ts';
 export { sceneFacts } from './tools/facts/scene-facts.ts';
 export { promptFacts } from './tools/prompt-facts.ts';
 export { sceneRequest } from './tools/scene-request.ts';
