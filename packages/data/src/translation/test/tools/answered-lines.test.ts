@@ -42,15 +42,30 @@ describe('answeredLines', () => {
     });
   });
 
-  test('takes the last text of a number given twice', () => {
-    const items = [
-      { n: 1, text: 'Draft' },
-      { n: 1, text: 'Final' },
-    ];
-    expect(answeredLines([first], items)).toEqual({
-      texts: [{ line: first, text: 'Final' }],
-      missed: [],
+  test.each<[answer: string, askedLines: number, kept: number[], missed: number[]]>([
+    ['1:A, 2:B, 2:B, 3:C', 4, [1, 2, 3], [4]],
+    ['1:A, 2:B, 2:B, 2:B, 3:C, 4:D', 4, [1, 2, 3, 4], []],
+    ['1:T1, 2:T2, 2:T3, 3:T4', 4, [1], [2, 3, 4]],
+    ['1:A, 1:B, 2:C, 3:D, 4:E', 4, [], [1, 2, 3, 4]],
+    ['1:A, 2:B, 3:C, 3:D', 3, [1, 2], [3]],
+    ['3:C, 1:A, 2:B, 2:X, 4:D', 4, [1], [2, 3, 4]],
+    ['1:A, 2:B, 2:X, 3:C, 4:D, 4:Y', 4, [1], [2, 3, 4]],
+    ['1:A, 2:B, 2:, 3:C, 4:D', 4, [1], [2, 3, 4]],
+    ['1:A, 2:B, 2:B , 3:C, 4:D', 4, [1], [2, 3, 4]],
+    ['1:A, 2:B, 3:C, 4:D, 9:X, 9:Y', 4, [1, 2, 3, 4], []],
+  ])('of the answer %s to %i lines keeps %j and misses %j', (answer, askedLines, kept, missed) => {
+    const asked = Array.from({ length: askedLines }, (_, index) => anAsked(index + 1));
+    const items = answer.split(', ').map((item) => {
+      const [n, text = ''] = item.split(':');
+      return { n: Number(n), text };
     });
+    const answered = answeredLines(asked, items);
+    // The first text of a number: a line is kept only when all its texts are the same.
+    const textOf = (n: number) => items.find((item) => item.n === n)?.text;
+    expect(answered.texts.map(({ line, text }) => [line.n, text])).toEqual(
+      kept.map((n) => [n, textOf(n)]),
+    );
+    expect(answered.missed.map(({ n }) => n)).toEqual(missed);
   });
 
   test('passes over a number nobody asked for', () => {
