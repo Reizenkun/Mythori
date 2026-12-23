@@ -167,7 +167,7 @@
     "Correction": "Правка",
     "Correction in Mythori": "Правка в Mythori",
     "No line says or names it": "В строках не встречается",
-    "Of these, changed last by a human or on his word: {count}. A new translation keeps them.": "Из них изменено человеком или по его слову: {count}. Новый перевод их не тронет.",
+    "Of these, changed last by a human or on his word: {count}. A new translation keeps them.": "Из них последним изменил человек, сам или по его слову: {count}. Новый перевод их не тронет.",
     "Reading the correction": "Загружаем правку",
     "Reading the lines": "Загружаем строки",
     "The correction did not load": "Не получилось загрузить правку",
