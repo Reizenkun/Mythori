@@ -28,8 +28,10 @@ export interface MappedCounts {
   acceptedProposal: number;
   /** Any other text written because a human asked for it. */
   otherOnHumanWord: number;
-  /** Those of them whose newest entry has the human's own origin: a join of lines he made. */
+  /** Those of them that are a join of lines he made. */
   userLastOnWord: number;
+  /** Put back as a model's, and no earlier entry shows it: kept from the models as on his word. */
+  putBackInDoubt: number;
   /** An instruction the run gave itself: a model's text. */
   madeByRun: number;
   /** The assistant's newest change gave back a text that is a model's. */
@@ -58,8 +60,8 @@ export interface MappedCounts {
   /** An instruction whose job is gone or silent, so who gave it is not known: taken for a human's. */
   jobGone: number;
   /**
-   * A text put back, and the line has no earlier entry it can be from. The assistant's undo is then
-   * taken for a change on a human's word, and any other for what its origin and its job tell.
+   * A text put back, and the line has no earlier entry it can be from: taken for what its origin
+   * and its job tell, and never for a model's.
    */
   undoneToUnknown: number;
 

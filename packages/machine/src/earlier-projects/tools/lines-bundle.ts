@@ -23,9 +23,7 @@ const DISAGREEING_NAMED = 5;
 const SCENE_KEY_CHARACTERS = 60;
 
 const EDGES_TABLE = 'app_scene_edges';
-// The file's own words for whose an edge is, and whose an entry of the history.
 const BY_USER = 'user';
-const BY_ASSISTANT = 'assistant';
 
 interface EdgeForm {
   source: string;
@@ -131,7 +129,7 @@ function refuseDisagreeing(rows: EarlierRows, newest: NewestEntries): void {
   const wayOut =
     cleared === 0
       ? ''
-      : '. Translate the lines without a translation again in the program the file belongs to, and start again';
+      : '. In the program the file belongs to, return those of them that are closed as keys to translation, translate the lines without a translation again, and start again';
   throw new EarlierRefusal(
     'history_disagrees',
     `the history of some lines does not end with their translation: ${other} have another text there, ${cleared} have a history and no translation, ${unexplained} have a translation and no history. The first of them: ${named.join(', ')}${wayOut}`,
@@ -316,19 +314,19 @@ type Marks = Pick<
   | 'acceptedProposal'
   | 'otherOnHumanWord'
   | 'userLastOnWord'
+  | 'putBackInDoubt'
   | 'madeByRun'
   | 'undoneToModel'
   | 'undoneToHuman'
   | 'approvedWithModelMark'
 >;
 
+// By how an entry came to be, never by its origin: the report holds these against the file's own
+// counts by origin, and a form read wrongly shows there only when it is in none of them.
 function marksOf(lines: readonly EarlierLine[], newest: NewestEntries): Marks {
   const marked = lines.flatMap(({ uid, review }) => {
     const last = newest.get(uid);
-    if (last === undefined) {
-      return [];
-    }
-    return [{ ...last.source, origin: last.entry.origin, isApproved: review === APPROVED }];
+    return last === undefined ? [] : [{ ...last.source, isApproved: review === APPROVED }];
   });
   const count = (isCounted: (line: (typeof marked)[number]) => boolean) =>
     marked.filter(isCounted).length;
@@ -336,12 +334,14 @@ function marksOf(lines: readonly EarlierLine[], newest: NewestEntries): Marks {
     human: count((line) => line.changedBy === 'human'),
     acceptedProposal: count((line) => line.making === 'proposal'),
     otherOnHumanWord: count(
-      (line) => line.changedBy === 'on_human_word' && line.making !== 'proposal',
+      ({ changedBy, making }) =>
+        changedBy === 'on_human_word' && making !== 'proposal' && making !== 'doubt',
     ),
-    userLastOnWord: count((line) => line.origin === BY_USER && line.changedBy !== 'human'),
+    userLastOnWord: count((line) => line.making === 'join'),
+    putBackInDoubt: count((line) => line.making === 'doubt'),
     madeByRun: count((line) => line.making === 'run'),
-    undoneToModel: count((line) => line.origin === BY_ASSISTANT && line.changedBy === 'model'),
-    undoneToHuman: count((line) => line.origin === BY_ASSISTANT && line.changedBy === 'human'),
+    undoneToModel: count((line) => line.making === 'undo' && line.changedBy === 'model'),
+    undoneToHuman: count((line) => line.making === 'undo' && line.changedBy === 'human'),
     approvedWithModelMark: count((line) => line.isApproved && line.changedBy === 'model'),
   };
 }

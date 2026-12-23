@@ -28,7 +28,7 @@ const startsWith = (start: string) => (reason: string | null) => reason?.startsW
 // The forms this reader takes. One that is not here refuses the project: taken by a guess, a
 // human's text could pass for a model's, and the program would write over it. A text put back has
 // the origin and the job of the entry that wrote it, and a reason of its own: when that entry is
-// not found, the first form here with the same origin and job says what the text is.
+// not found, the first form of that origin and job here tells, unless it tells of a model.
 const FORMS: readonly HistoryForm[] = [
   { origin: 'translator', hasJob: true, isReason: isNone, making: 'model' },
   { origin: 'typography', hasJob: true, isReason: isNone, making: 'model' },
@@ -46,7 +46,7 @@ const FORMS: readonly HistoryForm[] = [
     isReason: (reason) => reason === null || reason === 'review: edit',
     making: 'human',
   },
-  { origin: 'user', hasJob: false, isReason: (reason) => reason === JOINED, making: 'word' },
+  { origin: 'user', hasJob: false, isReason: (reason) => reason === JOINED, making: 'join' },
   { origin: 'bulk', hasJob: false, isReason: startsWith('replace: '), making: 'word' },
   { origin: 'bulk', hasJob: true, isReason: startsWith('instruction: '), making: 'instruction' },
   { origin: 'assistant', hasJob: false, isReason: startsWith('assistant #'), making: 'word' },
@@ -64,7 +64,9 @@ const CHANGED_BY: Readonly<Record<Exclude<Making, 'undo'>, ChangedBy>> = {
   run: 'model',
   human: 'human',
   proposal: 'on_human_word',
+  join: 'on_human_word',
   word: 'on_human_word',
+  doubt: 'on_human_word',
 };
 
 /** Who wrote a text a line has had. */
@@ -156,8 +158,18 @@ function textSourceOf(entry: EarlierRevision, form: HistoryForm, history: Histor
   if (earlier !== undefined) {
     return { ...earlier, modelId: modelOf(entry, history, earlier.modelId) };
   }
-  const making = form.making === 'instruction' ? instructedBy(entry, history) : form.making;
+  const told = form.making === 'instruction' ? instructedBy(entry, history) : form.making;
+  const making = isPutBack(entry) ? keptFromModels(told) : told;
   return { changedBy: CHANGED_BY[making], modelId: modelOf(entry, history, null), making };
+}
+
+// The history may show that a human wrote the very text that was put back as a model's. A line kept
+// from the models by mistake is a line nobody rewrites; the other mistake loses a person's text.
+function keptFromModels(making: Exclude<Making, 'undo'>): Exclude<Making, 'undo'> {
+  if (making === 'model') {
+    return 'doubt';
+  }
+  return making === 'run' ? 'word' : making;
 }
 
 /** The source of the newest earlier entry of the line that has the text and is a wanted one. */

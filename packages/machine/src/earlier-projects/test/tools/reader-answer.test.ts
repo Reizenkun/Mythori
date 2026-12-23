@@ -87,6 +87,7 @@ describe('a project read', () => {
       acceptedProposal: 2,
       otherOnHumanWord: 5,
       userLastOnWord: 1,
+      putBackInDoubt: 0,
       madeByRun: 1,
       undoneToModel: 1,
       undoneToHuman: 1,
