@@ -108,7 +108,7 @@ async function startBacked(places: Places): Promise<Backed> {
       open: openLocalDatabase,
       removeOldEvents,
       startLoop,
-      kinds: [],
+      kinds: () => [],
       limits: async () => ({}),
       journal: write,
     }),

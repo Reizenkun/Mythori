@@ -84,7 +84,7 @@ export async function liveBackend(
       loop = startLoop(setup);
       return loop;
     },
-    kinds,
+    kinds: () => kinds,
     limits,
     journal: write,
   });

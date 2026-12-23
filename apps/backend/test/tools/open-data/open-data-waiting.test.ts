@@ -49,7 +49,7 @@ async function openedData(): Promise<{ data: OpenData; setup: LoopSetup }> {
         inHand: () => [],
       };
     },
-    kinds: [],
+    kinds: () => [],
     limits: async () => ({}),
     journal: () => undefined,
   });

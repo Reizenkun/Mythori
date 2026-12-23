@@ -66,7 +66,7 @@ async function start(): Promise<StartedBackend> {
       removeOldEvents,
       startLoop,
       // The program has no kind of job yet: a run that is started ends at the loop's next pass.
-      kinds: [],
+      kinds: () => [],
       // Nobody sets a role's own number of calls at once yet: each role has the loop's default.
       limits: async () => ({}),
       journal: writeJournal,

@@ -71,7 +71,7 @@ function benchOf(given: Partial<OpenDataParts> = {}) {
     open,
     removeOldEvents,
     startLoop,
-    kinds: [],
+    kinds: () => [],
     limits: async () => ({}),
     journal,
     ...given,
@@ -137,15 +137,16 @@ describe('the opener', () => {
   test.each([
     { what: 'two kinds of one name', kinds: [kindNamed('check'), kindNamed('check')] },
     { what: 'a kind with a blank name', kinds: [kindNamed(' ')] },
-  ])('refuses $what before any database is opened', ({ kinds }) => {
-    const bench = benchOf({ kinds });
-    expect(() => dataOpener(bench.parts)).toThrow(TypeError);
-    expect(bench.open).not.toHaveBeenCalled();
+  ])('refuses $what: the database is closed, and no loop starts', async ({ kinds }) => {
+    const bench = benchOf({ kinds: () => kinds });
+    await expect(dataOpener(bench.parts)(SETUP)).rejects.toThrow(TypeError);
+    expect(bench.happened).toEqual([DATABASE_CLOSES]);
+    expect(bench.startLoop).not.toHaveBeenCalled();
   });
 
   test('starts the loop on the queue, the kinds, the limits and the waiting roles, with the hub and the control it gives', async () => {
     const kinds = [kindNamed('check'), kindNamed('scene')];
-    const bench = benchOf({ kinds });
+    const bench = benchOf({ kinds: () => kinds });
     const { limits } = bench.parts;
     const data = await dataOpener(bench.parts)(SETUP);
     expect(bench.startLoop).toHaveBeenCalledTimes(1);
@@ -162,6 +163,23 @@ describe('the opener', () => {
     expect(setup.control).toBe(data.control);
   });
 
+  test('makes the kinds in each open, with the database and the hub that open gives', async () => {
+    const kinds = vi.fn<OpenDataParts['kinds']>(() => [kindNamed('check')]);
+    const bench = benchOf({ kinds });
+    bench.open.mockResolvedValueOnce(benchOf().database).mockResolvedValueOnce(benchOf().database);
+    const opener = dataOpener(bench.parts);
+    expect(kinds).not.toHaveBeenCalled();
+    for (const index of [0, 1]) {
+      const { db, hub } = await opener(SETUP);
+      expect(kinds).toHaveBeenCalledTimes(index + 1);
+      // By identity: two stand-ins of a database are equal.
+      expect(kinds.mock.calls[index]?.[0].db).toBe(db);
+      expect(kinds.mock.calls[index]?.[0].hub).toBe(hub);
+      const made = kinds.mock.results[index]?.value[0];
+      expect(bench.loopSetup(index).registry.kind('check')).toBe(made);
+    }
+  });
+
   test('gives the loop no timing: the loop waits for its jobs by its own', async () => {
     const bench = benchOf();
     await dataOpener(bench.parts)(SETUP);
@@ -170,12 +188,11 @@ describe('the opener', () => {
 
   test('reads its parts once: what changes in them while the database opens reaches no loop', async () => {
     const opened = Promise.withResolvers<LocalDatabase>();
-    const kinds = [kindNamed('check')];
+    const kinds = () => [kindNamed('check')];
     const bench = benchOf({ kinds, open: () => opened.promise });
     const { limits } = bench.parts;
     const opening = dataOpener(bench.parts)(SETUP);
-    kinds.push(kindNamed('scene'));
-    const other = benchOf();
+    const other = benchOf({ kinds: () => [kindNamed('scene')] });
     Object.assign(bench.parts, other.parts);
     opened.resolve(bench.database);
     await opening;

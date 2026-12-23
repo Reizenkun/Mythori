@@ -25,8 +25,12 @@ export interface OpenDataParts {
   /** Removes the events too old to be kept; called once for each database opened. */
   removeOldEvents: (db: Database) => Promise<void>;
   startLoop: (setup: LoopSetup) => Loop;
-  /** The kinds of job the loop works. */
-  kinds: readonly JobKind[];
+  /**
+   * Makes the kinds of job the loop works. Called once in each open, before its loop starts: the
+   * loop may claim a job a killed program left before the open returns, so a kind is made with the
+   * database and the hub it works on.
+   */
+  kinds: (open: { db: Database; hub: EventHub }) => readonly JobKind[];
   limits: LoopSetup['limits'];
   /**
    * Takes the loop's faults, a removal of old events that failed, and what went wrong as the loop

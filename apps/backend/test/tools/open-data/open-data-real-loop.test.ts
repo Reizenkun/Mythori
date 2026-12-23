@@ -92,7 +92,7 @@ function openerOf(kind: ReturnType<typeof heldKind>['kind'], journal: string[]) 
       });
       return loop;
     },
-    kinds: [kind],
+    kinds: () => [kind],
     limits: async () => ({ junior: 1 }),
     journal: (text) => {
       journal.push(text);

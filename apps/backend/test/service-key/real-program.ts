@@ -114,7 +114,7 @@ export async function startRealProgram(
       open: openLocalDatabase,
       removeOldEvents,
       startLoop,
-      kinds: worked,
+      kinds: () => worked,
       limits: async () => ({}),
       journal: write,
     }),

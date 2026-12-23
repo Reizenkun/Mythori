@@ -38,12 +38,12 @@ interface LoopStop {
  * serves the whole program: an event published on another hub would reach no stream of this one.
  * The hub and the loop wait for the removal of old events; one not answered in time may still land
  * after, and a stream then sends a reset to a client that missed them. The parts are read here,
- * once; a kind with no name, or a name two kinds share, throws here, before any database is opened.
+ * once, and the kinds of job are made in each open; a kind with no name, or a name two kinds share,
+ * fails the open, and its database is closed.
  */
 export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) => Promise<OpenData> {
-  const { open, removeOldEvents, startLoop, limits, journal } = parts;
+  const { open, removeOldEvents, startLoop, kinds, limits, journal } = parts;
   const tell = unthrowing(journal);
-  const registry = createRegistry(parts.kinds);
   // One name for one start of the program: the jobs it claims carry it.
   const worker = `backend-${randomUUID()}`;
   return async (setup) => {
@@ -57,6 +57,7 @@ export function dataOpener(parts: OpenDataParts): (setup: LocalDatabaseSetup) =>
       const hub = new EventHub(createEventStore(db));
       const control = createRunControl({ db, hub });
       const queue = createQueue(db);
+      const registry = createRegistry(kinds({ db, hub }));
       const onFault = faults.sink;
       // The time is read at each call: a role that waits at one claim may be free at the next.
       const waiting: LoopSetup['waiting'] = (workspaceId) => roleWaits(db, workspaceId, new Date());
