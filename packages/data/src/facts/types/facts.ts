@@ -142,7 +142,10 @@ export type FactWrite =
   | { fact: 'term'; id: string; set: { target?: string | null; note?: string | null } }
   | { fact: 'address'; id: string; set: { form?: string | null } };
 
-/** What was changed in one row of a fact: only the fields that hold another value since. */
+/**
+ * What was changed in one row of a fact: only the fields that hold another value since, or that
+ * became the human's with the value they held.
+ */
 export interface AppliedChange {
   changeId: string;
   factId: string;
@@ -156,9 +159,9 @@ export interface AppliedChange {
 
 /**
  * What became of a change. `changed` gives the version the project's facts have since, and a
- * change for each row, the original's first. `unchanged`: every field holds the value already, so
- * nothing is written. `not_found`: the project has no such fact of the kind. Nothing is written
- * with a refusal.
+ * change for each row, the original's first. `unchanged`: every field sent holds the value and is
+ * the human's already, so nothing is written. `not_found`: the project has no such fact of the
+ * kind. Nothing is written with a refusal.
  */
 export type FactChanged =
   | { kind: 'changed'; version: number; changes: AppliedChange[] }

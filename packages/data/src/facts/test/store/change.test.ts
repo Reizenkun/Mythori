@@ -1,7 +1,8 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database, Transaction } from '../../../database/index.ts';
+import { addressTranslations, characters } from '../../../database/index.ts';
 import { FOREIGN_KEY_VIOLATION, sqlState } from '../../../database/test/sql-state.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
@@ -231,6 +232,26 @@ describe('a change of one field', () => {
         humanFields: ['form'],
       },
     ],
+    [
+      "a term's translation, confirmed as a model set it",
+      term({ target: '항구' }),
+      {
+        table: 'termTranslations',
+        before: { target: '항구' },
+        after: { target: '항구' },
+        humanFields: ['forbidden', 'target'],
+      },
+    ],
+    [
+      'a form of address, confirmed as a model set it',
+      address({ form: '당신' }),
+      {
+        table: 'addressTranslations',
+        before: { form: '당신' },
+        after: { form: '당신' },
+        humanFields: ['form'],
+      },
+    ],
   ])(
     "%s: the field is a human's from then on, and every other is as it was",
     async (_, writeOf, row) => {
@@ -275,14 +296,29 @@ describe('a change', () => {
     ]);
   });
 
-  test('to the values the fields hold already is none: no version, and no mark of a human', async () => {
+  test("to the value a model set makes it the human's; made again, it is none", async () => {
+    const facts = await projectWithFacts(database);
+    const isTheCard = eq(characters.id, facts.cardId);
+    await db.update(characters).set({ humanFields: [] }).where(isTheCard);
+    const change = changeOf(facts, card({ gender: 'male' })(facts));
+    await changed(change, [
+      {
+        table: 'characters',
+        before: { gender: 'male' },
+        after: { gender: 'male' },
+        humanFields: ['gender'],
+      },
+    ]);
+    const before = await factRows(db, facts.projectId);
+    expect(await changeFact(db, change)).toEqual({ kind: 'unchanged' });
+    expect(await factRows(db, facts.projectId)).toEqual(before);
+  });
+
+  test("is none when every field sent holds its value and is a human's, or none is sent", async () => {
     const facts = await projectWithFacts(database);
     const before = await factRows(db, facts.projectId);
     const held = [
-      card({ gender: 'male', description: 'Keeps the lighthouse alone.' }),
-      card({ manner: 'Говорит коротко.', note: 'never smiles' }),
-      term({ target: '항구', note: 'the old one' }),
-      address({ form: '당신' }),
+      card({ gender: 'male', name: '등대지기' }),
       card({}),
       term({ target: undefined }),
       address({}),
@@ -293,10 +329,23 @@ describe('a change', () => {
     expect(await factRows(db, facts.projectId)).toEqual(before);
   });
 
-  test('leaves out of itself the fields that hold their value already, and marks none of them', async () => {
+  test("takes in a field that holds its value already when it was no human's", async () => {
     const facts = await projectWithFacts(database);
-    const set = { description: 'Keeps the lighthouse alone.', manner: 'Говорит много.' };
-    await changed(changeOf(facts, card({ ...set, note: 'never smiles', gender: 'male' })(facts)), [
+    const set = { manner: 'Говорит много.', note: 'never smiles' };
+    await changed(changeOf(facts, card(set)(facts)), [
+      {
+        table: 'characterTranslations',
+        before: { manner: 'Говорит коротко.', note: 'never smiles' },
+        after: set,
+        humanFields: ['name', 'manner', 'note'],
+      },
+    ]);
+  });
+
+  test("leaves out a field that holds its value already and is a human's", async () => {
+    const facts = await projectWithFacts(database);
+    const set = { gender: 'male', name: '등대지기', manner: 'Говорит много.' } as const;
+    await changed(changeOf(facts, card(set)(facts)), [
       {
         table: 'characterTranslations',
         before: { manner: 'Говорит коротко.' },
@@ -325,8 +374,8 @@ describe('a change in a language that said nothing of the fact', () => {
       "a card's name",
       card({ name: 'Le gardien', note: null }),
       'characterTranslations',
-      { name: 'Le gardien' },
-      { manner: null, note: null, humanFields: ['name'] },
+      { name: 'Le gardien', note: null },
+      { manner: null, humanFields: ['name', 'note'] },
     ],
     [
       "a term's note",
@@ -340,6 +389,13 @@ describe('a change in a language that said nothing of the fact', () => {
       address({ form: 'vous' }),
       'addressTranslations',
       { form: 'vous' },
+      { quote: null, humanFields: ['form'] },
+    ],
+    [
+      'an empty form of address, for a voice that keeps no fixed one',
+      address({ form: null }),
+      'addressTranslations',
+      { form: null },
       { quote: null, humanFields: ['form'] },
     ],
   ])('makes its row: %s', async (_, writeOf, table, after, rest) => {
@@ -359,19 +415,30 @@ describe('a change in a language that said nothing of the fact', () => {
     expect(others).toEqual({ ...othersBefore, projects: [{ version: 2 }], changes: kept });
   });
 
-  test('makes no row when it empties a field that holds nothing', async () => {
+  test('makes no row when no field is sent', async () => {
     const facts = await projectWithFacts(database);
     const before = await factRows(db, facts.projectId);
-    const emptied = [
-      card({ name: null, manner: null }),
-      term({ target: null }),
-      address({ form: null }),
-    ];
-    for (const writeOf of emptied) {
+    for (const writeOf of [card({ gender: 'male' }), term({}), address({ form: undefined })]) {
       const outcome = await changeFact(db, changeOf(facts, writeOf(facts), { language }));
       expect(outcome).toEqual({ kind: 'unchanged' });
     }
     expect(await factRows(db, facts.projectId)).toEqual(before);
+  });
+
+  test("marks an empty form of address that was no human's, and is none when sent again", async () => {
+    const facts = await projectWithFacts(database);
+    const { projectId, addressId } = facts;
+    await db.insert(addressTranslations).values({ projectId, addressId, language, form: null });
+    const change = changeOf(facts, address({ form: null })(facts), { language });
+    await changed(change, [
+      {
+        table: 'addressTranslations',
+        before: { form: null },
+        after: { form: null },
+        humanFields: ['form'],
+      },
+    ]);
+    expect(await changeFact(db, change)).toEqual({ kind: 'unchanged' });
   });
 
   test('is changed again in the row it made, which keeps what it held', async () => {

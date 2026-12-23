@@ -1,6 +1,6 @@
 import { factName, factText, gender } from '@mythori/shared/schemas/project/facts.ts';
 import { languageTag } from '@mythori/shared/schemas/project/languages.ts';
-import { changedBy, storableText } from '@mythori/shared/schemas/project/projects.ts';
+import { changedBy } from '@mythori/shared/schemas/project/projects.ts';
 import { z } from 'zod';
 import type { FactChange } from '../types/facts.ts';
 
@@ -11,7 +11,7 @@ const factId = z.guid().toLowerCase();
 const factChange = z.strictObject({
   projectId: z.guid(),
   language: languageTag,
-  reason: storableText,
+  reason: factText,
   source: z.strictObject({ changedBy: changedBy.exclude(['model']), authorId: z.guid() }),
   write: z.discriminatedUnion('fact', [
     z.strictObject({

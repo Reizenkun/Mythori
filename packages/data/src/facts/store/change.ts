@@ -52,9 +52,9 @@ export async function changeFact(
 
 /**
  * Makes a human's change of one fact and raises the version of the project's facts by one. The
- * fields that get another value become the human's; the others keep their values and their marks.
- * The change is kept with what the fields held before it. Every refusal is decided before the
- * first write.
+ * fields he sent become his, one whose value he only confirmed among them; the others keep their
+ * values and their marks. The change is kept with what the fields held before it. Every refusal is
+ * decided before the first write.
  *
  * Each wait for a lock is limited from here to the end of the transaction, the caller's own later
  * statements included: the limit is not put back. A lock not had in time, like every error, passes
@@ -188,9 +188,10 @@ async function addressChanges(
 }
 
 /**
- * The change of a row whose fields are to hold the values set, as a list of one; an empty list
- * when they hold them already. `write` gets the changed fields alone, with the marks of the row
- * from then on. A row that is not there yet, null, holds nothing in any field.
+ * The change of a row whose fields are to hold the values set and to be the human's, as a list of
+ * one; an empty list when all of that is so already. A field of a model's is changed by the mark
+ * alone when its value is the one set. `write` gets the changed fields alone, with the marks of the
+ * row from then on. A row that is not there yet, null, holds nothing and has no mark.
  */
 function rowChange<Fields extends object>(
   language: string | null,
@@ -199,8 +200,9 @@ function rowChange<Fields extends object>(
   write: (values: Fields & { humanFields: string[] }) => PromiseLike<unknown>,
 ): RowChange[] {
   const held = (field: string): unknown => row?.[field] ?? null;
+  const marks = row?.humanFields ?? [];
   const changed = Object.entries(set).filter(
-    ([field, value]) => value !== undefined && value !== held(field),
+    ([field, value]) => value !== undefined && (value !== held(field) || !marks.includes(field)),
   );
   if (changed.length === 0) {
     return [];
@@ -208,7 +210,7 @@ function rowChange<Fields extends object>(
   const fields = changed.map(([field]) => field);
   const before = row === null ? null : Object.fromEntries(fields.map((name) => [name, held(name)]));
   const after = Object.fromEntries(changed);
-  const humanFields = [...new Set([...(row?.humanFields ?? []), ...fields])];
+  const humanFields = [...new Set([...marks, ...fields])];
   const values = { ...after, humanFields } as Fields & { humanFields: string[] };
   return [{ language, before, after, write: () => write(values) }];
 }
