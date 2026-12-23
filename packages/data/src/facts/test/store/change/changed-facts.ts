@@ -1,8 +1,8 @@
 import { expect } from 'vitest';
-import type { Database } from '../../database/index.ts';
-import { changeFact } from '../store/change.ts';
-import type { AppliedChange, FactChange } from '../types/facts.ts';
-import { factRows } from './fact-rows.ts';
+import type { Database } from '../../../../database/index.ts';
+import { changeFact } from '../../../store/change.ts';
+import type { AppliedChange, FactChange } from '../../../types/facts.ts';
+import { factRows } from '../../fact-rows.ts';
 
 type Rows = Awaited<ReturnType<typeof factRows>>;
 

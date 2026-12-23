@@ -1,8 +1,9 @@
 import { FACT_NOT_FOUND, FACTS_BUSY } from '@mythori/shared/contract/facts-api.ts';
-import type { FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
+import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import type { ApiAnswer, Refusal } from '../../../../../lib/types/api.ts';
 import type { Trouble } from '../../../../../lib/types/trouble.ts';
 import type {
+  Confirmation,
   FactEdit,
   FactField,
   FactForm,
@@ -70,6 +71,7 @@ class PageFacts implements Facts {
   state = $state.raw<FactsState>({ step: 'loading' });
   isReading = $state.raw(false);
   form = $state.raw<FactForm | null>(null);
+  confirmation = $state.raw<Confirmation | null>(null);
   saved = $state.raw<Facts['saved']>(null);
   openId = $derived(this.form?.id ?? null);
 
@@ -90,7 +92,7 @@ class PageFacts implements Facts {
 
   open(kind: ListedKind, id: string, fields: readonly FactField[]): boolean {
     const { state, form } = this;
-    if (state.step !== 'shown' || form?.isSaving) {
+    if (state.step !== 'shown' || form?.isSaving || this.#isConfirming()) {
       return false;
     }
     if (form !== null && Object.keys(changedIn(form)).length > 0) {
@@ -100,6 +102,7 @@ class PageFacts implements Facts {
     const texts = Object.fromEntries(fields.map(({ name, value }) => [name, value ?? '']));
     const { language } = state.answer;
     this.saved = null;
+    this.confirmation = null;
     this.form = { kind, id, language, opened: texts, texts, isSaving: false, note: null };
     return true;
   }
@@ -138,14 +141,28 @@ class PageFacts implements Facts {
       this.form = { ...form, note: noteOf(answer) };
       return;
     }
-    const isChanged = answer.value.version !== null;
-    if (isChanged && this.state.step === 'shown') {
-      // Told at once: the reading below may fail, and the row would show the value from before.
-      this.state = { ...this.state, answer: withSaved(this.state.answer, id, set) };
-    }
     this.form = null;
-    this.saved = { id, isChanged };
-    await this.#read();
+    await this.#keep(id, set, answer.value);
+  }
+
+  async confirm(kind: ListedKind, id: string, field: string, value: string): Promise<void> {
+    const { state, form } = this;
+    if (state.step !== 'shown' || form !== null || this.#isConfirming()) {
+      return;
+    }
+    this.saved = null;
+    this.confirmation = { id, field, note: null };
+    const set = { [field]: value };
+    const answer = await this.#doors.save(kind, id, { language: state.answer.language, set });
+    if (this.#isStopped) {
+      return;
+    }
+    if (answer.status !== 'ok') {
+      this.confirmation = { id, field, note: noteOf(answer) };
+      return;
+    }
+    this.confirmation = null;
+    await this.#keep(id, set, answer.value);
   }
 
   stop(): void {
@@ -156,6 +173,20 @@ class PageFacts implements Facts {
   // The form while the user may change it.
   #idleForm(): FactForm | null {
     return this.form?.isSaving ? null : this.form;
+  }
+
+  #isConfirming(): boolean {
+    return this.confirmation?.note === null;
+  }
+
+  // Shows what the backend has taken, and reads the facts again.
+  async #keep(id: string, set: FactEdit['set'], answer: FactEditAnswer): Promise<void> {
+    if (answer.version !== null && this.state.step === 'shown') {
+      // Told at once: the reading below may fail, and the row would show the value from before.
+      this.state = { ...this.state, answer: withSaved(this.state.answer, id, set) };
+    }
+    this.saved = { id, ...answer };
+    await this.#read();
   }
 
   async #read(): Promise<void> {

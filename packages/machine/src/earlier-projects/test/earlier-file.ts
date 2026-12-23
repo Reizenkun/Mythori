@@ -175,7 +175,7 @@ const NOT_CARRIED_ROWS = `
     ('${FIRST_PROJECT}', 'talk', 600, 590, 'rulers', '{}', 'f', 4000),
     ('${SECOND_PROJECT}', 'talk', 600, 590, 'rulers', '{}', 'f', 4000);`;
 
-// The characters are not written in the order of their ids.
+// The characters and the forms of address are not written in the order they are read in.
 const NAME_ROWS = `
   insert into app_characters (project_id, id, aliases, name_target, gender, profile, locked_fields)
     values
@@ -183,15 +183,15 @@ const NAME_ROWS = `
     ('${SECOND_PROJECT}', 'Bob', '["Bob"]', 'Bobby', 'm', '{}', '[]'),
     ('${FIRST_PROJECT}', 'Ann', '["Ann","???"]', 'Anna', 'f', '{"speechStyle":"Short."}',
       '["speechStyle"]');
-  insert into app_glossary (project_id, source, target, forbidden, note, locked) values
-    ('${FIRST_PROJECT}', 'lighthouse', 'Leuchtturm', '[]', 'one word', 1),
-    ('${SECOND_PROJECT}', 'pier', 'Steg', '[]', null, 0),
-    ('${FIRST_PROJECT}', 'harbour', 'Hafen', '["Port"]', 'where ships are', 0);
-  insert into app_address (project_id, speaker, toward, form, origin) values
-    ('${FIRST_PROJECT}', 'Ann', '', 'du', 'model'),
-    ('${FIRST_PROJECT}', 'Ann', 'Bea', 'Sie', 'user'),
-    ('${FIRST_PROJECT}', 'kind:choice', '', 'du', 'translation'),
-    ('${SECOND_PROJECT}', 'Bob', '', 'Sie', 'user');`;
+  insert into app_glossary (project_id, source, target, forbidden, note, locked, kind) values
+    ('${FIRST_PROJECT}', 'lighthouse', 'Leuchtturm', '[]', 'one word', 1, null),
+    ('${SECOND_PROJECT}', 'pier', 'Steg', '[]', null, 0, 'place'),
+    ('${FIRST_PROJECT}', 'harbour', 'Hafen', '["Port"]', 'where ships are', 0, 'place');
+  insert into app_address (project_id, speaker, toward, form, origin, quote) values
+    ('${FIRST_PROJECT}', 'kind:choice', '', 'du', 'translation', null),
+    ('${FIRST_PROJECT}', 'Ann', 'Bea', 'Sie', 'user', null),
+    ('${FIRST_PROJECT}', 'Ann', '', 'du', 'model', 'Hello{n}there'),
+    ('${SECOND_PROJECT}', 'Bob', '', 'Sie', 'user', null);`;
 
 const SERVICE_ROW = `
   insert into ${SERVICES_TABLE} (id, name, kind, base_url, agent_api, api_key, headers, created_at)

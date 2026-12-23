@@ -1,9 +1,14 @@
 import { addressEdit, characterEdit, termEdit } from '@mythori/shared/contract/facts-api.ts';
-import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
+import type {
+  ChangeView,
+  FactEditAnswer,
+  FactsAnswer,
+} from '@mythori/shared/types/project/facts-api.ts';
 import { stubFetch } from '../../../../../../lib/test/fakes/fake-fetch.ts';
-import { PROJECT_ID } from './facts.ts';
+import { changesOf, PROJECT_ID } from './facts.ts';
 
 const FACTS_URL = `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/facts`;
+const CHANGES_URL = `${FACTS_URL}/changes`;
 
 type FetchCall = Parameters<Parameters<typeof stubFetch>[0]>[0];
 type Route = (call: FetchCall) => Response | Promise<Response>;
@@ -21,8 +26,8 @@ const KINDS = [
 
 // Writes a human's edit into the facts as the backend does: the fields of the edit alone become
 // his, and nothing is changed when each holds its value and is a human's already.
-function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
-  const { answer } = held;
+function written(held: { answer: FactsAnswer; lines: number }, call: FetchCall): Response {
+  const { answer, lines } = held;
   for (const { list, edit } of KINDS) {
     const fact = answer[list].find(({ id }) => call.url === `${FACTS_URL}/${list}/${id}`);
     if (fact === undefined) {
@@ -35,44 +40,58 @@ function written(held: { answer: FactsAnswer }, call: FetchCall): Response {
       ([field, value]) => value !== stored[field] || !marks.includes(field),
     );
     if (changed.length === 0) {
-      const unchanged: FactEditAnswer = { version: null };
+      const unchanged: FactEditAnswer = { version: null, lines: 0 };
       return Response.json(unchanged);
     }
     const humanFields = [...new Set([...marks, ...changed.map(([field]) => field)])];
     const renewed = { ...stored, ...Object.fromEntries(changed), humanFields };
     const facts = answer[list].map((other) => (other === fact ? renewed : other));
     held.answer = { ...answer, version: answer.version + 1, [list]: facts };
-    const saved: FactEditAnswer = { version: held.answer.version };
+    const saved: FactEditAnswer = { version: held.answer.version, lines };
     return Response.json(saved);
   }
   return refusal(404, 'fact.not_found');
 }
 
 /**
- * The backend behind the page, with the facts of one project. It answers at once from `held`, which
- * a test may change, and a test may put another answer in place of a route's own.
+ * The backend behind the page, with the facts of one project and their changes, none at first. An
+ * edit touches as many lines as `held` says. It answers at once from `held`, which a test may
+ * change, and a test may put another answer in place of a route's own.
  */
 export function backend(answer: FactsAnswer) {
-  const held = { answer };
+  const held: { answer: FactsAnswer; changes: ChangeView[]; lines: number } = {
+    answer,
+    changes: [],
+    lines: 0,
+  };
   const ownRead: Route = () => Response.json(held.answer);
+  const ownChanges: Route = () => Response.json(changesOf(held.changes));
   const ownSave: Route = (call) => written(held, call);
-  const routes = { read: ownRead, save: ownSave };
+  const routes = { read: ownRead, changes: ownChanges, save: ownSave };
   const calls = stubFetch((call) => {
     if (call.method === 'GET' && call.url === FACTS_URL) {
       return routes.read(call);
+    }
+    if (call.method === 'GET' && call.url === CHANGES_URL) {
+      return routes.changes(call);
     }
     if (call.method === 'PUT' && call.url.startsWith(`${FACTS_URL}/`)) {
       return routes.save(call);
     }
     throw new Error(`This backend has no route ${call.method} ${call.url}`);
   });
+  const readingsOf = (asked: string): number =>
+    calls.filter(({ method, url }) => method === 'GET' && url === asked).length;
   return {
     held,
     routes,
     ownRead,
+    ownChanges,
     ownSave,
-    /** The readings so far. */
-    readings: (): number => calls.filter(({ method }) => method === 'GET').length,
+    /** The readings of the facts so far. */
+    readings: (): number => readingsOf(FACTS_URL),
+    /** The readings of their changes so far. */
+    changesReadings: (): number => readingsOf(CHANGES_URL),
     /** The edits sent so far: the path after that of the facts, and what was sent. */
     edits: () =>
       calls

@@ -3,16 +3,16 @@ import { FACT_TEXT_MAX_CHARACTERS } from '@mythori/shared/schemas/project/facts.
 import type { Bearer, TermForms, TermKind } from '@mythori/shared/types/project/facts.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { Database } from '../../../database/index.ts';
-import { terms } from '../../../database/index.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { changeFact } from '../../store/change.ts';
-import type { FactChange, FactWrite, TermBearer } from '../../types/facts.ts';
-import { expectChanged, expectNoChange } from '../changed-facts.ts';
-import { factRows } from '../fact-rows.ts';
-import { LANGUAGE, OTHER_LANGUAGE } from '../new-facts.ts';
-import { titledProject } from '../titled-project.ts';
+import type { Database } from '../../../../database/index.ts';
+import { terms } from '../../../../database/index.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { changeFact } from '../../../store/change.ts';
+import type { FactChange, FactWrite, TermBearer } from '../../../types/facts.ts';
+import { factRows } from '../../fact-rows.ts';
+import { LANGUAGE, OTHER_LANGUAGE } from '../../new-facts.ts';
+import { titledProject } from '../../titled-project.ts';
+import { expectChanged, expectNoChange } from './changed-facts.ts';
 
 type TermSet = Extract<FactWrite, { fact: 'term' }>['set'];
 type Titled = Awaited<ReturnType<typeof titledProject>>;

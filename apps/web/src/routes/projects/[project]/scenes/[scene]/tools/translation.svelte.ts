@@ -14,6 +14,8 @@ import type {
   TranslationState,
 } from '../types/translation.ts';
 
+type Shown = Extract<TranslationState, { step: 'shown' }>;
+
 /** The field of the model that translates the scenes. */
 export const TRANSLATOR_FIELD = 'junior';
 
@@ -49,6 +51,20 @@ function noteOf(command: TranslationCommand, answer: ApiAnswer<unknown>): Transl
   return isInProgress ? { kind: 'in_progress' } : { kind: 'trouble', command, trouble: answer };
 }
 
+// What the command asks for is there, whoever brought it about.
+function isDone(command: TranslationCommand, { job, run }: Shown): boolean {
+  switch (command) {
+    case 'translate':
+      return isActive(job);
+    case 'cancel':
+      return !isActive(job);
+    case 'start_run':
+      return run.run !== null && run.run.state !== 'ended';
+    default:
+      return command satisfies never;
+  }
+}
+
 // What is left of the note beside what is shown now. Only a good reading takes it away: a state
 // that is out of date says nothing of the command.
 function settled(note: TranslationNote | null, shown: TranslationState): TranslationNote | null {
@@ -58,9 +74,7 @@ function settled(note: TranslationNote | null, shown: TranslationState): Transla
   if (note.kind === 'in_progress') {
     return isActive(shown.job) ? note : null;
   }
-  const { state } = shown.run.run ?? { state: 'ended' };
-  const isDone = note.command === 'translate' ? isActive(shown.job) : state !== 'ended';
-  return isDone ? null : note;
+  return isDone(note.command, shown) ? null : note;
 }
 
 class TranslationProgress implements Translation {
@@ -87,6 +101,12 @@ class TranslationProgress implements Translation {
 
   async startRun(): Promise<void> {
     await this.#send('start_run', () => this.#doors.startRun());
+  }
+
+  async cancel(): Promise<void> {
+    if (this.state.step === 'shown' && isActive(this.state.job)) {
+      await this.#send('cancel', () => this.#doors.cancel());
+    }
   }
 
   async reread(): Promise<void> {

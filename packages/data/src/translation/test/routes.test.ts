@@ -23,7 +23,7 @@ import type { TestProject } from '../../test-project/index.ts';
 import { buildTestProject } from '../../test-project/index.ts';
 import { translationRoutes } from '../routes.ts';
 import { NO_PROGRESS } from '../tools/scene-progress.ts';
-import { answerTo, sceneWork } from './scene-work.ts';
+import { answerTo, MODEL_ID, sceneWork, textOf } from './scene-work.ts';
 
 interface Answer {
   status: number;
@@ -38,6 +38,7 @@ let app: AnyElysia;
 let project: TestProject;
 let neighbour: TestProject;
 let foreign: TestProject;
+const foreignWorkspaceId = randomUUIDv7();
 
 beforeAll(async () => {
   database = await openTestDatabase();
@@ -48,11 +49,10 @@ beforeAll(async () => {
   app = new Elysia().use(invalidRequestAnswer()).use(translationRoutes(access));
   project = await buildTestProject(db, database, { scenes: [[{}, {}]] });
   neighbour = await buildTestProject(db, database, { scenes: [[{}]] });
-  const otherWorkspaceId = randomUUIDv7();
-  await db.insert(workspaces).values({ id: otherWorkspaceId, name: '', ownerId: userId });
+  await db.insert(workspaces).values({ id: foreignWorkspaceId, name: '', ownerId: userId });
   foreign = await buildTestProject(
     db,
-    { userId, workspaceId: otherWorkspaceId },
+    { userId, workspaceId: foreignWorkspaceId },
     { scenes: [[{}]] },
   );
 }, TEST_DATABASE_TIMEOUT_MS);
@@ -91,6 +91,29 @@ function get(
   { projectId, sceneId } = { projectId: project.id, sceneId: firstSceneOf(project) },
 ): Promise<Answer> {
   return send(pathOf(projectId, sceneId));
+}
+
+function cancel(
+  { projectId, sceneId } = { projectId: project.id, sceneId: firstSceneOf(project) },
+): Promise<Answer> {
+  return send(`${pathOf(projectId, sceneId)}/cancel`, { method: 'POST' });
+}
+
+/** A scene of 45 lines with a model's texts, whose job was cancelled during its second request. */
+async function cancelledMidway() {
+  const line = { versions: [{ text: 'from before' }] };
+  const work = await sceneWork(
+    database,
+    Array.from({ length: 45 }, () => line),
+  );
+  const answers: Answer[] = [];
+  const outcome = await work.pass(async (rows, call) => {
+    if (call === 2) {
+      answers.push(await cancel(work));
+    }
+    return answerTo(rows);
+  });
+  return { work, outcome, answers };
 }
 
 function standing() {
@@ -235,5 +258,68 @@ describe('GET the job of a scene', () => {
 
   test.each(UNKNOWN)('does not find %s', async (_, code, place) => {
     expect(await get(place())).toEqual(refused(404, code));
+  });
+});
+
+describe("POST the cancel of a scene's translation", () => {
+  test('cancels a job that waits, and nothing takes it', async () => {
+    await post();
+    const id = (await standing())?.id;
+    const job = { id, status: 'cancelled', errorClass: null, reason: null, progress: null };
+    const { status, body } = await cancel();
+    expect({ status, body }).toEqual({ status: 200, body: { job } });
+    expect(sceneTranslationAnswer.parse(body)).toEqual(body);
+    expect(await get()).toEqual({ status: 200, body: { job } });
+    const { workspaceId } = database;
+    expect(await queue.claim('test worker', { workspaceId }, 60_000)).toBeNull();
+  });
+
+  test('of a job at work keeps what it wrote, and writes nothing of the request that is out', async () => {
+    const { work, outcome, answers } = await cancelledMidway();
+    const progress = { ...NO_PROGRESS, next: 40, written: 40 };
+    const reasons = { errorClass: null, reason: null };
+    const job = { id: work.jobId, status: 'cancelled', ...reasons, progress };
+    expect(answers).toEqual([{ status: 200, body: { job } }]);
+    expect(await get(work)).toEqual({ status: 200, body: { job } });
+    expect(outcome).toEqual({ kind: 'handBack', usage: { modelId: MODEL_ID, calls: 2 } });
+    const texts = (await work.lines()).map(({ translation }) => translation?.text);
+    const written = Array.from({ length: 40 }, (_, index) => textOf(`line ${index + 1}`));
+    expect(texts).toEqual([...written, ...Array.from({ length: 5 }, () => 'from before')]);
+  });
+
+  test('leaves the scene free to be translated again, from its first line', async () => {
+    const { work } = await cancelledMidway();
+    const asked = await post(work, work.language);
+    expect(asked).toEqual({ status: 200, body: { jobId: work.jobId, runState: 'running' } });
+    const job = { id: work.jobId, status: 'queued', progress: null };
+    expect(await get(work)).toMatchObject({ status: 200, body: { job } });
+  });
+
+  test('leaves a job that is done as it is', async () => {
+    const work = await sceneWork(database, [{}]);
+    await work.pass();
+    const before = await get(work);
+    expect(before).toMatchObject({ status: 200, body: { job: { status: 'done' } } });
+    expect(await cancel(work)).toEqual(before);
+    expect(await get(work)).toEqual(before);
+  });
+
+  test('has no job to tell of for a scene nobody asked to translate', async () => {
+    expect(await cancel()).toEqual({ status: 200, body: { job: null } });
+  });
+
+  test.each(UNKNOWN)('does not find %s, and cancels nothing', async (_, code, place) => {
+    const { workspaceId } = database;
+    const kind = TRANSLATE_SCENE_KIND;
+    for (const [owner, { id: projectId, scenes }] of [
+      [workspaceId, neighbour],
+      [foreignWorkspaceId, foreign],
+    ] as const) {
+      const scope = scenes[0]?.id ?? '';
+      await queue.requeueUnlessActive({ workspaceId: owner, projectId, kind, scope });
+    }
+    expect(await cancel(place())).toEqual(refused(404, code));
+    const rows = await database.db.select({ status: jobs.status }).from(jobs);
+    expect(rows).toEqual([{ status: 'queued' }, { status: 'queued' }]);
   });
 });

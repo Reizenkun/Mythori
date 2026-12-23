@@ -29,9 +29,18 @@
     translation.sending !== null || (shown.step === 'shown' && isActive(shown.job)),
   );
 
-  function translate(): void {
-    if (!isBusy) {
+  // The second click of a double click starts nothing: the first one may have brought another button
+  // under the pointer. The window counts clicks by time and place, whatever they land on, and gives
+  // a press by keyboard the count 0.
+  function translate({ detail }: MouseEvent): void {
+    if (detail <= 1 && !isBusy) {
       void translation.translate(language);
+    }
+  }
+
+  function cancel({ detail }: MouseEvent): void {
+    if (detail <= 1 && translation.sending === null) {
+      void translation.cancel();
     }
   }
 
@@ -42,10 +51,12 @@
   }
 </script>
 
-<div data-probe="translation" data-focus-to="{uid}-translate">
+<!-- The focus of a button that leaves goes to the words of what came of it, never to a button: a
+  second press of the key would start a translation. -->
+<div data-probe="translation" data-focus-to="{uid}-status">
   <!-- One region for the scene's whole life: a screen reader tells what changes inside it, not a
     region that comes with its words. -->
-  <div role="status" data-probe="translation-status">
+  <div id="{uid}-status" role="status" tabindex="-1" data-probe="translation-status">
     {#if status !== null}
       <p>{status}</p>
     {/if}
@@ -69,10 +80,20 @@
     {#if shown.job !== null}
       <TranslationJob {translation} job={shown.job} run={shown.run} {total} />
     {/if}
+    {#if isActive(shown.job)}
+      <!-- Never disabled: a disabled button would drop the focus while the command is out. -->
+      <button
+        type="button"
+        data-probe="translation-cancel"
+        aria-disabled={translation.sending !== null ? 'true' : undefined}
+        onclick={cancel}
+      >
+        {t('Cancel the translation')}
+      </button>
+    {/if}
     <!-- Never disabled: a disabled button would drop the focus while the command is out. -->
     <button
       type="button"
-      id="{uid}-translate"
       aria-describedby="{uid}-kept"
       aria-disabled={isBusy ? 'true' : undefined}
       onclick={translate}

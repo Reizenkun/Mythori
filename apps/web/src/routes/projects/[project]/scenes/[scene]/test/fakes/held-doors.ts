@@ -42,6 +42,7 @@ export function heldDoors() {
   const runs = { ...heldCalls<null, RunSnapshot>(), signals: [] as AbortSignal[] };
   const translates = heldCalls<string, TranslateAnswer>();
   const runStarts = heldCalls<null, RunStateAnswer>();
+  const cancels = heldCalls<null, SceneTranslationAnswer>();
   const followed: EventsHandlers[] = [];
   const stop = vi.fn();
   const doors: SceneDoors = {
@@ -60,6 +61,7 @@ export function heldDoors() {
     },
     translate: (language) => translates.ask(language),
     startRun: () => runStarts.ask(null),
+    cancel: () => cancels.ask(null),
     follow: (handlers) => {
       followed.push(handlers);
       return {
@@ -80,6 +82,7 @@ export function heldDoors() {
     runs,
     translates,
     runStarts,
+    cancels,
     stop,
     followed,
     /** What the page does with the stream it follows. */

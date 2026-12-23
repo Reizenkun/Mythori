@@ -1,15 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { Database } from '../../../database/index.ts';
-import { characters } from '../../../database/index.ts';
-import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { changeFact } from '../../store/change.ts';
-import { readFacts } from '../../store/read.ts';
-import type { FactChange, FactWrite } from '../../types/facts.ts';
-import { expectChanged, expectNoChange } from '../changed-facts.ts';
-import { humanChange, projectWithFacts } from '../human-changes.ts';
-import { LANGUAGE, OTHER_LANGUAGE } from '../new-facts.ts';
+import type { Database } from '../../../../database/index.ts';
+import { characters } from '../../../../database/index.ts';
+import type { TestDatabase } from '../../../../test-database/index.ts';
+import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { changeFact } from '../../../store/change.ts';
+import { readFacts } from '../../../store/read.ts';
+import type { FactChange, FactWrite } from '../../../types/facts.ts';
+import { humanChange, projectWithFacts } from '../../human-changes.ts';
+import { LANGUAGE, OTHER_LANGUAGE } from '../../new-facts.ts';
+import { expectChanged, expectNoChange } from './changed-facts.ts';
 
 type CardSet = Extract<FactWrite, { fact: 'character' }>['set'];
 

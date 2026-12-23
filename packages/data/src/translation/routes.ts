@@ -1,6 +1,7 @@
 import {
   PROJECT_NOT_FOUND,
   SCENE_NOT_FOUND,
+  SCENE_TRANSLATION_CANCEL_PATH,
   SCENE_TRANSLATION_PATH,
   sceneParams,
   TRANSLATE_SCENE_KIND,
@@ -93,6 +94,27 @@ async function answerJob(access: TranslationAccess, asked: AskedScene) {
 }
 
 /**
+ * Cancels the scene's job and answers it as it stands after that. The queue leaves a job that is
+ * over as it ended, one that ended just before the cancel too.
+ */
+async function answerCancel(access: TranslationAccess, asked: AskedScene) {
+  const { db, queue, workspaceId } = access;
+  const project = await readProject(db, workspaceId, asked.projectId);
+  if (project === null) {
+    return projectNotFound();
+  }
+  const scene = await readScene(db, project.id, asked.sceneId);
+  if (scene === null) {
+    return sceneNotFound();
+  }
+  const job = await queue.standing(jobKeyOf(access, { projectId: project.id, sceneId: scene.id }));
+  if (job !== null) {
+    await queue.cancel(job.id);
+  }
+  return answerJob(access, asked);
+}
+
+/**
  * The translation of a scene by the program, in a project of the workspace the access names. No
  * route declares the schema of its answer: an answer that failed one would come back as a rejected
  * request.
@@ -106,5 +128,10 @@ export function translationRoutes(access: (request: Request) => TranslationAcces
     )
     .get(SCENE_TRANSLATION_PATH, ({ request, params }) => answerJob(access(request), params), {
       params: sceneParams,
-    });
+    })
+    .post(
+      SCENE_TRANSLATION_CANCEL_PATH,
+      ({ request, params }) => answerCancel(access(request), params),
+      { params: sceneParams },
+    );
 }

@@ -12,7 +12,7 @@ import { pass } from '../fakes/clock.ts';
 import { jobStarted, linesChanged } from '../fakes/events.ts';
 import { alertLines, button, press, probe, row, words } from '../fakes/on-screen.ts';
 import { jobOf, progressOf, workOf } from '../fakes/scene-job.ts';
-import { lineOf, newSceneId } from '../fakes/scene-lines.ts';
+import { lineOf, newSceneId, PROJECT_ID } from '../fakes/scene-lines.ts';
 import { opened, show, takeAway } from '../fakes/scene-page.svelte.ts';
 
 const RULE =
@@ -48,6 +48,10 @@ function readings({ calls }: Served): number {
 
 function posts({ calls }: Served): { url: string; body: string | null }[] {
   return calls.filter(({ method }) => method === 'POST').map(({ url, body }) => ({ url, body }));
+}
+
+function translationUrl({ sceneId }: Served): string {
+  return `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/scenes/${sceneId}/translation`;
 }
 
 // The page of a scene of 480 lines, whose job and run stand like this.
@@ -125,7 +129,7 @@ describe('the button', () => {
     await pass(REREAD_GAP_MS);
     await press('Translate again');
 
-    const url = `http://127.0.0.1:4100/api/projects/019a4d6e-2f00-7000-8000-000000000001/scenes/${served.sceneId}/translation`;
+    const url = translationUrl(served);
     expect(posts(served)).toEqual([{ url, body: JSON.stringify({ language: 'pt-BR' }) }]);
     expect(status()).toBe('In the queue');
     expect(button('Translate again')?.getAttribute('aria-disabled')).toBe('true');
@@ -253,15 +257,15 @@ describe('the state of the translation', () => {
     expect(counts()).toEqual([]);
   });
 
-  test.each(['cancelled', 'superseded'] as const)(
-    'tells that a %s job was stopped',
-    async (over) => {
-      await standing(jobOf(over, { progress: progressOf(40) }));
+  test.each([
+    ['cancelled', 'The translation was cancelled'],
+    ['superseded', 'The translation was stopped'],
+  ] as const)('tells how a %s job ended', async (over, said) => {
+    await standing(jobOf(over, { progress: progressOf(40) }));
 
-      expect(status()).toBe('The translation was stopped');
-      expect(counts()).toEqual(['Translated: 40 lines written']);
-    },
-  );
+    expect(status()).toBe(said);
+    expect(counts()).toEqual(['Translated: 40 lines written']);
+  });
 
   test('is not read again for a job of another scene or of another kind', async () => {
     const served = await standing(jobOf('queued'));
@@ -293,6 +297,83 @@ describe('the state of the translation', () => {
   });
 });
 
+describe('the cancel of the translation', () => {
+  test.each([
+    [null, false],
+    ['queued', true],
+    ['running', true],
+    ['done', false],
+    ['failed', false],
+    ['cancelled', false],
+    ['superseded', false],
+  ] as const)('is offered only while the job waits or runs (%s)', async (stands, isOffered) => {
+    await standing(stands === null ? null : jobOf(stands));
+
+    expect(button('Cancel the translation') !== null).toBe(isOffered);
+  });
+
+  test('says that it was cancelled and what was written, with the focus on those words', async () => {
+    const served = await standing(jobOf('running', { progress: progressOf(120) }));
+
+    await press('Cancel the translation');
+    await pass(REREAD_GAP_MS);
+
+    expect(posts(served)).toEqual([{ url: `${translationUrl(served)}/cancel`, body: null }]);
+    expect(status()).toBe('The translation was cancelled');
+    expect(counts()).toEqual(['Translated: 120 lines written']);
+    expect(button('Cancel the translation')).toBeNull();
+    expect(document.activeElement).toBe(probe('translation-status'));
+    expect(button('Translate again')?.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  test('is sent once however often it is pressed, and tells that it is on its way', async () => {
+    const served = await standing(jobOf('running'));
+    const answer = Promise.withResolvers<Response>();
+    served.routes.cancel = () => answer.promise;
+
+    await press('Cancel the translation');
+    await press('Cancel the translation');
+
+    expect(posts(served)).toHaveLength(1);
+    expect(status()).toBe('Sending the command');
+    expect(button('Cancel the translation')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  test('that got no answer says so while the job still runs', async () => {
+    const served = await standing(jobOf('running'));
+    served.routes.cancel = () => Promise.reject(new TypeError('Failed to fetch'));
+
+    await press('Cancel the translation');
+    await pass(REREAD_GAP_MS);
+
+    expect(alertLines('translation-note')).toEqual([
+      'The translation may not have been cancelled',
+      'No connection to the data service',
+    ]);
+    expect(button('Cancel the translation')?.getAttribute('aria-disabled')).toBeNull();
+
+    await change(served, { job: jobOf('cancelled') });
+    expect(probe('translation-note')).toBeNull();
+  });
+
+  test('leaves the scene free to be translated again', async () => {
+    const served = await standing(jobOf('running'));
+    await press('Cancel the translation');
+    await pass(REREAD_GAP_MS);
+
+    await press('Translate again');
+    await pass(REREAD_GAP_MS);
+
+    const url = translationUrl(served);
+    const body = JSON.stringify({ language: 'pt-BR' });
+    expect(posts(served)).toEqual([
+      { url: `${url}/cancel`, body: null },
+      { url, body },
+    ]);
+    expect(status()).toBe('In the queue');
+  });
+});
+
 describe('a job in the queue that nothing takes', () => {
   test.each([
     [null, 'Work has not started'],
@@ -307,7 +388,7 @@ describe('a job in the queue that nothing takes', () => {
     expect(posts(served)).toEqual([{ url: 'http://127.0.0.1:4100/api/run/start', body: null }]);
     expect(probe('translation-run')).toBeNull();
     expect(button('Start work')).toBeNull();
-    expect(document.activeElement).toBe(button('Translate again'));
+    expect(document.activeElement).toBe(probe('translation-status'));
   });
 
   test('tells of a paused run, and where it is resumed', async () => {
@@ -481,16 +562,22 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)('the translation speaks %s', async (
     { job: jobOf('queued', { errorClass: 'internal' }), run: workOf('ended') },
     { run: workOf('paused') },
     { run: waits },
-    { job: jobOf('running') },
     { job: jobOf('cancelled', { progress: first }) },
-    { job: jobOf('done', { progress: some }) },
+    { job: jobOf('superseded') },
+    { job: jobOf('running') },
   ]) {
     await change(served, held);
     said.push(...texts());
   }
+  served.routes.cancel = FAILED;
+  await press(words(probe('translation-cancel')) ?? '', translation());
+  await pass(REREAD_GAP_MS);
+  said.push(...texts());
+  await change(served, { job: jobOf('done', { progress: some }) });
+  said.push(...texts());
   served.routes.translate = FAILED;
   served.routes.translation = FAILED;
-  await press(words(translation().querySelector('button[id]')) ?? '', translation());
+  await press(words(translation().querySelector('button[aria-describedby]')) ?? '', translation());
   await pass(REREAD_GAP_MS);
   said.push(...texts());
 

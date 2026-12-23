@@ -1,5 +1,7 @@
 import type {
   AddressView,
+  ChangesAnswer,
+  ChangeView,
   CharacterView,
   FactsAnswer,
   TermView,
@@ -70,4 +72,34 @@ export function answerOf(facts: Partial<FactsAnswer> = {}): FactsAnswer {
     addresses: [],
     ...facts,
   };
+}
+
+/** A human's change of the fact into this language's values, which touches lines. */
+export function changeOf(version: number, fields: Partial<ChangeView> = {}): ChangeView {
+  return {
+    version,
+    at: Date.UTC(2026, 11, version, 12),
+    changedBy: 'human',
+    rows: [
+      {
+        changeId: factId(9_000 + version),
+        factId: factId(version),
+        fact: 'term',
+        label: `original term ${version}`,
+        language: 'pt-BR',
+        before: { target: 'before' },
+        after: { target: 'after' },
+      },
+    ],
+    lines: 3,
+    waiting: 2,
+    waitingKept: 1,
+    ...fields,
+  };
+}
+
+/** The answer with these changes of the same project. */
+export function changesOf(changes: ChangeView[] = []): ChangesAnswer {
+  const { project, language } = answerOf();
+  return { project, language, changes };
 }

@@ -2,7 +2,12 @@ import {
   ADDRESS_PATH,
   addressEdit,
   CHARACTER_PATH,
+  changeParams,
   characterEdit,
+  FACT_CHANGE_LINES_PATH,
+  FACT_CHANGE_NOT_FOUND,
+  FACT_CHANGE_PATH,
+  FACT_CHANGES_PATH,
   FACT_NOT_FOUND,
   FACTS_BUSY,
   FACTS_NONE,
@@ -12,14 +17,27 @@ import {
   TERM_PATH,
   termEdit,
 } from '@mythori/shared/contract/facts-api.ts';
-import { PROJECT_NOT_FOUND, projectParams } from '@mythori/shared/contract/projects-api.ts';
-import type { FactEditAnswer, FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
+import {
+  linesQuery,
+  PROJECT_NOT_FOUND,
+  projectParams,
+} from '@mythori/shared/contract/projects-api.ts';
+import type {
+  ChangeAnswer,
+  ChangeLinesAnswer,
+  ChangesAnswer,
+  FactEditAnswer,
+  FactsAnswer,
+  ChangeView as ShownChange,
+} from '@mythori/shared/types/project/facts-api.ts';
 import { Elysia, status } from 'elysia';
 import { invalidRequestBody } from '../invalid-request/index.ts';
-import type { ProjectsAccess } from '../projects/index.ts';
+import type { ProjectsAccess, ProjectView } from '../projects/index.ts';
 import { projectAnswer, readProject } from '../projects/index.ts';
 import { changeFact } from './store/change.ts';
+import { listChanges, readChange, readChangeLines } from './store/changes-read.ts';
 import { readFacts } from './store/read.ts';
+import type { ChangeView } from './types/changes.ts';
 import type { FactWrite } from './types/facts.ts';
 
 const LANGUAGE_MESSAGE = 'The project is not translated into this language.';
@@ -37,6 +55,16 @@ interface Asked {
   language?: string | undefined;
 }
 
+/** The change of the project's facts that made the version. */
+interface AskedChange extends Asked {
+  version: number;
+}
+
+interface AskedChangeLines extends AskedChange {
+  from: number;
+  to: number;
+}
+
 /** An edit of one fact of the project the path names. */
 interface AskedEdit {
   projectId: string;
@@ -52,7 +80,16 @@ function invalid(on: 'query' | 'body', path: string, message: string) {
   return status(422, invalidRequestBody(on, [{ path, message }]));
 }
 
-async function answerFacts({ db, workspaceId }: ProjectsAccess, asked: Asked) {
+function changeNotFound() {
+  return status(404, { error: { code: FACT_CHANGE_NOT_FOUND } });
+}
+
+/** What `read` gives for the project and the language the request asks for, or why neither is. */
+async function answerIn<Answer>(
+  { db, workspaceId }: ProjectsAccess,
+  asked: Asked,
+  read: (project: ProjectView, language: string) => Promise<Answer>,
+) {
   const project = await readProject(db, workspaceId, asked.projectId);
   if (project === null) {
     return projectNotFound();
@@ -62,9 +99,58 @@ async function answerFacts({ db, workspaceId }: ProjectsAccess, asked: Asked) {
   if (language === undefined || !targetLanguages.includes(language)) {
     return invalid('query', 'language', LANGUAGE_MESSAGE);
   }
-  const facts = await readFacts(db, project.id, language);
-  const answer: FactsAnswer = { project: projectAnswer(project), language, ...facts };
-  return answer;
+  return await read(project, language);
+}
+
+function answerFacts(access: ProjectsAccess, asked: Asked) {
+  return answerIn(access, asked, async (project, language) => {
+    const facts = await readFacts(access.db, project.id, language);
+    const answer: FactsAnswer = { project: projectAnswer(project), language, ...facts };
+    return answer;
+  });
+}
+
+function shownChange({ at, ...change }: ChangeView): ShownChange {
+  return { ...change, at: at.getTime() };
+}
+
+function answerChanges(access: ProjectsAccess, asked: Asked) {
+  return answerIn(access, asked, async (project, language) => {
+    const changes = await listChanges(access.db, project.id, language);
+    const answer: ChangesAnswer = {
+      project: projectAnswer(project),
+      language,
+      changes: changes.map(shownChange),
+    };
+    return answer;
+  });
+}
+
+function answerChange(access: ProjectsAccess, asked: AskedChange) {
+  return answerIn(access, asked, async (project, language) => {
+    const change = await readChange(access.db, project.id, language, asked.version);
+    if (change === null) {
+      return changeNotFound();
+    }
+    const shown = shownChange(change);
+    const answer: ChangeAnswer = { project: projectAnswer(project), language, change: shown };
+    return answer;
+  });
+}
+
+function answerChangeLines(access: ProjectsAccess, asked: AskedChangeLines) {
+  const { version, from, to } = asked;
+  return answerIn(access, asked, async ({ id: projectId }, language) => {
+    if ((await readChange(access.db, projectId, language, version)) === null) {
+      return changeNotFound();
+    }
+    const window = { projectId, language, version, from, to };
+    const answer: ChangeLinesAnswer = {
+      language,
+      lines: await readChangeLines(access.db, window),
+    };
+    return answer;
+  });
 }
 
 function answerRefused(reason: Refusal) {
@@ -102,14 +188,17 @@ async function answerEdit(access: ProjectsAccess, { projectId, language, write }
   if (outcome.kind === 'refused') {
     return answerRefused(outcome.reason);
   }
-  const answer: FactEditAnswer = { version: outcome.kind === 'changed' ? outcome.version : null };
+  const answer: FactEditAnswer =
+    outcome.kind === 'changed'
+      ? { version: outcome.version, lines: outcome.lines }
+      : { version: null, lines: 0 };
   return answer;
 }
 
 /**
- * The facts of a project of the workspace the access names, and a human's edits of them. No route
- * declares the schema of its answer: an answer that failed one would come back as a rejected
- * request.
+ * The facts of a project of the workspace the access names, a human's edits of them, and the lines
+ * their changes touch. No route declares the schema of its answer: an answer that failed one would
+ * come back as a rejected request.
  */
 export function factsRoutes(access: (request: Request) => ProjectsAccess) {
   return new Elysia()
@@ -117,6 +206,21 @@ export function factsRoutes(access: (request: Request) => ProjectsAccess) {
       FACTS_PATH,
       ({ request, params, query }) => answerFacts(access(request), { ...params, ...query }),
       { params: projectParams, query: factsQuery },
+    )
+    .get(
+      FACT_CHANGES_PATH,
+      ({ request, params, query }) => answerChanges(access(request), { ...params, ...query }),
+      { params: projectParams, query: factsQuery },
+    )
+    .get(
+      FACT_CHANGE_PATH,
+      ({ request, params, query }) => answerChange(access(request), { ...params, ...query }),
+      { params: changeParams, query: factsQuery },
+    )
+    .get(
+      FACT_CHANGE_LINES_PATH,
+      ({ request, params, query }) => answerChangeLines(access(request), { ...params, ...query }),
+      { params: changeParams, query: linesQuery },
     )
     .put(
       CHARACTER_PATH,
