@@ -7,7 +7,9 @@ CREATE TABLE "project_import_parts" (
 	"counts" jsonb NOT NULL,
 	"imported_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "project_import_parts_project_id_part_pk" PRIMARY KEY("project_id","part"),
-	CONSTRAINT "project_import_parts_part_check" CHECK ("project_import_parts"."part" in ('lines', 'facts'))
+	CONSTRAINT "project_import_parts_part_check" CHECK ("project_import_parts"."part" in ('lines', 'facts')),
+	CONSTRAINT "project_import_parts_format_check" CHECK ("project_import_parts"."format" >= 1),
+	CONSTRAINT "project_import_parts_base_digest_check" CHECK (("project_import_parts"."part" = 'facts') = ("project_import_parts"."base_digest" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "project_languages" (
@@ -48,7 +50,9 @@ CREATE TABLE "source_version_files" (
 	"path" text NOT NULL,
 	"size" bigint NOT NULL,
 	"hash" text NOT NULL,
-	CONSTRAINT "source_version_files_version_id_path_pk" PRIMARY KEY("version_id","path")
+	CONSTRAINT "source_version_files_version_id_path_pk" PRIMARY KEY("version_id","path"),
+	CONSTRAINT "source_version_files_path_check" CHECK ("source_version_files"."path" <> ''),
+	CONSTRAINT "source_version_files_size_check" CHECK ("source_version_files"."size" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "source_versions" (
@@ -60,7 +64,8 @@ CREATE TABLE "source_versions" (
 	"written_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"snapshot_taken_at" timestamp with time zone,
 	CONSTRAINT "source_versions_project_id_id_unique" UNIQUE("project_id","id"),
-	CONSTRAINT "source_versions_project_id_number_unique" UNIQUE("project_id","number")
+	CONSTRAINT "source_versions_project_id_number_unique" UNIQUE("project_id","number"),
+	CONSTRAINT "source_versions_number_check" CHECK ("source_versions"."number" >= 1)
 );
 --> statement-breakpoint
 ALTER TABLE "project_import_parts" ADD CONSTRAINT "project_import_parts_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
