@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer } from '../../../../test-service/index.ts';
 import { STUB_TOKENS, startServiceStub } from '../../../../test-service/index.ts';
-import { createLanguageModel } from '../../../clients/provider-factory.ts';
+import { createLanguageModel, providerOptionsFor } from '../../../clients/provider-factory.ts';
 import { structuredCall } from '../../../clients/structured-call.ts';
 import { linesRead } from '../../../tools/answer-lines.ts';
 import { KEY_MARK, withoutKeyOf } from '../../../tools/key-free.ts';
 import { gateOf, resetGates } from '../../../tools/service-gate.ts';
+import type { CallParams } from '../../../types/provider-factory.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
 import { between, passes } from './gate-passes.ts';
 
@@ -504,5 +505,83 @@ describe('a connection that fails over HTTP', { timeout: PATIENT_TEST_TIMEOUT_MS
       kind: 'failed',
       classified: { errorClass: 'transient', detail: expect.stringContaining('ECONNREFUSED') },
     });
+  });
+});
+
+describe('the limit of an answer whose model thinks', () => {
+  const STEP_LIMIT = 8000;
+  const MANDATORY = 'Reasoning is mandatory for this endpoint and cannot be disabled.';
+
+  /** A model of a service of `kind` at the stub, called with that reasoning and the step's limit. */
+  function thinkingModel(
+    stub: ServiceStub,
+    kind: 'openrouter' | 'openai-compatible',
+    reasoning: CallParams['reasoning'],
+  ): () => Promise<StructuredCallResult<unknown>> {
+    const provider = { kind, name: 'stub', baseUrl: stub.baseUrl, apiKey: KEY };
+    const model = createLanguageModel('service-a', provider, MODEL_ID);
+    return () =>
+      structuredCall({
+        model,
+        system: 'Translate each line.',
+        user: '1. αβγ жзи 字\n2. δεζ клм 文',
+        schema: translationChunkOutput,
+        structured: 'prompt',
+        maxOutputTokens: STEP_LIMIT,
+        providerOptions: providerOptionsFor(provider, MODEL_ID, { reasoning }),
+        timeoutMs: PATIENT_CALL_LIMIT_MS,
+      });
+  }
+
+  /** A service whose model does not go without reasoning: it refuses a request that sets it. */
+  async function serviceThatMustReason(): Promise<ServiceStub> {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: ({ body }) =>
+        body?.reasoning_effort === undefined
+          ? { kind: 'text', content: GOOD }
+          : { kind: 'error', status: 400, message: MANDATORY },
+    });
+    started.push(stub);
+    return stub;
+  }
+
+  /** The effort and the limit of each request the stub got. */
+  function askedOf(stub: ServiceStub): unknown[] {
+    return stub.requests.map(({ body }) => [body?.reasoning_effort ?? null, body?.max_tokens]);
+  }
+
+  test('grows by the room of the effort through OpenRouter', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: GOOD });
+    expect((await thinkingModel(stub, 'openrouter', 'medium')()).kind).toBe('ok');
+    expect(askedOf(stub)).toEqual([['medium', 12_800]]);
+  });
+
+  test('grows for a model of OpenRouter that would not go without reasoning, in its later calls too', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await serviceThatMustReason();
+    const call = thinkingModel(stub, 'openrouter', 'none');
+    expect((await call()).kind).toBe('ok');
+    expect(askedOf(stub)).toEqual([
+      ['none', STEP_LIMIT],
+      [null, 20_000],
+    ]);
+    expect((await call()).kind).toBe('ok');
+    expect(askedOf(stub).slice(2)).toEqual([[null, 20_000]]);
+  });
+
+  test('stays the step’s own where the service’s count of the thinking is not known', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await serviceThatMustReason();
+    expect((await thinkingModel(stub, 'openai-compatible', 'none')()).kind).toBe('ok');
+    expect(askedOf(stub)).toEqual([
+      ['none', STEP_LIMIT],
+      [null, STEP_LIMIT],
+    ]);
   });
 });

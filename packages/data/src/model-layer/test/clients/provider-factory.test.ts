@@ -208,6 +208,48 @@ test.each([
   expect(thinkingRoom(options)).toBe(room);
 });
 
+describe('the room for thinking through a service that speaks OpenAI’s protocol', () => {
+  const COMPATIBLE_URL = 'https://example.invalid/v1';
+
+  /** The room of a call of a model made for a service of `kind`. */
+  function roomAt(
+    kind: 'openrouter' | 'openai-compatible',
+    reasoning: (typeof LEVELS)[number] | null,
+    isReasoningRefused = false,
+  ): number {
+    const provider = { kind, name: kind, apiKey: 'k', baseUrl: COMPATIBLE_URL };
+    const model = createLanguageModel(randomUUID(), provider, 'some/model');
+    const options = providerOptionsFor(provider, 'some/model', { reasoning });
+    return thinkingRoom(options, { model, isReasoningRefused });
+  }
+
+  test.each([
+    ['minimal', 1024],
+    ['low', 1600],
+    ['medium', 4800],
+    ['high', 12_000],
+    ['none', 0],
+    [null, 0],
+  ] as const)(
+    'OpenRouter counts the thinking, and the effort %s has the room %i',
+    (effort, room) => {
+      expect(roomAt('openrouter', effort)).toBe(room);
+    },
+  );
+
+  test('a model of OpenRouter that turned its reasoning option down has the room of the highest level', () => {
+    expect(roomAt('openrouter', null, true)).toBe(12_000);
+  });
+
+  test('a service whose count of the thinking is not known has none', () => {
+    const rooms = [...LEVELS, null].flatMap((effort) => [
+      roomAt('openai-compatible', effort),
+      roomAt('openai-compatible', effort, true),
+    ]);
+    expect(new Set(rooms)).toEqual(new Set([0]));
+  });
+});
+
 describe('the key a call sends', () => {
   const MODELS = {
     openai: 'gpt-4.1',

@@ -86,13 +86,16 @@ type RequestOption = NonNullable<ReturnType<typeof optionRefused>>;
  */
 const turnedDown = new WeakMap<object, Set<RequestOption>>();
 
+function turnedDownBy(model: unknown): ReadonlySet<RequestOption> | undefined {
+  return model && typeof model === 'object' ? turnedDown.get(model) : undefined;
+}
+
 function withoutTurnedDown(
   model: unknown,
   options: StructuredCallOptions<z.ZodType>['providerOptions'],
 ) {
-  const refused = model && typeof model === 'object' ? turnedDown.get(model) : undefined;
   let kept = options;
-  for (const option of refused ?? []) kept = withoutOption(kept, option);
+  for (const option of turnedDownBy(model) ?? []) kept = withoutOption(kept, option);
   return kept;
 }
 
@@ -346,9 +349,11 @@ async function callOnce<S extends z.ZodType>(
   if (opts.signal?.aborted) return stoppedResult(0, '');
   const providerOptions = withoutTurnedDown(opts.model, opts.providerOptions);
   const started = performance.now();
+  const isReasoningRefused = turnedDownBy(opts.model)?.has('reasoning') === true;
   // The model's thinking counts against the limit (provider-factory.ts): with its room on top, the answer keeps the step's.
   const maxOutputTokens =
-    (opts.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) + thinkingRoom(providerOptions);
+    (opts.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS) +
+    thinkingRoom(providerOptions, { model: opts.model, isReasoningRefused });
   const limitMs = opts.timeoutMs ?? callTimeLimit(maxOutputTokens);
   const limit = deadline(limitMs);
   const heard: Heard = { text: '' };
