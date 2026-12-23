@@ -15,6 +15,9 @@
     "Settings": "Настройки",
     "Work progress": "Ход работы"
   },
+  "src/lib/components/reading-failure.svelte": {
+    "Try again": "Повторить"
+  },
   "src/lib/components/technical-details.svelte": {
     "Technical details": "Технические подробности"
   },

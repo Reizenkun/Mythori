@@ -15,6 +15,9 @@
     "Settings": "설정",
     "Work progress": "작업 진행"
   },
+  "src/lib/components/reading-failure.svelte": {
+    "Try again": "다시 시도"
+  },
   "src/lib/components/technical-details.svelte": {
     "Technical details": "기술 세부 정보"
   },
