@@ -23,7 +23,7 @@ export const languageTag: z.ZodType<string, string> = z
   .max(LANGUAGE_TAG_INPUT_MAX_CHARACTERS)
   .transform((tag, ctx) => {
     const canonical = canonicalTag(tag);
-    if (canonical === null || !namesOnlyLanguage(canonical)) {
+    if (canonical === null || hasExtension(canonical)) {
       ctx.addIssue({ code: 'custom', message: LANGUAGE_TAG_MESSAGE });
       return z.NEVER;
     }
@@ -32,17 +32,20 @@ export const languageTag: z.ZodType<string, string> = z
   // After the rewriting too: a canonical form can be longer than the tag it came from.
   .pipe(z.string().max(LANGUAGE_TAG_MAX_CHARACTERS));
 
-/** The canonical form of a tag; null for one `Intl` does not take, which it tells by a throw. */
+/**
+ * The canonical form of a tag; null for one `Intl` does not take, which it tells by a throw. Not
+ * by `Intl.getCanonicalLocales`: on Node 24 it leaves `tw` as it is and gives `ak` for `TW`, so
+ * one language would have two names.
+ */
 function canonicalTag(tag: string): string | null {
   try {
-    const [canonical] = Intl.getCanonicalLocales(tag);
-    return canonical ?? null;
+    return new Intl.Locale(tag).toString();
   } catch {
     return null;
   }
 }
 
-/** Whether a canonical tag holds no extension and no private part: its base name leaves them out. */
-function namesOnlyLanguage(canonical: string): boolean {
-  return new Intl.Locale(canonical).baseName === canonical;
+/** Whether a tag holds an extension or a private part: each begins with a part of one character. */
+function hasExtension(canonical: string): boolean {
+  return canonical.split('-').some((part) => part.length === 1);
 }
