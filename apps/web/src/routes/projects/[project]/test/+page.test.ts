@@ -180,6 +180,14 @@ test('lists the scenes by their titles, each a link with its lines counted', asy
   ]);
 });
 
+test("leads to the project's facts", async () => {
+  const { give } = await opened();
+
+  await give(0, answerOf(PROJECT, []));
+
+  expect(words(document.querySelector(`a[href="/projects/${PROJECT.id}/facts"]`))).toBe('Facts');
+});
+
 test.each([null, '', ' '])('a scene with the title %j is named by its key', async (title) => {
   const { give } = await opened();
 
