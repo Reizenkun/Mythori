@@ -11,6 +11,7 @@
     "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
   },
   "src/lib/components/page-links.svelte": {
+    "Projects": "Проекты",
     "Sections": "Разделы",
     "Settings": "Настройки",
     "Work progress": "Ход работы"
@@ -68,6 +69,26 @@
     "Technical details": "Технические подробности",
     "Try again": "Повторить",
     "Use this folder": "Использовать эту папку"
+  },
+  "src/routes/projects/+page.svelte": {
+    "A project is brought in with the import tool while Mythori is closed.": "Закройте Mythori и перенесите проект программой импорта.",
+    "No projects yet": "Проектов пока нет",
+    "Projects": "Проекты",
+    "Projects in Mythori": "Проекты в Mythori",
+    "Reading the projects": "Загружаем проекты",
+    "The projects did not load": "Не получилось загрузить проекты",
+    "{source} into {target}": "Оригинал: {source}. Перевод: {target}"
+  },
+  "src/routes/projects/[project]/+page.svelte": {
+    "Back to projects": "К списку проектов",
+    "Changed by a human or on his word: {count}": "Изменено человеком или по его слову: {count}",
+    "Reading the scenes": "Загружаем сцены",
+    "Scenes": "Сцены",
+    "Scenes in Mythori": "Сцены в Mythori",
+    "The scenes did not load": "Не получилось загрузить сцены",
+    "This project has no scenes": "В этом проекте нет сцен",
+    "This project is not in the database": "Этого проекта нет в базе данных",
+    "{translated} of {lines} lines translated": "Переведено строк: {translated} из {lines}"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Настройки Mythori",

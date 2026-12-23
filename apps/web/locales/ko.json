@@ -11,6 +11,7 @@
     "The language will not be kept after a restart": "다시 시작하면 언어 설정이 유지되지 않습니다"
   },
   "src/lib/components/page-links.svelte": {
+    "Projects": "프로젝트",
     "Sections": "섹션",
     "Settings": "설정",
     "Work progress": "작업 진행"
@@ -68,6 +69,26 @@
     "Technical details": "기술 세부 정보",
     "Try again": "다시 시도",
     "Use this folder": "이 폴더 사용"
+  },
+  "src/routes/projects/+page.svelte": {
+    "A project is brought in with the import tool while Mythori is closed.": "프로젝트는 Mythori를 닫은 상태에서 가져오기 도구로 추가합니다.",
+    "No projects yet": "아직 프로젝트가 없습니다",
+    "Projects": "프로젝트",
+    "Projects in Mythori": "Mythori 프로젝트",
+    "Reading the projects": "프로젝트를 불러오는 중입니다",
+    "The projects did not load": "프로젝트를 불러오지 못했습니다",
+    "{source} into {target}": "원문: {source}, 번역: {target}"
+  },
+  "src/routes/projects/[project]/+page.svelte": {
+    "Back to projects": "프로젝트 목록으로 돌아가기",
+    "Changed by a human or on his word: {count}": "사람이 직접 또는 사람의 지시로 바꾼 줄: {count}",
+    "Reading the scenes": "장면을 불러오는 중입니다",
+    "Scenes": "장면",
+    "Scenes in Mythori": "Mythori 장면",
+    "The scenes did not load": "장면을 불러오지 못했습니다",
+    "This project has no scenes": "이 프로젝트에는 장면이 없습니다",
+    "This project is not in the database": "이 프로젝트는 데이터베이스에 없습니다",
+    "{translated} of {lines} lines translated": "{lines}줄 중 {translated}줄 번역됨"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Mythori 설정",
