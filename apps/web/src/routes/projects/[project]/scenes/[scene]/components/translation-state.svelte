@@ -35,6 +35,12 @@
     }
   }
 
+  function cancel(): void {
+    if (translation.sending === null) {
+      void translation.cancel();
+    }
+  }
+
   function readAgain(): void {
     if (!translation.isReading) {
       void translation.reread();
@@ -68,6 +74,17 @@
     {/if}
     {#if shown.job !== null}
       <TranslationJob {translation} job={shown.job} run={shown.run} {total} />
+    {/if}
+    {#if isActive(shown.job)}
+      <!-- Never disabled: a disabled button would drop the focus while the command is out. -->
+      <button
+        type="button"
+        data-probe="translation-cancel"
+        aria-disabled={translation.sending !== null ? 'true' : undefined}
+        onclick={cancel}
+      >
+        {t('Cancel the translation')}
+      </button>
     {/if}
     <!-- Never disabled: a disabled button would drop the focus while the command is out. -->
     <button

@@ -69,6 +69,15 @@ function queued(held: Held): Response {
   return Response.json(answer);
 }
 
+// Cancels the job that waits or runs, and leaves any other as it is.
+function cancelled(held: Held): Response {
+  if (held.job?.status === 'queued' || held.job?.status === 'running') {
+    held.job = { ...held.job, status: 'cancelled' };
+  }
+  const answer: SceneTranslationAnswer = { job: held.job };
+  return Response.json(answer);
+}
+
 function started(held: Held): Response {
   held.run = workOf('running');
   const answer: RunStateAnswer = { runId: 1, state: 'running' };
@@ -100,6 +109,7 @@ export function backend(lineCount: number) {
   const ownRun: Route = () => Response.json(held.run);
   const ownTranslate: Route = () => queued(held);
   const ownStartRun: Route = () => started(held);
+  const ownCancel: Route = () => cancelled(held);
   const routes = {
     lines: ownLines,
     save: ownSave,
@@ -107,6 +117,7 @@ export function backend(lineCount: number) {
     run: ownRun,
     translate: ownTranslate,
     startRun: ownStartRun,
+    cancel: ownCancel,
   };
 
   const calls = stubFetch((call) => {
@@ -127,6 +138,8 @@ export function backend(lineCount: number) {
     switch (`${call.method} ${call.url}`) {
       case `GET ${scenePath}/translation`:
         return routes.translation(call);
+      case `POST ${scenePath}/translation/cancel`:
+        return routes.cancel(call);
       case `POST ${scenePath}/translation`:
         return routes.translate(call);
       case `GET ${ORIGIN}/api/run`:

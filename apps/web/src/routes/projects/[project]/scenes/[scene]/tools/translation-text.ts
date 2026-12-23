@@ -70,6 +70,7 @@ function jobStatusText({ status, progress }: SceneJob): string | null {
     case 'done':
       return writtenText(progress?.written ?? 0);
     case 'cancelled':
+      return t('The translation was cancelled');
     case 'superseded':
       return t('The translation was stopped');
     case 'running':
@@ -85,7 +86,14 @@ export function translationNoteText(note: TranslationNote): string {
   if (note.kind === 'in_progress') {
     return t('This scene is already being translated');
   }
-  return note.command === 'translate'
-    ? t('The translation may not have started')
-    : t('The command may not have gone through');
+  switch (note.command) {
+    case 'translate':
+      return t('The translation may not have started');
+    case 'start_run':
+      return t('The command may not have gone through');
+    case 'cancel':
+      return t('The translation may not have been cancelled');
+    default:
+      return note.command satisfies never;
+  }
 }

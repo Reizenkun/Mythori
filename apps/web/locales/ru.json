@@ -165,6 +165,7 @@
     "Start work": "Начать работу"
   },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-state.svelte": {
+    "Cancel the translation": "Отменить перевод",
     "Lines last changed or accepted by a human are kept. Lines written by a model are replaced.": "Строки, которые последним изменил или принял человек, останутся. Строки, которые написала модель, будут заменены.",
     "The state of the translation did not load": "Не получилось загрузить состояние перевода",
     "The state of the translation may be out of date": "Состояние перевода могло устареть",
@@ -196,7 +197,9 @@
     "Sending the command": "Отправляем команду",
     "The command may not have gone through": "Команда могла не пройти",
     "The first lines not written: {numbers}": "Первые из незаписанных строк: {numbers}",
+    "The translation may not have been cancelled": "Возможно, перевод не отменён",
     "The translation may not have started": "Возможно, перевод не начался",
+    "The translation was cancelled": "Перевод отменён",
     "The translation was stopped": "Перевод остановлен",
     "This scene is already being translated": "Эта сцена уже переводится",
     "Translated: {written, plural, one {# line written} other {# lines written}}": "Переведено: {written, plural, one {записана # строка} few {записаны # строки} many {записано # строк} other {записано # строки}}",

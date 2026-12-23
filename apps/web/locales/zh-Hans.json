@@ -165,6 +165,7 @@
     "Start work": "开始工作"
   },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-state.svelte": {
+    "Cancel the translation": "取消翻译",
     "Lines last changed or accepted by a human are kept. Lines written by a model are replaced.": "最后由人工修改或认可的行会保留。由模型写入的行会被替换。",
     "The state of the translation did not load": "无法加载翻译状态",
     "The state of the translation may be out of date": "翻译状态可能已过时",
@@ -196,7 +197,9 @@
     "Sending the command": "正在提交操作",
     "The command may not have gone through": "操作可能未成功",
     "The first lines not written: {numbers}": "未写入的行中最前面的行号：{numbers}",
+    "The translation may not have been cancelled": "翻译可能未取消",
     "The translation may not have started": "翻译可能未开始",
+    "The translation was cancelled": "翻译已取消",
     "The translation was stopped": "翻译已停止",
     "This scene is already being translated": "该场景已在翻译中",
     "Translated: {written, plural, one {# line written} other {# lines written}}": "已翻译：{written, plural, other {写入 # 行}}",

@@ -165,6 +165,7 @@
     "Start work": "작업 시작"
   },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-state.svelte": {
+    "Cancel the translation": "번역 취소",
     "Lines last changed or accepted by a human are kept. Lines written by a model are replaced.": "사람이 마지막으로 바꾸었거나 승인한 줄은 유지됩니다. 모델이 쓴 줄은 교체됩니다.",
     "The state of the translation did not load": "번역 상태를 불러오지 못했습니다",
     "The state of the translation may be out of date": "번역 상태가 최신이 아닐 수 있습니다",
@@ -196,7 +197,9 @@
     "Sending the command": "명령을 보내는 중입니다",
     "The command may not have gone through": "명령이 처리되지 않았을 수 있습니다",
     "The first lines not written: {numbers}": "저장하지 못한 줄 중 앞쪽 번호: {numbers}",
+    "The translation may not have been cancelled": "번역이 취소되지 않았을 수 있습니다",
     "The translation may not have started": "번역이 시작되지 않았을 수 있습니다",
+    "The translation was cancelled": "번역이 취소되었습니다",
     "The translation was stopped": "번역이 중지되었습니다",
     "This scene is already being translated": "이 장면은 이미 번역되고 있습니다",
     "Translated: {written, plural, one {# line written} other {# lines written}}": "번역 결과: {written, plural, other {#줄을 저장했습니다}}",

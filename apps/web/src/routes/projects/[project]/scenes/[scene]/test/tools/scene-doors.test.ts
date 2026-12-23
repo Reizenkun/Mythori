@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { stubFetch } from '../../../../../../../lib/test/fakes/fake-fetch.ts';
 import { fakeShell, removeFakeShell } from '../../../../../../../lib/test/fakes/fake-shell.ts';
 import { windowSceneDoors } from '../../tools/scene-doors.ts';
+import { jobOf } from '../fakes/scene-job.ts';
 import { answerOf, lineOf, linesUpTo, newSceneId, PROJECT_ID } from '../fakes/scene-lines.ts';
 
 beforeEach(() => {
@@ -56,4 +57,20 @@ test('an edit is put to its line, and the answer is the translation as it is kep
     url: `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/lines/${id}/translation`,
   });
   expect(JSON.parse(calls[0]?.body ?? '')).toEqual(edit);
+});
+
+test('the cancel is posted to the translation of the scene, and the answer is its job', async () => {
+  const sceneId = newSceneId();
+  const answer = { job: jobOf('cancelled') };
+  const calls = stubFetch(() => Response.json(answer));
+
+  const cancelled = await windowSceneDoors(PROJECT_ID, sceneId).cancel();
+
+  expect(cancelled).toEqual({ status: 'ok', value: answer });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({
+    method: 'POST',
+    url: `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/scenes/${sceneId}/translation/cancel`,
+    body: null,
+  });
 });
