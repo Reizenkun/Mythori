@@ -42,19 +42,17 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
             return field satisfies never;
         }
       });
-    case 'narrator': {
-      const narration = narrationOf([changed.sceneId]);
-      const touches = (fields as FieldOf<'narrator'>[]).flatMap((field) => {
+    case 'narrator':
+      return (fields as FieldOf<'narrator'>[]).flatMap((field) => {
         switch (field) {
+          // No request tells who narrates yet, so the change is another request for no line.
           case 'person':
           case 'characterId':
-            return isNew(change, field) ? [narration] : [];
+            return [];
           default:
             return field satisfies never;
         }
       });
-      return [...new Set(touches)];
-    }
     default:
       return changed satisfies never;
   }
@@ -62,20 +60,18 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
 
 function cardTouches(
   change: Change,
-  { card, others, titles, narrated }: Extract<ChangedFact, { fact: 'character' }>,
+  { card, others, titles }: Extract<ChangedFact, { fact: 'character' }>,
 ): Touch[] {
   const { source: designation } = card;
   const says: Touch = { by: 'speaker', designation };
   const otherNames = others.flatMap((other) => namesOf(other));
   const named: Touch = { by: 'names', designation, ownNames: namesOf(card), otherNames };
   const titled = titles.map((title): Touch => ({ by: 'term', ...title }));
-  const narrates = narrated.length > 0 ? [narrationOf(narrated)] : [];
   const touches = (Object.keys(change.after) as FieldOf<'character'>[]).flatMap((field) => {
     switch (field) {
-      // A title is translated by who bears it, and a narration by who says «I» in it: neither line
-      // need name the character.
+      // A title is translated by who bears it: its line need not name the character.
       case 'gender':
-        return isNew(change, field) ? [says, named, ...titled, ...narrates] : [];
+        return isNew(change, field) ? [says, named, ...titled] : [];
       // A request goes by the gender, which the same change empties when the card had one.
       case 'isRole':
         return [];
@@ -125,7 +121,7 @@ const isNotBlank = (note: string) => note.trim() !== '';
 const isNotEmpty = (note: string) => note !== '';
 
 /** One touch for all the scenes: every line is held against each touch. */
-function narrationOf(sceneIds: readonly string[]): Touch {
+export function narrationOf(sceneIds: readonly string[]): Touch {
   return { by: 'narration', sceneIds: new Set(sceneIds) };
 }
 

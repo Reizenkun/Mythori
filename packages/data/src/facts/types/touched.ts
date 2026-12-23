@@ -28,15 +28,14 @@ export interface TermWords {
 /** What the lines say or name of a changed fact, as the original writes it. */
 export type ChangedFact =
   /**
-   * A character's card, those of all the other characters, its titles (the terms that name a
-   * person and are said of it), and the ids of the scenes it narrates.
+   * A character's card, those of all the other characters, and its titles: the terms that name a
+   * person and are said of it.
    */
   | {
       fact: 'character';
       card: CardNames;
       others: readonly CardNames[];
       titles: readonly TermWords[];
-      narrated: readonly string[];
     }
   | ({ fact: 'term' } & TermWords)
   | { fact: 'address'; voice: AddressView['voice'] }

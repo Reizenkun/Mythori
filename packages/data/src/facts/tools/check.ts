@@ -3,7 +3,7 @@ import { namesOf } from '../../name-matching/index.ts';
 import type { CheckFacts, Found, Standing } from '../types/decisions.ts';
 import type { ChangedFact, TermWords, Touch, TouchLine } from '../types/touched.ts';
 import { subjectIdOf } from './standing.ts';
-import { isTouched, touchesOf } from './touched.ts';
+import { isTouched, narrationOf, touchesOf } from './touched.ts';
 
 // After so many lines the process gets a turn: 39 thousand lines and 200 questions took 0.8 s, and
 // its other requests would wait for all of them.
@@ -18,9 +18,9 @@ interface About {
 
 /**
  * The questions some line needs the answer to, each with the ids of the lines its answer would
- * touch, in the order of the lines. A question about a speaker or a card is asked only when he says
- * a line: one whom the lines only name is left out. So is a title no line holds, and a scene with
- * no narration that nobody speaks.
+ * touch, in the order of the lines; that of who narrates a scene, with the narration it is about. A
+ * question about a speaker or a card is asked only when he says a line: one whom the lines only
+ * name is left out. So is a title no line holds, and a scene with no narration that nobody speaks.
  */
 export async function foundIn(
   candidates: readonly Standing[],
@@ -64,10 +64,9 @@ function aboutOf({ question, subject }: Standing, facts: CheckFacts): About {
       return aboutTitle(facts, id, { bearers: ['a character'] });
     case 'term_form':
       return aboutTitle(facts, id, { 'forms.other': 'a form' });
-    case 'scene_narrator': {
-      const narrator: ChangedFact = { fact: 'narrator', sceneId: id };
-      return { speaker: null, touches: answerTouches(narrator, { person: 'third' }) };
-    }
+    case 'scene_narrator':
+      // The lines the question is about, not lines an answer sends to be translated again.
+      return { speaker: null, touches: [narrationOf([id])] };
     default:
       throw new Error(`no rule says which lines the question ${question satisfies never} is about`);
   }
@@ -88,9 +87,8 @@ function answerTouches(changed: ChangedFact, answer: Record<string, unknown>): T
 }
 
 function changedCard(facts: CheckFacts, id: string): ChangedFact {
-  const { terms, narrators } = facts;
   const cards = cardNames(facts);
-  const titles = terms.filter(
+  const titles = facts.terms.filter(
     ({ termKind, bearers }) =>
       termKind === 'person' && bearers.some(({ characterId }) => characterId === id),
   );
@@ -99,7 +97,6 @@ function changedCard(facts: CheckFacts, id: string): ChangedFact {
     card: one(cards, id),
     others: cards.filter((card) => card.id !== id),
     titles: titles.map((title) => wordsOf(facts, title.id)),
-    narrated: narrators.filter(({ characterId }) => characterId === id).map((row) => row.sceneId),
   };
 }
 

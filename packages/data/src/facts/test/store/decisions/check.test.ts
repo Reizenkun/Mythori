@@ -159,7 +159,7 @@ describe('a check of the facts', () => {
     name: string;
     question: DecisionQuestion;
     before: (ids: Ids) => FactWrite[];
-    answer: (ids: Ids) => FactWrite;
+    answer: (ids: Ids) => Extract<FactWrite, { id: string }>;
   }>([
     {
       name: 'the gender of one with a title who narrates',
@@ -190,12 +190,6 @@ describe('a check of the facts', () => {
       ],
       answer: ({ term }) => ({ fact: 'term', id: term, set: { forms: { female: '여선장' } } }),
     },
-    {
-      name: 'who narrates a scene',
-      question: 'scene_narrator',
-      before: () => [],
-      answer: ({ scene }) => ({ fact: 'narrator', sceneId: scene, set: { person: 'third' } }),
-    },
   ])('counts for a question the very lines its answer touches: $name', async (row) => {
     const { projectId, ids, changeOf } = await projectWithLines(database);
     const writes = row.before(ids);
@@ -204,10 +198,9 @@ describe('a check of the facts', () => {
     }
     await checkFacts(db, projectId);
     const answer = row.answer(ids);
-    const subjectId = answer.fact === 'narrator' ? answer.sceneId : answer.id;
     const isAsked = and(
       eq(decisions.projectId, projectId),
-      eq(decisions.subjectId, subjectId),
+      eq(decisions.subjectId, answer.id),
       eq(decisions.question, row.question),
     );
     const asked = await db

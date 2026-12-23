@@ -276,14 +276,15 @@ describe('the changes', () => {
     expect(change?.rows).toMatchObject([{ factId: project[id], fact, label }]);
   });
 
-  test("of a scene's narrator name the scene, though it touches no line", async () => {
-    const { projectId, scenes: made } = await projectOf([{ speaker: 'A' }], [{}]);
+  test("of a scene's narrator name the scene, and touch no line: the list leaves them out", async () => {
+    const { projectId, scenes: made } = await projectOf([{}]);
     const sceneId = made[0]?.id ?? '';
     const source = { changedBy: 'human', authorId: database.userId } as const;
     const write = { fact: 'narrator', sceneId, set: { person: 'third' } } as const;
     await changeFact(db, humanChange(write, { projectId, source }));
     const change = await readChange(db, projectId, LANGUAGE, 2);
     expect(change).toMatchObject({ lines: 0, rows: [{ fact: 'narrator', sceneId }] });
+    expect(await listChanges(db, projectId, LANGUAGE)).toEqual([]);
   });
 
   test("of a scene's narrator name the scene by its title, else by its key", async () => {
@@ -298,9 +299,6 @@ describe('the changes', () => {
     expect(await named()).toMatchObject([{ fact: 'narrator', label: 'scene 1' }]);
     await db.update(scenes).set({ title: '朝の港' }).where(eq(scenes.id, sceneId));
     expect(await named()).toMatchObject([{ fact: 'narrator', label: '朝の港' }]);
-    // The narration is among its lines: it stands in the list of all the corrections too.
-    const listed = await listChanges(db, projectId, LANGUAGE);
-    expect(listed).toMatchObject([{ version: 2, rows: [{ label: '朝の港' }], lines: 1 }]);
   });
 });
 

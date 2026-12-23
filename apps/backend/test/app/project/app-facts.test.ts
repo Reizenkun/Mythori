@@ -225,7 +225,7 @@ test(
     const narratorPath = pathOf(NARRATOR_PATH).replace(':sceneId', scene?.id ?? '');
     const narrator = { set: { person: 'first', characterId: null } };
     const told = factEditAnswer.parse(await ask('PUT', narratorPath, narrator));
-    expect(told).toEqual({ version: 5, lines: 1 });
+    expect(told).toEqual({ version: 5, lines: 0 });
     expect(narratorAnswer.parse(await ask('GET', narratorPath))).toEqual({
       narrator: { person: 'first', character: null, humanFields: ['person', 'characterId'] },
     });
