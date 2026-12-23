@@ -54,6 +54,16 @@ const ATTEMPTS = `
   select attempt_id as attemptId, model from app_job_attempts
   where attempt_id in (select r.attempt_id from ${REVISIONS_OF_PROJECT}) order by attempt_id`;
 
+// A character's id is its name, so a refusal names the row by SQLite's own number of it.
+const CHARACTERS = `
+  select rowid as rowNumber, id, aliases, name_target as nameTarget, gender, profile,
+    locked_fields as lockedFields
+  from app_characters where project_id = :project order by id`;
+
+const GLOSSARY = `
+  select id, source, target, note, locked
+  from app_glossary where project_id = :project order by id`;
+
 const COUNTS = `
   select
     (select count(*) from app_scenes where project_id = :project) as scenes,
@@ -65,7 +75,9 @@ const COUNTS = `
     (select count(translation) from app_lines where project_id = :project) as translations,
     (select count(*) from ${REVISIONS_OF_PROJECT}) as versions,
     (select count(*) from ${ADAPTER_IN_USE}, json_each(v.manifest, '$.windows')
-      where p.id = :project) as windows`;
+      where p.id = :project) as windows,
+    (select count(*) from app_characters where project_id = :project) as characters,
+    (select count(*) from app_glossary where project_id = :project) as terms`;
 
 // The newest entry of a line is the one with the largest id: many entries share one time.
 const LAST_CHANGE_BY_ORIGIN = `
@@ -104,6 +116,8 @@ export const EARLIER_QUERIES: readonly string[] = [
   REVISIONS,
   JOBS,
   ATTEMPTS,
+  CHARACTERS,
+  GLOSSARY,
   COUNTS,
   LAST_CHANGE_BY_ORIGIN,
   NOT_CARRIED,
@@ -114,7 +128,7 @@ export function listProjects(database: DatabaseSync): EarlierProject[] {
   return database.prepare(PROJECTS).all() as unknown as EarlierProject[];
 }
 
-/** One project with its scenes, lines and history. */
+/** One project with its scenes, lines, history and names. */
 export function readRows(database: DatabaseSync, projectId: string): EarlierRows {
   const adapter = one<{ manifest: string }>(database, ADAPTER, projectId);
   return {
@@ -126,6 +140,8 @@ export function readRows(database: DatabaseSync, projectId: string): EarlierRows
     revisions: all(database, REVISIONS, projectId),
     jobs: all(database, JOBS, projectId),
     attempts: all(database, ATTEMPTS, projectId),
+    characters: all(database, CHARACTERS, projectId),
+    glossary: all(database, GLOSSARY, projectId),
   };
 }
 
