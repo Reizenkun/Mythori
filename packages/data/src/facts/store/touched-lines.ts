@@ -17,8 +17,8 @@ import { voiceOf } from './read.ts';
 /**
  * Keeps the lines each change touches, whether or not a line has a translation: those that say or
  * name the fact themselves. A change of a language touches their translations into that language, a
- * change of what the original says those into every language of the project. Gives how many rows
- * it wrote: one for each change, line and language.
+ * change of what the original says those into every language of the project. Gives how many
+ * different lines the changes touch; it writes one row for each change, line and language.
  */
 export async function recordTouchedIn(
   transaction: Transaction,
@@ -26,7 +26,7 @@ export async function recordTouchedIn(
   changes: readonly AppliedChange[],
 ): Promise<number> {
   const openLines = await readTouchLines(transaction, projectId);
-  let written = 0;
+  const touchedIds = new Set<string>();
   for (const change of changes) {
     const touches = touchesOf(change, await readChangedFact(transaction, projectId, change));
     const lineIds = openLines.filter((line) => isTouched(line, touches)).map(({ id }) => id);
@@ -38,9 +38,11 @@ export async function recordTouchedIn(
       select ${projectId}::uuid, ${change.changeId}::uuid, touched.line_id, told.language
       from unnest(${sql.param(lineIds)}::uuid[]) as touched (line_id)
       cross join unnest(${sql.param(languages)}::text[]) as told (language)`);
-    written += lineIds.length * languages.length;
+    for (const id of lineIds) {
+      touchedIds.add(id);
+    }
   }
-  return written;
+  return touchedIds.size;
 }
 
 /** The project's lines a fact can touch: a removed line and one closed for translation are none. */
