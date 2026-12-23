@@ -1,4 +1,4 @@
-import { FACT_NOT_FOUND, FACTS_BUSY } from '@mythori/shared/contract/facts-api.ts';
+import { FACT_NOT_FOUND, FACTS_BUSY, FACTS_NONE } from '@mythori/shared/contract/facts-api.ts';
 import { t } from 'yapyak';
 import type { FormNote } from '../../types/fact-edits.ts';
 import type { Trouble } from '../../types/trouble.ts';
@@ -28,6 +28,9 @@ export function formNoteOf(trouble: Trouble, whole?: string): FormNote {
     const { refusal } = trouble;
     if (refusal.code === FACT_NOT_FOUND) {
       return { kind: 'gone' };
+    }
+    if (refusal.code === FACTS_NONE) {
+      return { kind: 'no_facts' };
     }
     if (refusal.code === FACTS_BUSY) {
       return { kind: 'busy' };
@@ -61,6 +64,8 @@ export function formNoteText(note: Exclude<FormNote, { kind: 'unchanged' }>): st
       return t('This form has changes. Save or cancel them first.');
     case 'gone':
       return t('This fact is no longer in the project');
+    case 'no_facts':
+      return t('This project has no facts yet');
     case 'busy':
       return t('Another change of the facts is being written. Try again.');
     case 'refused':

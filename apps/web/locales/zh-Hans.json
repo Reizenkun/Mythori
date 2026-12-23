@@ -43,6 +43,7 @@
     "This character is no longer in the project": "此角色已不在项目中",
     "This fact is no longer in the project": "此条目已不在项目中",
     "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。",
+    "This project has no facts yet": "此项目还没有游戏资料",
     "This text is too long or holds a character Mythori cannot keep": "文本过长，或包含 Mythori 无法保存的字符"
   },
   "src/lib/tools/fact-text/fact-text.ts": {
@@ -382,6 +383,18 @@
     "Show": "显示",
     "The lines did not load": "无法加载文本行"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/narrator-line.svelte": {
+    "Cancel": "取消",
+    "Change": "更改",
+    "Give an answer first": "请先给出回答",
+    "Nothing was changed": "没有更改",
+    "Reading the narrator": "正在加载叙述者",
+    "Save": "保存",
+    "Saved": "已保存",
+    "Saving": "正在保存",
+    "Set by a human": "由人设定",
+    "The narrator did not load": "无法加载叙述者"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
     "Kept as a human left them: {kept}": "保留人工处理结果的行：{kept}",
     "The last try failed. The translation will be tried again.": "上次尝试失败。将再次尝试翻译。",
@@ -404,6 +417,12 @@
     "Changed by a human": "由人修改",
     "Changed by a model": "由模型修改",
     "Changed on a human's word": "按人的要求修改",
+    "Narrator: first person, nobody has said who": "叙述者：第一人称，尚未说明是谁",
+    "Narrator: first person, not one of the characters": "叙述者：第一人称，不是任何角色",
+    "Narrator: first person, told by {name}": "叙述者：第一人称，由 {name} 讲述",
+    "Narrator: not said yet": "叙述者：尚未说明",
+    "Narrator: second person": "叙述者：第二人称",
+    "Narrator: third person": "叙述者：第三人称",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "您编辑期间，这一行已被更改。新文本显示在上方。再次保存即可替换它。",
     "The line changed while you were editing. Read the lines again.": "您编辑期间，这一行已被更改。请重新加载文本行。",
     "The original of this line changed. Read the lines again.": "这一行的原文已更改。请重新加载文本行。",

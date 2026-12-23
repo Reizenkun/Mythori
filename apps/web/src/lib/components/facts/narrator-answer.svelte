@@ -23,20 +23,10 @@
     id: string;
     /** The id of the element that names the scene. */
     subjectid: string;
-    sourceLanguage: string;
     isSaving: boolean;
   }
 
-  let {
-    choice,
-    onchange,
-    cast,
-    teller = null,
-    id,
-    subjectid,
-    sourceLanguage,
-    isSaving,
-  }: Props = $props();
+  let { choice, onchange, cast, teller = null, id, subjectid, isSaving }: Props = $props();
 
   const uid = $props.id();
 
@@ -47,6 +37,9 @@
     const isRead = read.some((character) => character.id === teller?.id);
     return teller === null || isRead ? read : [teller, ...read];
   });
+  const sourceLanguage = $derived(
+    shown.step === 'shown' ? shown.value.project.sourceLanguage : undefined,
+  );
 
   // A good reading takes "Try again" off the page.
   handOverFocus(() => void cast.state);

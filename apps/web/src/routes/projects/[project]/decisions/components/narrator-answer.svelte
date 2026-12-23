@@ -15,10 +15,9 @@
     /** The id of the element that names the scene. */
     subjectid: string;
     cast: Reading<FactsAnswer>;
-    sourceLanguage: string;
   }
 
-  let { decisions, row, subjectid, cast, sourceLanguage }: Props = $props();
+  let { decisions, row, subjectid, cast }: Props = $props();
 
   let choice = $state.raw(NOTHING_CHOSEN);
 
@@ -37,7 +36,6 @@
       {cast}
       id={answerFieldId(row.id)}
       {subjectid}
-      {sourceLanguage}
       {isSaving}
     />
   {/snippet}

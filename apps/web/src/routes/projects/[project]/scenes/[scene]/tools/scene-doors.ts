@@ -1,3 +1,4 @@
+import { NARRATOR_PATH, narratorAnswer } from '@mythori/shared/contract/facts-api.ts';
 import {
   LINE_TRANSLATION_PATH,
   lineEditAnswer,
@@ -11,14 +12,28 @@ import {
 import { RUN_PATH, runSnapshot, runStateAnswer } from '@mythori/shared/contract/run-api.ts';
 import { request } from '../../../../../../lib/tools/api/index.ts';
 import { followEvents } from '../../../../../../lib/tools/events/index.ts';
+import { saveNarrator } from '../../../../../../lib/tools/narrator/index.ts';
+import type { NarratorDoors } from '../types/narrator.ts';
 import type { SceneDoors } from '../types/scene.ts';
+
+function pathOf(path: string, projectId: string, sceneId: string): string {
+  return path
+    .replace(':projectId', encodeURIComponent(projectId))
+    .replace(':sceneId', encodeURIComponent(sceneId));
+}
+
+/** The doors of the real window: the backend's route of who narrates one scene. */
+export function windowNarratorDoors(projectId: string, sceneId: string): NarratorDoors {
+  const path = pathOf(NARRATOR_PATH, projectId, sceneId);
+  return {
+    read: (signal) => request({ method: 'GET', path, answer: narratorAnswer, signal }),
+    save: (set) => saveNarrator({ projectId, sceneId }, set),
+  };
+}
 
 /** The doors of the real window: the backend's routes of one scene and its stream of events. */
 export function windowSceneDoors(projectId: string, sceneId: string): SceneDoors {
-  const ofScene = (path: string): string =>
-    path
-      .replace(':projectId', encodeURIComponent(projectId))
-      .replace(':sceneId', encodeURIComponent(sceneId));
+  const ofScene = (path: string): string => pathOf(path, projectId, sceneId);
   return {
     lines: ({ from, to }, signal) =>
       request({

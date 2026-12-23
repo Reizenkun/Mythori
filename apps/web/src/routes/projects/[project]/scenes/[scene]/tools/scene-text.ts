@@ -1,6 +1,30 @@
+import type { NarratorAnswer } from '@mythori/shared/types/project/facts-api.ts';
 import type { TranslationView } from '@mythori/shared/types/project/projects-api.ts';
 import { t } from 'yapyak';
 import type { DraftNote } from '../types/drafts.ts';
+
+/** Who narrates the scene. */
+export function narratorText(narrator: NarratorAnswer['narrator']): string {
+  if (narrator === null || narrator.person === null) {
+    return t('Narrator: not said yet');
+  }
+  const { person, character, humanFields } = narrator;
+  switch (person) {
+    case 'first':
+      if (character !== null) {
+        return t('Narrator: first person, told by {name}', { name: character.sourceName });
+      }
+      return humanFields.includes('characterId')
+        ? t('Narrator: first person, not one of the characters')
+        : t('Narrator: first person, nobody has said who');
+    case 'second':
+      return t('Narrator: second person');
+    case 'third':
+      return t('Narrator: third person');
+    default:
+      return person satisfies never;
+  }
+}
 
 /** Who changed a line's translation last. */
 export function changedByText(changedBy: TranslationView['lastChangedBy']): string {

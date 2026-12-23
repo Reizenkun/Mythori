@@ -43,6 +43,7 @@
     "This character is no longer in the project": "이 등장인물은 더 이상 프로젝트에 없습니다",
     "This fact is no longer in the project": "이 항목은 더 이상 프로젝트에 없습니다",
     "This form has changes. Save or cancel them first.": "이 양식에 변경 사항이 있습니다. 먼저 저장하거나 취소하세요.",
+    "This project has no facts yet": "이 프로젝트에는 아직 게임 정보가 없습니다",
     "This text is too long or holds a character Mythori cannot keep": "텍스트가 너무 길거나 Mythori가 저장할 수 없는 문자가 있습니다"
   },
   "src/lib/tools/fact-text/fact-text.ts": {
@@ -382,6 +383,18 @@
     "Show": "보기",
     "The lines did not load": "줄을 불러오지 못했습니다"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/narrator-line.svelte": {
+    "Cancel": "취소",
+    "Change": "변경",
+    "Give an answer first": "먼저 답을 입력하세요",
+    "Nothing was changed": "변경된 내용이 없습니다",
+    "Reading the narrator": "내레이터를 불러오는 중입니다",
+    "Save": "저장",
+    "Saved": "저장했습니다",
+    "Saving": "저장하는 중입니다",
+    "Set by a human": "사람이 정함",
+    "The narrator did not load": "내레이터를 불러오지 못했습니다"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
     "Kept as a human left them: {kept}": "사람이 고친 그대로 둔 줄: {kept}",
     "The last try failed. The translation will be tried again.": "마지막 시도가 실패했습니다. 번역을 다시 시도합니다.",
@@ -404,6 +417,12 @@
     "Changed by a human": "사람이 바꿈",
     "Changed by a model": "모델이 바꿈",
     "Changed on a human's word": "사람의 지시로 바꿈",
+    "Narrator: first person, nobody has said who": "내레이터: 1인칭, 누구인지 아직 정하지 않았습니다",
+    "Narrator: first person, not one of the characters": "내레이터: 1인칭, 등장인물이 아님",
+    "Narrator: first person, told by {name}": "내레이터: 1인칭, 화자는 {name}",
+    "Narrator: not said yet": "내레이터: 아직 정하지 않았습니다",
+    "Narrator: second person": "내레이터: 2인칭",
+    "Narrator: third person": "내레이터: 3인칭",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "편집하는 동안 줄이 바뀌었습니다. 새 텍스트는 위에 표시되어 있습니다. 바꾸려면 다시 저장하세요.",
     "The line changed while you were editing. Read the lines again.": "편집하는 동안 줄이 바뀌었습니다. 줄을 다시 불러오세요.",
     "The original of this line changed. Read the lines again.": "이 줄의 원문이 바뀌었습니다. 줄을 다시 불러오세요.",

@@ -9,6 +9,7 @@
   import type { PageProps } from './$types';
   import LineRow from './components/line-row.svelte';
   import LinesPager from './components/lines-pager.svelte';
+  import NarratorLine from './components/narrator-line.svelte';
   import TranslationState from './components/translation-state.svelte';
   import { keptDrafts } from './tools/drafts.svelte.ts';
   import { createScene } from './tools/scene.svelte.ts';
@@ -96,6 +97,7 @@
       onretry={readAgain}
     />
   {:else if shown.step === 'shown'}
+    <NarratorLine projectId={data.projectId} sceneId={data.sceneId} />
     {#if shown.answer.scene.lines > 0}
       <TranslationState
         translation={scene.translation}

@@ -41,12 +41,12 @@ export interface NarratorChoice {
 /**
  * What a form says of an edit that was not saved. Unchanged: the user changed no field. Unsaved: he
  * opened another fact, and this form holds changes of his. Refused: the program does not keep the
- * values of these fields. Gone: the project has no such fact any more. Busy: another write held the
- * facts. Trouble: any other refusal, or a call that failed, after which the edit may be saved or
- * not.
+ * values of these fields. Gone: the project has no such fact any more. No facts: the project has
+ * none at all, and this one cannot be the first. Busy: another write held the facts. Trouble: any
+ * other refusal, or a call that failed, after which the edit may be saved or not.
  */
 export type FormNote =
   | { kind: 'unchanged' }
-  | { kind: 'unsaved' | 'gone' | 'busy' }
+  | { kind: 'unsaved' | 'gone' | 'no_facts' | 'busy' }
   | { kind: 'refused'; fields: string[] }
   | { kind: 'trouble'; trouble: Trouble };

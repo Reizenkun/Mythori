@@ -43,6 +43,7 @@
     "This character is no longer in the project": "Этого персонажа в проекте больше нет",
     "This fact is no longer in the project": "Этого факта в проекте больше нет",
     "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их.",
+    "This project has no facts yet": "В этом проекте пока нет фактов игры",
     "This text is too long or holds a character Mythori cannot keep": "Текст слишком длинный, или в нём есть знак, который Mythori не может сохранить"
   },
   "src/lib/tools/fact-text/fact-text.ts": {
@@ -382,6 +383,18 @@
     "Show": "Показать",
     "The lines did not load": "Не получилось загрузить строки"
   },
+  "src/routes/projects/[project]/scenes/[scene]/components/narrator-line.svelte": {
+    "Cancel": "Отменить",
+    "Change": "Изменить",
+    "Give an answer first": "Сначала дайте ответ",
+    "Nothing was changed": "Ничего не изменено",
+    "Reading the narrator": "Загружаем рассказчика",
+    "Save": "Сохранить",
+    "Saved": "Сохранено",
+    "Saving": "Сохраняем",
+    "Set by a human": "Задано человеком",
+    "The narrator did not load": "Не получилось загрузить рассказчика"
+  },
   "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
     "Kept as a human left them: {kept}": "Оставлено, как сделал человек: {kept}",
     "The last try failed. The translation will be tried again.": "Последняя попытка не удалась. Перевод будет повторён.",
@@ -404,6 +417,12 @@
     "Changed by a human": "Изменено человеком",
     "Changed by a model": "Изменено моделью",
     "Changed on a human's word": "Изменено по слову человека",
+    "Narrator: first person, nobody has said who": "Рассказчик: первое лицо, кто это, пока не указано",
+    "Narrator: first person, not one of the characters": "Рассказчик: первое лицо, никто из персонажей",
+    "Narrator: first person, told by {name}": "Рассказчик: первое лицо, рассказывает {name}",
+    "Narrator: not said yet": "Рассказчик: пока не указан",
+    "Narrator: second person": "Рассказчик: второе лицо",
+    "Narrator: third person": "Рассказчик: третье лицо",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "Строка изменилась, пока вы её правили. Её новый текст показан выше. Сохраните ещё раз, чтобы заменить его.",
     "The line changed while you were editing. Read the lines again.": "Строка изменилась, пока вы её правили. Загрузите строки заново.",
     "The original of this line changed. Read the lines again.": "Оригинал этой строки изменился. Загрузите строки заново.",

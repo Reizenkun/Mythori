@@ -85,7 +85,7 @@
       projectId={project.id}
     />
   {:else if row.question === 'scene_narrator'}
-    <NarratorAnswer {decisions} {row} subjectid="{uid}-subject" {cast} {sourceLanguage} />
+    <NarratorAnswer {decisions} {row} subjectid="{uid}-subject" {cast} />
   {:else if row.question === 'speaker_card'}
     <p data-probe="no-answer">
       {t('Mythori cannot add a character yet, so this question has no answer here.')}
