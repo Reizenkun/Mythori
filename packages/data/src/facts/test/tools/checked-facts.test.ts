@@ -175,3 +175,32 @@ describe('refusalBeside', () => {
     });
   });
 });
+
+// The database gives every id back in small letters.
+describe('an id in capital letters', () => {
+  const ID = randomUUIDv7();
+  const IN_CAPITALS = ID.toUpperCase();
+
+  function refusalOf(facts: NewFacts, stored: Parameters<typeof refusalBeside>[1]) {
+    const checked = checkedFacts(facts);
+    return checked.kind === 'taken' ? refusalBeside(checked.facts, stored) : checked;
+  }
+
+  test('names the stored card it is the id of', () => {
+    const voiced = newAddress({ voice: { speakerId: IN_CAPITALS } });
+    const stored = { ...NOTHING_STORED, characters: [{ id: ID, sourceName: 'stored' }] };
+    expect(refusalOf(newFacts(PROJECT, { addresses: [voiced] }), stored)).toBeNull();
+  });
+
+  test('is the second one beside the same id in small letters', () => {
+    const lists = {
+      characters: [newCharacter({ id: ID })],
+      terms: [newTerm({ id: IN_CAPITALS })],
+    };
+    expect(refusalOf(newFacts(PROJECT, lists), NOTHING_STORED)).toEqual({
+      kind: 'refused',
+      reason: 'exists',
+      issues: [{ path: 'terms.0.id', message: expect.any(String) }],
+    });
+  });
+});
