@@ -110,6 +110,13 @@ const COUNT_OF_ISSUE: Record<LineIssueCode, UnwrittenReason> = {
   'line.request_mark': 'requestMark',
 };
 
+/** What became of the lines of an answer: each is counted once. */
+interface AnswerCounts {
+  written: number;
+  kept: number;
+  missed: readonly AskedLine[];
+}
+
 /** A line whose text the write refused. */
 interface RefusedLine {
   line: AskedLine;
@@ -311,11 +318,14 @@ async function writeChunk(
 ): Promise<SceneProgress | null> {
   const { context, calls, jobId, projectId, language, factsVersion } = attempt;
   const { texts, missed } = answeredLines(asked, items);
-  const planned = progressAfter(progress, { next, written: texts.length, kept, missed });
+  const planned: AnswerCounts = { written: texts.length, kept, missed };
   const { modelId = null } = calls.usage();
   const source = { changedBy: 'model', modelId, jobId, factsVersion } as const;
-  const refused: RefusedLine[] = [];
-  const isWritten = await context.checkpoint(checkpointOf(planned), async (transaction) => {
+  let reached = progressAfter(progress, { next, ...planned });
+  // The counts go in with the texts, once the write has told which of them it refused: a stop
+  // between the two would leave a line counted as written that is not.
+  const isWritten = await context.checkpoint(checkpointOf(reached), async (transaction) => {
+    const refused: RefusedLine[] = [];
     for (const { line, text } of texts) {
       const { lineId, expected } = line;
       const write = { projectId, lineId, language, text, expected, source };
@@ -324,16 +334,18 @@ async function writeChunk(
         refused.push({ line, count: refusedCountOf(end) });
       }
     }
+    reached = progressAfter(progress, { next, ...countsWithout(refused, planned) });
+    return checkpointOf(reached);
   });
   if (!isWritten) {
     return null;
   }
-  if (refused.length === 0) {
-    tellChanged(attempt);
-    return planned;
-  }
-  // The counts went in with the writes, before a refusal could be known: they are put right at
-  // once, whatever the run asks meanwhile, or a page would show a line as written that is not.
+  tellChanged(attempt);
+  return reached;
+}
+
+/** The counts of an answer with the refused lines taken out of the written ones. */
+function countsWithout(refused: readonly RefusedLine[], { written, kept, missed }: AnswerCounts) {
   const lost = refused.filter(({ count }) => count !== 'kept').map(({ line }) => line);
   const linesOf = (reason: UnwrittenReason) =>
     refused.filter(({ count }) => count === reason).length;
@@ -342,16 +354,12 @@ async function writeChunk(
     sourceLeft: linesOf('sourceLeft'),
     requestMark: linesOf('requestMark'),
   };
-  const corrected = progressAfter(progress, {
-    next,
-    written: texts.length - refused.length,
+  return {
+    written: written - refused.length,
     kept: kept + refused.length - lost.length,
     missed: [...missed, ...lost],
     unwritten,
-  });
-  const isCorrected = await context.checkpoint(checkpointOf(corrected), nothing);
-  tellChanged(attempt);
-  return isCorrected ? corrected : null;
+  };
 }
 
 function refusedCountOf(refusal: Extract<TranslationWritten, { kind: 'refused' }>): RefusedCount {

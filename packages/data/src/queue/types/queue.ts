@@ -32,6 +32,12 @@ export interface AttemptUsage {
 export type JobWrite = (transaction: Transaction) => Promise<void>;
 
 /**
+ * The caller's write that goes in with a checkpoint, under the same rule. It may give the place
+ * the job stands at, when that is known only once the write is made.
+ */
+export type CheckpointWrite = (transaction: Transaction) => Promise<void> | Promise<JobCheckpoint>;
+
+/**
  * What a failed attempt asks of its job: whether it may be tried again, the caller's write for
  * when it is given up, what the attempt spent, and why the job stands.
  */
@@ -176,10 +182,11 @@ export interface Queue {
   heartbeat(claimed: Claimed, leaseMs: number): Promise<boolean>;
   /**
    * Records where the job stands, with the caller's write in the same transaction, while the
-   * attempt owns it; the lease is left as it is. False when the attempt no longer owns the job:
-   * the write is not made.
+   * attempt owns it; the lease is left as it is. The place the write returns is stored; `where`
+   * is stored when it returns none. False when the attempt no longer owns the job: the write is
+   * not made.
    */
-  checkpoint(claimed: Claimed, where: JobCheckpoint, write: JobWrite): Promise<boolean>;
+  checkpoint(claimed: Claimed, where: JobCheckpoint, write: CheckpointWrite): Promise<boolean>;
   /**
    * Puts the job back to wait for the next claim, with its basis and where it stands, while the
    * attempt owns it; a job asked to run again while it ran starts over instead. False when the

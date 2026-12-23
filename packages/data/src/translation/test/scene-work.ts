@@ -24,6 +24,8 @@ type Row = { n: number; source: string };
 type Answer = RoleCallResult<TranslationChunkOutput>;
 /** Answers a request by its numbered lines; `call` counts the requests of one attempt from 1. */
 type Model = (rows: Row[], call: number) => Answer | Promise<Answer>;
+/** The fields of an attempt's context a test replaces. */
+type Over = Partial<JobContext> | ((context: JobContext) => Partial<JobContext>);
 
 export const textOf = (source: string): string => `T ${source}`;
 
@@ -128,21 +130,25 @@ export async function sceneWork(database: TestDatabase, lines: readonly TestLine
         throw new Error('the job of the scene has not ended yet');
       }
     },
-    /** One attempt at the job, the model answering as given: a text for every line when left out. */
-    pass: async (model: Model = answerTo, over: Partial<JobContext> = {}): Promise<JobOutcome> => {
+    /**
+     * One attempt at the job, the model answering as given: a text for every line when left out.
+     * `over` takes the place of fields of the attempt's context, or makes them from its own.
+     */
+    pass: async (model: Model = answerTo, over: Over = {}): Promise<JobOutcome> => {
       const claimed = await queue.claim('test worker', { workspaceId, projectId }, LEASE_MS);
       if (claimed === null) {
         throw new Error('the job of the scene is not there to claim');
       }
       const onFault = ({ message }: { message: string }) => faults.push(message);
       const kind = translateSceneKind({ db, calls: standInCalls(model), hub, onFault });
-      const outcome = await kind.work({
+      const context: JobContext = {
         claimed,
         signal: new AbortController().signal,
         shouldHandBack: () => false,
         checkpoint: (where, write) => queue.checkpoint(claimed, where, write),
-        ...over,
-      });
+      };
+      const replaced = typeof over === 'function' ? over(context) : over;
+      const outcome = await kind.work({ ...context, ...replaced });
       await settle(queue, claimed, outcome);
       return outcome;
     },
