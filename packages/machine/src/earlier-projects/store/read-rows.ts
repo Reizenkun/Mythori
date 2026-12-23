@@ -61,7 +61,7 @@ const CHARACTERS = `
   from app_characters where project_id = :project order by id`;
 
 const GLOSSARY = `
-  select id, source, target, note, locked
+  select id, source, target, forbidden, note, locked
   from app_glossary where project_id = :project order by id`;
 
 const COUNTS = `

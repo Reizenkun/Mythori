@@ -73,9 +73,15 @@ export interface MappedCounts {
 /** What the mapping made of a project's names, to be held against the same counts of the file. */
 export interface MappedNames {
   characters: number;
+  /** Terms the prompt can list: those of the file without the two kinds left out below. */
   terms: number;
   /** Terms left out, because they do not say what they translate. */
   termsWithoutSource: number;
+  /**
+   * Terms left out, because a character's name stands in them otherwise than on its card and could
+   * not be put right: the prompt would list two translations of one name.
+   */
+  termsWithOtherName: number;
 }
 
 /** What the reading thread hands over. */
