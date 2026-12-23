@@ -21,8 +21,8 @@ type LineWithText = RequestLine & { translation: { text: string } };
 
 /**
  * The request for the scene's lines of the span, its chunk. `rows` are the scene's lines by
- * position: the chunk, and as many around it as the request may show. It asks for each open line that has no translation, or one a model changed
- * last.
+ * position: the chunk, and as many around it as the request may show. It asks for each open line
+ * that has no translation, or one a model changed last.
  */
 export function sceneRequest(
   rows: readonly RequestLine[],

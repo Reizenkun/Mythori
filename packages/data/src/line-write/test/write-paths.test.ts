@@ -24,6 +24,8 @@ const READERS = [
   TABLES_ENTRY,
   `${DATA}/lines/store/read.ts`,
   `${DATA}/lines/store/counts.ts`,
+  // It has PostgreSQL gather their statistics by `analyze`, which changes no row.
+  `${DATA}/project-import/store/import-lines.ts`,
 ];
 
 /** What both tables' names begin with, in the program and in SQL, in lower case. */
