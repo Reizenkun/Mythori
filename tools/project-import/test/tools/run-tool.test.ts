@@ -225,6 +225,18 @@ describe.runIf(isWindows)('the tool on a file of two projects', () => {
   );
 
   test(
+    'closes the database when the reading throws',
+    async () => {
+      vi.mocked(readEarlierProject).mockRejectedValueOnce(new Error('the reader broke'));
+      const run = await importFirst();
+      expect(run).toMatchObject({ exitCode: 1, said: '', faults: 'the reader broke' });
+      // A folder whose server still runs is not opened.
+      expect(await projectNames(dataFolder)).toContain('First');
+    },
+    TEST_DATABASE_TIMEOUT_MS,
+  );
+
+  test(
     'says that Mythori is running, before it reads the file',
     async () => {
       await onDatabase(dataFolder, async () => {
