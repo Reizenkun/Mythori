@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import {
   extendTrial,
   holdOf,
@@ -66,7 +66,7 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await db.delete(roleHolds);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** The same field of the other workspace and another field of this one, both with that time. */
 function neighbours(retryAt = DUE): { elsewhere: RoleHold; another: RoleHold } {

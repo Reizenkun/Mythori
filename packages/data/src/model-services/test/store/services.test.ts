@@ -11,7 +11,11 @@ import {
 } from '../../../database/index.ts';
 import type { EncryptedServiceKey } from '../../../keys/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import {
   addService,
   changeService,
@@ -123,7 +127,7 @@ beforeEach(async () => {
   await db.delete(roleHolds);
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('addService and findService', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('an added service is read back as it was given, unchecked', async () => {

@@ -1,43 +1,53 @@
 // The whole program, started as a user starts it. In one test its backend listens, its window opens,
 // a second start gives way to it, killing it takes down everything it started, and a start after
-// the kill takes the master key the first start stored. In the other its window is closed, brought
-// back by a second start and closed again. The tests take turns, because the program of one would
-// meet the other's through the single instance. With the bridge feature the program refuses to
-// start without its overlay, so the file holds no test then.
+// the kill takes the master key the first start stored. In another its window is closed, brought
+// back by a second start and closed again. In the third it runs a real PostgreSQL, which has to
+// stop in order with the window and to be gone after a killed backend. The tests take turns,
+// because the program of one would meet another's through the single instance. With the bridge
+// feature the program refuses to start without its overlay, so the file holds no test then.
 #![cfg(all(debug_assertions, not(feature = "dev-bridge")))]
 
 #[path = "../src/test/test_folder.rs"]
 mod test_folder;
 #[path = "../src/test/test_http.rs"]
 mod test_http;
+#[path = "../src/test/test_process.rs"]
+mod test_process;
 #[path = "../src/test/test_wait.rs"]
 mod test_wait;
 
 use std::fs;
 use std::io;
 use std::net::TcpStream;
-use std::os::windows::io::BorrowedHandle;
-use std::path::Path;
+use std::os::windows::io::{BorrowedHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mythori_launch::system::backend::{STOP_ASKED_NOTE, STOP_LIMIT, STOPPED_IN_ORDER_NOTE};
+use mythori_launch::system::backend::{
+    Backend, LaunchParts, Limits, STOP_ASKED_NOTE, STOP_LIMIT, STOPPED_IN_ORDER_NOTE, StopOutcome,
+};
 use mythori_launch::system::job::KillOnCloseJob;
-use mythori_launch::system::journal::{JOURNAL_FILE, LOGS_FOLDER, SERVICE_FOLDER_VARIABLE};
-use mythori_launch::system::launch::LISTENS_NOTE;
+use mythori_launch::system::journal::{
+    JOURNAL_FILE, Journal, LOGS_FOLDER, SERVICE_FOLDER_VARIABLE,
+};
+use mythori_launch::system::launch::{BackendAddress, LISTENS_NOTE, PROCESS_NOTE};
 use mythori_launch::system::master_key::{MASTER_KEY_FILE, load_or_create};
+use mythori_launch::tools::program::development_program;
+use serde_json::{Value, json};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SW_MINIMIZE,
-    ShowWindow, WM_CLOSE,
+    ShowWindowAsync, WM_CLOSE,
 };
 use windows::core::{PCWSTR, w};
 
 use test_folder::TestFolder;
-use test_http::health_status;
+use test_http::{health_status, request};
+use test_process::{end_process, has_ended_within, open_process};
 use test_wait::holds_within;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_mythori-shell");
@@ -55,8 +65,31 @@ const RESTART_LIMIT: Duration = Duration::from_secs(120);
 // 30 s more for a busy machine.
 const EXIT_LIMIT: Duration = STOP_LIMIT.saturating_add(Duration::from_secs(50));
 const TREE_END_LIMIT: Duration = Duration::from_secs(10);
+// The window's own processes leave by themselves after the program: in 0.15 s on an idle machine,
+// in up to 23 s beside one busy loop for each logical processor.
+const ALONE_LIMIT: Duration = Duration::from_secs(90);
+// The folder's check, initdb, the server's start and the migrations. The backend's own patience with
+// a server is 184 s.
+const DATABASE_LIMIT: Duration = Duration::from_secs(200);
+const LOCK_FILE_LIMIT: Duration = Duration::from_secs(10);
+// For one Node process to start and write a file.
+const LEFT_BEHIND_LIMIT: Duration = Duration::from_secs(60);
+// The shell gives itself 10 s for the end of a tree. The rest is for it to notice the exit.
+const LEFTOVER_END_LIMIT: Duration = Duration::from_secs(60);
+const DEATH_TOLD_LIMIT: Duration = Duration::from_secs(30);
+// For a program whose backend is gone already: there is nothing left to stop.
+const IDLE_EXIT_LIMIT: Duration = Duration::from_secs(15);
 const POLL_PAUSE: Duration = Duration::from_millis(20);
+const ASK_PAUSE: Duration = Duration::from_millis(100);
+const OK: u16 = 200;
 const UNAUTHORIZED: u16 = 401;
+const KILLED: u32 = 77;
+const LOCATION_PATH: &str = "/api/location";
+const BACKEND_IN_ORDER_LINE: &str = "backend: stopped in order";
+// PostgreSQL's own lines. At its start it says of the stop before it one of the last two.
+const READY_LINE: &str = "database system is ready to accept connections";
+const SHUT_DOWN_LINE: &str = "database system was shut down at";
+const RECOVERY_LINE: &str = "automatic recovery in progress";
 const HOLD_VARIABLE: &str = "HOLD_EXIT_UNTIL";
 // Loaded into the backend before its own code. Its exit waits until the marker file is there, so
 // the backend's stop stays open for as long as the test needs, whether or not the backend knows
@@ -74,6 +107,31 @@ process.exit = (code) => {
   leave();
   setInterval(leave, 50);
 };
+";
+const WHEN_VARIABLE: &str = "LEAVE_BEHIND_WHEN";
+const LEFT_VARIABLE: &str = "LEFT_BEHIND_FILE";
+// Loaded into the backend before its own code. Once the first file is there, the backend starts
+// one detached process that never leaves by itself; that process writes its own id into the
+// second file when its timer is set. The test makes the first file only after the backend
+// listens, when the shell's job has long held the backend, so the process is born inside that
+// job. Node's own job does not take a detached child, so it outlives a killed backend until the
+// shell ends it. It gets no NODE_OPTIONS, so it does not load this script itself.
+const LEAVE_BEHIND: &str = "\
+const { existsSync } = require('node:fs');
+const { spawn } = require('node:child_process');
+const { isMainThread } = require('node:worker_threads');
+const stay = `setInterval(() => {}, 1000); require('node:fs').writeFileSync(process.argv[1], String(process.pid));`;
+if (isMainThread) {
+  const timer = setInterval(() => {
+    if (!existsSync(process.env.LEAVE_BEHIND_WHEN)) return;
+    clearInterval(timer);
+    const env = { ...process.env };
+    delete env.NODE_OPTIONS;
+    const options = { detached: true, stdio: 'ignore', env };
+    spawn(process.execPath, ['-e', stay, process.env.LEFT_BEHIND_FILE], options).unref();
+  }, 50);
+  timer.unref();
+}
 ";
 
 static TURN: Mutex<()> = Mutex::new(());
@@ -96,7 +154,7 @@ fn the_program_starts_once_and_takes_its_tree_down_when_killed() {
 
     let window = wait_for_window(first.child.id());
     minimize(window);
-    let is_minimized = holds_within(RESTORE_LIMIT, || is_iconic(window));
+    let is_minimized = holds_within(WINDOW_LIMIT, || is_iconic(window));
     assert!(is_minimized, "the window did not minimise");
 
     let mut second = start_program(&service, &webview, &[]);
@@ -199,6 +257,249 @@ fn closing_the_window_stops_the_backend_and_a_second_start_brings_both_back() {
     drop(folder);
 }
 
+#[test]
+fn closing_the_window_stops_the_backend_and_its_database_in_order() {
+    let _turn = take_turn();
+    let job = own_job();
+    let folder = TestFolder::new();
+    let places = Places::in_folder(folder.path());
+    record_data_folder(&places);
+    assert_alone(job);
+
+    DatabaseRun::start(&places, &[]).close_in_order(job);
+
+    let when = folder.path().join("leave-behind.when");
+    let left_file = folder.path().join("left-behind.txt");
+    let behind = leave_behind(&when, &left_file, folder.path());
+    let mut second = DatabaseRun::start(&places, &behind);
+    let text = second.told();
+    assert!(
+        text.contains(SHUT_DOWN_LINE),
+        "no {SHUT_DOWN_LINE:?}:\n{text}"
+    );
+    assert!(!text.contains(RECOVERY_LINE), "{RECOVERY_LINE:?}:\n{text}");
+
+    fs::write(&when, b"").expect("the file the backend waits for could not be made");
+    let left = open_first_line(&left_file, LEFT_BEHIND_LIMIT);
+    let has_left = has_ended_within(&left, Duration::ZERO);
+    assert!(
+        !has_left,
+        "the process the backend left behind ended before the kill"
+    );
+
+    end_process(second.backend_process(), KILLED);
+    let is_ended = has_ended_within(&left, LEFTOVER_END_LIMIT);
+    assert!(
+        is_ended,
+        "what the killed backend left lives on after {LEFTOVER_END_LIMIT:?}:\n{}",
+        second.told()
+    );
+    second.assert_death_told();
+    let is_gone = has_ended_within(&second.server, TREE_END_LIMIT);
+    assert!(is_gone, "PostgreSQL outlived its killed backend");
+    assert_runs(&mut second.program);
+    assert_visible(second.window, Duration::ZERO);
+    post_close(second.window);
+    let status = wait_for_exit(&mut second.program, IDLE_EXIT_LIMIT);
+    assert_eq!(status.code(), Some(0), "the closed program did not succeed");
+    assert_alone(job);
+
+    // No stop in order came before this start, so the line that was missing above has to be here.
+    let third = DatabaseRun::start(&places, &[]);
+    let text = third.told();
+    assert!(
+        text.contains(RECOVERY_LINE),
+        "no {RECOVERY_LINE:?}:\n{text}"
+    );
+    third.close_in_order(job);
+
+    // The folder's removal fails the test, naming the folder, when anything still holds it.
+    drop(folder);
+}
+
+struct Places {
+    service: PathBuf,
+    webview: PathBuf,
+    program: PathBuf,
+    data: PathBuf,
+    journal: PathBuf,
+}
+
+impl Places {
+    fn in_folder(folder: &Path) -> Self {
+        let service = folder.join("service");
+        Self {
+            journal: service.join(LOGS_FOLDER).join(JOURNAL_FILE),
+            service,
+            webview: folder.join("webview"),
+            program: folder.join("program"),
+            data: folder.join("data"),
+        }
+    }
+
+    fn lock_file(&self) -> PathBuf {
+        self.data.join("pg").join("postmaster.pid")
+    }
+}
+
+// Chooses the data folder over the backend's own route, as the window will: the program itself
+// hands its token to nobody. The backend is stopped before anything is judged, so that a failure
+// leaves none of it in the job.
+fn record_data_folder(places: &Places) {
+    let service = places.service.clone();
+    let program = places.program.clone();
+    let prepare = move || {
+        let journal = Journal::open(&service.join(LOGS_FOLDER));
+        Ok(LaunchParts {
+            program: development_program(),
+            journal: Arc::new(journal.expect("the journal could not be opened")),
+            window_origin: "http://tauri.localhost".to_owned(),
+            master_key: load_or_create(&service).expect("no master key"),
+            service_folder: service.display().to_string(),
+            program_folder: program.display().to_string(),
+        })
+    };
+    let limits = Limits {
+        port: LISTENS_LIMIT,
+        ..Limits::default()
+    };
+    let backend = Backend::new(Box::new(prepare), limits);
+    backend.start().expect("the start was refused");
+    let address = backend.address().map_err(|failure| failure.detail);
+    let recorded = address.and_then(|address| choose_folder(&address, &places.data));
+    let outcome = backend.stop();
+    let text = read_journal(&places.journal);
+    assert_eq!(recorded, Ok(()), "{text}");
+    assert_eq!(outcome, StopOutcome::InOrder, "{text}");
+}
+
+// Returns once the database in the folder is ready.
+fn choose_folder(address: &BackendAddress, folder: &Path) -> Result<(), String> {
+    let choice = json!({ "folder": folder }).to_string();
+    let deadline = Instant::now() + DATABASE_LIMIT;
+    let mut location = ask_location(address, "POST", &choice)?;
+    while location["state"] == "opening" && Instant::now() < deadline {
+        thread::sleep(ASK_PAUSE);
+        location = ask_location(address, "GET", "")?;
+    }
+    if location["state"] == "ready" {
+        return Ok(());
+    }
+    Err(format!("the database is not ready: {location}"))
+}
+
+fn ask_location(address: &BackendAddress, method: &str, body: &str) -> Result<Value, String> {
+    let token = Some(address.token.as_str());
+    let (status, answer) = request(address.port, token, method, LOCATION_PATH, body)
+        .map_err(|error| format!("{method} was not answered: {error}"))?;
+    if status != OK {
+        return Err(format!("{method} was answered with {status}: {answer}"));
+    }
+    serde_json::from_str(&answer).map_err(|error| format!("{method}: {error}: {answer}"))
+}
+
+// One start of the program over a data folder that is recorded, with its PostgreSQL ready.
+struct DatabaseRun<'a> {
+    program: Program,
+    window: HWND,
+    server: OwnedHandle,
+    places: &'a Places,
+    // The journal's length before the start: what is read after it is of this start alone.
+    mark: usize,
+}
+
+impl<'a> DatabaseRun<'a> {
+    fn start(places: &'a Places, variables: &[(&str, String)]) -> Self {
+        let text = read_journal(&places.journal);
+        let mark = text.len();
+        let listening_line = listening_ports(&text).len() + 1;
+        let mut program = start_program(&places.service, &places.webview, variables);
+        wait_for_port(&mut program, &places.journal, listening_line, LISTENS_LIMIT);
+        wait_for_database(&mut program, &places.journal, mark);
+        let window = wait_for_window(program.child.id());
+        assert_visible(window, WINDOW_LIMIT);
+        Self {
+            program,
+            window,
+            server: open_first_line(&places.lock_file(), LOCK_FILE_LIMIT),
+            places,
+            mark,
+        }
+    }
+
+    fn told(&self) -> String {
+        read_journal(&self.places.journal).split_off(self.mark)
+    }
+
+    fn backend_process(&self) -> u32 {
+        let text = self.told();
+        let line = text
+            .lines()
+            .rev()
+            .find_map(|line| line.split_once(PROCESS_NOTE));
+        let (_, process_id) = line.unwrap_or_else(|| panic!("no process note in:\n{text}"));
+        process_id.parse().expect("a process note without a number")
+    }
+
+    // The process left behind is always there at the shell's count, so the note is certain. It is
+    // the shell's own word that it counted the tree, ended it and saw its job empty.
+    fn assert_death_told(&self) {
+        let exit = format!("the backend exited with code {KILLED}");
+        let tree = "the backend's process tree: processes left and ended: ";
+        let is_told = holds_within(DEATH_TOLD_LIMIT, || {
+            let text = self.told();
+            text.split_once(&exit)
+                .is_some_and(|(_, after)| after.contains(tree))
+        });
+        assert!(is_told, "the backend's death is not in:\n{}", self.told());
+    }
+
+    fn close_in_order(mut self, job: &KillOnCloseJob) {
+        post_close(self.window);
+        let status = wait_for_exit(&mut self.program, EXIT_LIMIT);
+        let text = self.told();
+        assert_eq!(status.code(), Some(0), "the closed program did not succeed");
+        for line in [STOPPED_IN_ORDER_NOTE, BACKEND_IN_ORDER_LINE] {
+            assert!(text.contains(line), "no {line:?} in:\n{text}");
+        }
+        assert_alone(job);
+        let is_gone = has_ended_within(&self.server, TREE_END_LIMIT);
+        assert!(is_gone, "PostgreSQL outlived the program");
+        let is_locked = self.places.lock_file().try_exists();
+        let is_locked = is_locked.expect("PostgreSQL's lock file could not be looked for");
+        assert!(!is_locked, "PostgreSQL left its lock file:\n{text}");
+    }
+}
+
+fn wait_for_database(program: &mut Program, journal: &Path, mark: usize) {
+    let is_ready = holds_within(DATABASE_LIMIT, || {
+        assert_runs(program);
+        read_journal(journal)[mark..].contains(READY_LINE)
+    });
+    let text = read_journal(journal).split_off(mark);
+    assert!(
+        is_ready,
+        "no {READY_LINE:?} within {DATABASE_LIMIT:?}:\n{text}"
+    );
+}
+
+// Opens the process whose id is the file's first line. The file may not be there yet, and a read
+// can fail for a moment while its owner writes it.
+fn open_first_line(file: &Path, limit: Duration) -> OwnedHandle {
+    let mut process_id = None;
+    let is_read = holds_within(limit, || {
+        let text = fs::read_to_string(file).unwrap_or_default();
+        process_id = text
+            .lines()
+            .next()
+            .and_then(|line| line.trim().parse().ok());
+        process_id.is_some()
+    });
+    let name = file.display();
+    assert!(is_read, "{name} names no process within {limit:?}");
+    open_process(process_id.expect("a process id that was read"))
+}
+
 // A test that failed keeps no other from its turn.
 fn take_turn() -> MutexGuard<'static, ()> {
     TURN.lock().unwrap_or_else(PoisonError::into_inner)
@@ -228,8 +529,9 @@ fn count(job: &KillOnCloseJob) -> u32 {
         .expect("the job's processes could not be counted")
 }
 
+#[track_caller]
 fn assert_alone(job: &KillOnCloseJob) {
-    let is_alone = holds_within(TREE_END_LIMIT, || count(job) == 1);
+    let is_alone = holds_within(ALONE_LIMIT, || count(job) == 1);
     let left = count(job);
     assert!(is_alone, "{left} processes are in the test's job");
 }
@@ -242,9 +544,11 @@ struct Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
-        // Neither call has anyone to tell: the test's own failure is already on its way.
+        // Nobody is left to tell of either: the test's own failure is already on its way.
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = holds_within(TREE_END_LIMIT, || {
+            !matches!(self.child.try_wait(), Ok(None))
+        });
     }
 }
 
@@ -258,15 +562,33 @@ fn start_program(service: &Path, webview: &Path, variables: &[(&str, String)]) -
     Program { child }
 }
 
+// Writes the script into the folder and gives the NODE_OPTIONS value that loads it.
+fn required(folder: &Path, name: &str, script: &str) -> String {
+    let file = folder.join(name);
+    fs::write(&file, script).expect("the script for the backend could not be written");
+    // Inside its quotes Node reads a backslash as an escape.
+    let path = file.display().to_string().replace('\\', "/");
+    format!("--require \"{path}\"")
+}
+
 // The variables with which the program's backend holds its exit until the marker is there.
 fn hold_exit_until(marker: &Path, folder: &Path) -> [(&'static str, String); 2] {
-    let script = folder.join("hold-exit.cjs");
-    fs::write(&script, HOLD_EXIT).expect("the script that holds the exit could not be written");
-    // Inside its quotes Node reads a backslash as an escape.
-    let path = script.display().to_string().replace('\\', "/");
     [
-        ("NODE_OPTIONS", format!("--require \"{path}\"")),
+        ("NODE_OPTIONS", required(folder, "hold-exit.cjs", HOLD_EXIT)),
         (HOLD_VARIABLE, marker.display().to_string()),
+    ]
+}
+
+// The variables with which the program's backend starts a process that outlives it, once the file
+// `when` is there. The process writes its id into the file `left`.
+fn leave_behind(when: &Path, left: &Path, folder: &Path) -> [(&'static str, String); 3] {
+    [
+        (
+            "NODE_OPTIONS",
+            required(folder, "leave-behind.cjs", LEAVE_BEHIND),
+        ),
+        (WHEN_VARIABLE, when.display().to_string()),
+        (LEFT_VARIABLE, left.display().to_string()),
     ]
 }
 
@@ -407,9 +729,12 @@ fn main_window_of(process_id: u32) -> Option<HWND> {
 }
 
 fn minimize(window: HWND) {
-    // SAFETY: the window belongs to the program this test started. The answer says whether the
-    // window was visible before, not whether the call worked, so it is not read.
-    let _ = unsafe { ShowWindow(window, SW_MINIMIZE) };
+    // Only asks: the call that minimises at once waits for the program's window thread, without a
+    // limit.
+    // SAFETY: the window belongs to the program this test started.
+    unsafe { ShowWindowAsync(window, SW_MINIMIZE) }
+        .ok()
+        .expect("the window could not be asked to minimise");
 }
 
 fn is_iconic(window: HWND) -> bool {
