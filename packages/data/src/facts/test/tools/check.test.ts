@@ -137,8 +137,10 @@ describe('a pass over many lines', () => {
   });
 
   test('is of what it was given, though the caller changes it meanwhile', async () => {
-    const [candidates, facts, lines] = [[structuredClone(GENDER)], factsOf(), many()];
+    const candidate = structuredClone(GENDER);
+    const [candidates, facts, lines] = [[candidate], factsOf(), many()];
     const pass = foundIn(candidates, facts, lines);
+    Object.assign(candidate.subject, { factId: 'minato' });
     for (const given of lines) {
       given.speaker = '客';
     }
