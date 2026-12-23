@@ -29,7 +29,7 @@ export const USERS_ENTRY = ';BU)';
 
 // One reading of the process table: about 0.3 to 0.5 s on an idle machine, over 3 s under many
 // test files.
-const PROCESS_TABLE_LIMIT_MS = 20_000;
+export const PROCESS_TABLE_LIMIT_MS = 20_000;
 // How far past its lock file's start second a server's own creation may lie: the rest of that
 // second, which the file cuts off, and 200 ms for a clock set back between the two readings. Both
 // are the system's clock, and a process is made before its own first reading of it.

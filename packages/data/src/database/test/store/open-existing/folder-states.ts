@@ -1,19 +1,31 @@
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { KILL_DEADLINE_MS, killTree, runProgram } from '@mythori/system/processes/index.ts';
+import {
+  isProcessAlive,
+  KILL_DEADLINE_MS,
+  killTree,
+  readProcessTable,
+  runProgram,
+} from '@mythori/system/processes/index.ts';
 import type { Pool } from 'pg';
 import { connect, localPoolConfig } from '../../../store/connect.ts';
 import { MIGRATIONS_FOLDER } from '../../../store/migrate.ts';
 import { databasePlaces, readPassword } from '../../../system/data-folder.ts';
 import { readPostmasterFile, startServerOnFreePort, stopServer } from '../../../system/server.ts';
 import { postgresPrograms } from '../../../tools/postgres-programs.ts';
-import { temporaryDataFolder } from '../../temporary-data-folder.ts';
+import type { PostmasterFile } from '../../../types/database.ts';
+import {
+  PROCESS_TABLE_LIMIT_MS,
+  serverRowIn,
+  temporaryDataFolder,
+} from '../../temporary-data-folder.ts';
 
 const JOURNAL = join('meta', '_journal.json');
 /** pg_ctl's own wait, 10 s by its count, is well inside it. */
 const PG_CTL_LIMIT_MS = 30_000;
-/** The longest an end of a left server takes: pg_ctl's stop, then the kill of what it left. */
-export const END_LEFT_SERVER_LIMIT_MS = PG_CTL_LIMIT_MS + KILL_DEADLINE_MS;
+/** The longest an end of a left server takes: the look whether it runs, then its stop or a kill. */
+export const END_LEFT_SERVER_LIMIT_MS =
+  PROCESS_TABLE_LIMIT_MS + Math.max(PG_CTL_LIMIT_MS, KILL_DEADLINE_MS);
 
 interface Journal {
   entries: { tag: string }[];
@@ -79,6 +91,15 @@ export async function onItsServer<T>(
   }
 }
 
+/** Whether the server the lock file names still runs; its id alone may be another process's. */
+async function isStillRunning(file: PostmasterFile): Promise<boolean> {
+  if (process.platform !== 'win32') {
+    return isProcessAlive(file.processId);
+  }
+  const rows = await readProcessTable(PROCESS_TABLE_LIMIT_MS);
+  return serverRowIn(rows, file) !== null;
+}
+
 /**
  * Ends what is left of a server on the folder, if anything: after a failed test, or after the
  * program that started it was killed. The folder is one the test made.
@@ -89,23 +110,24 @@ export async function endLeftServer(dataFolder: string): Promise<void> {
   if (file === null) {
     return;
   }
-  const { pgCtl } = await postgresPrograms();
-  const args = ['stop', '-D', clusterFolder, '-m', 'immediate', '-w', '-t', '10'];
-  try {
+  // Asked before pg_ctl, which signals whatever server has the id in the lock file: Windows gives
+  // a freed id to a new process at once, and that may be any PostgreSQL of this machine.
+  if (await isStillRunning(file)) {
+    const { pgCtl } = await postgresPrograms();
+    const args = ['stop', '-D', clusterFolder, '-m', 'immediate', '-w', '-t', '10'];
     await runProgram(pgCtl, args, PG_CTL_LIMIT_MS);
-  } catch (error) {
-    const { startedAtSeconds } = file;
-    const canLeaveChildren = process.platform === 'win32' && startedAtSeconds !== null;
-    if (!canLeaveChildren) {
-      throw error;
-    }
-    // On Windows a server's main process ends with the program that started it, and pg_ctl has
-    // nothing to stop, while a child of it may live on and hold the folder.
-    await killTree({
-      processId: file.processId,
-      spawnedAtMs: startedAtSeconds * 1000,
-      isRunning: () => false,
-      exitSeenAtMs: () => Date.now(),
-    });
+    return;
   }
+  const seenGoneAtMs = Date.now();
+  if (file.startedAtSeconds === null) {
+    throw new Error(`the lock file in ${clusterFolder} has no start second`);
+  }
+  // On Windows a server's main process ends with the program that started it, while a child of it
+  // may live on and hold the folder.
+  await killTree({
+    processId: file.processId,
+    spawnedAtMs: file.startedAtSeconds * 1000,
+    isRunning: () => false,
+    exitSeenAtMs: () => seenGoneAtMs,
+  });
 }

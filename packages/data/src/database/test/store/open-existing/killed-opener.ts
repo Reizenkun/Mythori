@@ -12,7 +12,11 @@ if (dataFolder === undefined) {
 process.stdin.on('end', () => process.exit(1));
 process.stdin.resume();
 
-const open = await openExistingLocalDatabase({ dataFolder, onLog: () => {}, bringForward: false });
+// What PostgreSQL prints goes where the test looks when the row does not come.
+const onLog = (text: string): void => {
+  process.stderr.write(text);
+};
+const open = await openExistingLocalDatabase({ dataFolder, onLog, bringForward: false });
 if (open.kind !== 'opened') {
   throw new Error(`the database was not opened: ${JSON.stringify(open)}`);
 }
