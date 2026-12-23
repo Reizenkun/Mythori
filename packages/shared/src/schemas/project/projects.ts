@@ -40,8 +40,11 @@ export const utteranceOrigin = z.enum(['adapter', 'derived']);
 /** How a place where the game shows text is known: from the adapter, or from the kind of its lines. */
 export const placeOrigin = z.enum(['adapter', 'line_kind']);
 
-/** How a step from one scene to another is known: from the adapter, or a human drew it. */
+/** Whose row a step between two scenes is: the adapter's finding, or a human's answer about the two scenes. */
 export const edgeOrigin = z.enum(['adapter', 'human']);
+
+/** A human's answer about a step: it is there, it is not, or he does not know. */
+export const edgeAnswer = z.enum(['confirmed', 'rejected', 'not_known']);
 
 /** One code point: a sequence the engine reads, such as a tag's opening, is markup and no rule here. */
 const oneCharacter = storableText.refine((text) => [...text].length === 1, {

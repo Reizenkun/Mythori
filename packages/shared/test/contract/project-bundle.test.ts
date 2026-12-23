@@ -24,7 +24,7 @@ const LARGEST_COLUMN_INTEGER = 2_147_483_647;
 // Parsing a list as long as its limit is the work itself, and a busy machine slows it down.
 const LONGEST_LIST_TEST_MS = 60_000;
 
-/** One of everything, and no field empty. */
+/** One of everything, and no field empty that such an item may fill. */
 const FULL: LinesBundle = {
   format: 1,
   mark: 'earlier/7',
@@ -71,11 +71,11 @@ const FULL: LinesBundle = {
       from: 'harbour',
       to: 'harbour',
       kind: 'choice',
-      confidence: 'certain',
+      confidence: null,
       viaLineKey: 'one:1',
       condition: 'visited = 0',
       origin: 'human',
-      isConfirmed: true,
+      answer: 'confirmed',
     },
   ],
   entrySceneKey: 'harbour',
@@ -290,6 +290,7 @@ describe('linesBundle', () => {
     ['a limit of no bytes', ['lines', 0, 'maxBytes'], 0],
     ['more bytes than a column holds', ['lines', 0, 'maxBytes'], LARGEST_COLUMN_INTEGER + 1],
     ['a way between scenes of an unknown origin', ['edges', 0, 'origin'], 'model'],
+    ['an answer about a step that is none of the three', ['edges', 0, 'answer'], 'inferred'],
   ] as const)('refuses %s', (_, path, value) => {
     expect(linesBundle.safeParse(fullWith(path, value)).success).toBe(false);
   });
@@ -303,6 +304,34 @@ describe('linesBundle', () => {
   test("gives a language's tag back in its canonical form", () => {
     const bundle = linesBundle.parse(fullWith(['project', 'targetLanguage'], 'PT-br'));
     expect(bundle.project.targetLanguage).toBe('pt-BR');
+  });
+});
+
+describe('a step between two scenes', () => {
+  const [step] = FULL.edges;
+  const withStep = (fields: object) => fullWith(['edges', 0], { ...step, ...fields });
+
+  test.each([
+    ['the adapter is certain of', { origin: 'adapter', confidence: 'certain', answer: null }],
+    ['the adapter inferred', { origin: 'adapter', confidence: 'inferred', answer: null }],
+    ['a human confirmed', { origin: 'human', confidence: null, answer: 'confirmed' }],
+    ['a human rejected', { origin: 'human', confidence: null, answer: 'rejected' }],
+    ['a human does not know of', { origin: 'human', confidence: null, answer: 'not_known' }],
+  ])('is taken when it is one %s', (_, fields) => {
+    const bundle = withStep(fields);
+    expect(linesBundle.parse(bundle)).toEqual(bundle);
+  });
+
+  test.each([
+    [
+      'an answer in an adapter row',
+      { origin: 'adapter', confidence: 'certain', answer: 'confirmed' },
+    ],
+    ['an adapter row that says nothing', { origin: 'adapter', confidence: null, answer: null }],
+    ['a confidence in a human row', { origin: 'human', confidence: 'certain', answer: 'rejected' }],
+    ['a human row without an answer', { origin: 'human', confidence: null, answer: null }],
+  ])('is refused with %s', (_, fields) => {
+    expect(refusedAt(withStep(fields))).toEqual(['edges.0']);
   });
 });
 
