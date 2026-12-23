@@ -11,6 +11,7 @@ import {
   projectParams,
   projectsAnswer,
   SCENE_LINES_PATH,
+  SCENE_TRANSLATION_CANCEL_PATH,
   SCENE_TRANSLATION_PATH,
   SCENES_PATH,
   sceneParams,
@@ -79,6 +80,7 @@ test('the paths of the routes', () => {
     SCENES_PATH,
     SCENE_LINES_PATH,
     SCENE_TRANSLATION_PATH,
+    SCENE_TRANSLATION_CANCEL_PATH,
     LINE_TRANSLATION_PATH,
   ];
   expect(paths).toEqual([
@@ -86,6 +88,7 @@ test('the paths of the routes', () => {
     '/api/projects/:projectId/scenes',
     '/api/projects/:projectId/scenes/:sceneId/lines',
     '/api/projects/:projectId/scenes/:sceneId/translation',
+    '/api/projects/:projectId/scenes/:sceneId/translation/cancel',
     '/api/projects/:projectId/lines/:lineId/translation',
   ]);
 });

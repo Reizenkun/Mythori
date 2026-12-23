@@ -17,6 +17,11 @@ export const SCENES_PATH = `${PROJECTS_PATH}/:projectId/scenes` as const;
 export const SCENE_LINES_PATH = `${SCENES_PATH}/:sceneId/lines` as const;
 /** POST: translates the scene. GET: the job that does it. */
 export const SCENE_TRANSLATION_PATH = `${SCENES_PATH}/:sceneId/translation` as const;
+/**
+ * POST: cancels the scene's job that waits or runs. The answer is the scene's job as it stands
+ * after that: one that was already over stays as it ended.
+ */
+export const SCENE_TRANSLATION_CANCEL_PATH = `${SCENE_TRANSLATION_PATH}/cancel` as const;
 /** PUT: a human's edit of a line's translation. */
 export const LINE_TRANSLATION_PATH =
   `${PROJECTS_PATH}/:projectId/lines/:lineId/translation` as const;

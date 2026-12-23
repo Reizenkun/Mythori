@@ -3,6 +3,7 @@ import {
   LINE_TRANSLATION_PATH,
   PROJECTS_PATH,
   SCENE_LINES_PATH,
+  SCENE_TRANSLATION_CANCEL_PATH,
   SCENE_TRANSLATION_PATH,
   SCENES_PATH,
   sceneTranslationAnswer,
@@ -54,7 +55,7 @@ interface Parts {
 /**
  * Asks for the translation of the project's scene and waits for the end of its run. The echo
  * service refuses the call as a model that will not answer, so the job counts the one line it asked
- * for as refused.
+ * for as refused. The job is over by then, and the cancel asked for after it leaves it as it is.
  */
 export async function askTranslation(parts: Parts): Promise<SceneTraces> {
   const { ask, echo, project, choice, lastEventId } = parts;
@@ -74,5 +75,6 @@ export async function askTranslation(parts: Parts): Promise<SceneTraces> {
   });
   const { body, route } = await ask(200, 'GET', SCENE_TRANSLATION_PATH, { params });
   const { job } = sceneTranslationAnswer.parse(jsonOf(body, route));
+  await ask(200, 'POST', SCENE_TRANSLATION_CANCEL_PATH, { params });
   return { job, requests: echo.requests.slice(before) };
 }
