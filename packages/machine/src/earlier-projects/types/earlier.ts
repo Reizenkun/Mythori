@@ -139,6 +139,8 @@ export interface EarlierTerm {
   id: number;
   source: string;
   target: string;
+  /** A JSON list of the forms a person said not to write. */
+  forbidden: string;
   note: string | null;
   /** Set for a term a person wrote or changed. */
   locked: number;

@@ -135,6 +135,7 @@ describe('a project read', () => {
       characters: 2,
       terms: 2,
       termsWithoutSource: 0,
+      termsWithOtherName: 0,
     });
     expect(equations(mapped, counts)).toEqual(EQUAL);
 
@@ -150,9 +151,12 @@ describe('a project read', () => {
   });
 
   test('has its names as a prompt lists them, as many as the file counts', async () => {
-    const blank = `insert into app_glossary (project_id, source, target, forbidden)
-      values ('${FIRST_PROJECT}', ' ', 'nichts', '[]');`;
-    const { names, counts, mapped } = await readFrom(DESCRIBED_WINDOWS + blank);
+    const more = `insert into app_glossary (project_id, source, target, forbidden) values
+      ('${FIRST_PROJECT}', ' ', 'nichts', '[]'),
+      ('${FIRST_PROJECT}', 'Ann', 'Anja', '["Änne"]'),
+      ('${FIRST_PROJECT}', 'pier of Ann', 'Anjas Steg', '[]'),
+      ('${FIRST_PROJECT}', 'boat of Ann', 'Boot der Änni', '[]');`;
+    const { names, counts, mapped } = await readFrom(DESCRIBED_WINDOWS + more);
     const term = { kind: 'term', aliases: [], note: null, mentionNote: null };
     expect(names).toEqual([
       {
@@ -173,9 +177,12 @@ describe('a project read', () => {
       },
       { ...term, source: 'lighthouse', target: 'Leuchtturm', note: 'one word' },
       { ...term, source: 'harbour', target: 'Hafen' },
+      { ...term, source: 'Ann', target: 'Anna' },
+      { ...term, source: 'pier of Ann', target: 'Annas Steg' },
     ]);
-    expect(counts).toMatchObject({ characters: 2, terms: 3 });
-    expect(mapped).toMatchObject({ characters: 2, terms: 2, termsWithoutSource: 1 });
+    expect(counts).toMatchObject({ characters: 2, terms: 6 });
+    const leftOut = { termsWithoutSource: 1, termsWithOtherName: 1 };
+    expect(mapped).toMatchObject({ characters: 2, terms: 4, ...leftOut });
   });
 
   const MISREAD = [

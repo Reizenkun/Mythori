@@ -1,9 +1,11 @@
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
-import type { EarlierCharacter, EarlierRows, EarlierTerm } from '../types/earlier.ts';
-import type { MappedNames } from '../types/earlier-read.ts';
-import { isObject, otherForm, storedObject, storedTexts } from './stored-json.ts';
+import type { EarlierCharacter, EarlierRows, EarlierTerm } from '../../types/earlier.ts';
+import type { MappedNames } from '../../types/earlier-read.ts';
+import { isObject, otherForm, storedObject, storedTexts } from '../stored-json.ts';
+import { cardNameOf, withCardNames } from './card-names.ts';
 
 const CHARACTERS_TABLE = 'app_characters';
+const GLOSSARY_TABLE = 'app_glossary';
 
 const LETTER = /\p{L}/u;
 
@@ -26,23 +28,30 @@ interface NamesOfProject {
   mapped: MappedNames;
 }
 
-/** Makes the names a translator's prompt lists from the rows of the file: the characters, then the terms. */
+/**
+ * Makes the names a translator's prompt lists from the rows of the file: the characters, then the
+ * terms, which write a character's name as its card does.
+ */
 export function promptNamesOf({ characters, glossary }: EarlierRows): NamesOfProject {
-  const terms = glossary.filter(({ source }) => !isBlank(source));
+  const cards = characters.flatMap(
+    (character) => cardNameOf({ ...character, aliases: aliasesOf(character) }) ?? [],
+  );
+  const withSource = glossary.filter(({ source }) => !isBlank(source));
+  const terms = withCardNames(withSource.map(withForbidden), cards);
   return {
     names: [...characters.map(nameOfCharacter), ...terms.map(nameOfTerm)],
     mapped: {
       characters: characters.length,
       terms: terms.length,
-      termsWithoutSource: glossary.length - terms.length,
+      termsWithoutSource: glossary.length - withSource.length,
+      termsWithOtherName: withSource.length - terms.length,
     },
   };
 }
 
 function nameOfCharacter(character: EarlierCharacter): object {
-  const { rowNumber, id, nameTarget } = character;
-  const stored = { table: CHARACTERS_TABLE, column: 'aliases', id: rowNumber };
-  const otherNames = new Set(storedTexts(character.aliases, stored));
+  const { id, nameTarget } = character;
+  const otherNames = new Set(aliasesOf(character));
   otherNames.delete(id);
   return {
     kind: 'character',
@@ -52,6 +61,10 @@ function nameOfCharacter(character: EarlierCharacter): object {
     target: textOrNull(nameTarget),
     ...notesOf(character),
   };
+}
+
+function aliasesOf({ rowNumber, aliases }: EarlierCharacter): string[] {
+  return storedTexts(aliases, { table: CHARACTERS_TABLE, column: 'aliases', id: rowNumber });
 }
 
 /**
@@ -109,7 +122,12 @@ function isTextOrAbsent(value: unknown): value is string | undefined {
   return value === undefined || typeof value === 'string';
 }
 
-function nameOfTerm({ source, target, note, locked }: EarlierTerm): object {
+function withForbidden({ forbidden, ...term }: EarlierTerm) {
+  const stored = { table: GLOSSARY_TABLE, column: 'forbidden', id: term.id };
+  return { ...term, forbidden: storedTexts(forbidden, stored) };
+}
+
+function nameOfTerm({ source, target, note, locked }: Omit<EarlierTerm, 'forbidden'>): object {
   return {
     kind: 'term',
     source,
