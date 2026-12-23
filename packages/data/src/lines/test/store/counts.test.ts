@@ -31,6 +31,7 @@ test("counts what was loaded, in the transaction that loads it too, and none of 
   const [a = '', b = ''] = scenes.map((scene) => scene.id);
   const named = { speaker: { state: 'named', designation: 'speaker' } } as const;
   const lines = [newLine(a, named), newLine(a), newLine(a), newLine(b, named), newLine(b)];
+  const closed = newLine(b, { notTranslatedReason: 'key' });
   const [model = '', human = '', onWord = '', cleared = ''] = lines.map((line) => line.id);
   const places = [
     { id: randomUUIDv7(), name: 'message', origin: 'adapter', window: null },
@@ -51,14 +52,15 @@ test("counts what was loaded, in the transaction that loads it too, and none of 
   const history = { projectId, language, humanAuthorId: userId, versions };
 
   const counted = await db.transaction(async (transaction) => {
-    const load = { ...project, places, scenes, edges, entrySceneId: a, lines };
-    await writeFirstLines(transaction, load);
+    const load = { ...project, places, scenes, edges, entrySceneId: a };
+    await writeFirstLines(transaction, { ...load, lines: [...lines, closed] });
     await writeHistory(transaction, history);
     return await countProject(transaction, projectId);
   });
 
   expect(counted).toEqual({
-    lines: 5,
+    lines: 6,
+    closedLines: 1,
     scenes: 3,
     edges: 1,
     speakers: 1,
@@ -72,6 +74,7 @@ test("counts what was loaded, in the transaction that loads it too, and none of 
   const other = await emptyProject(db, { userId, workspaceId });
   expect(await countProject(db, other.projectId)).toEqual({
     lines: 0,
+    closedLines: 0,
     scenes: 0,
     edges: 0,
     speakers: 0,
