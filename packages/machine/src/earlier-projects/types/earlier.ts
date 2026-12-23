@@ -144,9 +144,24 @@ export interface EarlierTerm {
   note: string | null;
   /** Set for a term a person wrote or changed. */
   locked: number;
+  /** What the term names, in the model's word for it; null for one nobody said it of. */
+  kind: string | null;
 }
 
-/** What the file holds of one project's lines and names. */
+/** The form of address a voice keeps. */
+export interface EarlierAddress {
+  /** A character's id, or `kind:` and the kind of the lines nobody says. */
+  speaker: string;
+  /** The one spoken to, when the form is for them alone; empty for a form for everyone. */
+  toward: string;
+  form: string;
+  /** `user`, `model`, or `translation` for a form taken from lines translated before. */
+  origin: string;
+  /** The line of the game a model chose it by. */
+  quote: string | null;
+}
+
+/** What the file holds of one project's lines, names and forms of address. */
 export interface EarlierRows {
   /** Null when the file holds no project of this id; every list is empty then. */
   project: EarlierProject | null;
@@ -171,6 +186,8 @@ export interface EarlierRows {
   characters: EarlierCharacter[];
   /** In the order they were written. */
   glossary: EarlierTerm[];
+  /** By their speakers, then by whom they are towards. */
+  addresses: EarlierAddress[];
 }
 
 /** What the file holds of a project and the import leaves there. */

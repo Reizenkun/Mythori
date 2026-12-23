@@ -1,3 +1,4 @@
+import type { FactsBundle } from '@mythori/shared/types/facts-bundle.ts';
 import type { PromptName } from '@mythori/shared/types/project/prompt-names.ts';
 import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
 import type { EarlierCounts, HeldRefusal } from './earlier.ts';
@@ -15,7 +16,7 @@ export type EarlierReadRefusal =
   | 'bad_window_pattern'
   /** A line's translation is not the text of its newest entry. */
   | 'history_disagrees'
-  /** The form of the bundle, or of the names, does not take what the file holds. */
+  /** The form of the bundle, of the names or of the facts does not take what the file holds. */
   | 'bundle_refused'
   /** The reading itself failed, or gave no answer. */
   | 'reader_failed';
@@ -86,6 +87,34 @@ export interface MappedNames {
   termsWithOtherName: number;
 }
 
+/** Rows of the file that are in no bundle, and those of them a person set. */
+export interface LeftOut {
+  all: number;
+  byHuman: number;
+}
+
+/** What the mapping of a project's facts left out, and what of them a person has to look at. */
+export interface MappedFacts {
+  /** Terms left out, because they do not say what they translate. */
+  termsWithoutSource: number;
+  /** Terms left out, because a character's name stands in them otherwise than on its card. */
+  termsWithOtherName: number;
+  /**
+   * Cards whose gender a person left empty and locked. The bundle has it empty, as a person's
+   * word: whether he meant that the game does not show it, the file does not tell.
+   */
+  cardsWithLockedEmptyGender: number;
+  /** Forms of address left out. One that fits two of the reasons is counted by the first. */
+  addresses: {
+    /** It is towards one person, and a voice of the bundle keeps one form for everyone. */
+    towardOne: LeftOut;
+    /** Its speaker has no card. */
+    withoutCard: LeftOut;
+    /** It is of lines nobody says, and of no kind of line there is. */
+    ofUnknownKind: LeftOut;
+  };
+}
+
 /** What the reading thread hands over. */
 export type ReaderAnswer =
   | {
@@ -93,8 +122,9 @@ export type ReaderAnswer =
       bundle: LinesBundle;
       /** The characters, then the terms, as a translator's prompt lists them. */
       names: PromptName[];
+      facts: FactsBundle;
       counts: EarlierCounts;
-      mapped: MappedCounts & MappedNames;
+      mapped: MappedCounts & MappedNames & MappedFacts;
     }
   | { kind: 'refused'; reason: EarlierReadRefusal; detail: string };
 

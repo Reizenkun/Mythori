@@ -61,8 +61,12 @@ const CHARACTERS = `
   from app_characters where project_id = :project order by id`;
 
 const GLOSSARY = `
-  select id, source, target, forbidden, note, locked
+  select id, source, target, forbidden, note, locked, kind
   from app_glossary where project_id = :project order by id`;
+
+const ADDRESSES = `
+  select speaker, toward, form, origin, quote
+  from app_address where project_id = :project order by speaker, toward`;
 
 const COUNTS = `
   select
@@ -128,6 +132,7 @@ export const EARLIER_QUERIES: readonly string[] = [
   ATTEMPTS,
   CHARACTERS,
   GLOSSARY,
+  ADDRESSES,
   COUNTS,
   LAST_CHANGE_BY_ORIGIN,
   NOT_CARRIED,
@@ -138,7 +143,7 @@ export function listProjects(database: DatabaseSync): EarlierProject[] {
   return database.prepare(PROJECTS).all() as unknown as EarlierProject[];
 }
 
-/** One project with its scenes, lines, history and names. */
+/** One project with its scenes, lines, history, names and forms of address. */
 export function readRows(database: DatabaseSync, projectId: string): EarlierRows {
   const adapter = one<{ manifest: string }>(database, ADAPTER, projectId);
   return {
@@ -152,6 +157,7 @@ export function readRows(database: DatabaseSync, projectId: string): EarlierRows
     attempts: all(database, ATTEMPTS, projectId),
     characters: all(database, CHARACTERS, projectId),
     glossary: all(database, GLOSSARY, projectId),
+    addresses: all(database, ADDRESSES, projectId),
   };
 }
 
