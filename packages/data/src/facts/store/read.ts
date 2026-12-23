@@ -92,7 +92,8 @@ async function readTerms(
       termKind: terms.termKind,
       target: termTranslations.target,
       note: termTranslations.note,
-      humanFields: termTranslations.humanFields,
+      ofOriginal: terms.humanFields,
+      ofLanguage: termTranslations.humanFields,
     })
     .from(terms)
     .leftJoin(
@@ -101,7 +102,10 @@ async function readTerms(
     )
     .where(eq(terms.projectId, projectId))
     .orderBy(asc(terms.source), asc(terms.id));
-  return rows.map((term) => ({ ...term, humanFields: term.humanFields ?? [] }));
+  return rows.map(({ ofOriginal, ofLanguage, ...term }) => ({
+    ...term,
+    humanFields: [...ofOriginal, ...(ofLanguage ?? [])],
+  }));
 }
 
 async function readAddresses(
