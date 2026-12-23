@@ -139,14 +139,62 @@
   "src/routes/projects/[project]/+page.svelte": {
     "Back to projects": "返回项目列表",
     "Changed by a human or on his word: {count}": "由人修改或按其要求修改的行：{count}",
+    "Decisions": "待确认事项",
     "Facts": "游戏资料",
+    "Questions without an answer: {count}": "未回答的问题：{count}",
+    "Reading the number of decisions": "正在加载待确认事项的数量",
     "Reading the scenes": "正在加载场景",
     "Scenes": "场景",
     "Scenes in Mythori": "Mythori 场景",
+    "The facts have not been checked yet": "尚未检查游戏资料",
+    "The number of decisions did not load": "无法加载待确认事项的数量",
     "The scenes did not load": "无法加载场景",
     "This project has no scenes": "此项目没有场景",
     "This project is not in the database": "数据库中没有此项目",
     "{translated} of {lines} lines translated": "共 {lines} 行，已翻译 {translated} 行"
+  },
+  "src/routes/projects/[project]/decisions/+page.svelte": {
+    "Back to the project": "返回项目",
+    "Decisions": "待确认事项",
+    "Decisions in Mythori": "Mythori 待确认事项",
+    "The decisions did not load": "无法加载待确认事项",
+    "This project is not in the database": "数据库中没有此项目",
+    "What is shown may be out of date": "显示的内容可能已过时"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
+    "Lines they are about: {count}": "涉及的行：{count}",
+    "Questions: {count}": "问题：{count}",
+    "Reading the questions": "正在加载问题",
+    "Show more": "显示更多",
+    "Shown: {shown} of {total}": "已显示 {shown} 个，共 {total} 个",
+    "The questions did not load": "无法加载问题"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
+    "Mythori cannot add a character yet, so this question has no answer here.": "Mythori 目前还不能添加角色，因此无法在此回答这个问题。",
+    "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}：已翻译 {translated} 行，由人修改或按其要求修改 {byHuman} 行"
+  },
+  "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
+    "Check again": "再次检查",
+    "Check the facts": "检查游戏资料",
+    "Last check: {moment}": "上次检查：{moment}"
+  },
+  "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
+    "Another change of the facts is being written. Check again.": "正在写入对游戏资料的另一处更改。请再次检查。",
+    "Characters whose gender is not known": "性别未知的角色",
+    "Characters without a name in the translation ({language})": "没有译名的角色（{language}）",
+    "Checking the facts": "正在检查游戏资料",
+    "No questions are left from the last check.": "上次检查提出的问题已全部处理。",
+    "Nothing is missing in the facts": "游戏资料没有缺失",
+    "Other questions": "其他问题",
+    "Reading the decisions": "正在加载待确认事项",
+    "Speakers who are not among the characters": "不在角色之列的说话人",
+    "The facts are checked. New questions: {count}": "游戏资料检查完毕。新问题：{count}",
+    "The facts changed after the last check.": "上次检查后，游戏资料有变动。",
+    "The facts have not been checked yet": "尚未检查游戏资料",
+    "The facts may not have been checked": "游戏资料可能未完成检查",
+    "The facts or the languages changed during the check. Check again.": "检查期间，游戏资料或语言有变动。请再次检查。",
+    "The facts were not checked": "未能检查游戏资料",
+    "This project has no facts yet": "此项目还没有游戏资料"
   },
   "src/routes/projects/[project]/facts/+page.svelte": {
     "Back to the project": "返回项目",

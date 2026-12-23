@@ -139,14 +139,62 @@
   "src/routes/projects/[project]/+page.svelte": {
     "Back to projects": "К списку проектов",
     "Changed by a human or on his word: {count}": "Изменено человеком или по его слову: {count}",
+    "Decisions": "Решения",
     "Facts": "Факты игры",
+    "Questions without an answer: {count}": "Вопросов без ответа: {count}",
+    "Reading the number of decisions": "Загружаем число решений",
     "Reading the scenes": "Загружаем сцены",
     "Scenes": "Сцены",
     "Scenes in Mythori": "Сцены в Mythori",
+    "The facts have not been checked yet": "Факты игры ещё не проверяли",
+    "The number of decisions did not load": "Не получилось загрузить число решений",
     "The scenes did not load": "Не получилось загрузить сцены",
     "This project has no scenes": "В этом проекте нет сцен",
     "This project is not in the database": "Этого проекта нет в базе данных",
     "{translated} of {lines} lines translated": "Переведено строк: {translated} из {lines}"
+  },
+  "src/routes/projects/[project]/decisions/+page.svelte": {
+    "Back to the project": "К проекту",
+    "Decisions": "Решения",
+    "Decisions in Mythori": "Решения в Mythori",
+    "The decisions did not load": "Не получилось загрузить решения",
+    "This project is not in the database": "Этого проекта нет в базе данных",
+    "What is shown may be out of date": "Данные на экране могли устареть"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-group.svelte": {
+    "Lines they are about: {count}": "Строк, которых они касаются: {count}",
+    "Questions: {count}": "Вопросы: {count}",
+    "Reading the questions": "Загружаем вопросы",
+    "Show more": "Показать ещё",
+    "Shown: {shown} of {total}": "Показано: {shown} из {total}",
+    "The questions did not load": "Не получилось загрузить вопросы"
+  },
+  "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
+    "Mythori cannot add a character yet, so this question has no answer here.": "Добавлять персонажей Mythori пока не умеет, поэтому ответить на этот вопрос здесь нельзя.",
+    "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}: переведено {translated}, изменено человеком или по его слову {byHuman}"
+  },
+  "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
+    "Check again": "Проверить ещё раз",
+    "Check the facts": "Проверить факты игры",
+    "Last check: {moment}": "Последняя проверка: {moment}"
+  },
+  "src/routes/projects/[project]/decisions/tools/decision-text.ts": {
+    "Another change of the facts is being written. Check again.": "Сейчас записывается другая правка фактов игры. Проверьте ещё раз.",
+    "Characters whose gender is not known": "Персонажи, чей пол неизвестен",
+    "Characters without a name in the translation ({language})": "Персонажи без имени в переводе ({language})",
+    "Checking the facts": "Проверяем факты игры",
+    "No questions are left from the last check.": "Вопросов с последней проверки не осталось.",
+    "Nothing is missing in the facts": "В фактах игры всего хватает",
+    "Other questions": "Другие вопросы",
+    "Reading the decisions": "Загружаем решения",
+    "Speakers who are not among the characters": "Говорящие, которых нет среди персонажей",
+    "The facts are checked. New questions: {count}": "Факты игры проверены. Новых вопросов: {count}",
+    "The facts changed after the last check.": "Факты игры изменились после последней проверки.",
+    "The facts have not been checked yet": "Факты игры ещё не проверяли",
+    "The facts may not have been checked": "Возможно, факты игры не проверены",
+    "The facts or the languages changed during the check. Check again.": "Во время проверки изменились факты игры или языки. Проверьте ещё раз.",
+    "The facts were not checked": "Факты игры не проверены",
+    "This project has no facts yet": "В этом проекте пока нет фактов игры"
   },
   "src/routes/projects/[project]/facts/+page.svelte": {
     "Back to the project": "К проекту",
