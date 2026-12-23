@@ -80,10 +80,34 @@ describe('the lines kept with a change', () => {
     ],
   ])('%s', async (_, write, touched) => {
     const { ids, changeOf, touchedBy } = await inTwoLanguages();
-    const lines = Object.values(touched).flat().length;
+    const lines = new Set(Object.values(touched).flat()).size;
     const outcome = await changeFact(database.db, changeOf(write(ids)));
     expect(outcome).toMatchObject({ kind: 'changed', version: 2, lines });
     expect(await touchedBy(2)).toEqual(touched);
+  });
+
+  test('a line two changes of one save touch counts once, and has a row for each', async () => {
+    const { ids, changeOf, touchedBy, keptLines } = await projectWithLines(database);
+    const change = changeOf(card({ gender: 'other', name: '미나코' })(ids));
+    const lines = SAID_OR_NAMED.length;
+    expect(await changeFact(database.db, change)).toMatchObject({ kind: 'changed', lines });
+    expect(await touchedBy(2)).toEqual({
+      'original in ko': SAID_OR_NAMED,
+      'ko in ko': SAID_OR_NAMED,
+    });
+    expect(await keptLines()).toBe(2 * lines);
+  });
+
+  test('a line touched in two languages counts once, and has a row for each', async () => {
+    const { ids, changeOf, touchedBy, keptLines } = await inTwoLanguages();
+    const change = changeOf(card({ gender: 'other' })(ids));
+    const lines = SAID_OR_NAMED.length;
+    expect(await changeFact(database.db, change)).toMatchObject({ kind: 'changed', lines });
+    expect(await touchedBy(2)).toEqual({
+      'original in ko': SAID_OR_NAMED,
+      'original in fr': SAID_OR_NAMED,
+    });
+    expect(await keptLines()).toBe(2 * lines);
   });
 
   test('a change of a language writes pairs of that language only', async () => {
