@@ -155,14 +155,16 @@ export interface AppliedChange {
   /** Null when the language said nothing of the fact yet. */
   before: Record<string, unknown> | null;
   after: Record<string, unknown>;
+  /** The fields of the row a human had set before this change; none when the row was not there. */
+  humanBefore: readonly string[];
 }
 
 /**
  * What became of a change. `changed` gives the version the project's facts have since, a change
- * for each row, the original's first, and how many lines are kept with them: a line counts once
- * for each change and each language whose translation it touches. `unchanged`: every field sent
- * holds the value and is the human's already, so nothing is written. `not_found`: the project has
- * no such fact of the kind. Nothing is written with a refusal.
+ * for each row, the original's first, and how many different lines they touch, whatever the number
+ * of languages. `unchanged`: every field sent holds the value and is the human's already, so
+ * nothing is written. `not_found`: the project has no such fact of the kind. Nothing is written
+ * with a refusal.
  */
 export type FactChanged =
   | { kind: 'changed'; version: number; changes: AppliedChange[]; lines: number }
