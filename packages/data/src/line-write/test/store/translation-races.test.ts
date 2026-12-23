@@ -1,5 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
+import { lines } from '../../../database/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import {
   HELD_TEST_TIMEOUT_MS,
@@ -12,6 +14,7 @@ import { writeTranslation, writeTranslationIn } from '../../store/translation.ts
 import type { TranslationWrite } from '../../types/translation.ts';
 import {
   expectWritten,
+  FACTS_VERSION,
   humanWrite,
   LANGUAGE,
   modelWrite,
@@ -19,17 +22,19 @@ import {
   newLineProject,
   rowsOf,
   seedVersions,
+  setFactsVersion,
 } from './line-rows.ts';
 
 let database: TestDatabase | undefined;
 let db: Database;
 let userId: string;
+let workspaceId: string;
 let project: Awaited<ReturnType<typeof newLineProject>>;
 
 beforeAll(async () => {
   database = await openTestDatabase();
-  ({ db, userId } = database);
-  project = await newLineProject(database, database.workspaceId);
+  ({ db, userId, workspaceId } = database);
+  project = await newLineProject(database, workspaceId);
 }, TEST_DATABASE_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -98,4 +103,29 @@ describe('two writes of one line at once', { timeout: HELD_TEST_TIMEOUT_MS }, ()
     ];
     expect(await secondOf(model, human, 1)).toEqual({ kind: 'refused', reason: 'stale' });
   });
+});
+
+test("a human's write that waited for its line keeps the facts version of after the wait", {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const own = await newLineProject({ db, userId }, workspaceId);
+  const lineId = await newLine(db, own);
+  const write = humanWrite(own, userId, lineId, null);
+  const before = await rowsOf(db, lineId);
+  const held = heldLock(db, async (transaction) => {
+    await transaction.select().from(lines).where(eq(lines.id, lineId)).for('update');
+  });
+  let waiting: ReturnType<typeof writeTranslation> | undefined;
+  try {
+    await held.locked;
+    waiting = writeTranslation(db, write);
+    await untilWaiting(held, waiting);
+    await setFactsVersion(db, own.projectId, FACTS_VERSION + 1);
+    held.release();
+    expect(await waiting).toMatchObject({ kind: 'written', seq: 1 });
+    expectWritten(before, await rowsOf(db, lineId), write, 1, FACTS_VERSION + 1);
+  } finally {
+    held.release();
+    await Promise.allSettled([held.done, waiting]);
+  }
 });

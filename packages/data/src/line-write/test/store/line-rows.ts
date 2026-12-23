@@ -7,6 +7,7 @@ import {
   lines,
   lineTranslations,
   lineTranslationVersions,
+  projects,
   scenes,
 } from '../../../database/index.ts';
 import { createProject } from '../../../projects/index.ts';
@@ -19,6 +20,10 @@ export const LANGUAGE = 'ko';
 export const OTHER_LANGUAGE = 'ru';
 /** The number of the original's version every line here has: not the 1 a column gives by itself. */
 export const SOURCE_REVISION = 3;
+/** The version of its facts a project here has: not the 0 a column gives by itself. */
+export const FACTS_VERSION = 5;
+/** The version a model's write names: the project's has moved on since the model was asked. */
+const MODELS_FACTS_VERSION = 4;
 const MODEL_ID = 'vendor/model-1';
 
 /** A project with a scene, and the job that translates it. */
@@ -59,11 +64,21 @@ export async function newLineProject(
   if (versionId === null) {
     throw new Error('the project has no version of its source');
   }
+  await setFactsVersion(db, projectId, FACTS_VERSION);
   const sceneId = randomUUIDv7();
   await db.insert(scenes).values({ id: sceneId, projectId, key: 'scene', position: 0 });
   const job = { workspaceId, projectId, kind: 'translate', scope: sceneId };
   const jobId = await createQueue(db).enqueue(job);
   return { projectId, versionId, sceneId, jobId };
+}
+
+/** Gives the project's facts the version, as a change of a fact does. */
+export async function setFactsVersion(
+  db: Database,
+  projectId: string,
+  factsVersion: number,
+): Promise<void> {
+  await db.update(projects).set({ factsVersion }).where(eq(projects.id, projectId));
 }
 
 /** A line of the project's scene with no translation: its id. */
@@ -109,7 +124,12 @@ export function modelWrite(
     language: LANGUAGE,
     text: "a model's text",
     expected: { seq, sourceRevision: SOURCE_REVISION },
-    source: { changedBy: 'model', modelId: MODEL_ID, jobId },
+    source: {
+      changedBy: 'model',
+      modelId: MODEL_ID,
+      jobId,
+      factsVersion: MODELS_FACTS_VERSION,
+    },
     ...values,
   };
 }
@@ -177,11 +197,19 @@ function sourceColumns(source: VersionSource) {
 /**
  * Checks that the line got the write as one more version under the number, that this version is
  * its translation, and that every other row of the line, its other language's too, is as before.
+ * Both rows hold the facts version a model named, or the one the project had at a human's write.
  */
-export function expectWritten(before: Rows, after: Rows, write: TranslationWrite, seq: number) {
+export function expectWritten(
+  before: Rows,
+  after: Rows,
+  write: TranslationWrite,
+  seq: number,
+  projectsFactsVersion = FACTS_VERSION,
+) {
   const { projectId, lineId, language, text, source } = write;
-  const original = { sourceRevision: SOURCE_REVISION, factsVersion: null };
-  const common = { projectId, lineId, language, text, ...original };
+  const factsVersion = source.changedBy === 'model' ? source.factsVersion : projectsFactsVersion;
+  const madeFrom = { sourceRevision: SOURCE_REVISION, factsVersion };
+  const common = { projectId, lineId, language, text, ...madeFrom };
   const isEarlier = ({ id }: { id: string }) => before.versions.some((row) => row.id === id);
   const added = after.versions.filter((row) => !isEarlier(row));
   expect(added).toEqual([

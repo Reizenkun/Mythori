@@ -50,6 +50,8 @@ export interface ProjectView extends ProjectSummary {
   notesLanguage: string;
   /** Null only for a project that was not made by this part, which writes a first version. */
   currentSourceVersionId: string | null;
+  /** The version of its facts; 0 while it has never had any. */
+  factsVersion: number;
 }
 
 /** Why a project is not made as asked. */

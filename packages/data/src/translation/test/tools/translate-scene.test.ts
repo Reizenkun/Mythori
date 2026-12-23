@@ -2,7 +2,12 @@ import { MISSED_AT_LIMIT } from '@mythori/shared/contract/projects-api.ts';
 import { LINES_CHANNEL } from '@mythori/shared/schemas/events.ts';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { lines as linesTable, lineTranslationVersions } from '../../../database/index.ts';
+import {
+  lines as linesTable,
+  lineTranslations,
+  lineTranslationVersions,
+  projects,
+} from '../../../database/index.ts';
 import type { ErrorClass } from '../../../model-layer/index.ts';
 import { replacePromptNames } from '../../../prompt-names/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
@@ -36,6 +41,20 @@ type Work = Awaited<ReturnType<typeof sceneWork>>;
 async function textsOf(work: Work): Promise<(string | null)[]> {
   const lines = await work.lines();
   return lines.map(({ translation }) => translation?.text ?? null);
+}
+
+/** The facts version of each line's translation, in the scene's order, as each table keeps it. */
+async function factsVersionsOf(work: Work): Promise<(number | null | undefined)[][]> {
+  const kept: (number | null | undefined)[][] = [];
+  for (const table of [lineTranslations, lineTranslationVersions]) {
+    const rows = await database.db
+      .select({ lineId: table.lineId, factsVersion: table.factsVersion })
+      .from(table)
+      .where(inArray(table.lineId, work.lineIds));
+    const versions = new Map(rows.map(({ lineId, factsVersion }) => [lineId, factsVersion]));
+    kept.push(work.lineIds.map((lineId) => versions.get(lineId)));
+  }
+  return kept;
 }
 
 /** The texts the stand-in gives the lines at the positions from `from` up to `to`. */
@@ -87,6 +106,23 @@ describe('the job that translates a scene', () => {
     const told = { channel: LINES_CHANNEL, payload: { projectId, sceneId, language } };
     expect(work.events).toEqual([told, told, told].map((event) => expect.objectContaining(event)));
     expect(work.faults).toEqual([]);
+  });
+
+  test('writes each line with the version of the facts its attempt began by', async () => {
+    const work = await sceneWork(database, newLines(90));
+    const setFactsVersion = async (factsVersion: number): Promise<void> => {
+      const isTheProject = eq(projects.id, work.projectId);
+      await database.db.update(projects).set({ factsVersion }).where(isTheProject);
+    };
+    await setFactsVersion(3);
+    const first = await work.pass(async (rows, call) => {
+      await setFactsVersion(4);
+      return call < 3 ? answerTo(rows) : { kind: 'waits', reason: 'rate_limit' };
+    });
+    expect(first).toMatchObject({ kind: 'handBack' });
+    expect(await work.pass()).toMatchObject({ kind: 'done' });
+    const versions = [...Array<number>(80).fill(3), ...Array<number>(10).fill(4)];
+    expect(await factsVersionsOf(work)).toEqual([versions, versions]);
   });
 
   test("leaves a human's line and a closed line as they are and asks for neither", async () => {
