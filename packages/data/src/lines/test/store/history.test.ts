@@ -88,7 +88,7 @@ test("numbers each line's versions in the order given, and its translation is th
 
   expect(await written({ projectId, versions })).toBe(5);
 
-  const common = { projectId, language: LANGUAGE, jobId: null };
+  const common = { projectId, language: LANGUAGE, jobId: null, factsVersion: null };
   const [first1, second1, first2, second2, first3] = versions;
   expect(await versionsOf(first)).toEqual([
     { ...first1, ...common, seq: 1, authorId: null },
@@ -105,6 +105,7 @@ test("numbers each line's versions in the order given, and its translation is th
     language: LANGUAGE,
     lastChangedBy: 'on_human_word',
     sourceRevision: 1,
+    factsVersion: null,
     updatedAt: later,
   };
   expect(translations.find((row) => row.lineId === first)).toEqual({

@@ -50,6 +50,20 @@
       "when": 1797996308727,
       "tag": "0006_prompt-names",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798003884630,
+      "tag": "0007_fact-tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798004426697,
+      "tag": "0008_fact-history",
+      "breakpoints": true
     }
   ]
 }
