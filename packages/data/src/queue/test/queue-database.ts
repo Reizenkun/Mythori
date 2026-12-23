@@ -36,7 +36,7 @@ export async function openQueueDatabase(): Promise<QueueDatabase> {
     scope,
     ...more,
   });
-  return { db, workspaceId, otherWorkspaceId, job };
+  return { db, userId, workspaceId, otherWorkspaceId, job };
 }
 
 /** For afterAll: stops the server and removes its folder. */
@@ -44,7 +44,7 @@ export async function closeQueueDatabase(): Promise<void> {
   await opened?.close();
 }
 
-/** For beforeEach: no job and no attempt is left; the user and both workspaces stay. */
+/** For beforeEach: no job and no attempt is left; the user, both workspaces and projects stay. */
 export async function emptyQueue(db: Database): Promise<void> {
   await db.execute(sql`truncate ${jobs} restart identity cascade`);
 }
