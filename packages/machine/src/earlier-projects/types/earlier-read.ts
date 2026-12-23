@@ -82,7 +82,8 @@ export type ReaderAnswer =
 export type EarlierRead = ReaderAnswer & {
   /**
    * False when the thread that read did not end in its time. It still holds the memory of the file,
-   * and this process cannot end by itself before the thread's call to SQLite returns.
+   * and this process cannot end by itself before the thread's call to SQLite returns: `process.exit`
+   * waits for the thread too, and only `process.kill(process.pid, 'SIGKILL')` does not.
    */
   readerEnded: boolean;
 };

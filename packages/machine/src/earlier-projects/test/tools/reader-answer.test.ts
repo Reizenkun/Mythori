@@ -1,11 +1,18 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readerAnswer } from '../../tools/reader-answer.ts';
-import type { EarlierLastChange } from '../../types/earlier.ts';
+import { sourcesOf } from '../../tools/version-source.ts';
+import type { EarlierCounts, EarlierLastChange } from '../../types/earlier.ts';
+import type { MappedCounts } from '../../types/earlier-read.ts';
 import { FIRST_PROJECT, SERVICE_MARKER } from '../earlier-file.ts';
 import { bytesOfFile, closeOpenedFiles } from '../opened-file.ts';
 import { DESCRIBED_WINDOWS, windowsWritten } from '../project-rows.ts';
 
-afterEach(closeOpenedFiles);
+vi.mock('../../tools/version-source.ts', { spy: true });
+
+afterEach(async () => {
+  vi.resetAllMocks();
+  await closeOpenedFiles();
+});
 
 async function readFrom(change: string) {
   const answer = readerAnswer(await bytesOfFile(change), FIRST_PROJECT);
@@ -25,7 +32,7 @@ async function refusalOf(change: string, projectId = FIRST_PROJECT) {
   return answer;
 }
 
-// Thirteen lines, and in each its newest entry is of another making than in the others.
+// Fifteen lines, and in each its newest entry is of another making than in the others.
 const LINES = [
   ['human', `('user', null, null, 'A')`],
   [
@@ -37,6 +44,7 @@ const LINES = [
   ['check', `('qa', null, 'length', 'A')`],
   ['conflict', `('translator', null, 'conflict: job', 'A')`],
   ['assistant', `('assistant', null, 'assistant #2', 'A')`],
+  ['redone', `('assistant', null, 'redo #5', 'A')`],
   ['replaced', `('bulk', null, 'replace: a → b', 'A')`],
   ['instructed', `('bulk', 8, 'instruction: 짧게', 'A')`],
   ['by-run', `('bulk', 7, 'instruction: короче', 'A')`],
@@ -49,6 +57,11 @@ const LINES = [
     'word-back',
     `('qa', null, 'length', 'A'), ('assistant', null, 'assistant #4', 'B'),
      ('assistant', null, 'undo #4', 'A')`,
+  ],
+  [
+    'in-doubt',
+    `('translator', 8, null, 'M'), ('user', null, null, 'A'), ('user', null, 'review: edit', 'B'),
+     ('translator', 8, 'undo', 'A')`,
   ],
   ['checked', `('qa', 8, 'length', 'A')`],
   ['typography', `('typography', 8, null, 'A')`],
@@ -77,17 +90,32 @@ function linesLastBy(changes: EarlierLastChange[], origins: string[], hasJob?: n
     .reduce((sum, change) => sum + change.lines, 0);
 }
 
+const RUN_BASIS = `update app_jobs set basis = '{"fit":"run"}' where id = 7;`;
+const EVERYTHING = DESCRIBED_WINDOWS + RUN_BASIS + EVERY_MAKING + EDGE_OF_A_GONE_SCENE;
+
+/** Numbers of lines known in two ways: by what the mapping made of them, and by their origin. */
+function equations(mapped: MappedCounts, { lastChangeByOrigin: last }: EarlierCounts) {
+  const { userLastOnWord, undoneToHuman } = mapped;
+  const onWord = mapped.otherOnHumanWord - userLastOnWord;
+  const byModel = mapped.madeByRun + mapped.undoneToModel;
+  return {
+    byUser: [mapped.human - undoneToHuman + userLastOnWord, linesLastBy(last, ['user'])],
+    accepted: [mapped.acceptedProposal, linesLastBy(last, ['qa', 'translator'], 0)],
+    asked: [onWord + byModel + undoneToHuman, linesLastBy(last, ['assistant', 'bulk'])],
+  };
+}
+
+const EQUAL = { byUser: [3, 3], accepted: [2, 2], asked: [8, 8] };
+
 describe('a project read', () => {
   test('has what the mapping made and what the file counts, and they agree', async () => {
-    const run = `update app_jobs set basis = '{"fit":"run"}' where id = 7;`;
-    const change = DESCRIBED_WINDOWS + run + EVERY_MAKING + EDGE_OF_A_GONE_SCENE;
-    const { bundle, counts, mapped } = await readFrom(change);
+    const { bundle, counts, mapped } = await readFrom(EVERYTHING);
     expect(mapped).toEqual({
       human: 3,
       acceptedProposal: 2,
-      otherOnHumanWord: 5,
+      otherOnHumanWord: 6,
       userLastOnWord: 1,
-      putBackInDoubt: 0,
+      putBackInDoubt: 1,
       madeByRun: 1,
       undoneToModel: 1,
       undoneToHuman: 1,
@@ -99,19 +127,13 @@ describe('a project read', () => {
       edgesOfMissingScenes: 1,
       edgesWithLineGone: 0,
       edgeAnswers: { confirmed: 0, rejected: 0, notKnown: 1 },
-      modelUnknown: 6,
+      modelUnknown: 8,
       // The job that gave the instruction has no basis.
       jobGone: 1,
-      undoneToUnknown: 0,
+      undoneToUnknown: 1,
       entryScene: 'named',
     });
-    const last = counts.lastChangeByOrigin;
-    const { userLastOnWord, undoneToHuman } = mapped;
-    expect(mapped.human - undoneToHuman).toBe(linesLastBy(last, ['user']) - userLastOnWord);
-    expect(mapped.acceptedProposal).toBe(linesLastBy(last, ['qa', 'translator'], 0));
-    const onWord = mapped.otherOnHumanWord - userLastOnWord;
-    const byModel = mapped.madeByRun + mapped.undoneToModel;
-    expect(onWord + byModel + undoneToHuman).toBe(linesLastBy(last, ['assistant', 'bulk']));
+    expect(equations(mapped, counts)).toEqual(EQUAL);
 
     const { lines, versions, places } = bundle;
     expect(lines).toHaveLength(counts.lines);
@@ -122,6 +144,33 @@ describe('a project read', () => {
     expect(bundle.edges).toHaveLength(counts.edges - mapped.edgesOfMissingScenes);
     expect(places.filter((place) => place.origin === 'adapter')).toHaveLength(counts.windows);
     expect(mapped.placesFromWindows).toBe(counts.windows);
+  });
+
+  const MISREAD = [
+    { line: 'human', shown: { byUser: [2, 3] } },
+    { line: 'joined', shown: { byUser: [2, 3] } },
+    { line: 'check', shown: { accepted: [1, 2] } },
+    { line: 'assistant', shown: { asked: [7, 8] } },
+    { line: 'redone', shown: { asked: [7, 8] } },
+    { line: 'replaced', shown: { asked: [7, 8] } },
+  ];
+
+  test.each(MISREAD)("shows that the line $line was taken for a model's", async (row) => {
+    const actual = await vi.importActual<typeof import('../../tools/version-source.ts')>(
+      '../../tools/version-source.ts',
+    );
+    vi.mocked(sourcesOf).mockImplementationOnce((rows) => {
+      const { sources, counts } = actual.sourcesOf(rows);
+      const misread = sources.map((source, index) => {
+        const isMisread = rows.revisions[index]?.lineUid === row.line;
+        return isMisread
+          ? { ...source, changedBy: 'model' as const, making: 'model' as const }
+          : source;
+      });
+      return { sources: misread, counts };
+    });
+    const { counts, mapped } = await readFrom(EVERYTHING);
+    expect(equations(mapped, counts)).toEqual({ ...EQUAL, ...row.shown });
   });
 
   test('has its languages in the form the schema gives them', async () => {

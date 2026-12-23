@@ -17,7 +17,9 @@ export const READER_END_GRACE_MS = 10_000;
  *
  * A program that lives on must not call this in its own process. A thread inside a long call to
  * SQLite cannot be ended: until the call returns it keeps the memory of the file, and the process
- * cannot end by itself. `readerEnded` tells of it, and then the caller has to end its own process.
+ * cannot end by itself. `readerEnded` tells of it, and then the caller has to end its own process:
+ * `process.exit` waits for the thread too, and only an end from outside the process's own exit,
+ * `process.kill(process.pid, 'SIGKILL')`, does not.
  */
 export async function readEarlierProject(
   file: string,
