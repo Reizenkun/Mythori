@@ -1,11 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import {
+  BUNDLE_EDGES_LIMIT,
   BUNDLE_LINE_TOKENS_LIMIT,
   BUNDLE_LINES_LIMIT,
+  BUNDLE_PLACES_LIMIT,
+  BUNDLE_SCENES_LIMIT,
   BUNDLE_TEXT_MAX_CHARACTERS,
   BUNDLE_VERSIONS_LIMIT,
   linesBundle,
 } from '../../src/contract/project-bundle.ts';
+import { lineKind } from '../../src/schemas/project/normalized.ts';
+import { KEY_MAX_CHARACTERS } from '../../src/schemas/project/projects.ts';
 import type { LinesBundle } from '../../src/types/project-bundle.ts';
 
 type Path = ReadonlyArray<string | number>;
@@ -153,6 +158,49 @@ const NULLABLE_FIELDS: Path[] = [
   ['versions', 0, 'isByCurrentOriginal'],
 ];
 
+/** The texts that stand in an index. */
+const KEYS: Path[] = [
+  ['mark'],
+  ['places', 0, 'name'],
+  ['scenes', 0, 'key'],
+  ['edges', 0, 'from'],
+  ['edges', 0, 'to'],
+  ['edges', 0, 'viaLineKey'],
+  ['entrySceneKey'],
+  ['lines', 0, 'key'],
+  ['lines', 0, 'sceneKey'],
+  ['lines', 0, 'place'],
+  ['lines', 0, 'speaker'],
+  ['versions', 0, 'key'],
+  ['versions', 0, 'lineKey'],
+];
+
+const LONG_TEXTS: Path[] = [
+  ['project', 'name'],
+  ['scenes', 0, 'file'],
+  ['scenes', 0, 'title'],
+  ['scenes', 0, 'givenTitle'],
+  ['edges', 0, 'condition'],
+  ['lines', 0, 'file'],
+  ['lines', 0, 'locator'],
+  ['lines', 0, 'speakerDisplay'],
+  ['lines', 0, 'source'],
+  ['lines', 0, 'tokens', 0],
+  ['lines', 0, 'voice'],
+  ['lines', 0, 'label'],
+  ['lines', 0, 'notTranslatedReason'],
+  ['lines', 0, 'translation'],
+  ['versions', 0, 'text'],
+  ['versions', 0, 'modelId'],
+  ['versions', 0, 'reason'],
+];
+
+/** The texts where an empty one is a value of its own, or is the adapter's to judge. */
+const TEXTS_THAT_MAY_BE_EMPTY: Path[] = [
+  ['lines', 0, 'commandSignature'],
+  ['places', 0, 'window', 'lineBreak'],
+];
+
 const named = (path: Path) => [path.join('.') || 'the bundle', path] as const;
 
 function holderAt(value: unknown, path: Path): Holder {
@@ -230,6 +278,7 @@ describe('linesBundle', () => {
     ['another format', ['format'], 2],
     ['a lone half of a surrogate pair in a line', ['lines', 0, 'source'], LONE_SURROGATE],
     ['a lone half of a pair in a window', ['places', 0, 'window', 'lineBreak'], LONE_SURROGATE],
+    ['a project whose name is blank', ['project', 'name'], ' \u3000\t'],
     ['a language that is no tag', ['project', 'targetLanguage'], 'pt_BR'],
     ['a moment that is not whole', ['versions', 0, 'createdAt'], 1.5],
     ['a moment before 1970', ['project', 'createdAt'], -1],
@@ -245,15 +294,60 @@ describe('linesBundle', () => {
   });
 });
 
+describe('the window of a place', () => {
+  // The digest of a bundle would change with every default the adapter's form gets later.
+  test('comes back as it was written, with nothing filled in', () => {
+    const limits = { kinds: ['choice'], widthPx: null, maxLines: null };
+    const font = { file: null, sizePx: 24 };
+    const source = 'settings:12';
+    for (const window of [
+      { ...limits, source },
+      { ...limits, font, source },
+    ]) {
+      const bundle = linesBundle.parse(fullWith(['places', 0, 'window'], window));
+      expect(JSON.stringify(bundle.places[0]?.window)).toBe(JSON.stringify(window));
+    }
+  });
+
+  test.each(['kinds', 'widthPx', 'maxLines', 'source'])('is refused without %s', (field) => {
+    const path = ['places', 0, 'window'];
+    expect(refusedAt(fullWithout(path, field))).toEqual([[...path, field].join('.')]);
+  });
+
+  test('takes as many kinds as lines have and no more', () => {
+    const path = ['places', 0, 'window', 'kinds'];
+    expect(refusedAt(fullWith(path, lineKind.options))).toEqual([]);
+    expect(refusedAt(fullWith(path, [...lineKind.options, 'choice']))).toEqual([path.join('.')]);
+  });
+});
+
 describe('the bounds of linesBundle', () => {
-  test.each([
-    ['a line', ['lines', 0, 'source'], 'lines.0.source'],
-    ['a window', ['places', 0, 'window', 'match'], 'places.0.window'],
-  ] as const)('a text of %s is taken at the limit and refused above it', (_, path, refused) => {
+  test.each(KEYS.map(named))(
+    'the key at %s has the limit of a key and is not empty',
+    (at, path) => {
+      const longest = 'k'.repeat(KEY_MAX_CHARACTERS);
+      expect(refusedAt(fullWith(path, longest))).toEqual([]);
+      expect(refusedAt(fullWith(path, `${longest}k`))).toEqual([at]);
+      expect(refusedAt(fullWith(path, ''))).toEqual([at]);
+    },
+  );
+
+  test.each(LONG_TEXTS.map(named))('the text at %s has a limit and is not empty', (at, path) => {
     const longest = '字'.repeat(BUNDLE_TEXT_MAX_CHARACTERS);
     expect(refusedAt(fullWith(path, longest))).toEqual([]);
-    expect(refusedAt(fullWith(path, `${longest}字`))).toEqual([refused]);
+    expect(refusedAt(fullWith(path, `${longest}字`))).toEqual([at]);
+    expect(refusedAt(fullWith(path, ''))).toEqual([at]);
   });
+
+  test.each(TEXTS_THAT_MAY_BE_EMPTY.map(named))(
+    'the text at %s has a limit and may be empty',
+    (_, path) => {
+      const longest = '字'.repeat(BUNDLE_TEXT_MAX_CHARACTERS);
+      expect(refusedAt(fullWith(path, ''))).toEqual([]);
+      expect(refusedAt(fullWith(path, longest))).toEqual([]);
+      expect(refusedAt(fullWith(path, `${longest}字`))).toHaveLength(1);
+    },
+  );
 
   test('the tokens of a line are taken at the limit and refused above it', () => {
     const tokens = Array.from({ length: BUNDLE_LINE_TOKENS_LIMIT }, (_, index) => `{${index}}`);
@@ -264,6 +358,9 @@ describe('the bounds of linesBundle', () => {
   });
 
   test.each([
+    ['places', BUNDLE_PLACES_LIMIT, FULL.places[0]],
+    ['scenes', BUNDLE_SCENES_LIMIT, FULL.scenes[0]],
+    ['edges', BUNDLE_EDGES_LIMIT, FULL.edges[0]],
     ['lines', BUNDLE_LINES_LIMIT, FULL.lines[0]],
     ['versions', BUNDLE_VERSIONS_LIMIT, FULL.versions[0]],
   ] as const)(

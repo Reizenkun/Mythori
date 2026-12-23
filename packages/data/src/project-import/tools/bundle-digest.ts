@@ -5,8 +5,8 @@ import type { LinesBundle } from '@mythori/shared/types/project-bundle.ts';
  * The SHA-256 of a bundle, in hexadecimal: of its JSON without white space, the keys of every
  * object in the order of their UTF-16 code units. It is stored with the import and compared with
  * the digest of a later bundle, so another way of computing would make every imported project look
- * changed. It takes a bundle as its schema gave it back: the schema rewrites a language's tag and
- * fills in what a window leaves out.
+ * changed. It takes a bundle as its schema gave it back, because the schema rewrites a language's
+ * tag.
  */
 export function bundleDigest(bundle: LinesBundle): string {
   const hash = createHash('sha256');
