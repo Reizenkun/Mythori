@@ -89,7 +89,7 @@ export function fullFacts(projectId: string): NewFacts {
     target: '항구',
     forbidden: ['항만', '부두'],
     note: 'the old one',
-    humanFields: ['note', 'target'],
+    humanFields: ['note', 'termKind', 'target'],
   });
   const ofSpeaker = newAddress({
     voice: { speakerId: card.id },

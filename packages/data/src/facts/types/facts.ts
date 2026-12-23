@@ -27,7 +27,7 @@ export interface NewTerm {
   /** The translations of the term that must not be used. */
   forbidden: string[];
   note: string | null;
-  humanFields: ('target' | 'forbidden' | 'note')[];
+  humanFields: ('termKind' | 'target' | 'forbidden' | 'note')[];
 }
 
 /** How a voice addresses the one it speaks to: a character's, or that of lines nobody speaks. */
@@ -97,6 +97,7 @@ export interface TermView {
 export interface AddressView {
   id: string;
   voice: { speakerId: string; sourceName: string } | { lineKind: LineKind };
+  /** Empty too when a human said that the voice keeps no fixed form: `humanFields` names it then. */
   form: string | null;
   humanFields: string[];
 }

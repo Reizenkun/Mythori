@@ -17,6 +17,8 @@ import {
   CARD_ORIGINAL_FIELDS,
   checkedFacts,
   refusalBeside,
+  TERM_LANGUAGE_FIELDS,
+  TERM_ORIGINAL_FIELDS,
 } from '../tools/checked-facts.ts';
 import type { FactsCreated, NewFacts } from '../types/facts.ts';
 
@@ -134,12 +136,11 @@ async function insertOriginals(transaction: Transaction, asked: NewFacts): Promi
     return { id, projectId, sourceName, aliases, gender, description, humanFields };
   });
   await insertRows(transaction, characters, cards);
-  const words = asked.terms.map(({ id, source, termKind }) => ({
-    id,
-    projectId,
-    source,
-    termKind,
-  }));
+  const words = asked.terms.map((term) => {
+    const { id, source, termKind } = term;
+    const humanFields = TERM_ORIGINAL_FIELDS.filter((field) => term.humanFields.includes(field));
+    return { id, projectId, source, termKind, humanFields };
+  });
   await insertRows(transaction, terms, words);
   // After the cards, which they name.
   const voices = asked.addresses.map(({ id, voice }) => ({ id, projectId, ...voice }));
@@ -159,7 +160,9 @@ async function insertTranslations(transaction: Transaction, asked: NewFacts): Pr
     return isSaid ? [{ projectId, characterId, language, name, manner, note, humanFields }] : [];
   });
   await insertRows(transaction, characterTranslations, cards);
-  const words = asked.terms.flatMap(({ id: termId, target, forbidden, note, humanFields }) => {
+  const words = asked.terms.flatMap((term) => {
+    const { id: termId, target, forbidden, note } = term;
+    const humanFields = TERM_LANGUAGE_FIELDS.filter((field) => term.humanFields.includes(field));
     const isSaid = target !== null || note !== null || forbidden.length > 0;
     const row = { projectId, termId, language, target, forbidden, note, humanFields };
     return isSaid || humanFields.length > 0 ? [row] : [];

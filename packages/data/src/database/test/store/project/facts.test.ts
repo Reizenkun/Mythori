@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { gender, termKind } from '@mythori/shared/schemas/project/facts.ts';
 import type { FactKind } from '@mythori/shared/types/project/facts.ts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { TestDatabase } from '../../../../test-database/index.ts';
 import {
@@ -18,7 +18,7 @@ import {
   terms,
   termTranslations,
 } from '../../../store/schema/project/facts.ts';
-import { projects } from '../../../store/schema/project/projects.ts';
+import { projectLanguages, projects } from '../../../store/schema/project/projects.ts';
 import type { Database } from '../../../types/database.ts';
 import {
   CHECK_VIOLATION,
@@ -33,6 +33,8 @@ const NOT_A_WORD = 'not-a-word' as never;
 const NOT_A_LIST = { name: 'gender' } as never;
 // A language no project of this file has.
 const MISSING_LANGUAGE = 'fr';
+// A second language, of a project a test gives it to.
+const SECOND_LANGUAGE = 'de';
 const ONE_OF_EACH = {
   heads: 3,
   characters: 1,
@@ -168,6 +170,29 @@ async function translateAll(project: FactProject): Promise<void> {
   await insertAddressTranslation(project);
 }
 
+/** The project's rows of the language in the three tables of translations. */
+async function translationsIn(projectId: string, language: string) {
+  const [ofCharacters, ofTerms, ofAddresses] = [
+    characterTranslations,
+    termTranslations,
+    addressTranslations,
+  ] as const;
+  return [
+    ...(await db
+      .select()
+      .from(ofCharacters)
+      .where(and(eq(ofCharacters.projectId, projectId), eq(ofCharacters.language, language)))),
+    ...(await db
+      .select()
+      .from(ofTerms)
+      .where(and(eq(ofTerms.projectId, projectId), eq(ofTerms.language, language)))),
+    ...(await db
+      .select()
+      .from(ofAddresses)
+      .where(and(eq(ofAddresses.projectId, projectId), eq(ofAddresses.language, language)))),
+  ];
+}
+
 function deleteFact(id: string) {
   return db.delete(facts).where(eq(facts.id, id));
 }
@@ -222,7 +247,14 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
     const { projectId } = project;
     const id = await newFact(db, projectId, 'term');
     const [row] = await insertTerm(projectId, id).returning();
-    expect(row).toEqual({ id, projectId, kind: 'term', source: 'term', termKind: null });
+    expect(row).toEqual({
+      id,
+      projectId,
+      kind: 'term',
+      source: 'term',
+      termKind: null,
+      humanFields: [],
+    });
   });
 
   test('addresses', async () => {
@@ -274,6 +306,13 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
       quote: null,
       humanFields: [],
     });
+  });
+
+  test('address_translations, of a voice a human left with no fixed form', async () => {
+    const voiced = await newFactProject();
+    const unfixed = { form: null, humanFields: ['form'] };
+    const [row] = await insertAddressTranslation(voiced, unfixed).returning();
+    expect(row).toMatchObject({ addressId: voiced.addressId, ...unfixed });
   });
 });
 
@@ -351,6 +390,13 @@ describe('a column of a list refuses what is no list', () => {
           insertCharacter(projectId, id, { sourceName, aliases: NOT_A_LIST }),
           insertCharacter(projectId, id, { sourceName, humanFields: NOT_A_LIST }),
         ];
+      },
+    ],
+    [
+      'terms.human_fields',
+      async ({ projectId }) => {
+        const id = await newFact(db, projectId, 'term');
+        return [insertTerm(projectId, id, { humanFields: NOT_A_LIST })];
       },
     ],
     [
@@ -459,6 +505,22 @@ describe('a row of a language', () => {
     expect(await sqlState(insertInto(project, LANGUAGE))).toBe('ok');
     expect(await sqlState(insertInto(project, LANGUAGE))).toBe(UNIQUE_VIOLATION);
   });
+
+  test.each(tables)(
+    '%s: a second language has its own beside the first',
+    async (_name, insertInto) => {
+      const project = await newFactProject();
+      const { projectId } = project;
+      const second = { projectId, language: SECOND_LANGUAGE, addedBy: testDatabase.userId };
+      await db.insert(projectLanguages).values(second);
+      expect(await sqlState(insertInto(project, LANGUAGE))).toBe('ok');
+      const first = await translationsIn(projectId, LANGUAGE);
+      expect(first).toHaveLength(1);
+      expect(await sqlState(insertInto(project, SECOND_LANGUAGE))).toBe('ok');
+      expect(await translationsIn(projectId, LANGUAGE)).toEqual(first);
+      expect(await translationsIn(projectId, SECOND_LANGUAGE)).toHaveLength(1);
+    },
+  );
 
   test.each(tables)('%s: a language the project lacks is refused', async (_name, insertInto) => {
     expect(await sqlState(insertInto(own, MISSING_LANGUAGE))).toBe(FOREIGN_KEY_VIOLATION);

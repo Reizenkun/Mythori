@@ -72,7 +72,7 @@ describe('the facts of a project', () => {
           termKind: 'place',
           target: '항구',
           note: 'the old one',
-          humanFields: ['note', 'target'],
+          humanFields: ['termKind', 'target', 'note'],
         },
       ],
       addresses: [
@@ -116,7 +116,7 @@ describe('the facts of a project', () => {
           termKind: 'place',
           target: null,
           note: null,
-          humanFields: [],
+          humanFields: ['termKind'],
         },
       ],
       addresses: [
