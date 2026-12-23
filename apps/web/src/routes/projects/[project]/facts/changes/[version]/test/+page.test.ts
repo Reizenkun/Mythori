@@ -111,6 +111,15 @@ describe('a correction', () => {
     ]);
   });
 
+  test('says in how many of its lines several characters bear the title', async () => {
+    const { open } = await show(changeOf({ severalBearers: 2 }), []);
+
+    await open();
+
+    expect(counts()).toHaveLength(4);
+    expect(counts().at(-1)).toBe('Lines where several characters bear the title: 2');
+  });
+
   test('of two parts of one card names it once, each value in its words', async () => {
     const card = { factId: idOf(3), fact: 'character', label: 'original name' } as const;
     const rows = [
@@ -290,7 +299,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     const line = lineOf(0, { ...none, ...waiting });
     const many = Array.from({ length: 401 }, (_, index) => ({ ...line, lineId: idOf(index) }));
     const { routes, ownChange, ownLines, open, follow } = await show(
-      changeOf({ lines: 401 }),
+      changeOf({ lines: 401, severalBearers: 1 }),
       many,
     );
     const texts: (string | null | undefined)[] = [];

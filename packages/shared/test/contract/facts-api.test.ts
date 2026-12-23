@@ -316,11 +316,8 @@ describe('the answer with the changes', () => {
   test('holds each with what it changed and its lines counted', () => {
     const changes = { project, language, changes: [change] };
     expect(changesAnswer.parse(changes)).toEqual(changes);
-    expect(changeAnswer.parse({ project, language, change })).toEqual({
-      project,
-      language,
-      change,
-    });
+    const alone = { project, language, change: { ...change, severalBearers: 1 } };
+    expect(changeAnswer.parse(alone)).toEqual(alone);
   });
 
   test('holds the lines of one, one without a scene and a translation among them', () => {

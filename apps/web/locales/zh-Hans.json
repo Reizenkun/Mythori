@@ -166,6 +166,7 @@
     "Back to the facts": "返回游戏资料",
     "Correction": "修改详情",
     "Correction in Mythori": "Mythori 修改详情",
+    "Lines where several characters bear the title: {count}": "有多个角色拥有该称号的行：{count}",
     "No line says or names it": "没有出现在任何行中",
     "Of these, changed last by a human or on his word: {count}. A new translation keeps them.": "其中最后由人更改或按人的要求更改的行：{count}。重新翻译时会保留这些行。",
     "Reading the correction": "正在加载修改详情",

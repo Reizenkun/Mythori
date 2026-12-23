@@ -233,6 +233,15 @@ export const changeView = z.object({
   waitingKept: count,
 });
 
+/** A change as it is told alone. */
+export const changeDetails = changeView.extend({
+  /**
+   * Of its lines, those with a title that several characters bear in the line's scene: the changed
+   * term, or one the changed character bears.
+   */
+  severalBearers: count,
+});
+
 export const changesAnswer = z.object({
   project: projectSummary,
   language: z.string(),
@@ -243,7 +252,7 @@ export const changesAnswer = z.object({
 export const changeAnswer = z.object({
   project: projectSummary,
   language: z.string(),
-  change: changeView,
+  change: changeDetails,
 });
 
 /** A line a change touches, with its translation. */

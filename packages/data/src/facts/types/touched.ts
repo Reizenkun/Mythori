@@ -20,7 +20,7 @@ export interface TouchLine {
 type CardNames = Pick<PromptName, 'source' | 'aliases'>;
 
 /** A term, and what else the originals name: every name of a character and every other term. */
-interface TermWords {
+export interface TermWords {
   source: string;
   others: readonly string[];
 }

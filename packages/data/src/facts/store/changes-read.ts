@@ -25,7 +25,19 @@ import {
   speakers,
   terms,
 } from '../../database/index.ts';
-import type { ChangedRow, ChangeLineRow, ChangeLinesWindow, ChangeView } from '../types/changes.ts';
+import { readSceneOrder } from '../../lines/index.ts';
+import { bearersAt } from '../tools/bearers-at.ts';
+import { isTouched } from '../tools/touched.ts';
+import type {
+  ChangeDetails,
+  ChangedRow,
+  ChangeLineRow,
+  ChangeLinesWindow,
+  ChangeView,
+} from '../types/changes.ts';
+import type { Touch, TouchLine } from '../types/touched.ts';
+import { readTitlesOf } from './bearers.ts';
+import { readTermWords, touchLinesOf } from './touched-lines.ts';
 
 /** A project's changes as one language of its translation has them. */
 interface Asked {
@@ -66,13 +78,17 @@ export function readChange(
   projectId: string,
   language: string,
   version: number,
-): Promise<ChangeView | null> {
+): Promise<ChangeDetails | null> {
   const asked = { projectId, language };
   return inOneSnapshot(db, async (transaction) => {
     const counted = await countLines(transaction, asked, version);
     const rows = await readRows(transaction, asked, [version]);
     const [view] = viewsOf(rows, counted);
-    return view ?? null;
+    if (view === undefined) {
+      return null;
+    }
+    const severalBearers = await countSeveralBearers(transaction, asked, view);
+    return { ...view, severalBearers };
   });
 }
 
@@ -84,17 +100,7 @@ export async function readChangeLines(
   db: Database,
   { projectId, language, version, from, to }: ChangeLinesWindow,
 ): Promise<ChangeLineRow[]> {
-  const touched = db
-    .select({ lineId: factChangeLines.lineId })
-    .from(factChangeLines)
-    .innerJoin(factChanges, eq(factChanges.id, factChangeLines.changeId))
-    .where(
-      and(
-        eq(factChangeLines.projectId, projectId),
-        eq(factChangeLines.language, language),
-        eq(factChanges.version, version),
-      ),
-    );
+  const touched = touchedIds(db, { projectId, language }, version);
   return await db
     .select({
       lineId: lines.id,
@@ -119,6 +125,21 @@ export async function readChangeLines(
     .orderBy(asc(scenes.position), asc(scenes.id), asc(lines.position), asc(lines.id))
     .offset(from)
     .limit(to - from);
+}
+
+/** The ids of the lines the version touches in the language: a query for a part of another. */
+function touchedIds(db: Database | Transaction, { projectId, language }: Asked, version: number) {
+  return db
+    .select({ lineId: factChangeLines.lineId })
+    .from(factChangeLines)
+    .innerJoin(factChanges, eq(factChanges.id, factChangeLines.changeId))
+    .where(
+      and(
+        eq(factChangeLines.projectId, projectId),
+        eq(factChangeLines.language, language),
+        eq(factChanges.version, version),
+      ),
+    );
 }
 
 /** One snapshot for the reads: a change or a translation between two of them would not fit. */
@@ -172,6 +193,39 @@ async function countLines(
     )
     .groupBy(factChanges.version);
   return new Map(counted.map(({ version: made, ...counts }) => [made, counts]));
+}
+
+/**
+ * How many of the change's lines hold a title that several characters bear in the line's scene:
+ * the changed term, or one the changed character bears. The title and who bears it are told as the
+ * facts have them now, not as they were at the change.
+ */
+async function countSeveralBearers(
+  transaction: Transaction,
+  asked: Asked,
+  { version, rows }: ChangeView,
+): Promise<number> {
+  const { projectId } = asked;
+  const factIds = rows.map(({ factId }) => factId);
+  const titles = await readTitlesOf(transaction, projectId, factIds);
+  const shared = titles.filter(({ bearers }) => bearers.length > 1);
+  if (shared.length === 0) {
+    return 0;
+  }
+  const sceneOrder = await readSceneOrder(transaction, projectId);
+  const wordsOf = await readTermWords(transaction, projectId);
+  const touched = inArray(lines.id, touchedIds(transaction, asked, version));
+  const ofChange = await touchLinesOf(transaction, and(eq(lines.projectId, projectId), touched));
+  const held = shared.map((title) => {
+    const holds: Touch = { by: 'term', ...wordsOf(title.id) };
+    return { title, holds };
+  });
+  const isOfSeveral = (line: TouchLine) =>
+    held.some(
+      ({ title, holds }) =>
+        bearersAt(title, line.sceneId, sceneOrder).length > 1 && isTouched(line, [holds]),
+    );
+  return ofChange.filter(isOfSeveral).length;
 }
 
 /** The rows of the versions that the language shows, the newest version's first. */

@@ -3,6 +3,7 @@ import type {
   addressEdit,
   addressView,
   changeAnswer,
+  changeDetails,
   changedRow,
   changeLine,
   changeLinesAnswer,
@@ -26,6 +27,7 @@ export type AddressEdit = z.infer<typeof addressEdit>;
 export type FactEditAnswer = z.infer<typeof factEditAnswer>;
 export type ChangedRow = z.infer<typeof changedRow>;
 export type ChangeView = z.infer<typeof changeView>;
+export type ChangeDetails = z.infer<typeof changeDetails>;
 export type ChangesAnswer = z.infer<typeof changesAnswer>;
 export type ChangeAnswer = z.infer<typeof changeAnswer>;
 export type ChangeLine = z.infer<typeof changeLine>;

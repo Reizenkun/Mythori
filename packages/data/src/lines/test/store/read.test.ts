@@ -1,14 +1,14 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
-import { lines } from '../../../database/index.ts';
+import { lines, scenes } from '../../../database/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
 import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
 import type { TestLine, TestProject } from '../../../test-project/index.ts';
 import { buildTestProject } from '../../../test-project/index.ts';
 import { writeFirstLines } from '../../store/load.ts';
-import { listScenes, readScene, readSceneLines } from '../../store/read.ts';
+import { listScenes, readScene, readSceneLines, readSceneOrder } from '../../store/read.ts';
 import type { LineRow } from '../../types/lines.ts';
 import { emptyProject, newScene } from './new-rows.ts';
 
@@ -162,6 +162,18 @@ describe('listScenes', () => {
       { lines: 1, translated: 1, notByModel: 1 },
     ]);
   });
+});
+
+test("readSceneOrder gives each of the project's scenes its place in the order of the list", async () => {
+  const [project] = [await built([], [], []), await built([])];
+  // The last goes first, and the two others stand at one position: there their ids decide.
+  const ids = project.scenes.map(({ id }) => id);
+  const [last, others] = [ids.slice(2), ids.slice(0, 2).sort()];
+  await db.update(scenes).set({ position: 5 }).where(inArray(scenes.id, others));
+  const order = await readSceneOrder(db, project.id);
+  expect([...order]).toEqual([...last, ...others].map((id, place) => [id, place]));
+  const listed = await listScenes(db, project.id, project.language);
+  expect(listed.map(({ id }) => id)).toEqual([...order.keys()]);
 });
 
 describe('the title of a scene', () => {

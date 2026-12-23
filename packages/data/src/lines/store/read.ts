@@ -1,6 +1,6 @@
 import type { SceneHead, SceneRow } from '@mythori/shared/types/project/projects-api.ts';
 import { and, asc, count, eq, gte, isNull, lt, type SQL, sql } from 'drizzle-orm';
-import type { Database } from '../../database/index.ts';
+import type { Database, Transaction } from '../../database/index.ts';
 import { lines, lineTranslations, scenes, speakers } from '../../database/index.ts';
 import type { LineRow, SceneWindow } from '../types/lines.ts';
 
@@ -44,6 +44,19 @@ export async function listScenes(
     .leftJoin(counted, eq(counted.sceneId, scenes.id))
     .where(eq(scenes.projectId, projectId))
     .orderBy(asc(scenes.position), asc(scenes.id));
+}
+
+/** The place of each scene of the project in their order, from 0, by the scene's id. */
+export async function readSceneOrder(
+  db: Database | Transaction,
+  projectId: string,
+): Promise<ReadonlyMap<string, number>> {
+  const inOrder = await db
+    .select({ id: scenes.id })
+    .from(scenes)
+    .where(eq(scenes.projectId, projectId))
+    .orderBy(asc(scenes.position), asc(scenes.id));
+  return new Map(inOrder.map(({ id }, place) => [id, place]));
 }
 
 /** The project's scene; null when the project has none of the id. */

@@ -119,6 +119,13 @@
             },
           )}
         </p>
+        {#if change.severalBearers > 0}
+          <p>
+            {t('Lines where several characters bear the title: {count}', {
+              count: change.severalBearers,
+            })}
+          </p>
+        {/if}
       {/if}
     </div>
     {#if change.lines > 0}

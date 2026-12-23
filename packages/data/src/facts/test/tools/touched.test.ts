@@ -107,7 +107,10 @@ describe('a card that is a role, its titles and the scenes it narrates', () => {
     fact: 'character',
     card: { source: 'Guard', aliases: [] },
     others: [],
-    titles: ['Watchman', 'Old One'].map((source) => ({ source, others: [] })),
+    titles: [
+      ...['Watchman', 'Old One'].map((source) => ({ source, others: [] })),
+      { source: '灯', others: ['灯台'] },
+    ],
     narrated: ['scene-1', 'scene-2'],
   };
   const LINES = [
@@ -115,15 +118,17 @@ describe('a card that is a role, its titles and the scenes it narrates', () => {
     aLine({ source: 'The Guard sleeps.' }),
     aLine({ source: 'Ask the Watchman.' }),
     aLine({ source: 'The Old One knows.' }),
+    aLine({ source: '灯が来た。' }),
     aLine({ sceneId: 'scene-1' }),
     aLine({ sceneId: 'scene-2' }),
     aLine({ sceneId: 'scene-3' }),
+    aLine({ source: '灯台へ行く。' }),
     aLine(),
   ];
 
   test.each([
-    { name: 'made one, when no gender was known', before: false, after: true, touched: 6 },
-    { name: 'one no more', before: true, after: false, touched: 6 },
+    { name: 'made one, when no gender was known', before: false, after: true, touched: 7 },
+    { name: 'one no more', before: true, after: false, touched: 7 },
     { name: 'confirmed', before: true, after: true, touched: 0 },
   ])('$name: touches what it says, names it, holds a title or is narrated by it', (row) => {
     const { before, after, touched } = row;

@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Transaction } from '../../database/index.ts';
 import {
   addresses,
@@ -14,7 +14,7 @@ import {
 import { namesOf } from '../../name-matching/index.ts';
 import { isTouched, touchesOf } from '../tools/touched.ts';
 import type { AppliedChange } from '../types/facts.ts';
-import type { ChangedFact, TouchLine } from '../types/touched.ts';
+import type { ChangedFact, TermWords, TouchLine } from '../types/touched.ts';
 import { voiceOf } from './read.ts';
 
 /**
@@ -53,6 +53,21 @@ export async function readTouchLines(
   transaction: Transaction,
   projectId: string,
 ): Promise<TouchLine[]> {
+  return await touchLinesOf(
+    transaction,
+    and(
+      eq(lines.projectId, projectId),
+      isNull(lines.removedInVersionId),
+      isNull(lines.notTranslatedReason),
+    ),
+  );
+}
+
+/** The lines of the condition, as the search for the lines of a fact reads them. */
+export async function touchLinesOf(
+  transaction: Transaction,
+  condition: SQL | undefined,
+): Promise<TouchLine[]> {
   return await transaction
     .select({
       id: lines.id,
@@ -65,13 +80,7 @@ export async function readTouchLines(
     })
     .from(lines)
     .leftJoin(speakers, eq(speakers.id, lines.speakerId))
-    .where(
-      and(
-        eq(lines.projectId, projectId),
-        isNull(lines.removedInVersionId),
-        isNull(lines.notTranslatedReason),
-      ),
-    );
+    .where(condition);
 }
 
 async function readLanguages(transaction: Transaction, projectId: string): Promise<string[]> {
@@ -90,22 +99,25 @@ async function readCards(transaction: Transaction, projectId: string) {
     .where(eq(characters.projectId, projectId));
 }
 
-async function readWords(transaction: Transaction, projectId: string) {
-  return await transaction
+/**
+ * Reads what gives a term of the project, by its id, with the names of all the characters and all
+ * the other terms beside it.
+ */
+export async function readTermWords(
+  transaction: Transaction,
+  projectId: string,
+): Promise<(termId: string) => TermWords> {
+  const cards = await readCards(transaction, projectId);
+  const names = cards.flatMap((card) => namesOf(card));
+  const words = await transaction
     .select({ id: terms.id, source: terms.source })
     .from(terms)
     .where(eq(terms.projectId, projectId));
-}
-
-/** The term, with the names of all the characters and all the other terms beside it. */
-function termWords(
-  id: string,
-  words: Awaited<ReturnType<typeof readWords>>,
-  cards: Awaited<ReturnType<typeof readCards>>,
-) {
-  const { source } = present(words.find((word) => word.id === id));
-  const otherWords = words.filter((word) => word.id !== id).map((word) => word.source);
-  return { source, others: [...cards.flatMap((card) => namesOf(card)), ...otherWords] };
+  return (termId) => {
+    const { source } = present(words.find(({ id }) => id === termId));
+    const otherWords = words.filter(({ id }) => id !== termId).map((word) => word.source);
+    return { source, others: [...names, ...otherWords] };
+  };
 }
 
 /** What the lines say or name of the changed fact, as the original writes it. */
@@ -120,14 +132,14 @@ async function readChangedFact(
       const others = cards.filter(({ id }) => id !== factId);
       const card = present(cards.find(({ id }) => id === factId));
       const titleIds = await readTitles(transaction, projectId, factId);
-      const words = titleIds.length > 0 ? await readWords(transaction, projectId) : [];
-      const titles = titleIds.map((id) => termWords(id, words, cards));
+      const titles =
+        titleIds.length > 0 ? titleIds.map(await readTermWords(transaction, projectId)) : [];
       const narrated = await readNarrated(transaction, projectId, factId);
       return { fact, card, others, titles, narrated };
     }
     case 'term': {
-      const cards = await readCards(transaction, projectId);
-      return { fact, ...termWords(factId, await readWords(transaction, projectId), cards) };
+      const wordsOf = await readTermWords(transaction, projectId);
+      return { fact, ...wordsOf(factId) };
     }
     case 'address': {
       const [address] = await transaction

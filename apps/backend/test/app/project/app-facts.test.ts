@@ -97,7 +97,8 @@ test(
       terms: [{ id: term.id, target: 'harbour 𠮷', humanFields: ['target'] }],
     });
     const changePath = FACT_CHANGE_PATH.replace(':projectId', projectId).replace(':version', '2');
-    const { change } = changeAnswer.parse(await ask('GET', changePath));
+    const { severalBearers, ...change } = changeAnswer.parse(await ask('GET', changePath)).change;
+    expect(severalBearers).toBe(0);
     expect(change).toMatchObject({
       version: 2,
       changedBy: 'human',
