@@ -313,8 +313,11 @@
   "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
     "In the queue": "排队中",
     "Lines not written: {numbers}": "未写入的行号：{numbers}",
+    "Not written, a mark of the request was left in the text: {count}": "因文本中残留请求标记而未写入的行：{count}",
+    "Not written, letters of the original were left in the text: {count}": "因文本中残留原文字符而未写入的行：{count}",
     "Not written, the answer could not be read: {count}": "因响应无法读取而未写入的行：{count}",
     "Not written, the answer was cut off: {count}": "因响应被截断而未写入的行：{count}",
+    "Not written, the line changed while it was being translated: {count}": "因翻译期间已更改而未写入的行：{count}",
     "Not written, the model gave no text: {count}": "因模型未给出文本而未写入的行：{count}",
     "Not written, the model refused these lines: {count}": "因模型拒绝处理而未写入的行：{count}",
     "Reading the state of the translation": "正在加载翻译状态",

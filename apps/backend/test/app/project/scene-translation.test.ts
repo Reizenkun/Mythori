@@ -148,6 +148,9 @@ test('the way from the request for a translation to the texts on the page and an
       refused: 0,
       cutOff: 0,
       unreadable: 0,
+      outdated: 0,
+      sourceLeft: 0,
+      requestMark: 0,
       missedAt: [],
     },
   });

@@ -313,8 +313,11 @@
   "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
     "In the queue": "В очереди",
     "Lines not written: {numbers}": "Не записаны строки: {numbers}",
+    "Not written, a mark of the request was left in the text: {count}": "Не записано, в тексте осталась метка запроса: {count}",
+    "Not written, letters of the original were left in the text: {count}": "Не записано, в тексте остались буквы оригинала: {count}",
     "Not written, the answer could not be read: {count}": "Не записано, ответ не удалось прочитать: {count}",
     "Not written, the answer was cut off: {count}": "Не записано, ответ оборвался: {count}",
+    "Not written, the line changed while it was being translated: {count}": "Не записано, строка изменилась, пока её переводили: {count}",
     "Not written, the model gave no text: {count}": "Не записано, модель не дала текста: {count}",
     "Not written, the model refused these lines: {count}": "Не записано, модель отказалась от этих строк: {count}",
     "Reading the state of the translation": "Загружаем состояние перевода",

@@ -194,6 +194,9 @@ describe('the state of the translation', () => {
     [{ refused: 2 }, 'Not written, the model refused these lines: 2'],
     [{ cutOff: 2 }, 'Not written, the answer was cut off: 2'],
     [{ unreadable: 2 }, 'Not written, the answer could not be read: 2'],
+    [{ outdated: 2 }, 'Not written, the line changed while it was being translated: 2'],
+    [{ sourceLeft: 2 }, 'Not written, letters of the original were left in the text: 2'],
+    [{ requestMark: 2 }, 'Not written, a mark of the request was left in the text: 2'],
   ])('names the one reason of the missed lines: %j', async (reason, said) => {
     const progress = progressOf(480, { missed: 2, ...reason, missedAt: [5, 17] });
     await standing(jobOf('done', { progress }));
@@ -202,7 +205,9 @@ describe('the state of the translation', () => {
   });
 
   test('shares the missed lines out among their reasons', async () => {
-    const reasons = { missed: 10, refused: 2, cutOff: 3, unreadable: 4 };
+    const failed = { refused: 2, cutOff: 3, unreadable: 4 };
+    const left = { outdated: 5, sourceLeft: 6, requestMark: 7 };
+    const reasons = { missed: 28, ...failed, ...left };
     await standing(jobOf('done', { progress: progressOf(480, { ...reasons, missedAt: [5] }) }));
 
     expect(counts()).toEqual([
@@ -210,6 +215,9 @@ describe('the state of the translation', () => {
       'Not written, the model refused these lines: 2',
       'Not written, the answer was cut off: 3',
       'Not written, the answer could not be read: 4',
+      'Not written, the line changed while it was being translated: 5',
+      'Not written, letters of the original were left in the text: 6',
+      'Not written, a mark of the request was left in the text: 7',
       'The first lines not written: 5',
     ]);
   });
@@ -550,8 +558,8 @@ function texts(): (string | null)[] {
 
 test.each(['ru', 'zh-Hans', 'ko'] as const)('the translation speaks %s', async (locale) => {
   setLocale(locale);
-  const reasons = { missed: 10, refused: 2, cutOff: 3, unreadable: 4 };
-  const missed = { written: 458, kept: 12, ...reasons };
+  const reasons = { refused: 2, cutOff: 2, unreadable: 2, outdated: 1, sourceLeft: 1 };
+  const missed = { written: 458, kept: 12, missed: 10, ...reasons, requestMark: 1 };
   const some = progressOf(480, { ...missed, missedAt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
   const first = progressOf(480, { ...missed, missedAt: [5] });
   const waits = workOf('running', [holdOf('junior', 'no_model')]);

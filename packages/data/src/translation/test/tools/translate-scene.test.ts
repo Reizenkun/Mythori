@@ -276,17 +276,40 @@ describe('the job that translates a scene', () => {
     expect(await work.progress()).toMatchObject(progress);
   });
 
-  test('counts a line closed during the call as missed', async () => {
-    const work = await sceneWork(database, newLines(3));
-    const [, lineId = ''] = work.lineIds;
-    const outcome = await work.pass(async (rows) => {
-      const closed = { notTranslatedReason: 'a name of a file' };
-      await database.db.update(linesTable).set(closed).where(eq(linesTable.id, lineId));
+  test('leaves a line another model wrote during the call, and counts it as changed meanwhile', async () => {
+    const work = await sceneWork(database, newLines(CHUNK_LINES + 1));
+    const outcome = await work.pass(async (rows, call) => {
+      if (call === 1) {
+        await work.saveAsModel(1, 'by another model');
+      }
       return answerTo(rows);
     });
     expect(outcome).toMatchObject({ kind: 'done' });
-    expect(await textsOf(work)).toEqual([textOf('line 1'), null, textOf('line 3')]);
-    expect(await work.progress()).toMatchObject({ written: 2, kept: 0, missed: 1, missedAt: [2] });
+    const texts = textsFor(0, CHUNK_LINES + 1).with(1, 'by another model');
+    expect(await textsOf(work)).toEqual(texts);
+    const lines = await work.lines();
+    expect(lines[1]?.translation).toMatchObject({ lastChangedBy: 'model', seq: 1 });
+    const counts = { written: CHUNK_LINES, missed: 1, outdated: 1, missedAt: [2] };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: 2 * CHUNK_LINES, ...counts });
+  });
+
+  test.each([
+    ['closed', { notTranslatedReason: 'a name of a file' }],
+    ['given another original', { source: 'another original', sourceRevision: 2 }],
+    ['removed from the files', { removedInVersionId: linesTable.appearedInVersionId }],
+  ])('counts a line %s during the call as changed meanwhile', async (_, change) => {
+    const work = await sceneWork(database, newLines(3));
+    const [, lineId = ''] = work.lineIds;
+    const outcome = await work.pass(async (rows) => {
+      await database.db.update(linesTable).set(change).where(eq(linesTable.id, lineId));
+      return answerTo(rows);
+    });
+    expect(outcome).toMatchObject({ kind: 'done' });
+    // The second line has no translation and no version of one: the others have both.
+    const written = [0, undefined, 0];
+    expect(await factsVersionsOf(work)).toEqual([written, written]);
+    const counts = { written: 2, missed: 1, outdated: 1, missedAt: [2] };
+    expect(await work.progress()).toEqual({ ...NO_PROGRESS, next: CHUNK_LINES, ...counts });
   });
 
   test('ends as done when no page could be told, with the fault told once for each chunk', async () => {

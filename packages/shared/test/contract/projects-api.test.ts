@@ -70,6 +70,9 @@ const job: SceneJob = {
     refused: 4,
     cutOff: 2,
     unreadable: 1,
+    outdated: 1,
+    sourceLeft: 0,
+    requestMark: 0,
     missedAt: [4, 18, 71, 72, 73, 74, 77, 78],
   },
 };
@@ -214,7 +217,7 @@ describe('the translation of a scene', () => {
     expect(sceneTranslationAnswer.parse({ job: shown })).toEqual({ job: shown });
   });
 
-  test.each(['refused', 'cutOff', 'unreadable'])(
+  test.each(['refused', 'cutOff', 'unreadable', 'outdated', 'sourceLeft', 'requestMark'])(
     'tells the count of the lines missed as %s',
     (reason) => {
       const { [reason]: _, ...rest } = job.progress as Record<string, unknown>;

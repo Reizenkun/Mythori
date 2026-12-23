@@ -313,8 +313,11 @@
   "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
     "In the queue": "대기열에 있습니다",
     "Lines not written: {numbers}": "저장하지 못한 줄 번호: {numbers}",
+    "Not written, a mark of the request was left in the text: {count}": "텍스트에 요청 표시가 남아 있어 저장하지 못한 줄: {count}",
+    "Not written, letters of the original were left in the text: {count}": "텍스트에 원문 글자가 남아 있어 저장하지 못한 줄: {count}",
     "Not written, the answer could not be read: {count}": "응답을 읽을 수 없어 저장하지 못한 줄: {count}",
     "Not written, the answer was cut off: {count}": "응답이 중간에 끊겨 저장하지 못한 줄: {count}",
+    "Not written, the line changed while it was being translated: {count}": "번역하는 동안 바뀌어 저장하지 못한 줄: {count}",
     "Not written, the model gave no text: {count}": "모델이 텍스트를 주지 않아 저장하지 못한 줄: {count}",
     "Not written, the model refused these lines: {count}": "모델이 처리를 거부하여 저장하지 못한 줄: {count}",
     "Reading the state of the translation": "번역 상태를 불러오는 중입니다",

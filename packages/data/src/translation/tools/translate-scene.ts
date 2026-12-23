@@ -19,7 +19,12 @@ import { linesRead } from '../../model-layer/index.ts';
 import { readProject } from '../../projects/index.ts';
 import { readPromptNames } from '../../prompt-names/index.ts';
 import type { Job, JobContext, JobKind, JobOutcome } from '../../queue/index.ts';
-import type { MissedReason, SceneJobTools, SceneProgress } from '../types/scene-job.ts';
+import type {
+  MissedReason,
+  SceneJobTools,
+  SceneProgress,
+  UnwrittenReason,
+} from '../types/scene-job.ts';
 import type {
   AskedLine,
   LineSpan,
@@ -95,10 +100,13 @@ type ChunkEnd = { kind: 'goesOn'; standing: Standing } | { kind: 'ended'; outcom
 
 const HANDED_BACK: ChunkEnd = { kind: 'ended', outcome: HAND_BACK };
 
-/** A line whose text was not written, and why. */
+/** The count a refused line goes to. A reason counts the line as missed too. */
+type RefusedCount = 'kept' | 'missed' | UnwrittenReason;
+
+/** A line whose text the write refused. */
 interface RefusedLine {
   line: AskedLine;
-  reason: TranslationRefusal;
+  count: RefusedCount;
 }
 
 /**
@@ -306,7 +314,7 @@ async function writeChunk(
       const write = { projectId, lineId, language, text, expected, source };
       const end = await writeTranslationIn(transaction, write);
       if (end.kind === 'refused') {
-        refused.push({ line, reason: end.reason });
+        refused.push({ line, count: refusedCountOf(end.reason) });
       }
     }
   });
@@ -319,17 +327,43 @@ async function writeChunk(
   }
   // The counts went in with the writes, before a refusal could be known: they are put right at
   // once, whatever the run asks meanwhile, or a page would show a line as written that is not.
-  const lost = refused.filter(({ reason }) => reason !== 'human_line').map(({ line }) => line);
+  const lost = refused.filter(({ count }) => count !== 'kept').map(({ line }) => line);
+  const linesOf = (reason: UnwrittenReason) =>
+    refused.filter(({ count }) => count === reason).length;
+  const unwritten: Record<UnwrittenReason, number> = {
+    outdated: linesOf('outdated'),
+    sourceLeft: linesOf('sourceLeft'),
+    requestMark: linesOf('requestMark'),
+  };
   const corrected = progressAfter(progress, {
     next,
     written: texts.length - refused.length,
-    // A human changed the line while the model worked: his text stands.
     kept: kept + refused.length - lost.length,
     missed: [...missed, ...lost],
+    unwritten,
   });
   const isCorrected = await context.checkpoint(checkpointOf(corrected), nothing);
   tellChanged(attempt);
   return isCorrected ? corrected : null;
+}
+
+function refusedCountOf(reason: TranslationRefusal): RefusedCount {
+  switch (reason) {
+    case 'human_line':
+      // A human changed the line while the model worked: his text stands.
+      return 'kept';
+    case 'text_refused':
+      return 'missed';
+    case 'not_found':
+    case 'language_not_in_project':
+    case 'removed':
+    case 'closed_for_translation':
+    case 'original_changed':
+    case 'stale':
+      return 'outdated';
+    default:
+      return reason satisfies never;
+  }
 }
 
 /** Tells the pages that show the scene. The texts are saved by now: a failure here undoes nothing. */
