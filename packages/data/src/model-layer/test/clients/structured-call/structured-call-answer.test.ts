@@ -201,7 +201,7 @@ function serviceOf(
     structuredCall({
       model,
       system: 'Translate each line.',
-      user: '1. one',
+      user: '1. αβγ жзи 字',
       schema: translationChunkOutput,
       structured,
       timeoutMs,

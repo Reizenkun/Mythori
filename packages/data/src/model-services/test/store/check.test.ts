@@ -1,12 +1,27 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import type { ModelField } from '@mythori/shared/types/model-choices.ts';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database } from '../../../database/index.ts';
-import { modelServiceModels, modelServices } from '../../../database/index.ts';
+import type { Database, Transaction } from '../../../database/index.ts';
+import {
+  modelChoices,
+  modelServiceModels,
+  modelServices,
+  roleHolds,
+  workspaces,
+} from '../../../database/index.ts';
+import type { HoldReason } from '../../../model-calls/index.ts';
 import type { ModelInfo } from '../../../model-layer/index.ts';
 import { MODEL_LIST_VERSION } from '../../../model-layer/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
 import { listStoredModels, saveCheck } from '../../store/check.ts';
 import { addService, changeService, findService, removeService } from '../../store/services.ts';
 import type {
@@ -15,16 +30,23 @@ import type {
   SaveCheckOutcome,
   ServiceRow,
 } from '../../types/model-services.ts';
+import { counts, heldNow } from '../services-database.ts';
 
 // More than two chunks of an insert, the last one short.
 const LONG_LIST_MODELS = 2_500;
 const ID_DIGITS = 4;
 
 const SERVICE_KEY = { cipher: 'v1:first-cipher', hint: 'irst' };
+/** PostgreSQL's code for a lock that could not be had within the time allowed. */
+const LOCK_NOT_AVAILABLE = '55P03';
+const HOUR_MS = 3_600_000;
+/** How often each choice of these tests was saved before its test. */
+const SAVES = 3;
 
 let database: TestDatabase | undefined;
 let db: Database;
 let workspaceId: string;
+let otherWorkspaceId: string;
 
 function aModel(id: string, name: string | null = `Model ${id}`): ModelInfo {
   return {
@@ -68,6 +90,53 @@ function savedService(outcome: SaveCheckOutcome): ServiceRow {
   return outcome.service;
 }
 
+/** The service as the route reads it before it asks the service. */
+async function read(id: string): Promise<ServiceRow> {
+  const service = await findService(db, workspaceId, id);
+  if (service === null) {
+    throw new Error('the service to check is not there');
+  }
+  return service;
+}
+
+/** The field's choice: a model of the service, or a cleared one. */
+async function insertChoice(field: ModelField, serviceId: string | null): Promise<void> {
+  const modelId = serviceId === null ? null : 'model-a';
+  await db
+    .insert(modelChoices)
+    .values({ workspaceId, field, serviceId, modelId, generation: SAVES });
+}
+
+/** A hold of the field whose time to try again is an hour ahead, as a trial that is out leaves it. */
+async function insertHold(
+  field: ModelField,
+  reason: HoldReason = 'transient',
+  ofWorkspace: string = workspaceId,
+): Promise<void> {
+  const retryAt = new Date(Date.now() + HOUR_MS);
+  await db.insert(roleHolds).values({ workspaceId: ofWorkspace, field, reason, retryAt });
+}
+
+/** Saves a good check with one model while `lock` keeps its one row: the save gives up on it. */
+async function givesUpBehind(
+  service: ServiceRow,
+  lock: (transaction: Transaction) => Promise<unknown[]>,
+): Promise<void> {
+  const held = heldLock(db, async (transaction) => {
+    // A lock of no row would hold nothing back.
+    expect(await lock(transaction)).toHaveLength(1);
+  });
+  try {
+    await held.locked;
+    await expect(
+      saveCheck(db, workspaceId, service, goodCheck([aModel('model-b')])),
+    ).rejects.toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+  } finally {
+    held.release();
+    await held.done;
+  }
+}
+
 async function modelRowsOf(serviceId: string) {
   return db.select().from(modelServiceModels).where(eq(modelServiceModels.serviceId, serviceId));
 }
@@ -81,6 +150,8 @@ beforeAll(async () => {
   database = await openTestDatabase();
   db = database.db;
   workspaceId = database.workspaceId;
+  otherWorkspaceId = randomUUIDv7();
+  await db.insert(workspaces).values({ id: otherWorkspaceId, name: '', ownerId: database.userId });
 }, TEST_DATABASE_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -88,8 +159,10 @@ afterAll(async () => {
 }, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
+  await db.delete(roleHolds);
+  await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('saveCheck', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a good check stores the list and marks the service ok', async () => {
@@ -189,6 +262,161 @@ describe('saveCheck', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
     const saved = savedService(await saveCheck(db, workspaceId, service, goodCheck([])));
     expect(saved.status).toBe('ok');
     expect(await modelRowsOf(service.id)).toEqual([]);
+  });
+});
+
+describe('what a check does to the holds of the fields that chose the service', () => {
+  const FAILED: CheckOutcome = { status: 'error', failure: 'key_rejected' };
+  const GOOD = goodCheck([aModel('model-a')]);
+
+  test('one that passes removes them, those placed since it began too, and counts no save', {
+    timeout: TEST_DATABASE_TIMEOUT_MS,
+  }, async () => {
+    const service = await read((await aService()).id);
+    const other = await aService();
+    // Against the order of their names.
+    await insertChoice('strong', service.id);
+    await insertChoice('junior', service.id);
+    await insertChoice('middle', other.id);
+    await insertChoice('uncensored', null);
+    await insertHold('strong', 'fatal_config');
+    await insertHold('junior');
+    await insertHold('middle');
+    await insertHold('uncensored', 'no_model');
+    await insertHold('junior', 'transient', otherWorkspaceId);
+    const outcome = await saveCheck(db, workspaceId, service, GOOD);
+    expect(outcome).toMatchObject({ kind: 'saved', lifted: ['junior', 'strong'] });
+    expect(await heldNow(db, workspaceId)).toEqual(['middle', 'uncensored']);
+    expect(await heldNow(db, otherWorkspaceId)).toEqual(['junior']);
+    expect(await counts(db, workspaceId)).toEqual({
+      junior: SAVES,
+      middle: SAVES,
+      strong: SAVES,
+      uncensored: SAVES,
+    });
+  });
+
+  test.each<HoldReason>([
+    'no_model',
+    'key_unreadable',
+    'fatal_config',
+    'rate_limit',
+    'transient',
+    'timeout',
+  ])(
+    'one that passes removes a hold of the reason %s',
+    {
+      timeout: TEST_DATABASE_TIMEOUT_MS,
+    },
+    async (reason) => {
+      const service = await aService();
+      await insertChoice('strong', service.id);
+      await insertHold('strong', reason);
+      const outcome = await saveCheck(db, workspaceId, service, GOOD);
+      expect(outcome).toMatchObject({ kind: 'saved', lifted: ['strong'] });
+      expect(await heldNow(db, workspaceId)).toEqual([]);
+    },
+  );
+
+  test('one that failed removes none', { timeout: TEST_DATABASE_TIMEOUT_MS }, async () => {
+    const service = await aService();
+    await insertChoice('strong', service.id);
+    await insertHold('strong');
+    const outcome = await saveCheck(db, workspaceId, service, FAILED);
+    expect(outcome).toMatchObject({ kind: 'saved', lifted: [] });
+    expect(await heldNow(db, workspaceId)).toEqual(['strong']);
+  });
+
+  test('one of a key changed meanwhile removes none', {
+    timeout: TEST_DATABASE_TIMEOUT_MS,
+  }, async () => {
+    const service = await read((await aService()).id);
+    changedService(await changeService(db, workspaceId, service.id, { key: null }));
+    await insertChoice('strong', service.id);
+    await insertHold('strong');
+    expect(await saveCheck(db, workspaceId, service, GOOD)).toEqual({ kind: 'changed' });
+    expect(await heldNow(db, workspaceId)).toEqual(['strong']);
+  });
+
+  test('one of a service no field chose removes none', {
+    timeout: TEST_DATABASE_TIMEOUT_MS,
+  }, async () => {
+    const service = await aService();
+    await insertHold('strong');
+    const outcome = await saveCheck(db, workspaceId, service, GOOD);
+    expect(outcome).toMatchObject({ kind: 'saved', lifted: [] });
+    expect(await heldNow(db, workspaceId)).toEqual(['strong']);
+  });
+
+  test('one that cannot remove a hold gives up after its limit, and writes nothing', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const service = await aService();
+    await saveCheck(db, workspaceId, service, GOOD);
+    const failed = savedService(await saveCheck(db, workspaceId, service, FAILED));
+    await insertChoice('strong', service.id);
+    await insertHold('strong');
+    await givesUpBehind(service, (transaction) =>
+      transaction
+        .select({ field: roleHolds.field })
+        .from(roleHolds)
+        .where(and(eq(roleHolds.workspaceId, workspaceId), eq(roleHolds.field, 'strong')))
+        .for('update'),
+    );
+    expect(await read(service.id)).toEqual(failed);
+    expect(await storedIds(service.id)).toEqual(['model-a']);
+    expect(await heldNow(db, workspaceId)).toEqual(['strong']);
+  });
+
+  // A field cannot move to another service between the check's reading of the choices and its
+  // removal of the holds: the save of a choice and the check wait for each other's lock.
+  test('one that passes gives up on a save of a choice under way after its limit, and writes nothing', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const service = await aService();
+    await insertChoice('junior', service.id);
+    await insertHold('junior');
+    await givesUpBehind(service, (transaction) =>
+      transaction
+        .select({ field: modelChoices.field })
+        .from(modelChoices)
+        .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.field, 'junior')))
+        .for('no key update'),
+    );
+    expect(await read(service.id)).toEqual(service);
+    expect(await storedIds(service.id)).toEqual([]);
+    expect(await heldNow(db, workspaceId)).toEqual(['junior']);
+  });
+
+  test('one that passes waits for a save that moves a field to another service, and leaves its hold', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const service = await aService();
+    const other = await aService();
+    await insertChoice('junior', service.id);
+    await insertChoice('strong', service.id);
+    await insertHold('junior');
+    await insertHold('strong');
+    const moving = heldLock(db, async (transaction) => {
+      const moved = await transaction
+        .update(modelChoices)
+        .set({ serviceId: other.id, generation: SAVES + 1 })
+        .where(and(eq(modelChoices.workspaceId, workspaceId), eq(modelChoices.field, 'junior')))
+        .returning({ field: modelChoices.field });
+      expect(moved).toHaveLength(1);
+    });
+    let checking: Promise<SaveCheckOutcome>;
+    try {
+      await moving.locked;
+      checking = saveCheck(db, workspaceId, service, GOOD);
+      // Rejects when the check ends without a wait for the save.
+      await untilWaiting(moving, checking);
+    } finally {
+      moving.release();
+      await moving.done;
+    }
+    expect(await checking).toMatchObject({ kind: 'saved', lifted: ['strong'] });
+    expect(await heldNow(db, workspaceId)).toEqual(['junior']);
   });
 });
 

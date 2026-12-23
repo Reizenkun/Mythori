@@ -128,8 +128,8 @@ const LAST_WRITES: {
   {
     name: 'hold',
     last: (trial) => {
-      const cause = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
-      return hold(setup, role, trial, cause);
+      const why = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
+      return hold(setup, role, trial, { ...why, generation: 0 });
     },
     event: { type: 'role.hold', reason: 'transient' },
     // The hold is as old as one beat, and lasts as long again.
@@ -179,6 +179,18 @@ describe('a call that comes to its role', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(trial.at).toEqual(at(SECOND_MS + TRIAL_MS));
     trial.stop();
   });
+});
+
+test('a hold of settings saved since the call read them tells no event, and says so', {
+  timeout: TEST_TIMEOUT_MS,
+}, async () => {
+  const why = { reason: 'transient', detail: null, leastPauseMs: FIRST_PAUSE_MS } as const;
+  // The field was never saved: its count is 0.
+  const holding = hold(setup, role, null, { ...why, generation: 1 });
+  expect(await changeAt(0).write()).toBeNull();
+  changeAt(0).end.resolve(DONE);
+  expect(await holding).toEqual({ kind: 'saved_since' });
+  expect(await storedRetryAt()).toEqual(at(0));
 });
 
 describe('the beat of a trial', { timeout: TEST_TIMEOUT_MS }, () => {

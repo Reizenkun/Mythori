@@ -56,7 +56,9 @@ mod tests {
     use std::process::Command;
 
     use super::*;
+    use crate::test::test_child::exit_within;
     use crate::test::test_folder::TestFolder;
+    use crate::test::test_stand_in::NODE_LIMIT;
 
     fn journal_text(logs_folder: &Path) -> String {
         fs::read_to_string(logs_folder.join(JOURNAL_FILE)).expect("the journal could not be read")
@@ -106,13 +108,14 @@ mod tests {
         journal.note("before the child");
         let stderr = journal.stdio().expect("no stdio from the journal");
 
-        let status = Command::new("node")
+        let mut child = Command::new("node")
             .args(["-e", "process.stderr.write('from the child\\n')"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(stderr)
-            .status()
-            .expect("node could not be run");
+            .spawn()
+            .expect("node could not be started");
+        let status = exit_within(&mut child, NODE_LIMIT).expect("the child did not end");
 
         assert!(status.success(), "{status}");
         assert_eq!(

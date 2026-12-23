@@ -3,11 +3,19 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import type { HeldLock } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  insertTestProject,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
 import { standingJob } from '../../store/enqueue.ts';
 import { createQueue } from '../../store/queue.ts';
 import { MAX_WORKER_DEATHS } from '../../tools/dispatcher/run-job.ts';
-import type { Job, JobStatus, Queue } from '../../types/queue.ts';
+import type { Job, JobStatus, Queue, RequeueEnd } from '../../types/queue.ts';
 import type { QueueDatabase } from '../../types/queue-database.ts';
 import {
   closeQueueDatabase,
@@ -16,14 +24,11 @@ import {
   LEASE_MS,
   openQueueDatabase,
   planOf,
-  untilLockWait,
 } from '../queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const CLOSED_STATUSES = ['done', 'failed', 'cancelled'] as const;
 const ENQUEUES_AT_ONCE = 8;
-// Longer than the wait for a lock, so that a wait that never comes fails with its own reason.
-const HELD_TEST_TIMEOUT_MS = 15_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -39,7 +44,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   await emptyQueue(db);
   queue = createQueue(db, () => NOW_MS);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 async function setJob(id: number, status: JobStatus, more: Partial<Job> = {}): Promise<void> {
   await db
@@ -48,25 +53,15 @@ async function setJob(id: number, status: JobStatus, more: Partial<Job> = {}): P
     .where(eq(jobs.id, id));
 }
 
-/** A job row inserted by another connection and left uncommitted until released. */
-function heldJob(values: typeof jobs.$inferInsert): {
-  id: Promise<number>;
-  release: () => void;
-  done: Promise<void>;
-} {
-  const inserted = Promise.withResolvers<number>();
-  const released = Promise.withResolvers<void>();
-  const done = db.transaction(async (transaction) => {
+/** A job row inserted by another connection and left uncommitted until released: gives its id. */
+function heldJob(values: typeof jobs.$inferInsert): HeldLock<number> {
+  return heldLock(db, async (transaction) => {
     const [row] = await transaction.insert(jobs).values(values).returning({ id: jobs.id });
     if (row === undefined) {
       throw new Error('the held job was not inserted');
     }
-    inserted.resolve(row.id);
-    await released.promise;
+    return row.id;
   });
-  // A failed insert ends the wait for the id with its own error, not with the test's timeout.
-  done.catch((error: unknown) => inserted.reject(error));
-  return { id: inserted.promise, release: () => released.resolve(), done };
 }
 
 describe('enqueue', () => {
@@ -81,7 +76,7 @@ describe('enqueue', () => {
   test('jobs with no project and the same key are one; a project makes another', async () => {
     const withoutProject = await queue.enqueue(database.job('translate', 's'));
     const again = await queue.enqueue(database.job('translate', 's', { projectId: null }));
-    const projectId = randomUUIDv7();
+    const projectId = await insertTestProject(db, database);
     const withProject = await queue.enqueue(database.job('translate', 's', { projectId }));
     expect(again).toBe(withoutProject);
     expect(withProject).not.toBe(withoutProject);
@@ -283,10 +278,11 @@ describe('requeue', () => {
       status: 'queued',
       basis: { card: '1' },
     });
+    let requeued: Promise<number> | undefined;
     try {
-      const heldId = await held.id;
-      const requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
-      await untilLockWait(db);
+      const heldId = await held.locked;
+      requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+      await untilWaiting(held, requeued);
       held.release();
       await held.done;
       expect(await requeued).toBe(heldId);
@@ -298,6 +294,8 @@ describe('requeue', () => {
       expect(await db.$count(jobs)).toBe(1);
     } finally {
       held.release();
+      await held.done;
+      await requeued?.catch(() => undefined);
     }
   });
 
@@ -313,10 +311,11 @@ describe('requeue', () => {
       leaseUntil: new Date(NOW_MS + LEASE_MS),
       attempts: 1,
     });
+    let requeued: Promise<number> | undefined;
     try {
-      const heldId = await held.id;
-      const requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
-      await untilLockWait(db);
+      const heldId = await held.locked;
+      requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+      await untilWaiting(held, requeued);
       held.release();
       await held.done;
       expect(await requeued).toBe(heldId);
@@ -328,7 +327,146 @@ describe('requeue', () => {
       });
     } finally {
       held.release();
+      await held.done;
+      await requeued?.catch(() => undefined);
     }
+  });
+});
+
+describe('requeueUnlessActive', () => {
+  test('adds a job when the scope has none', async () => {
+    const asked = database.job('translate', 's', { basis: { card: '1' } });
+    const end = await queue.requeueUnlessActive(asked);
+    expect(end).toEqual({ kind: 'queued', id: expect.any(Number) });
+    expect(await jobRow(db, end.id)).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+      basis: { card: '1' },
+      createdAt: new Date(NOW_MS),
+    });
+    expect(await db.$count(jobs)).toBe(1);
+  });
+
+  test.each(CLOSED_STATUSES)('queues a %s job again just as requeue does', async (status) => {
+    const closed = {
+      attempts: 3,
+      workerDeaths: 2,
+      errorClass: 'refusal',
+      closedReason: 'a reason',
+    };
+    const left = { ...closed, checkpoint: { read: 300 }, finishedAt: new Date(NOW_MS) };
+    const asked = (scope: string) => database.job('translate', scope, { basis: { card: '2' } });
+    const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+    const other = await queue.enqueue(database.job('translate', 'o', { basis: { card: '1' } }));
+    await setJob(id, status, left);
+    await setJob(other, status, left);
+
+    expect(await queue.requeueUnlessActive(asked('s'))).toEqual({ kind: 'queued', id });
+
+    await queue.requeue(asked('o'));
+    const row = await jobRow(db, id);
+    expect(row).toMatchObject({ status: 'queued', attempts: 0, basis: { card: '2' } });
+    expect(row).toEqual({ ...(await jobRow(db, other)), id, scope: 's' });
+    expect(await db.$count(jobs)).toBe(2);
+  });
+
+  test('leaves a queued job as it is, its basis and its checkpoint too', async () => {
+    const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+    await setJob(id, 'queued', { attempts: 2, checkpoint: { read: 300 } });
+    const before = await jobRow(db, id);
+    const asked = database.job('translate', 's', { basis: { card: '2' } });
+    expect(await queue.requeueUnlessActive(asked)).toEqual({ kind: 'active', id });
+    expect(await jobRow(db, id)).toEqual(before);
+    expect(await db.$count(jobs)).toBe(1);
+  });
+
+  test('leaves a running job as it is, with no request to run again', async () => {
+    const id = await queue.enqueue(database.job('translate', 's', { basis: { card: '1' } }));
+    await queue.claim('w', {}, LEASE_MS);
+    const before = await jobRow(db, id);
+    const asked = database.job('translate', 's', { basis: { card: '2' } });
+    expect(await queue.requeueUnlessActive(asked)).toEqual({ kind: 'active', id });
+    expect(before).toMatchObject({ status: 'running', runAgain: false });
+    expect(await jobRow(db, id)).toEqual(before);
+    expect(await db.$count(jobs)).toBe(1);
+  });
+
+  test.each(['no', 'a done'])(
+    'two at once over %s job: one is queued, one is active',
+    async (standing) => {
+      if (standing === 'a done') {
+        await setJob(await queue.enqueue(database.job('translate', 's')), 'done');
+      }
+      const asked = ['1', '2'].map((card) => database.job('translate', 's', { basis: { card } }));
+      const ends = await Promise.all(asked.map((job) => queue.requeueUnlessActive(job)));
+      expect(ends.map(({ kind }) => kind).sort()).toEqual(['active', 'queued']);
+      expect(ends[0]?.id).toBe(ends[1]?.id);
+      // The basis of the one queued stands: the other changed nothing.
+      const queued = asked[ends.findIndex(({ kind }) => kind === 'queued')];
+      expect(await jobRow(db, ends[0]?.id ?? 0)).toMatchObject({
+        status: 'queued',
+        basis: queued?.basis,
+      });
+      expect(await db.$count(jobs)).toBe(1);
+    },
+  );
+
+  test('goes by the job another connection adds meanwhile, and by its own job as it was at the call', {
+    timeout: HELD_TEST_TIMEOUT_MS,
+  }, async () => {
+    const { workspaceId } = database;
+    const key = { workspaceId, kind: 'translate', scope: 's' };
+    const held = heldJob({ ...key, status: 'queued', basis: { card: '1' } });
+    let ended: Promise<RequeueEnd> | undefined;
+    try {
+      const heldId = await held.locked;
+      const asked = database.job('translate', 's', { basis: { card: '2' } });
+      ended = queue.requeueUnlessActive(asked);
+      await untilWaiting(held, ended);
+      asked.scope = 'another';
+      held.release();
+      await held.done;
+      expect(await ended).toEqual({ kind: 'active', id: heldId });
+      expect(await jobRow(db, heldId)).toMatchObject({ status: 'queued', basis: { card: '1' } });
+      expect(await db.$count(jobs)).toBe(1);
+    } finally {
+      held.release();
+      await held.done;
+      await ended?.catch(() => undefined);
+    }
+  });
+});
+
+describe('standing', () => {
+  test('gives the job of the key with its state, and null when the key has none', async () => {
+    const key = database.job('translate', 's');
+    expect(await queue.standing(key)).toBeNull();
+    const id = await queue.enqueue(key);
+    await queue.enqueue(database.job('translate', 'another'));
+    expect(await queue.standing(key)).toEqual({
+      id,
+      status: 'queued',
+      errorClass: null,
+      closedReason: null,
+      checkpoint: null,
+    });
+    const failed = { errorClass: 'refusal', closedReason: 'a reason', checkpoint: { next: 40 } };
+    await setJob(id, 'failed', failed);
+    expect(await queue.standing(key)).toEqual({ id, status: 'failed', ...failed });
+  });
+
+  test('a job of a project is not the one of the same scope with no project', async () => {
+    const projectId = await insertTestProject(db, database);
+    const key = database.job('translate', 's', { projectId });
+    const id = await queue.enqueue(key);
+    expect(await queue.standing(database.job('translate', 's'))).toBeNull();
+    expect(await queue.standing(key)).toMatchObject({ id });
+  });
+
+  test('a superseded job stands for nothing', async () => {
+    const key = database.job('translate', 's');
+    await setJob(await queue.enqueue(key), 'superseded');
+    expect(await queue.standing(key)).toBeNull();
   });
 });
 

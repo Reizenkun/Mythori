@@ -14,7 +14,7 @@ export type HoldReason =
  * A role's hold as it is stored. To a caller that honours it, a time to try again that is ahead
  * says not to call the role, and one that has come says that one call may take the trial. The row
  * does not say why the time is ahead: its pause runs, a call is trying the role, or a call that
- * took the trial was killed or could not write its release. After such a call the role waits until
+ * took the trial was killed or ended without its last write. After such a call the role waits until
  * the trial's end with nobody trying it.
  */
 export type RoleHold = typeof roleHolds.$inferSelect;
@@ -45,8 +45,12 @@ export interface NewHold extends Role {
   now: Date;
   /** The shortest wait, in whole milliseconds. */
   leastPauseMs: number;
+  /** The count of saves of the field's settings the call read before its model. */
+  generation: number;
   /** The trial this call took: the hold stands by it, and the call may write over it. */
   trialAt?: Date;
+  /** The job whose call failed; left out when the cause is no job's. */
+  jobId?: number;
 }
 
 /** What a call that went through releases: the hold it took the trial of. */

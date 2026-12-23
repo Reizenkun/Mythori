@@ -31,7 +31,8 @@ const OPERATING_SYSTEM_MODULES = [
   'os',
   'process',
 ];
-const DATABASE_AND_MODEL_PACKAGES = ['pg', 'drizzle-orm', 'ai'];
+// Node's own SQLite has no name without the prefix: plain sqlite is another package.
+const DATABASE_AND_MODEL_MODULES = ['pg', 'node:sqlite', 'drizzle-orm', 'ai'];
 const MODEL_SDK_SCOPE = '@ai-sdk/';
 
 // drizzle-orm's error classes touch nothing: a tool may tell a database error by them.
@@ -86,7 +87,7 @@ function touchesSomething(specifier: string): boolean {
     ? specifier.slice(NODE_PREFIX.length)
     : specifier;
   const isOperatingSystem = OPERATING_SYSTEM_MODULES.includes(withoutPrefix);
-  const isDatabaseOrModel = DATABASE_AND_MODEL_PACKAGES.some(
+  const isDatabaseOrModel = DATABASE_AND_MODEL_MODULES.some(
     (name) => specifier === name || specifier.startsWith(`${name}/`),
   );
   return isOperatingSystem || isDatabaseOrModel || specifier.startsWith(MODEL_SDK_SCOPE);

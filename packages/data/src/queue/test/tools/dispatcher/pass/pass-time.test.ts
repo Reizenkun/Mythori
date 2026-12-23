@@ -1,7 +1,10 @@
-import { and, eq, gt } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { roleHolds } from '../../../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import { closeQueueDatabase, openQueueDatabase } from '../../../queue-database.ts';
@@ -69,7 +72,7 @@ beforeEach(async () => {
   bench = undefined;
   openGate = () => {};
   await emptyWork(database.db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // The body is told first that the test has ended, and the bench's term is aborted, so that a pass
 // cut off at its limit claims nothing more; then the works at the gate are let go, and their ends
@@ -195,15 +198,17 @@ describe('a pass with a thousand jobs waiting', { timeout: PASS_TEST_TIMEOUT_MS 
     bench = passes;
     passes.setup.limits = async () => ({ junior: AT_ONCE });
     let readings = 0;
-    // Reads the workspace's holds that are not yet due from their table, so that each reading costs
-    // a round trip to the database. The table is empty: no role waits.
+    // Reads the workspace's holds from their table, so that each reading costs a round trip to the
+    // database. The table is empty: no role waits, and none is on trial.
     passes.setup.waiting = async (workspaceId) => {
       readings += 1;
+      const { field, retryAt, failedJobIds } = roleHolds;
       const rows = await database.db
-        .select({ field: roleHolds.field })
+        .select({ field, retryAt, failedJobIds })
         .from(roleHolds)
-        .where(and(eq(roleHolds.workspaceId, workspaceId), gt(roleHolds.retryAt, new Date())));
-      return rows.map((row) => row.field);
+        .where(eq(roleHolds.workspaceId, workspaceId));
+      const now = Date.now();
+      return rows.map((row) => ({ ...row, isWaiting: (row.retryAt?.getTime() ?? 0) > now }));
     };
     await enqueueAll(passes);
     ending.signal.throwIfAborted();

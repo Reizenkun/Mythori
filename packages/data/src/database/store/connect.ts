@@ -2,7 +2,7 @@ import type { Pool, PoolClient, PoolConfig } from 'pg';
 import pg from 'pg';
 import { reasonOf } from '../../errors/index.ts';
 import { DATABASE_USER } from '../system/cluster.ts';
-import type { LogSink } from '../types/database.ts';
+import type { LogSink, TimedQuery } from '../types/database.ts';
 
 export const DATABASE_NAME = 'postgres';
 const APPLICATION_NAME = 'mythori';
@@ -13,6 +13,12 @@ const OWN_SESSION_OPTIONS = '-c client_encoding=UTF8';
  * opening.
  */
 export const CONNECTION_WAIT_MS = 10_000;
+
+/**
+ * How long a read that takes a server no time may wait for its answer. A server that takes a
+ * connection and then hangs would otherwise be waited for without end.
+ */
+export const QUICK_READ_LIMIT_MS = 30_000;
 
 /** What pg's pool says when a caller's wait for a free connection ran out. */
 const WAIT_RAN_OUT = 'timeout exceeded when trying to connect';
@@ -116,7 +122,11 @@ export function localPoolConfig(port: number, password: string): PoolConfig {
 }
 
 /** A pool of connections to a PostgreSQL server, proven to answer before it is returned. */
-export async function connect(config: PoolConfig, onLog: LogSink): Promise<Pool> {
+export async function connect(
+  config: PoolConfig,
+  onLog: LogSink,
+  answerLimitMs = QUICK_READ_LIMIT_MS,
+): Promise<Pool> {
   const pool = new WaitNamingPool({
     ...config,
     // pg reads 0 and a value that is not a number as no limit at all.
@@ -134,7 +144,8 @@ export async function connect(config: PoolConfig, onLog: LogSink): Promise<Pool>
     // The client's own listener has already said it.
   });
   try {
-    await pool.query('select 1');
+    const proof: TimedQuery = { text: 'select 1', query_timeout: answerLimitMs };
+    await pool.query(proof);
   } catch (error) {
     await pool.end();
     throw new Error(`the database did not answer: ${reasonOf(error)}`, { cause: error });

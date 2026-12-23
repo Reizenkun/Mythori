@@ -1,13 +1,19 @@
 import { node } from '@elysiajs/node';
 import { type EventsAccess, eventsRoutes } from '@mythori/data/events/index.ts';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
+import { type LineWriteAccess, lineWriteRoutes } from '@mythori/data/line-write/index.ts';
+import { linesRoutes } from '@mythori/data/lines/index.ts';
 import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
-import { modelChoicesRoutes } from '@mythori/data/model-choices/index.ts';
+import { tellReleased } from '@mythori/data/model-calls/index.ts';
+import { type ModelChoicesAccess, modelChoicesRoutes } from '@mythori/data/model-choices/index.ts';
 import {
   type ModelServicesAccess,
   modelServicesRoutes,
 } from '@mythori/data/model-services/index.ts';
+import { type ProjectsAccess, projectsRoutes } from '@mythori/data/projects/index.ts';
+import { createQueue } from '@mythori/data/queue/index.ts';
 import { type RunsAccess, runsRoutes } from '@mythori/data/runs/index.ts';
+import { type TranslationAccess, translationRoutes } from '@mythori/data/translation/index.ts';
 import {
   type JournalWrite,
   unexpectedErrorAnswer,
@@ -18,6 +24,7 @@ import { type AnyElysia, Elysia } from 'elysia';
 import { locationGate, locationRoutes } from './location/routes.ts';
 import type { AppBacking } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
+import { faultJournal } from './tools/journal-text.ts';
 import { judgeRequest } from './tools/local-guard.ts';
 import type { EscapedErrorAnswer, LocalAddress, RequestFacts } from './types/launch.ts';
 import type { OpenData } from './types/open-data.ts';
@@ -26,6 +33,7 @@ import type { OpenData } from './types/open-data.ts';
 const PREFLIGHT_MAX_AGE_SECONDS = 7200;
 
 type HeaderSet = Record<string, string>;
+type ModelsAccess = ModelServicesAccess & ModelChoicesAccess;
 
 /**
  * The backend's routes behind the guard of the local address and the gate of the data folder,
@@ -36,7 +44,7 @@ export function buildApp(
   backing: AppBacking,
   journal: JournalWrite = writeJournal,
 ): AnyElysia {
-  const access = (): ModelServicesAccess => modelsAccessOf(backing);
+  const access = (): ModelsAccess => modelsAccessOf(backing, journal);
   // The answers to an unexpected error and to a rejected request come before the guard and every
   // route, because a hook covers only the routes added after it. Elysia's own answers send the
   // error's text and the rejected part back.
@@ -65,7 +73,11 @@ export function buildApp(
     .use(modelServicesRoutes(access))
     .use(modelChoicesRoutes(access))
     .use(eventsRoutes(() => eventsAccessOf(backing)))
-    .use(runsRoutes(() => runsAccessOf(backing)));
+    .use(runsRoutes(() => runsAccessOf(backing)))
+    .use(projectsRoutes(() => projectsAccessOf(backing)))
+    .use(linesRoutes(() => projectsAccessOf(backing)))
+    .use(lineWriteRoutes(() => lineWriteAccessOf(backing, journal)))
+    .use(translationRoutes(() => translationAccessOf(backing)));
 }
 
 // Read on each request: the database opens after the app is built, and close() takes it away. The
@@ -79,9 +91,15 @@ function openDataOf(backing: AppBacking): OpenData {
   return database;
 }
 
-function modelsAccessOf(backing: AppBacking): ModelServicesAccess {
-  const { db, account } = openDataOf(backing);
-  return { db, workspaceId: account.workspaceId, masterKey: backing.masterKey };
+function modelsAccessOf(backing: AppBacking, journal: JournalWrite): ModelsAccess {
+  const { db, hub, account } = openDataOf(backing);
+  const onFault = faultJournal(journal);
+  const holdsLifted: ModelsAccess['holdsLifted'] = (workspaceId, fields) => {
+    for (const field of fields) {
+      void tellReleased({ hub, onFault }, { workspaceId, field });
+    }
+  };
+  return { db, workspaceId: account.workspaceId, masterKey: backing.masterKey, holdsLifted };
 }
 
 function eventsAccessOf(backing: AppBacking): EventsAccess {
@@ -92,6 +110,23 @@ function eventsAccessOf(backing: AppBacking): EventsAccess {
 function runsAccessOf(backing: AppBacking): RunsAccess {
   const { db, control, hub, account } = openDataOf(backing);
   return { db, control, hub, workspaceId: account.workspaceId, userId: account.userId };
+}
+
+function projectsAccessOf(backing: AppBacking): ProjectsAccess {
+  const { db, account } = openDataOf(backing);
+  return { db, workspaceId: account.workspaceId, userId: account.userId };
+}
+
+function lineWriteAccessOf(backing: AppBacking, journal: JournalWrite): LineWriteAccess {
+  const { db, hub, account } = openDataOf(backing);
+  const { workspaceId, userId } = account;
+  return { db, hub, workspaceId, userId, onFault: faultJournal(journal) };
+}
+
+function translationAccessOf(backing: AppBacking): TranslationAccess {
+  const { db, control, account } = openDataOf(backing);
+  const { workspaceId, userId } = account;
+  return { db, queue: createQueue(db), control, workspaceId, userId };
 }
 
 /** The answer to an error that escaped the app, with the window's CORS headers. */

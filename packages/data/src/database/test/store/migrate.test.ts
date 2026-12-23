@@ -10,6 +10,7 @@ import {
   MIGRATIONS_FOLDER,
   MIGRATIONS_LOCK_KEY,
   MIGRATIONS_RECORD,
+  pendingMigrations,
 } from '../../store/migrate.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import {
@@ -35,6 +36,8 @@ const PROGRAMS_AT_ONCE = 4;
 // than every fixture migration.
 const FOREIGN_RECORD = 'drizzle.__drizzle_migrations';
 const FOREIGN_MOMENT = 3000;
+// Short, because the record's lock is held for as long as the count waits: no answer can come.
+const SHORT_READ_LIMIT_MS = 300;
 
 let testServer: TestServer;
 const pools: Pool[] = [];
@@ -239,5 +242,51 @@ describe('applyMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
   test("reads the program's own migrations without error", async () => {
     expect(readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER }).length).toBeGreaterThan(0);
     await apply(await newDatabase(), MIGRATIONS_FOLDER);
+  });
+});
+
+describe('pendingMigrations', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
+  test('a database without tables lacks every migration, and still has no table after', async () => {
+    const pool = await newDatabase();
+    expect(await pendingMigrations(pool, TWO_STEPS)).toBe(2);
+    expect(await pendingMigrations(pool, NONE)).toBe(0);
+    expect(await tableExists(pool, MIGRATIONS_RECORD)).toBe(false);
+    expect(await tableExists(pool, 'notes')).toBe(false);
+  });
+
+  test('counts the later steps a database lacks, and applies none', async () => {
+    const pool = await newDatabase();
+    await apply(pool, NONE);
+    expect(await pendingMigrations(pool, TWO_STEPS)).toBe(2);
+    await apply(pool, FIRST_STEP_ONLY);
+    expect(await pendingMigrations(pool, TWO_STEPS)).toBe(1);
+    expect(await noteIds(pool)).toEqual([1]);
+    await apply(pool, TWO_STEPS);
+    expect(await pendingMigrations(pool, TWO_STEPS)).toBe(0);
+  });
+
+  test('refuses a database a newer program changed', async () => {
+    const pool = await newDatabase();
+    await apply(pool, TWO_STEPS);
+    await expect(pendingMigrations(pool, FIRST_STEP_ONLY)).rejects.toThrow('newer version');
+    await expect(pendingMigrations(pool, NONE)).rejects.toThrow('newer version');
+  });
+
+  test('gives up on a record that does not answer within its limit', async () => {
+    const connectionString = await testServer.newDatabase();
+    const pool = await poolOn(connectionString);
+    await apply(pool, TWO_STEPS);
+    const holder = await (await poolOn(connectionString)).connect();
+    try {
+      await holder.query('begin');
+      await holder.query(`lock table ${MIGRATIONS_RECORD} in access exclusive mode`);
+      const counting = pendingMigrations(pool, TWO_STEPS, SHORT_READ_LIMIT_MS);
+      await expect(counting).rejects.toThrow(
+        'could not read which migrations the database has: Query read timeout',
+      );
+    } finally {
+      holder.release(true);
+    }
+    expect(await pendingMigrations(pool, TWO_STEPS)).toBe(0);
   });
 });

@@ -5,7 +5,9 @@ import {
   structuredMode,
 } from '@mythori/shared/schemas/model-services.ts';
 import type { ModelChoiceParams } from '@mythori/shared/types/model-choices.ts';
+import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -75,6 +77,9 @@ export const modelChoices = pgTable(
     serviceId: uuid('service_id'),
     modelId: text('model_id'),
     params: jsonb('params').$type<ModelChoiceParams>().notNull().default({}),
+    // How often the field's settings were saved: its choice, or the address, key or answer mode of
+    // the service it names. A hold is of the settings of one count.
+    generation: integer('generation').notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.field] }),
@@ -100,6 +105,12 @@ export const roleHolds = pgTable(
     detail: text('detail'),
     since: timestamptz('since').notNull().defaultNow(),
     retryAt: timestamptz('retry_at'),
+    // The jobs whose calls failed while the hold stands. No reference to the jobs: an id of a job
+    // that is closed or gone leaves nothing out of a claim.
+    failedJobIds: bigint('failed_job_ids', { mode: 'number' })
+      .array()
+      .notNull()
+      .default(sql`'{}'::bigint[]`),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.field] }),

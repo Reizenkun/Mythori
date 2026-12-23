@@ -4,7 +4,7 @@ import { translationChunkOutput } from '@mythori/shared/schemas/translation.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { StructuredCallResult, structuredCall } from '../../../../model-layer/index.ts';
 import type { Claimed } from '../../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../../test-database/index.ts';
 import { placeHold } from '../../../store/role-holds.ts';
 import { HOLD_EVENT_WAIT_MS, HOLD_TURN_WAIT_MS } from '../../../tools/hold-changes.ts';
 import { TRIAL_MS } from '../../../tools/hold-rule.ts';
@@ -12,7 +12,12 @@ import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { CallFault, RoleCall } from '../../../types/model-calls.ts';
 import type { Role } from '../../../types/role-holds.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
-import { HELD_TEST_TIMEOUT_MS, heldHold, refuseHolds } from '../../calls-database.ts';
+import {
+  BOTH_WAITS_HOLD_MS,
+  BOTH_WAITS_TEST_TIMEOUT_MS,
+  heldHold,
+  refuseHolds,
+} from '../../calls-database.ts';
 import { seen } from '../../seen.ts';
 
 // What a call does when its role's hold cannot be written, or the event of it cannot be stored.
@@ -39,15 +44,13 @@ const STEP_SEEN = { timeout: 20_000 };
 /** How long a write that waits for no turn would have, once its call's row is stored. */
 const WRITE_CHANCE_MS = 500;
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
 
 const TRANSIENT = { kind: 'waits', reason: 'transient' };
 const OK = { kind: 'ok' };
 const REQUEST: RoleCall<typeof translationChunkOutput> = {
   field: 'strong',
   system: 'Translate each line.',
-  user: '1. one',
+  user: '1. αβγ жзи 字',
   schema: translationChunkOutput,
 };
 
@@ -55,7 +58,7 @@ type CallResult = StructuredCallResult<unknown>;
 
 const READ: CallResult = {
   kind: 'ok',
-  data: { items: [{ n: 1, text: 'first' }] },
+  data: { items: [{ n: 1, text: '字 жзи αβγ' }] },
   usage: { ms: 1 },
 };
 const FAILED: CallResult = {
@@ -82,7 +85,7 @@ beforeEach(async () => {
   await bench.clearChoices();
   claimed = await bench.claimNew();
   await bench.choose('strong', await bench.aServiceAt(ADDRESS, KEY), 'model-a');
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -98,7 +101,7 @@ function standIn(answer: () => CallResult | Promise<CallResult>): typeof structu
 async function dueHold(): Promise<void> {
   const why = { reason: 'transient', detail: null, leastPauseMs: 10 * SECOND_MS } as const;
   const now = new Date(T - 10 * SECOND_MS);
-  expect(await placeHold(bench.db, { ...role, ...why, now })).not.toBeNull();
+  expect(await placeHold(bench.db, { ...role, ...why, now, generation: 0 })).not.toBeNull();
 }
 
 describe('an event of a hold the store refuses', { timeout: TEST_TIMEOUT_MS }, () => {
@@ -127,16 +130,23 @@ describe('an event of a hold the store refuses', { timeout: TEST_TIMEOUT_MS }, (
   );
 });
 
-describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT_MS }, () => {
+describe('a hold another transaction keeps locked', { timeout: BOTH_WAITS_TEST_TIMEOUT_MS }, () => {
   test.each([
-    { name: 'failed', answer: FAILED, isStopped: false, result: TRANSIENT, words: NOT_HELD },
-    { name: 'was answered', answer: READ, isStopped: false, result: OK, words: NOT_RELEASED },
+    {
+      name: 'failed',
+      answer: FAILED,
+      isStopped: false,
+      result: TRANSIENT,
+      // The return of the trial comes after the hold that was not written, and meets the same lock.
+      told: [NOT_HELD, NOT_GIVEN_BACK],
+    },
+    { name: 'was answered', answer: READ, isStopped: false, result: OK, told: [NOT_RELEASED] },
     {
       name: 'its caller stopped',
       answer: FAILED,
       isStopped: true,
       result: { kind: 'aborted' },
-      words: NOT_GIVEN_BACK,
+      told: [NOT_GIVEN_BACK],
     },
   ])('is told after a trial that $name, whose result stands', async (row) => {
     // A beat that came while the row is locked, on a machine that stalls, would add a fault.
@@ -149,7 +159,7 @@ describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT
     const calls = bench.calls(call, (fault) => faults.push(fault));
     const pending = calls.ofAttempt(claimed).call({ ...REQUEST, signal: stop.signal });
     await seen(() => expect(call).toHaveBeenCalledOnce(), STEP_SEEN.timeout);
-    const held = heldHold(bench.db, role);
+    const held = heldHold(bench.db, role, { heldAfterWaitMs: BOTH_WAITS_HOLD_MS });
     try {
       await held.locked;
       if (row.isStopped) {
@@ -157,9 +167,12 @@ describe('a hold another transaction keeps locked', { timeout: HELD_TEST_TIMEOUT
       }
       answered.resolve(row.answer);
       expect(await pending).toMatchObject(row.result);
-      expect(faults).toHaveLength(1);
-      expect(faults[0]?.message.startsWith(row.words)).toBe(true);
-      expect(faults[0]?.cause).toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+      expect(faults.map((fault) => fault.message)).toEqual(
+        row.told.map((words) => expect.stringMatching(new RegExp(`^${words}`))),
+      );
+      for (const fault of faults) {
+        expect(fault.cause).toHaveProperty('cause.code', LOCK_NOT_AVAILABLE);
+      }
       expect(bench.events).toEqual([]);
     } finally {
       held.release();

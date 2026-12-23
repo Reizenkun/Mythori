@@ -312,6 +312,15 @@ describe('the service stub', () => {
   });
 });
 
+test('the service stub listens on the port it is given', async () => {
+  const first = await startStub({ apiKey: null, models: MODELS });
+  const port = Number(new URL(first.baseUrl).port);
+  // The first one holds the port, so nothing but a stub that asks for it is refused.
+  await expect(startStub({ apiKey: null, models: MODELS, port })).rejects.toMatchObject({
+    code: 'EADDRINUSE',
+  });
+});
+
 describe('the service stub answering chat', () => {
   test('without a script answers a chat request with 404 and records it without its body', async () => {
     const stub = await startStub({ apiKey: null, models: MODELS });
@@ -512,6 +521,20 @@ describe('the service stub answering chat', () => {
     expect(eventsOf(second.text)[0]).toEqual(contentChunk('model-b'));
     expect(stub.requests.map((request) => request.body?.model)).toEqual(['model-a', 'model-b']);
     expect(asked).toEqual(stub.requests);
+  });
+
+  test('keeps a chat request until the answer its script promises is there', async () => {
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<StubChatAnswer>();
+    const chat = () => {
+      asked.resolve();
+      return answer.promise;
+    };
+    const stub = await startStub({ apiKey: null, models: MODELS, chat });
+    const posted = postChat(`${stub.baseUrl}/chat/completions`, CHAT_TEXT);
+    await asked.promise;
+    answer.resolve(TEXT_ANSWER);
+    expect(eventsOf((await posted).text)[0]).toEqual(contentChunk('hello'));
   });
 
   test('takes a chat path with a query for a chat request', async () => {

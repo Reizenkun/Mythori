@@ -13,7 +13,7 @@ import type {
   structuredCall,
 } from '../../../model-layer/index.ts';
 import type { Claimed } from '../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { FIRST_PAUSE_MS } from '../../tools/hold-rule.ts';
 import type { CallsBench } from '../../types/calls-bench.ts';
 import type { RoleCall } from '../../types/model-calls.ts';
@@ -29,11 +29,9 @@ const ADDRESS = 'http://127.0.0.1:9/v1';
 /** How long the calls under way may take to reach the stand-in. */
 const STAND_IN_CALLED_LIMIT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
 
-const DATA = { items: [{ n: 1, text: 'first' }] };
-const RAW = 'No JSON here, only words.';
+const DATA = { items: [{ n: 1, text: '字 жзи αβγ' }] };
+const RAW = '文 клм, δεζ. 字 αβγ, жзи.';
 const ERROR_BODY = '{"error":{"message":"The workers are resting."}}';
 const DETAIL = 'why it failed';
 
@@ -56,7 +54,7 @@ beforeEach(async () => {
   await bench.clearHolds();
   await bench.clearChoices();
   claimed = await bench.claimNew();
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(() => {
   expect(bench.faults.splice(0)).toEqual([]);
@@ -91,7 +89,7 @@ function aRequest(fields: Partial<RoleCall<Schema>> = {}): RoleCall<Schema> {
   return {
     field: 'strong',
     system: 'Translate each line.',
-    user: '1. one',
+    user: '1. αβγ жзи 字',
     schema: translationChunkOutput,
     ...fields,
   };
@@ -215,7 +213,7 @@ describe('before the call', { timeout: TEST_TIMEOUT_MS }, () => {
     request.user = 'another user';
     request.readLines = () => null;
     expect(await pending).toEqual({ kind: 'ok', data: DATA, isRepaired: true });
-    expect(asked).toMatchObject([{ system: 'Translate each line.', user: '1. one' }]);
+    expect(asked).toMatchObject([{ system: 'Translate each line.', user: '1. αβγ жзи 字' }]);
     // The field was not called yet: its model is read by the workspace the claim named.
     await bench.choose('junior', serviceId, 'model-b');
     expect(await point.call(aRequest({ field: 'junior' }))).toMatchObject({ kind: 'failed' });

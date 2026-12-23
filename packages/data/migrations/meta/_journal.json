@@ -15,6 +15,41 @@
       "when": 1797793113732,
       "tag": "0001_jobs-worker-deaths",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797939572410,
+      "tag": "0002_choice-settings-generation",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797947533155,
+      "tag": "0003_refused-job-proof",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797992157149,
+      "tag": "0004_project-tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797993581176,
+      "tag": "0005_line-tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797996308727,
+      "tag": "0006_prompt-names",
+      "breakpoints": true
     }
   ]
 }

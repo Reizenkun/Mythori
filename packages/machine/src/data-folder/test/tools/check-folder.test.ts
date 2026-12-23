@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { afterEach, describe, expect, type TestContext, test } from 'vitest';
+import { removeTemporaryFolders, temporaryFolder } from '../../../test-temporary-folder/index.ts';
 import {
   checkDataFolder,
   DATA_SUBFOLDER,
@@ -17,7 +18,6 @@ import {
   whileFilesDeniedBelow,
 } from '../denied-folder.ts';
 import { missingDriveRoot } from '../missing-drive.ts';
-import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 

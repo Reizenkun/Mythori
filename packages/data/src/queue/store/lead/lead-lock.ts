@@ -1,7 +1,7 @@
 import type { PoolClient, QueryConfig } from 'pg';
 import { databaseOn, ownConnection } from '../../../database/index.ts';
 import { reasonOf } from '../../../errors/index.ts';
-import type { LeadLock, Returning } from '../../types/lead.ts';
+import type { LeadLock, ReturnedJob, Returning } from '../../types/lead.ts';
 import type { QueueStore } from '../../types/queue.ts';
 import { returnAbandoned } from './abandoned.ts';
 
@@ -19,7 +19,7 @@ const GIVEN_UP = 'the lead was given up before the jobs left running were return
 
 /** A return under way. It ends once: by its answer, by its limit, or cut. */
 interface ReturnUnderWay {
-  done: Promise<number>;
+  done: Promise<ReturnedJob[]>;
   /** Ends the return with the error, unless it has ended. */
   cut(error: Error): void;
 }
@@ -60,11 +60,11 @@ async function tryLock(client: PoolClient): Promise<boolean> {
  * and dropped.
  */
 function startReturn(
-  run: () => Promise<number>,
+  run: () => Promise<ReturnedJob[]>,
   onLimit: () => void,
   onEnded: () => void,
 ): ReturnUnderWay {
-  const ended = Promise.withResolvers<number>();
+  const ended = Promise.withResolvers<ReturnedJob[]>();
   let isEnded = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const end = (settle: () => void): void => {
@@ -81,7 +81,7 @@ function startReturn(
     cut(new Error(`the jobs left running were not returned within ${RETURN_LIMIT_MS} ms`));
     onLimit();
   }, RETURN_LIMIT_MS);
-  let answer: Promise<number>;
+  let answer: Promise<ReturnedJob[]>;
   try {
     answer = run();
   } catch (error) {
@@ -89,7 +89,7 @@ function startReturn(
     answer = Promise.reject(error);
   }
   void answer.then(
-    (count) => end(() => ended.resolve(count)),
+    (returned) => end(() => ended.resolve(returned)),
     (error: unknown) => end(() => ended.reject(error)),
   );
   return { done: ended.promise, cut };
@@ -106,7 +106,7 @@ function returnsOn(
   onLimit: () => void,
 ): Returns {
   let underWay: ReturnUnderWay | null = null;
-  const returnLeft = (exceptIds: readonly number[] = []): Promise<number> => {
+  const returnLeft = (exceptIds: readonly number[] = []): Promise<ReturnedJob[]> => {
     if (!isHeld()) {
       return Promise.reject(new Error('the lead is not held'));
     }

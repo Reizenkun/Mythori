@@ -20,7 +20,11 @@ import {
   structuredCall,
 } from '../../../model-layer/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import { startServiceStub } from '../../../test-service/index.ts';
 import { setChoice } from '../../store/choices.ts';
@@ -119,7 +123,7 @@ beforeEach(async () => {
   resetGates();
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a field never chosen resolves to no model', async () => {
@@ -237,7 +241,7 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   });
 
   test('a resolved model reaches its service with the stored key, asking for the chosen model', async () => {
-    const data = { items: [{ n: 1, text: 'first' }] };
+    const data = { items: [{ n: 1, text: '字 жзи αβγ' }] };
     const stub = await startServiceStub({
       apiKey: SERVICE_KEY,
       models: [{ id: 'model-a' }],
@@ -250,7 +254,7 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
         model: model.model,
         structured: model.structured,
         system: 'Translate each line.',
-        user: '1. one',
+        user: '1. αβγ жзи 字',
         schema: translationChunkOutput,
         timeoutMs: 3000,
       });
@@ -280,7 +284,7 @@ describe('resolveModel', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
         model: model.model,
         structured: model.structured,
         system: 'Translate each line.',
-        user: '1. one',
+        user: '1. αβγ жзи 字',
         schema: translationChunkOutput,
         timeoutMs: PATIENT_CALL_LIMIT_MS,
       });

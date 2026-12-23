@@ -1,3 +1,5 @@
+import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
+
 const REPLACEMENT = '\uFFFD';
 
 // What a viewer of the journal may show as the end of a line, besides a carriage return with a
@@ -40,6 +42,13 @@ export function recordBody(text: string): string {
     body += isNeverWritten(char) ? REPLACEMENT : char;
   }
   return body;
+}
+
+/** A sink that writes each fault it is told as one record of the backend. */
+export function faultJournal(journal: JournalWrite): (fault: { message: string }) => void {
+  return ({ message }) => {
+    journal(`backend: ${recordBody(message)}\n`);
+  };
 }
 
 function isNeverWritten(char: string): boolean {

@@ -14,6 +14,10 @@ const REFUSAL: ShellFailure = { code: 'stopped', detail: 'the program is closing
 const ENDED_TEXT = 'The data service stopped unexpectedly';
 const REFUSAL_TEXT = 'The data service is not running';
 
+// What the button says of itself. A busy one is not disabled: that would lose the keyboard's focus.
+const BUSY = { disabled: false, ariaDisabled: 'true' };
+const NOT_BUSY = { disabled: false, ariaDisabled: null };
+
 let mounted: Record<string, unknown> | null = null;
 
 function known(phase: BackendPhase, failure: ShellFailure | null = null): BackendWatch {
@@ -52,6 +56,11 @@ function button(): HTMLButtonElement {
     throw new Error('no button on the page');
   }
   return found;
+}
+
+function buttonState() {
+  const { disabled } = button();
+  return { disabled, ariaDisabled: button().getAttribute('aria-disabled') };
 }
 
 // Everything the page shows, by its probe names.
@@ -204,21 +213,27 @@ describe('what the state shows', () => {
 });
 
 describe('the button', () => {
-  test('a press asks the shell once, and the button is disabled until the answer', async () => {
+  test('a press asks the shell once, and the button stays busy until the watch changes', async () => {
     const calls = holdingShell();
-    show(known('stopped', ENDED));
-    expect(button().disabled).toBe(false);
+    const give = show(known('stopped', ENDED));
+    expect(buttonState()).toEqual(NOT_BUSY);
 
     press();
-    expect(button().disabled).toBe(true);
+    expect(buttonState()).toEqual(BUSY);
     button().click();
     await settle();
     expect(calls.map(({ command }) => command)).toEqual(['start_backend']);
 
     calls[0]?.resolve(null);
     await settle();
-    expect(button().disabled).toBe(false);
+    expect(buttonState()).toEqual(BUSY);
+    button().click();
+    await settle();
+    expect(calls).toHaveLength(1);
     expect(probe('start-failure')).toBeNull();
+
+    give(known('stopped', ENDED));
+    expect(buttonState()).toEqual(NOT_BUSY);
   });
 
   test('a refusal is shown beside the reason of the stop, and the button works again', async () => {
@@ -234,7 +249,7 @@ describe('the button', () => {
     expect(text('start-detail')).toBe(REFUSAL.detail);
     expect(text('backend-failure')).toBe(ENDED_TEXT);
     expect(text('backend-detail')).toBe(ENDED.detail);
-    expect(button().disabled).toBe(false);
+    expect(buttonState()).toEqual(NOT_BUSY);
   });
 
   test('a new watch removes the refusal', async () => {
@@ -276,10 +291,10 @@ describe('the button', () => {
 
     give(known('starting'));
     give(known('stopped', ENDED));
-    expect(button().disabled).toBe(false);
+    expect(buttonState()).toEqual(NOT_BUSY);
 
     press();
-    expect(button().disabled).toBe(true);
+    expect(buttonState()).toEqual(BUSY);
 
     calls[0]?.reject(REFUSAL);
     await settle();
@@ -287,11 +302,11 @@ describe('the button', () => {
     expect(probe('start-detail')).toBeNull();
     expect(probe('backend-phase')?.dataset.value).toBe('stopped');
     expect(probe('backend-failure')?.dataset.value).toBe('ended');
-    expect(button().disabled).toBe(true);
+    expect(buttonState()).toEqual(BUSY);
 
     calls[1]?.resolve(null);
     await settle();
-    expect(button().disabled).toBe(false);
+    expect(buttonState()).toEqual(BUSY);
     expect(calls).toHaveLength(2);
   });
 
