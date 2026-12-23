@@ -1,4 +1,5 @@
 import { node } from '@elysiajs/node';
+import { type EventsAccess, eventsRoutes } from '@mythori/data/events/index.ts';
 import { invalidRequestAnswer } from '@mythori/data/invalid-request/index.ts';
 import { machineLinkRoutes } from '@mythori/data/machine-link/index.ts';
 import { modelChoicesRoutes } from '@mythori/data/model-choices/index.ts';
@@ -6,6 +7,7 @@ import {
   type ModelServicesAccess,
   modelServicesRoutes,
 } from '@mythori/data/model-services/index.ts';
+import { type RunsAccess, runsRoutes } from '@mythori/data/runs/index.ts';
 import {
   type JournalWrite,
   unexpectedErrorAnswer,
@@ -18,6 +20,7 @@ import type { AppBacking } from './location/types/location.ts';
 import { writeJournal } from './system/journal.ts';
 import { judgeRequest } from './tools/local-guard.ts';
 import type { EscapedErrorAnswer, LocalAddress, RequestFacts } from './types/launch.ts';
+import type { OpenData } from './types/open-data.ts';
 
 // How long the window may reuse a preflight's answer; 7200 is the most Chromium keeps.
 const PREFLIGHT_MAX_AGE_SECONDS = 7200;
@@ -33,7 +36,7 @@ export function buildApp(
   backing: AppBacking,
   journal: JournalWrite = writeJournal,
 ): AnyElysia {
-  const access = (): ModelServicesAccess => accessOf(backing);
+  const access = (): ModelServicesAccess => modelsAccessOf(backing);
   // The answers to an unexpected error and to a rejected request come before the guard and every
   // route, because a hook covers only the routes added after it. Elysia's own answers send the
   // error's text and the rejected part back.
@@ -60,19 +63,35 @@ export function buildApp(
     .use(locationRoutes(backing.data))
     .use(machineLinkRoutes())
     .use(modelServicesRoutes(access))
-    .use(modelChoicesRoutes(access));
+    .use(modelChoicesRoutes(access))
+    .use(eventsRoutes(() => eventsAccessOf(backing)))
+    .use(runsRoutes(() => runsAccessOf(backing)));
 }
 
 // Read on each request: the database opens after the app is built, and close() takes it away. The
 // gate lets a request by only when it is ready, so it is missing here only when close() ran
 // between the gate and the route.
-function accessOf(backing: AppBacking): ModelServicesAccess {
+function openDataOf(backing: AppBacking): OpenData {
   const database = backing.data.database();
   if (database === null) {
     throw new Error('the database is not open');
   }
-  const { db, account } = database;
+  return database;
+}
+
+function modelsAccessOf(backing: AppBacking): ModelServicesAccess {
+  const { db, account } = openDataOf(backing);
   return { db, workspaceId: account.workspaceId, masterKey: backing.masterKey };
+}
+
+function eventsAccessOf(backing: AppBacking): EventsAccess {
+  const { hub, account } = openDataOf(backing);
+  return { hub, workspaceId: account.workspaceId };
+}
+
+function runsAccessOf(backing: AppBacking): RunsAccess {
+  const { db, control, hub, account } = openDataOf(backing);
+  return { db, control, hub, workspaceId: account.workspaceId, userId: account.userId };
 }
 
 /** The answer to an error that escaped the app, with the window's CORS headers. */

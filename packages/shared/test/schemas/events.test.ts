@@ -145,6 +145,8 @@ describe('eventsQuery', () => {
   test.each([
     { name: 'a number', query: { channels: 7 } },
     { name: 'a list holding a number', query: { channels: ['work', 7] } },
+    { name: 'a string with a null character', query: { channels: 'a\u0000' } },
+    { name: 'a list with a null character in one', query: { channels: ['a', 'b\u0000'] } },
   ])('refuses $name', ({ query }) => {
     expect(eventsQuery.safeParse(query).success).toBe(false);
   });

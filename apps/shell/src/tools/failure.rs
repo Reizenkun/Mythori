@@ -11,6 +11,10 @@ pub enum FailureCode {
     Silent,
     PortLine,
     MasterKey,
+    // It died while it was running.
+    Ended,
+    // It is stopped, or being stopped, on purpose.
+    Stopped,
 }
 
 // The window shows the detail, so it holds no path and no token.

@@ -148,6 +148,8 @@ function startOver(write: (column: Column, value: SQL) => SQL) {
     errorClass: write(jobs.errorClass, sql`null`),
     closedReason: write(jobs.closedReason, sql`null`),
     finishedAt: write(jobs.finishedAt, sql`null`),
+    // The run asked for is a new one: the deaths of the workers of the run it replaces end there.
+    workerDeaths: write(jobs.workerDeaths, sql`0`),
   };
 }
 

@@ -8,11 +8,19 @@ export const DEFAULT_TIMING: DispatcherTiming = {
   leadRetryMs: 2_000,
   abortLimitMs: ABORT_LIMIT_MS,
   limitsWaitMs: 10_000,
+  callLimitMs: 60_000,
   drainLimitMs: 45_000,
 };
 
 // The longest wait a Node timer takes: a longer one fires at once.
 const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * A stop waits this much longer than the drain limit for the loop's end: the lead's release may
+ * take LEAD_QUERY_LIMIT_MS. A stop that then gives the lead up itself waits this much more for
+ * that release.
+ */
+export const STOP_MARGIN_MS = 10_000;
 
 // The least each timing takes. A lease's heartbeat comes every third of it, which a lease under
 // 3 ms makes shorter than a timer's millisecond; an abort limit of 0 gives a work up at once.
@@ -22,6 +30,7 @@ const LEAST: Readonly<Record<keyof DispatcherTiming, number>> = {
   leadRetryMs: 1,
   abortLimitMs: 0,
   limitsWaitMs: 1,
+  callLimitMs: 1,
   drainLimitMs: 1,
 };
 
@@ -29,7 +38,9 @@ const LEAST: Readonly<Record<keyof DispatcherTiming, number>> = {
  * The timings given over the defaults; one left out or undefined is the default's. A TypeError
  * names a timing that is not a whole number from 1 to 2,147,483,647: from 3 for the lease, from 0
  * for the abort limit. It also names a drain limit that is not longer than the abort limit, under
- * which a stop would stop waiting before its jobs' works are given up.
+ * which a stop would stop waiting before its jobs' works are given up, and a drain limit over
+ * 2,147,473,647: a stop waits for it and STOP_MARGIN_MS more, and no timer waits longer than
+ * 2,147,483,647 ms.
  */
 export function timingOf(given: Partial<DispatcherTiming> = {}): DispatcherTiming {
   const timing = { ...DEFAULT_TIMING };
@@ -50,6 +61,13 @@ export function timingOf(given: Partial<DispatcherTiming> = {}): DispatcherTimin
     throw new TypeError(
       `the timing drainLimitMs, ${timing.drainLimitMs}, must be longer than abortLimitMs, ` +
         `${timing.abortLimitMs}: a stop waits for its jobs past their abort limit`,
+    );
+  }
+  if (timing.drainLimitMs + STOP_MARGIN_MS > MAX_TIMER_MS) {
+    throw new TypeError(
+      `the timing drainLimitMs, ${timing.drainLimitMs}, must be at most ` +
+        `${MAX_TIMER_MS - STOP_MARGIN_MS}: a stop waits for it and ${STOP_MARGIN_MS} ms more, ` +
+        `and no timer waits longer than ${MAX_TIMER_MS} ms`,
     );
   }
   return timing;

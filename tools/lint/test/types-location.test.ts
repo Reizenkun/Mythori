@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from 'vitest';
-import { lintTree } from './lint-tree.ts';
+import { LINT_TREE_TIMEOUT_MS, lintTree } from './lint-tree.ts';
 
 const DECLARED_MESSAGE =
   'An exported type is declared in a types/ folder: of its part, page, src/lib or package.';
@@ -287,7 +287,7 @@ let places: Places = { declared: [], reexported: [] };
 
 beforeAll(() => {
   places = placesOf();
-});
+}, LINT_TREE_TIMEOUT_MS);
 
 // Exact comparisons prove both halves: every caught line is reported with its message, and no
 // line of a file that keeps the rule is.
@@ -295,6 +295,8 @@ test('the plugins report exactly the exported types declared outside a types fol
   expect(places).toEqual(EXPECTED);
 });
 
-test('the plugins report the same types when the repository lies below types/clone', () => {
+test('the plugins report the same types when the repository lies below types/clone', {
+  timeout: LINT_TREE_TIMEOUT_MS,
+}, () => {
   expect(placesOf('types/clone')).toEqual(EXPECTED);
 });
