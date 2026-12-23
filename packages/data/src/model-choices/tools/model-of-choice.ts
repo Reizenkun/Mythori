@@ -7,6 +7,7 @@ import {
   createLanguageModel,
   defaultStructuredMode,
   providerOptionsFor,
+  rememberListed,
 } from '../../model-layer/index.ts';
 import { providerConfigOf } from '../../model-services/index.ts';
 import type { Chosen, ResolvedModel } from '../types/model-choices.ts';
@@ -87,8 +88,10 @@ export function modelOfChoice(chosen: Chosen, masterKey: MasterKey): ResolvedMod
     reasoning: offeredReasoning(info, params.reasoning),
     thinking: info?.thinking ?? null,
   });
+  const model = createLanguageModel(service.id, provider, modelId);
+  rememberListed(model, info);
   return {
-    model: createLanguageModel(service.id, provider, modelId),
+    model,
     serviceId: service.id,
     modelId,
     structured: defaultStructuredMode(provider),
