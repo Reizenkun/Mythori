@@ -91,26 +91,30 @@ describe('the lines a change of a fact touches', () => {
   });
 });
 
-describe('a card that is a role, and its titles', () => {
+describe('a card that is a role, its titles and the scenes it narrates', () => {
   const guard: ChangedFact = {
     fact: 'character',
     card: { source: 'Guard', aliases: [] },
     others: [],
     titles: ['Watchman', 'Old One'],
+    narrated: ['scene-1', 'scene-2'],
   };
   const LINES = [
     saidBy('Guard'),
     aLine({ source: 'The Guard sleeps.' }),
     aLine({ source: 'Ask the Watchman.' }),
     aLine({ source: 'The Old One knows.' }),
+    aLine({ sceneId: 'scene-1' }),
+    aLine({ sceneId: 'scene-2' }),
+    aLine({ sceneId: 'scene-3' }),
     aLine(),
   ];
 
   test.each([
-    { name: 'made one, when no gender was known', before: false, after: true, touched: 4 },
-    { name: 'one no more', before: true, after: false, touched: 4 },
+    { name: 'made one, when no gender was known', before: false, after: true, touched: 6 },
+    { name: 'one no more', before: true, after: false, touched: 6 },
     { name: 'confirmed', before: true, after: true, touched: 0 },
-  ])('$name: touches what it says, what names it and what holds a title', (row) => {
+  ])('$name: touches what it says, names it, holds a title or is narrated by it', (row) => {
     const { before, after, touched } = row;
     const change = { before: { isRole: before }, after: { isRole: after }, humanBefore: [] };
     const touches = touchesOf(change, guard);
@@ -142,6 +146,7 @@ describe('a changed note', () => {
     card: { source: 'Mira', aliases: [] },
     others: [],
     titles: [],
+    narrated: [],
   };
   const CONFIRMED: Row = ['x', false, 'x'];
   const EMPTIED: Row = ['x', false, null];

@@ -59,19 +59,21 @@ export function touchesOf(change: Change, changed: ChangedFact): Touch[] {
 
 function cardTouches(
   change: Change,
-  { card, others, titles }: Extract<ChangedFact, { fact: 'character' }>,
+  { card, others, titles, narrated }: Extract<ChangedFact, { fact: 'character' }>,
 ): Touch[] {
   const { source: designation } = card;
   const says: Touch = { by: 'speaker', designation };
   const otherNames = others.flatMap((other) => namesOf(other));
   const named: Touch = { by: 'names', designation, ownNames: namesOf(card), otherNames };
   const titled = titles.map((source): Touch => ({ by: 'term', source }));
+  const narrates = narrated.map((sceneId): Touch => ({ by: 'narration', sceneId }));
   const touches = (Object.keys(change.after) as FieldOf<'character'>[]).flatMap((field) => {
     switch (field) {
-      // A title is translated by who bears it, in a line that need not name the bearer.
+      // A title is translated by who bears it, and a narration by who says «I» in it: neither line
+      // need name the character.
       case 'gender':
       case 'isRole':
-        return isNew(change, field) ? [says, named, ...titled] : [];
+        return isNew(change, field) ? [says, named, ...titled, ...narrates] : [];
       case 'name':
         return isNew(change, field) ? [says, named] : [];
       case 'note': {

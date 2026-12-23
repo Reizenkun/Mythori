@@ -22,14 +22,15 @@ type CardNames = Pick<PromptName, 'source' | 'aliases'>;
 /** What the lines say or name of a changed fact, as the original writes it. */
 export type ChangedFact =
   /**
-   * A character's card, those of all the other characters, and the sources of its titles: the terms
-   * that name a person and are said of it.
+   * A character's card, those of all the other characters, the sources of its titles (the terms
+   * that name a person and are said of it), and the ids of the scenes it narrates.
    */
   | {
       fact: 'character';
       card: CardNames;
       others: readonly CardNames[];
       titles: readonly string[];
+      narrated: readonly string[];
     }
   | { fact: 'term'; source: string }
   | { fact: 'address'; voice: AddressView['voice'] }
