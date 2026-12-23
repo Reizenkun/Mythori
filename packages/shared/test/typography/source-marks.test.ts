@@ -70,7 +70,10 @@ describe('the space after a mark put in place of a Japanese one', () => {
     ['Дождь。(Смеётся)', 'Дождь. (Смеётся)'],
     ['Дождь。— Потом', 'Дождь. — Потом'],
     ['Да、<b>дождь</b>', 'Да, <b>дождь</b>'],
-    ['Да、<player>', 'Да, <player>'],
+    ['Да、<i><b>дождь</b></i>', 'Да, <i><b>дождь</b></i>'],
+    ['Дождь。[l]Потом', 'Дождь. [l]Потом'],
+    ['Дождь。{w}«Потом»', 'Дождь. {w}«Потом»'],
+    ['Комната、№ 5', 'Комната, № 5'],
     ['Через 3、4 дня', 'Через 3, 4 дня'],
     // A closing tag keeps the mark; the space stands after the tag.
     ['<b>Да、</b>дождь', '<b>Да,</b> дождь'],
@@ -86,6 +89,19 @@ describe('the space after a mark put in place of a Japanese one', () => {
     ['Дождь。[n]Потом', 'Дождь.[n]Потом'],
     ['Да、<br/>дождь', 'Да,<br/>дождь'],
     ['Дождь。\nПотом', 'Дождь.\nПотом'],
+    ['Дождь。[lr]Потом', 'Дождь.[lr]Потом'],
+    ['Дождь。<cr>Потом', 'Дождь.<cr>Потом'],
+    ['Дождь。[l][r]Потом', 'Дождь.[l][r]Потом'],
+    // None before tags and codes that no text follows.
+    ['Дождь。[l][r]', 'Дождь.[l][r]'],
+    ['Дождь。[pg]', 'Дождь.[pg]'],
+    ['«Дождь。{w}»', '«Дождь.{w}»'],
+    ['(Дождь。{w})', '(Дождь.{w})'],
+    ['и ушёл。»{w}', 'и ушёл.»{w}'],
+    ['<b>Дождь。</b>[l]', '<b>Дождь.</b>[l]'],
+    ['Дождь。{w} Потом', 'Дождь.{w} Потом'],
+    ['Да、<player>', 'Да,<player>'],
+    ['Дождь。%K%P', 'Дождь.%K%P'],
   ])('%j', (text, expected) => {
     expect(replaced(text, 'ja', 'ru')).toBe(expected);
   });
@@ -158,7 +174,10 @@ describe('a very long run', () => {
     ['spaces before a mark', `Да${' '.repeat(TIMES)}。`, 'Да.'],
     ['spaces before a mark that stays', `あめ${' '.repeat(TIMES)}。`, `あめ${' '.repeat(TIMES)}。`],
     ['tags before a mark', `${'<a>'.repeat(TIMES)}。`, `${'<a>'.repeat(TIMES)}.`],
-    ['tags and marks', '<a>。'.repeat(TIMES / 2), `<a>.${' <a>'.repeat(TIMES / 2 - 1)}`],
+    ['tags and marks', '<a>。'.repeat(TIMES / 2), `<a>.${'<a>'.repeat(TIMES / 2 - 1)}`],
+    ['marks and tags', '、<a>'.repeat(TIMES / 2), ',<a>'.repeat(TIMES / 2)],
+    ['a mark before many tags', `Да、${'<a>'.repeat(TIMES)}да`, `Да, ${'<a>'.repeat(TIMES)}да`],
+    ['marks inside tags', `${'<、[>、]'.repeat(TIMES / 4)}`, `${'<,[>,]'.repeat(TIMES / 4)}`],
     ['marks and closing tags', '、</a>'.repeat(TIMES / 2), ',</a>'.repeat(TIMES / 2)],
     ['marks and open brackets', '、<'.repeat(TIMES / 2), ',<'.repeat(TIMES / 2)],
     ['marks and quotes', '、«'.repeat(TIMES / 2), ', «'.repeat(TIMES / 2)],

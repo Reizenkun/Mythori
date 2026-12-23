@@ -436,6 +436,17 @@ describe('the end mark of a phrase the original finished', () => {
     expect(applyTypography(text, 'dialogue', options)).toEqual({ text, changes: [] });
   });
 
+  test('the languages tell which quote closes a second half', () => {
+    const half = { target: 'fr', sourceLanguage: 'ja', source: '…雨だから」' };
+    expect(applyTypography('et je suis rentré »', 'dialogue', half).text).toBe(
+      'et je suis rentré ».',
+    );
+    const french = { target: 'ru', source: 'et je suis rentré. »' };
+    expect(applyTypography('и я вернулся', 'narration', french).text).toBe('и я вернулся');
+    const known = { ...french, sourceLanguage: 'fr' };
+    expect(applyTypography('и я вернулся', 'narration', known).text).toBe('и я вернулся.');
+  });
+
   test('without the original there is none', () => {
     expect(applyTypography('«Я принесла зонт»', 'dialogue', { target: 'ru' }).text).toBe(
       'Я принесла зонт',

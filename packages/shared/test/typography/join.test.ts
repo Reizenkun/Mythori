@@ -116,6 +116,7 @@ describe('half of the pair of speech marks', () => {
   test.each([
     ['ru', 'а он сказал «да».'],
     ['ru', '...«Медная лодка»'],
+    ['en', '...“Copper Boat”'],
     ['sv', 'och han sade ”ja”.'],
     ['en', 'and he said “no”'],
     ['en', 'on the sailors’'],
@@ -144,29 +145,44 @@ describe('half of the pair of speech marks', () => {
 });
 
 describe('a cut reply as a whole', () => {
-  const reply = (target: string, source: string[], text: string[]) =>
+  const reply = (languages: [from: string, into: string], source: string[], text: string[]) =>
     source
       .map((line, at) => {
         const part = { isFirst: at === 0, isLast: at === source.length - 1, join: 'nothing' };
-        return typeset(text[at] ?? '', part as UtterancePart, { target, source: line });
+        const [sourceLanguage, target] = languages;
+        const options = { target, source: line, sourceLanguage };
+        return typeset(text[at] ?? '', part as UtterancePart, options);
       })
       .join('');
 
   test('reads as one phrase, with a full stop at its end and none in its middle', () => {
-    expect(reply('ru', ['「傘は', '持ったよ」'], ['«Зонт', 'я взяла»'])).toBe('Зонт я взяла.');
-    expect(
-      reply('de', ['「彼は『来る』', 'と', '言ったよ」'], ['„Er sagte ‚ja‘', 'und', 'ging“']),
-    ).toBe('Er sagte ‚ja‘ und ging.');
-    expect(reply('en', ['«Я думала,', 'дождь кончился».'], ['“I thought', 'it stopped”'])).toBe(
-      'I thought it stopped.',
+    expect(reply(['ja', 'ru'], ['「傘は', '持ったよ」'], ['«Зонт', 'я взяла»'])).toBe(
+      'Зонт я взяла.',
     );
-    expect(reply('zh-Hans', ['“I thought', 'it stopped.”'], ['“我以为', '雨停了”'])).toBe(
+    expect(
+      reply(
+        ['ja', 'de'],
+        ['「彼は『来る』', 'と', '言ったよ」'],
+        ['„Er sagte ‚ja‘', 'und', 'ging“'],
+      ),
+    ).toBe('Er sagte ‚ja‘ und ging.');
+    expect(
+      reply(['ru', 'en'], ['«Я думала,', 'дождь кончился».'], ['“I thought', 'it stopped”']),
+    ).toBe('I thought it stopped.');
+    expect(reply(['en', 'zh-Hans'], ['“I thought', 'it stopped.”'], ['“我以为', '雨停了”'])).toBe(
       '我以为雨停了。',
     );
+    // A closing mark after a space, and one that opens in most other languages.
+    expect(
+      reply(['fr', 'pl'], ['« Je pensais', 'qu’il pleuvait »'], ['„Myślałam', 'że pada”']),
+    ).toBe('Myślałam że pada.');
+    expect(
+      reply(['da', 'en'], ['»Jeg troede', 'det regnede —«'], ['“I thought', 'it rained”']),
+    ).toBe('I thought it rained.');
   });
 
   test('keeps the sentence its first part finishes', () => {
-    expect(reply('ru', ['「雨だった。', '傘は？」'], ['«Шёл дождь', 'А зонт?»'])).toBe(
+    expect(reply(['ja', 'ru'], ['「雨だった。', '傘は？」'], ['«Шёл дождь', 'А зонт?»'])).toBe(
       'Шёл дождь. А зонт?',
     );
   });

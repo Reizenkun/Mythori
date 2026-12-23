@@ -2,7 +2,7 @@ import type { LanguagePair } from '../types/typography/typography.ts';
 import type { Writing } from '../types/writing/writing.ts';
 import { isCjk, writingOf } from '../writing/index.ts';
 import { characterAt, characterBefore, tagEnd, tagStart, WORD_CHARACTER } from './characters.ts';
-import { isApostrophe, quoteRoles } from './quote-marks.ts';
+import { isApostrophe, quoteRoles, roleIn } from './quote-marks.ts';
 
 // Marks of the original's writing that a model carried into the translation:
 // 。 and 、 from Japanese, । from Hindi. The full stop and the comma become the
@@ -44,26 +44,36 @@ function textEnd(text: string, end: number, from: number): number {
 
 /** What starts a piece of text besides a word and a quote: an opening bracket, a dash, ¿ and ¡. */
 const STARTS_TEXT = /[\p{Ps}\p{Pd}¿¡]/u;
+/** The sign an engine's code begins with (%K): no word starts with it. */
+const CODE_SIGN = '%';
 /** A tag that ends the row, by the names engines give it: a space before it would hang at the row's end. */
-const ROW_BREAK = /^.(?:br|nl?|np|p|r)\s*\/?.$/iu;
-
-/** Whether the language opens a quotation with the mark and never closes one with it. */
-function onlyOpens(mark: string, writing: Writing): boolean {
-  const { outer, inner } = writing.quotes;
-  return [outer, inner].some(([open]) => open === mark) && outer[1] !== mark && inner[1] !== mark;
-}
+const ROW_BREAK = /^.(?:br|cr|lr|nl?|np|p|r)\s*\/?.$/iu;
 
 type Roles = ReturnType<typeof quoteRoles>;
 
-/** Whether a piece of text starts at `at`, which a mark before it is parted from by a space. */
-function startsText(text: string, at: number, roles: Roles, into: Writing): boolean {
-  const end = tagEnd(text, at);
-  if (end !== null) return !ROW_BREAK.test(text.slice(at, end));
+/** Where the tags that start at `start` end; null when one of them ends the row. */
+function pastTags(text: string, start: number): number | null {
+  let at = start;
+  for (let end = tagEnd(text, at); end !== null; end = tagEnd(text, at)) {
+    if (ROW_BREAK.test(text.slice(at, end))) return null;
+    at = end;
+  }
+  return at;
+}
+
+/** Whether text starts at `start` or right after the tags there: a mark before it is parted from it by a space. */
+function startsText(text: string, start: number, roles: Roles, into: Writing): boolean {
+  const at = pastTags(text, start);
+  if (at === null) return false;
   const first = characterAt(text, at);
   const role = roles.get(at);
-  if (role === undefined) return WORD_CHARACTER.test(first) || STARTS_TEXT.test(first);
+  if (role === undefined)
+    return first !== CODE_SIGN && (WORD_CHARACTER.test(first) || STARTS_TEXT.test(first));
+  if (role === 'closes') return false;
+  if (roleIn(into, first) === 'opens') return true;
   // A quote the line has not opened yet opens here when text follows it.
-  return role !== 'closes' && (onlyOpens(first, into) || /\S/u.test(text[at + 1] ?? ''));
+  const next = pastTags(text, at + 1);
+  return next !== null && /\S/u.test(text[next] ?? '');
 }
 
 type Gap = (next: number) => number | null;
@@ -80,7 +90,7 @@ function gapsOf(text: string, into: Writing): Gap {
     let at = next;
     for (let end = tagEnd(text, at); end !== null && text[at + 1] === '/'; end = tagEnd(text, at))
       at = end;
-    roles ??= quoteRoles(text);
+    roles ??= quoteRoles(text, into);
     return startsText(text, at, roles, into) ? at : null;
   };
 }

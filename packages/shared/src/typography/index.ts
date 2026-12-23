@@ -417,6 +417,8 @@ const RULES: Rule[] = [
         ? text
         : withEndMark(text, opts.source, kind, {
             fullStop: writing.fullStop,
+            sourceLanguage: opts.sourceLanguage,
+            target: opts.target,
             utterance: opts.utterance,
           }),
   },
