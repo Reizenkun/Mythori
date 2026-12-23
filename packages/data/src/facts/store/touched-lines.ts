@@ -104,7 +104,9 @@ async function readChangedFact(
         .where(eq(characters.projectId, projectId));
       const others = cards.filter(({ id }) => id !== factId);
       const card = present(cards.find(({ id }) => id === factId));
-      return { fact, card, others, titles: await readTitles(transaction, projectId, factId) };
+      const titles = await readTitles(transaction, projectId, factId);
+      const narrated = await readNarrated(transaction, projectId, factId);
+      return { fact, card, others, titles, narrated };
     }
     case 'term': {
       const [term] = await transaction
@@ -155,6 +157,21 @@ async function readTitles(
       ),
     );
   return titles.map(({ source }) => source);
+}
+
+/** The scenes whose narrator is the card. */
+async function readNarrated(
+  transaction: Transaction,
+  projectId: string,
+  characterId: string,
+): Promise<string[]> {
+  const narrated = await transaction
+    .select({ sceneId: sceneNarrators.sceneId })
+    .from(sceneNarrators)
+    .where(
+      and(eq(sceneNarrators.projectId, projectId), eq(sceneNarrators.characterId, characterId)),
+    );
+  return narrated.map(({ sceneId }) => sceneId);
 }
 
 function present<Row>(row: Row | undefined): Row {

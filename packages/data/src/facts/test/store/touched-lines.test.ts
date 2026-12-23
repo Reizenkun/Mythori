@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import type { NarratorPerson } from '@mythori/shared/types/project/facts.ts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { lines, scenes } from '../../../database/index.ts';
@@ -58,6 +59,16 @@ async function inTwoLanguages() {
   const project = await projectWithLines(database);
   await project.addOtherLanguage();
   return project;
+}
+
+/** Makes a second scene of the project and moves the narration of nothing there: the scene's id. */
+async function moveToAnotherScene({ projectId, lineIds }: Project): Promise<string> {
+  const { db } = database;
+  const sceneId = randomUUIDv7();
+  await db.insert(scenes).values({ id: sceneId, projectId, key: 'another', position: 1 });
+  const moved = eq(lines.id, lineIds.get('narration of nothing') ?? '');
+  await db.update(lines).set({ sceneId }).where(moved);
+  return sceneId;
 }
 
 describe('the lines kept with a change', () => {
@@ -199,13 +210,68 @@ describe('the lines kept with a change', () => {
     });
   });
 
+  describe('a card that narrates a scene', () => {
+    type Narrator = (ids: Ids) => { person: NarratorPerson; characterId?: string | null };
+
+    const NARRATING: LineName[] = [...SAID_OR_NAMED, "holds her name in another's"];
+    const byTheOther: Narrator = ({ otherCard }) => ({ person: 'first', characterId: otherCard });
+
+    /** The project of two scenes, the first narrated by the card, the other as given: version 3. */
+    async function narrated(ofOther: Narrator) {
+      const project = await inTwoLanguages();
+      const { ids, changeOf } = project;
+      const other = { ...ids, scene: await moveToAnotherScene(project) };
+      const byHer = narrator({ person: 'first', characterId: ids.card })(ids);
+      for (const write of [byHer, narrator(ofOther(ids))(other)]) {
+        expect(await changeFact(database.db, changeOf(write))).toMatchObject({ kind: 'changed' });
+      }
+      return project;
+    }
+
+    test.each<[string, Narrator, Card]>([
+      ["its gender, the other scene another card's", byTheOther, { gender: 'other' }],
+      [
+        "made a role, its gender emptied, the other scene another card's",
+        byTheOther,
+        { isRole: true, gender: null },
+      ],
+      [
+        'its gender, the other scene narrated by none of the characters',
+        () => ({ person: 'first', characterId: null }),
+        { gender: 'other' },
+      ],
+      [
+        'its gender, the other scene in the third person',
+        () => ({ person: 'third' }),
+        { gender: 'other' },
+      ],
+    ])('%s: also the narration of its own scene', async (_, ofOther, set) => {
+      const { ids, changeOf, touchedBy } = await narrated(ofOther);
+      const outcome = await changeFact(database.db, changeOf(card(set)(ids)));
+      expect(outcome).toMatchObject({ kind: 'changed', version: 4, lines: NARRATING.length });
+      expect(await touchedBy(4)).toEqual(inEveryLanguage(NARRATING));
+    });
+
+    test('its name: only its own', async () => {
+      const { ids, changeOf, touchedBy } = await narrated(byTheOther);
+      await changeFact(database.db, changeOf(card({ name: '미나코' })(ids)));
+      expect(await touchedBy(4)).toEqual({ 'ko in ko': SAID_OR_NAMED });
+    });
+
+    test('its gender confirmed: none', async () => {
+      const { ids, changeOf, keptLines } = await narrated(byTheOther);
+      const kept = await keptLines();
+      const outcome = await changeFact(database.db, changeOf(card({ gender: 'female' })(ids)));
+      expect(outcome).toMatchObject({ kind: 'changed', version: 4, lines: 0 });
+      expect(await keptLines()).toBe(kept);
+    });
+  });
+
   test('who narrates a scene touches no line of another scene', async () => {
     const { db } = database;
-    const { projectId, lineIds, ids, changeOf, touchedBy } = await projectWithLines(database);
-    const sceneId = randomUUIDv7();
-    await db.insert(scenes).values({ id: sceneId, projectId, key: 'another', position: 1 });
-    const moved = eq(lines.id, lineIds.get('narration of nothing') ?? '');
-    await db.update(lines).set({ sceneId }).where(moved);
+    const project = await projectWithLines(database);
+    const { ids, changeOf, touchedBy } = project;
+    const sceneId = await moveToAnotherScene(project);
     await changeFact(db, changeOf(narrator({ person: 'third' })({ ...ids, scene: sceneId })));
     await changeFact(db, changeOf(narrator({ person: 'third' })(ids)));
     expect(await touchedBy(2)).toEqual({ 'original in ko': ['narration of nothing'] });

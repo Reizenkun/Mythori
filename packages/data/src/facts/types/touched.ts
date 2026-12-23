@@ -22,14 +22,15 @@ type CardNames = Pick<PromptName, 'source' | 'aliases'>;
 /** What the lines say or name of a changed fact, as the original writes it. */
 export type ChangedFact =
   /**
-   * A character's card, those of all the other characters, and the sources of its titles: the terms
-   * that name a person and are said of it.
+   * A character's card, those of all the other characters, the sources of its titles (the terms
+   * that name a person and are said of it), and the ids of the scenes it narrates.
    */
   | {
       fact: 'character';
       card: CardNames;
       others: readonly CardNames[];
       titles: readonly string[];
+      narrated: readonly string[];
     }
   | { fact: 'term'; source: string }
   | { fact: 'address'; voice: AddressView['voice'] }
@@ -53,5 +54,5 @@ export type Touch =
   | { by: 'term'; source: string }
   /** Those of the kind that nobody speaks. A line whose speaker the files do not name is none. */
   | { by: 'unspoken'; lineKind: LineKind }
-  /** Those of the scene's narration that nobody speaks. */
-  | { by: 'narration'; sceneId: string };
+  /** Those of the scenes' narration that nobody speaks. */
+  | { by: 'narration'; sceneIds: ReadonlySet<string> };

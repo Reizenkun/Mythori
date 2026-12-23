@@ -151,7 +151,10 @@ export const characterEdit = z.strictObject({
   language: languageTag,
   set: z
     .strictObject({
-      /** A role has no gender: the edit that makes a card one empties its gender too. */
+      /**
+       * A role has no gender, and the server empties none by itself: the edit that makes a card
+       * with a gender a role is refused unless it sends `gender: null` too.
+       */
       isRole: z.boolean().optional(),
       gender: gender.nullable().optional(),
       description: factText.nullable().optional(),
