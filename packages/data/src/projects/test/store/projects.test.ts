@@ -80,7 +80,6 @@ describe('createProject', () => {
       notesLanguage: 'en',
       targetLanguages: ['pt-BR', 'ru', 'zh-Hans'],
       currentSourceVersionId: expect.any(String),
-      factsVersion: 0,
       createdAt: expect.any(Date),
     });
     expect(await db.select().from(projects).where(eq(projects.id, id))).toMatchObject([
@@ -255,12 +254,6 @@ describe('readProject', () => {
       targetLanguages: [],
       currentSourceVersionId: null,
     });
-  });
-
-  test('gives the version of its facts as it stands', async () => {
-    const { id } = await created(aProject());
-    await db.update(projects).set({ factsVersion: 3 }).where(eq(projects.id, id));
-    expect(await readProject(db, workspaceId, id)).toMatchObject({ id, factsVersion: 3 });
   });
 
   test("reads neither another workspace's project nor one that is not there", async () => {

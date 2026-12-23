@@ -14,6 +14,7 @@ import { isLockTimeout } from '../../line-write/index.ts';
 import { checkedChange } from '../tools/checked-change.ts';
 import type { AppliedChange, FactChange, FactChanged, FactWrite } from '../types/facts.ts';
 import { FACTS_LOCK_WAIT_LIMIT_MS, hasLanguage, lockProject, raiseVersion } from './create.ts';
+import { recordTouchedIn } from './touched-lines.ts';
 
 type Refusal = Extract<FactChanged, { kind: 'refused' }>['reason'];
 type WriteOf<Fact extends FactWrite['fact']> = Extract<FactWrite, { fact: Fact }>;
@@ -53,8 +54,8 @@ export async function changeFact(
 /**
  * Makes a human's change of one fact and raises the version of the project's facts by one. The
  * fields he sent become his, one whose value he only confirmed among them; the others keep their
- * values and their marks. The change is kept with what the fields held before it. Every refusal is
- * decided before the first write.
+ * values and their marks. The change is kept with what the fields held before it, and with the
+ * lines it touches. Every refusal is decided before the first write.
  *
  * Each wait for a lock is limited from here to the end of the transaction, the caller's own later
  * statements included: the limit is not put back. A lock not had in time, like every error, passes
@@ -90,11 +91,9 @@ export async function changeFactIn(
   for (const { write } of rows) {
     await write();
   }
-  return {
-    kind: 'changed',
-    version,
-    changes: await keepChanges(transaction, asked, version, rows),
-  };
+  const changes = await keepChanges(transaction, asked, version, rows);
+  const lines = await recordTouchedIn(transaction, asked.projectId, changes);
+  return { kind: 'changed', version, changes, lines };
 }
 
 function refused(reason: Refusal): FactChanged {
