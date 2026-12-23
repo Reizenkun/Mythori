@@ -106,9 +106,47 @@ describe('the decisions of a question', () => {
     speaker: { id: '019a4d6e-2f00-7000-8000-000000000061', designation: '客' },
   };
 
-  test('are answered with whom each is about, and their number in all', () => {
-    const answer: RowsAnswer = { rows: [ofGender, ofSpeaker], total: 12 };
+  const ofForm: DecisionRow = {
+    id: '019a4d6e-2f00-7000-8000-000000000053',
+    question: 'term_form',
+    language: 'pt-BR',
+    lines: 7,
+    languages: [{ language: 'pt-BR', translated: 7, byHuman: 0 }],
+    term: {
+      id: '019a4d6e-2f00-7000-8000-000000000021',
+      source: '隊長',
+      target: 'capitão',
+      bearers: [
+        {
+          characterId: '019a4d6e-2f00-7000-8000-000000000011',
+          sourceName: 'アキ',
+          gender: 'female',
+        },
+        { characterId: '019a4d6e-2f00-7000-8000-000000000012', sourceName: 'ハル', gender: null },
+      ],
+      missingForms: ['female'],
+    },
+  };
+  const ofScene: DecisionRow = {
+    id: '019a4d6e-2f00-7000-8000-000000000054',
+    question: 'scene_narrator',
+    language: null,
+    lines: 3,
+    languages: [],
+    scene: { id: '019a4d6e-2f00-7000-8000-000000000071', key: 'prologue', title: null },
+  };
+
+  test('are answered with what each is about, and their number in all', () => {
+    const answer: RowsAnswer = { rows: [ofGender, ofSpeaker, ofForm, ofScene], total: 12 };
     expect(rowsAnswer.parse(answer)).toEqual(answer);
+  });
+
+  test.each([
+    { name: 'a form for a gender that has none', term: { missingForms: ['not_shown'] } },
+    { name: 'no list of who bears the title', term: { bearers: undefined } },
+  ])('are not answered with $name', ({ term }) => {
+    const rows = [{ ...ofForm, term: { ...ofForm.term, ...term } }];
+    expect(rowsAnswer.safeParse({ rows, total: 1 }).success).toBe(false);
   });
 
   test('are asked for by a window, and in a language in any spelling', () => {
