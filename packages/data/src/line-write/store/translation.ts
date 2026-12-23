@@ -14,6 +14,7 @@ import type {
   TranslationRefusal,
   TranslationWrite,
   TranslationWritten,
+  VersionSource,
 } from '../types/translation.ts';
 
 /**
@@ -60,7 +61,8 @@ export async function writeTranslation(
  * is written here, but for the history a project is imported with.
  *
  * A model never replaces a translation whose last change is a human's or was made on a human's
- * word, whatever version it expected. A human replaces only the translation he saw.
+ * word, whatever version it expected; the program on a human's word does so only with his consent
+ * to it. Each replaces only the translation it was made from.
  *
  * Each wait for a lock is limited from here to the end of the transaction, the caller's own later
  * statements included: the limit is not put back. A lock not had in time, like every error,
@@ -171,22 +173,36 @@ function refusalByCurrent(
 ): TranslationRefusal | null {
   // Before the look at the version: a model that saw the human's text may not replace it either.
   const isHumans = current !== undefined && current.lastChangedBy !== 'model';
-  if (source.changedBy === 'model' && isHumans) {
+  if (isHumans && !mayReplaceHumans(source)) {
     return 'human_line';
   }
   const seq = current?.currentSeq ?? null;
   return seq === expected.seq ? null : 'stale';
 }
 
+/** Whether the source may replace what a human, or the program on his word, changed last. */
+function mayReplaceHumans(source: VersionSource): boolean {
+  switch (source.changedBy) {
+    case 'model':
+      return false;
+    case 'on_human_word':
+      return source.replacesHumanLine;
+    case 'human':
+      return true;
+    default:
+      return source satisfies never;
+  }
+}
+
 /**
- * The version of the project's facts the text was made by. A model names it; for a human it is the
- * present one, read only now, after the wait for the line.
+ * The version of the project's facts the text was made by. The source names it; for a human's own
+ * text it is the present one, read only now, after the wait for the line.
  */
 async function factsVersionOf(
   transaction: Transaction,
   { projectId, source }: TranslationWrite,
 ): Promise<number> {
-  if (source.changedBy === 'model') {
+  if (source.changedBy !== 'human') {
     return source.factsVersion;
   }
   const [project] = await transaction
@@ -204,7 +220,6 @@ async function insertVersion(
   { projectId, lineId, language, text, expected, source }: TranslationWrite,
   numbers: Numbers,
 ): Promise<void> {
-  const isModels = source.changedBy === 'model';
   await transaction.insert(lineTranslationVersions).values({
     id: randomUUIDv7(),
     projectId,
@@ -213,9 +228,9 @@ async function insertVersion(
     ...numbers,
     text,
     changedBy: source.changedBy,
-    authorId: isModels ? null : source.authorId,
-    modelId: isModels ? source.modelId : null,
-    jobId: isModels ? source.jobId : null,
+    authorId: source.changedBy === 'model' ? null : source.authorId,
+    modelId: source.changedBy === 'human' ? null : source.modelId,
+    jobId: source.changedBy === 'human' ? null : source.jobId,
     // The line's own number: a write that expected another one was refused.
     sourceRevision: expected.sourceRevision,
   });

@@ -2,8 +2,9 @@ import type { Database } from '../../database/index.ts';
 import type { EventHub } from '../../events/index.ts';
 
 /**
- * Who makes a change: a model in a job, or the human who wrote the text himself. A human's text
- * goes by the facts as they stand when it is written.
+ * Who makes a change: a model by itself, the program on a human's word (he asked for it or accepted
+ * what was proposed), or the human who wrote the text himself. A human's text goes by the facts as
+ * they stand when it is written.
  */
 export type VersionSource =
   | {
@@ -13,6 +14,19 @@ export type VersionSource =
       jobId: number;
       /** The version of the project's facts the model was given, which may not be the last by now. */
       factsVersion: number;
+    }
+  | {
+      changedBy: 'on_human_word';
+      /** The human whose word it was. */
+      authorId: string;
+      /** Null when no model made the text, or no call told its model. */
+      modelId: string | null;
+      /** Null when no job made the text. */
+      jobId: number | null;
+      /** The version of the project's facts the text was made by, which may not be the last by now. */
+      factsVersion: number;
+      /** He agreed to replace a line that he, or the program on his word, changed last. */
+      replacesHumanLine: boolean;
     }
   | { changedBy: 'human'; authorId: string };
 
@@ -46,7 +60,8 @@ export type TranslationWritten =
  * - `removed`: the line is no longer in the project's files;
  * - `closed_for_translation`: the line is one that is not translated;
  * - `original_changed`: the original is not the one the text was made from;
- * - `human_line`: a model would replace what a human wrote or asked for;
+ * - `human_line`: a model, or the program without the human's consent, would replace what a human
+ *   wrote or asked for;
  * - `stale`: the translation is not the one the writer saw.
  */
 export type TranslationRefusal =

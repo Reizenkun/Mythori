@@ -23,6 +23,7 @@ import {
   rowsOf,
   seedVersions,
   setFactsVersion,
+  wordWrite,
 } from './line-rows.ts';
 
 let database: TestDatabase | undefined;
@@ -129,4 +130,32 @@ test("a human's write that waited for its line keeps the facts version of after 
     held.release();
     await Promise.allSettled([held.done, waiting]);
   }
+});
+
+test('a consent the caller adds while the write waits for its line gives it none', {
+  timeout: HELD_TEST_TIMEOUT_MS,
+}, async () => {
+  const lineId = await newLine(db, project);
+  const line = { projectId: project.projectId, lineId, language: LANGUAGE };
+  await seedVersions({ db, userId }, line, [{ changedBy: 'human' }]);
+  const write = wordWrite(project, userId, lineId, 1);
+  const before = await rowsOf(db, lineId);
+  const held = heldLock(db, async (transaction) => {
+    await transaction.select().from(lines).where(eq(lines.id, lineId)).for('update');
+  });
+  let waiting: ReturnType<typeof writeTranslation> | undefined;
+  try {
+    await held.locked;
+    waiting = writeTranslation(db, write);
+    await untilWaiting(held, waiting);
+    Object.assign(write.source, { replacesHumanLine: true });
+    held.release();
+    expect(await waiting).toEqual({ kind: 'refused', reason: 'human_line' });
+    expect(await rowsOf(db, lineId)).toEqual(before);
+  } finally {
+    held.release();
+    await Promise.allSettled([held.done, waiting]);
+  }
+  // The same write with the consent in it from the start is made.
+  expect(await writeTranslation(db, write)).toMatchObject({ kind: 'written', seq: 2 });
 });

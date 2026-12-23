@@ -24,6 +24,8 @@ export const SOURCE_REVISION = 3;
 export const FACTS_VERSION = 5;
 /** The version a model's write names: the project's has moved on since the model was asked. */
 const MODELS_FACTS_VERSION = 4;
+/** The version a write on a human's word names: another one than each of the two above. */
+const WORDS_FACTS_VERSION = 2;
 const MODEL_ID = 'vendor/model-1';
 
 /** A project with a scene, and the job that translates it. */
@@ -146,6 +148,19 @@ export function humanWrite(
   return modelWrite(project, lineId, seq, { ...human, ...values });
 }
 
+/** The same write, made on the human's word, without his consent to replace a human's line. */
+export function wordWrite(
+  project: LineProject,
+  authorId: string,
+  lineId: string,
+  seq: number | null,
+): TranslationWrite {
+  const { jobId } = project;
+  const made = { authorId, modelId: MODEL_ID, jobId, factsVersion: WORDS_FACTS_VERSION };
+  const source = { changedBy: 'on_human_word', ...made, replacesHumanLine: false } as const;
+  return modelWrite(project, lineId, seq, { text: 'a text he asked for', source });
+}
+
 /** Gives the line the versions, numbered from 1 in their order, the last one its translation. */
 export async function seedVersions(
   { db, userId }: Pick<TestDatabase, 'db' | 'userId'>,
@@ -186,18 +201,28 @@ export async function rowsOf(db: Database, lineId: string) {
 
 /** The columns that say who made a version. */
 function sourceColumns(source: VersionSource) {
-  if (source.changedBy === 'model') {
-    const { changedBy, modelId, jobId } = source;
-    return { changedBy, authorId: null, modelId, jobId };
+  switch (source.changedBy) {
+    case 'model': {
+      const { changedBy, modelId, jobId } = source;
+      return { changedBy, authorId: null, modelId, jobId };
+    }
+    case 'on_human_word': {
+      const { changedBy, authorId, modelId, jobId } = source;
+      return { changedBy, authorId, modelId, jobId };
+    }
+    case 'human': {
+      const { changedBy, authorId } = source;
+      return { changedBy, authorId, modelId: null, jobId: null };
+    }
+    default:
+      return source satisfies never;
   }
-  const { changedBy, authorId } = source;
-  return { changedBy, authorId, modelId: null, jobId: null };
 }
 
 /**
  * Checks that the line got the write as one more version under the number, that this version is
  * its translation, and that every other row of the line, its other language's too, is as before.
- * Both rows hold the facts version a model named, or the one the project had at a human's write.
+ * Both rows hold the facts version the source named, or the one the project had at a human's write.
  */
 export function expectWritten(
   before: Rows,
@@ -207,7 +232,7 @@ export function expectWritten(
   projectsFactsVersion = FACTS_VERSION,
 ) {
   const { projectId, lineId, language, text, source } = write;
-  const factsVersion = source.changedBy === 'model' ? source.factsVersion : projectsFactsVersion;
+  const factsVersion = source.changedBy === 'human' ? projectsFactsVersion : source.factsVersion;
   const madeFrom = { sourceRevision: SOURCE_REVISION, factsVersion };
   const common = { projectId, lineId, language, text, ...madeFrom };
   const isEarlier = ({ id }: { id: string }) => before.versions.some((row) => row.id === id);
