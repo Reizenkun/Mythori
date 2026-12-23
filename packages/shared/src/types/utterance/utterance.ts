@@ -14,4 +14,9 @@ export interface UtterancePart {
   isLast: boolean;
   /** Left out: nobody established it. Null: the engine joins none. */
   join?: JoinRule | null;
+  /**
+   * The texts the parts before this one hold now, in their order; '' for a part with no text.
+   * Left out for a first part, or when nothing is known of them: the part is then judged alone.
+   */
+  before?: readonly string[];
 }

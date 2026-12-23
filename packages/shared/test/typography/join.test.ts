@@ -144,17 +144,23 @@ describe('half of the pair of speech marks', () => {
   });
 });
 
-describe('a cut reply as a whole', () => {
-  const reply = (languages: [from: string, into: string], source: string[], text: string[]) =>
-    source
-      .map((line, at) => {
-        const part = { isFirst: at === 0, isLast: at === source.length - 1, join: 'nothing' };
-        const [sourceLanguage, target] = languages;
-        const options = { target, source: line, sourceLanguage };
-        return typeset(text[at] ?? '', part as UtterancePart, options);
-      })
-      .join('');
+/** The reply as the game shows it: its parts typeset in their order, each beside those before it as they came out. */
+function reply(
+  [sourceLanguage, target]: [from: string, into: string],
+  source: string[],
+  text: string[],
+  options: Partial<TypographyOptions> = {},
+): string {
+  const before: string[] = [];
+  for (const [at, line] of source.entries()) {
+    const part = { isFirst: at === 0, isLast: at === source.length - 1, before: [...before] };
+    const all = { target, source: line, sourceLanguage, ...options };
+    before.push(typeset(text[at] ?? '', beside(part), all));
+  }
+  return before.join('');
+}
 
+describe('a cut reply as a whole', () => {
   test('reads as one phrase, with a full stop at its end and none in its middle', () => {
     expect(reply(['ja', 'ru'], ['「傘は', '持ったよ」'], ['«Зонт', 'я взяла»'])).toBe(
       'Зонт я взяла.',
@@ -188,6 +194,139 @@ describe('a cut reply as a whole', () => {
   });
 });
 
+describe('a pair cut across the parts', () => {
+  const NESTED = ['「彼は『もう帰れ、', '二度と来るな』」'];
+  const PLAIN = ['「傘は、', '持ったよ」'];
+
+  test.each<[target: string, source: string[], text: string[], expected: string]>([
+    [
+      'ru',
+      NESTED,
+      ['«Он сказал: „Уходи', 'и не возвращайся“»'],
+      'Он сказал: „Уходи и не возвращайся“.',
+    ],
+    ['es', NESTED, ['«Dijo: “Vete', 'y no vuelvas”»'], 'Dijo: “Vete y no vuelvas”.'],
+    ['pl', NESTED, ['„Powiedział: «Idź', 'i nie wracaj»”'], 'Powiedział: «Idź i nie wracaj».'],
+    [
+      'ru',
+      ['「彼は『もう帰れ、', '二度と、', '来るな』」'],
+      ['«Он сказал: „Уходи', 'и никогда', 'не возвращайся“»'],
+      'Он сказал: „Уходи и никогда не возвращайся“.',
+    ],
+    // The reply opens after other words, or after a tag; a tag follows its end.
+    [
+      'en',
+      ['彼は言った。「傘は', '持ったよ」'],
+      ['He said, “I took', 'the umbrella”'],
+      'He said, “I took the umbrella”.',
+    ],
+    [
+      'en',
+      ['<color=red>「傘は', '持ったよ」'],
+      ['<color=red>“The umbrella', 'I took it”'],
+      '<color=red>The umbrella I took it.',
+    ],
+    ['ru', ['「傘は[l]', '持ったよ」[p]'], ['«Зонт[l]', 'я взяла»[p]'], 'Зонт[l] я взяла[p]'],
+    ['ru', ['「傘は。', '持ったよ」[p]'], ['«Зонт.', 'Я взяла.»[p]'], 'Зонт. Я взяла.[p]'],
+  ])('is whole in the reply (%s): %j', (target, source, text, expected) => {
+    expect(reply(['ja', target], source, text)).toBe(expected);
+  });
+
+  test('is whole in the reply from other languages too', () => {
+    const source = ['“He told me, ‘Go home', 'and never come back.’”'];
+    expect(
+      reply(['en', 'fr'], source, ['« Il m’a dit : “Rentre chez toi', 'et ne reviens jamais.” »']),
+    ).toBe('Il m’a dit : “Rentre chez toi et ne reviens jamais.”');
+    expect(reply(['en', 'ja'], source, ['「彼は『もう帰れ', '二度と来るな』」'])).toBe(
+      '彼は『もう帰れ二度と来るな』。',
+    );
+    expect(
+      reply(
+        ['en', 'de'],
+        ['“Yes,” he said. “But the rain', 'has not stopped.”'],
+        ['„Ja“, sagte er. „Aber der Regen', 'hat nicht aufgehört.“'],
+      ),
+    ).toBe('„Ja“, sagte er. „Aber der Regen hat nicht aufgehört.“');
+  });
+
+  test.each<[target: string, source: string[], text: string[], expected: string]>([
+    ['ru', PLAIN, ['«Зонт', 'я взяла»'], 'Зонт я взяла.'],
+    ['sv', PLAIN, ['”Paraplyet', 'tog jag”'], 'Paraplyet tog jag.'],
+    ['da', PLAIN, ['»Paraplyen', 'tog jeg«'], 'Paraplyen tog jeg.'],
+    ['ko', PLAIN, ['“우산은', '챙겼어”'], '우산은 챙겼어.'],
+    [
+      'ru',
+      ['「傘は、', '風で、', '飛んだよ」'],
+      ['«Зонт', 'ветром', 'унесло»'],
+      'Зонт ветром унесло.',
+    ],
+    [
+      'ru',
+      ['「『約束』と', '言ったよ」'],
+      ['«„Обещание“ —', 'так он сказал»'],
+      '„Обещание“ — так он сказал.',
+    ],
+    ['ru', PLAIN, ['«Зонт»', '«я взяла»'], 'Зонт я взяла.'],
+    ['ru', PLAIN, ['Зонт', 'я взяла»'], 'Зонт я взяла.'],
+  ])(
+    'goes with both its halves when it is the reply’s own (%s): %j',
+    (target, source, text, expected) => {
+      expect(reply(['ja', target], source, text)).toBe(expected);
+    },
+  );
+
+  test('keeps the closing half while the part before holds the opening one', () => {
+    const kept = { ...LAST, before: ['«Зонт'] };
+    expect(typeset('я взяла»', kept, { source: '持ったよ」' })).toBe('я взяла»');
+    expect(typeset('я взяла»', LAST, { source: '持ったよ」' })).toBe('я взяла.');
+    expect(mendedJoin('я взяла»', 'dialogue', kept, 'ru').lostPairHalf).toBe(false);
+    expect(mendedJoin('я взяла»', 'dialogue', LAST, 'ru').lostPairHalf).toBe(true);
+  });
+
+  test('leaves the tags that stood among its opening halves', () => {
+    expect(typeset('<c>«[b] „Зонт', FIRST)).toBe('<c>[b] Зонт');
+    expect(typeset('<c>“[b]“The umbrella', FIRST, { target: 'en' })).toBe('<c>[b]The umbrella');
+  });
+
+  test('leaves what stood after its closing half, and no second end mark', () => {
+    expect(typeset('я взяла»[p].', LAST)).toBe('я взяла[p].');
+    expect(typeset('я взяла![p]».', LAST)).toBe('я взяла![p]');
+    expect(typeset('я взяла».[l]».[p]', LAST)).toBe('я взяла.[l][p]');
+    expect(typeset('[c]“нет” она взяла”', LAST, { target: 'en' })).toBe('[c]“нет” она взяла');
+  });
+});
+
+describe('a cut reply that is one bracket or one quotation', () => {
+  test.each<[from: string, into: string, source: string[], text: string[], expected: string]>([
+    ['ja', 'ru', ['（雨、', '止まないな）'], ['(Дождь', 'не кончится)'], '(Дождь не кончится.)'],
+    [
+      'ja',
+      'en',
+      ['（雨、', '止まないな）'],
+      ['(The rain', 'will not stop)'],
+      '(The rain will not stop.)',
+    ],
+    ['ja', 'zh-Hans', ['（雨、', '止まないな）'], ['（雨', '不会停）'], '（雨不会停。）'],
+    ['en', 'ja', ['(The rain', 'will not stop.)'], ['（雨は', '止まない）'], '（雨は止まない。）'],
+    // Brackets inside the reply are a remark in it.
+    ['ja', 'ru', ['「雨だ', '（笑）」'], ['«Дождь', '(смеётся)»'], 'Дождь (смеётся).'],
+  ])(
+    'takes its full stop as one that is not cut (%s to %s): %j',
+    (from, into, source, text, expected) => {
+      expect(reply([from, into], source, text)).toBe(expected);
+    },
+  );
+
+  test('takes none in the quotes the project keeps', () => {
+    const [source, text] = [
+      ['「傘は、', '持ったよ」'],
+      ['“I took', 'the umbrella”'],
+    ];
+    for (const dialogueBrackets of ['keep', 'guillemets'] as const)
+      expect(reply(['ja', 'en'], source, text, { dialogueBrackets })).toBe('“I took the umbrella”');
+  });
+});
+
 test('the two steps are named among the changes', () => {
   const { changes } = applyTypography('что дождь кончился»', 'dialogue', {
     target: 'ru',
@@ -212,14 +351,16 @@ test('a stored text is told what the two steps would change in it', () => {
   expect(mendedJoin('«Я думала,', 'narration', FIRST, 'ru').lostPairHalf).toBe(false);
 });
 
-test('very long runs of marks and spaces are read in one pass', () => {
-  const pieces = ['«', '»', '«»', '« ', '» ', '"', '„“', '「', '」', '.', '….', ' ', '».'];
-  for (const run of pieces.map((piece) => piece.repeat(30_000))) {
-    for (const part of [FIRST, LAST]) {
+describe('a very long run of marks and spaces is read in one pass', () => {
+  const PIECES = '«|»|«»|« |» |"|„“|「|」|.|….| |».|»[n]|<|]'.split('|');
+
+  test.each(PIECES)('%j', (piece) => {
+    const run = piece.repeat(30_000);
+    for (const part of [FIRST, LAST, { ...LAST, before: [run] }]) {
       const once = withoutPairHalf(`${run}Да${run}`, part, OPEN_CLOSE);
       expect(withoutPairHalf(once, part, OPEN_CLOSE) === once).toBe(true);
       const joined = withJoinSpace(run, beside(part), 'ru');
       expect(withJoinSpace(joined, beside(part), 'ru') === joined).toBe(true);
     }
-  }
+  });
 });

@@ -104,11 +104,16 @@ function closesUnopened(text: string, at: number, writing?: Writing, neighbour?:
 /**
  * What each quote of the line does, by its place; an apostrophe has no role.
  * The line is read once, from its start. `writing` is that of the line's
- * language, when known; `opened` is the quote a line before this one left open.
+ * language, when known; `opened` holds the quotes the lines before this one left open.
  */
-export function quoteRoles(text: string, writing?: Writing, opened = ''): Map<number, QuoteRole> {
+export function quoteRoles(
+  text: string,
+  writing?: Writing,
+  opened: readonly string[] = [],
+): Map<number, QuoteRole> {
   const roles = new Map<number, QuoteRole>();
-  const open = new Map([[opened, 1]]);
+  const open = new Map<string, number>();
+  for (const quote of opened) open.set(quote, (open.get(quote) ?? 0) + 1);
   for (let at = 0; at < text.length; at++) {
     const mark = text[at] ?? '';
     if (!QUOTE.test(mark) || isApostrophe(text, at)) continue;
@@ -143,11 +148,42 @@ export function pairMarks(
   pairs: readonly [string, string][],
   opened = '',
 ): PairMarks {
-  const roles = quoteRoles(text, undefined, opened);
+  return matchMarks(text, pairs, quoteRoles(text, undefined, [opened]), []);
+}
+
+/** As pairMarks, with the marks the parts before left open: a mark that closes one of them is paired. */
+export function pairMarksAfter(
+  text: string,
+  pairs: readonly [string, string][],
+  open: readonly string[],
+): PairMarks & {
+  /** What stays open after the line, the outermost first. */
+  leftOpen: string[];
+} {
+  const marks = matchMarks(text, pairs, quoteRoles(text, undefined, open), open);
+  const places = [...marks.opening];
+  return {
+    ...marks,
+    opening: new Set(places.filter((at) => at >= 0)),
+    leftOpen: places.map((at) => (at < 0 ? open.at(at) : text[at]) ?? ''),
+  };
+}
+
+/** Pairs the marks of a line; those left open before it stand at places below zero, the last of them at -1. */
+function matchMarks(
+  text: string,
+  pairs: readonly [string, string][],
+  roles: Map<number, QuoteRole>,
+  open: readonly string[],
+): PairMarks {
   const waiting = new Map<string, number[]>();
-  for (const [open] of pairs) waiting.set(open, []);
+  for (const [mark] of pairs) waiting.set(mark, []);
   const closers = new Set(pairs.map(([, close]) => close));
   const opening = new Set<number>();
+  for (const [at, mark] of open.entries()) {
+    waiting.get(mark)?.push(at - open.length);
+    opening.add(at - open.length);
+  }
   const closing = new Set<number>();
   const paired = new Set<number>();
   for (let at = 0; at < text.length; at++) {
@@ -157,7 +193,7 @@ export function pairMarks(
       own.push(at);
       opening.add(at);
     } else if (closers.has(mark)) {
-      const opener = pairs.find(([open, close]) => close === mark && waiting.get(open)?.length);
+      const opener = pairs.find(([own, close]) => close === mark && waiting.get(own)?.length);
       const partner = waiting.get(opener?.[0] ?? '')?.pop();
       if (partner !== undefined) opening.delete(partner);
       (partner === undefined ? closing : paired).add(at);

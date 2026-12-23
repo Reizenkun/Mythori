@@ -80,8 +80,10 @@ export function endsPhrase(
  * Where the translation takes its full stop; null when it takes none. A mark or
  * a sign of its own at the end stays as it is. After a tag only the engine
  * knows the place, and in a line that is one quotation it differs by language.
+ * `before` is the text of the parts before this one: a cut reply is one bracket
+ * or one quotation as a whole.
  */
-function endMarkPlace(text: string, language?: string): number | null {
+function endMarkPlace(text: string, language?: string, before = ''): number | null {
   let closed = text.length;
   while (closed > 0 && SPACE.test(text[closed - 1] ?? '')) closed--;
   if (tagStart(text, closed) !== null) return null;
@@ -98,7 +100,7 @@ function endMarkPlace(text: string, language?: string): number | null {
   if (!isShortened && !WORD_CHARACTER.test(characterBefore(text, wordEnd))) return null;
   if (closers === 0) return wordEnd;
 
-  const line = text.slice(0, closed).trimStart();
+  const line = (before + text.slice(0, closed)).trimStart();
   if (isOneQuotation(line)) return null;
   // A thought in brackets is a sentence of its own: its mark stands inside them.
   const isOneBracket = ROUND_BRACKETS.some(
@@ -120,6 +122,6 @@ interface EndMark {
 export function withEndMark(text: string, source: string, kind: string, mark: EndMark): string {
   const { fullStop, sourceLanguage, target, utterance } = mark;
   if (fullStop === '' || !endsPhrase(source, kind, sourceLanguage, utterance)) return text;
-  const place = endMarkPlace(text, target);
+  const place = endMarkPlace(text, target, utterance?.before?.join(''));
   return place === null ? text : text.slice(0, place) + fullStop + text.slice(place);
 }
