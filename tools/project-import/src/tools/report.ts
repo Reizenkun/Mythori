@@ -45,6 +45,8 @@ const LEFT_WORDS: Readonly<Record<keyof EarlierNotCarried, string>> = {
 const SERVICES_LEFT =
   'The model services and their keys stay in the file: enter them anew in Mythori.';
 
+const CONVERSATIONS_LEFT = 'The conversations with the assistant stay in the file too.';
+
 /** The table of a project's numbers, with the reason under each two that may differ. */
 export function numbersText(rows: readonly NumberRow[]): string {
   const width = Math.max(...rows.map(({ what }) => what.length));
@@ -95,6 +97,7 @@ export function leftText({ counts, mapped }: Told): string {
     `Of what is counted here, left in the file: ${listed(left)}.`,
     `Of what is counted here, not whole in the file: ${listed(gaps)}.`,
     SERVICES_LEFT,
+    CONVERSATIONS_LEFT,
   ].join('\n');
 }
 
