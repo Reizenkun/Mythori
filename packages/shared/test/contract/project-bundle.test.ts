@@ -18,6 +18,8 @@ type Holder = Record<string | number, unknown>;
 
 const NULL_CHARACTER = '\u0000';
 const LONE_SURROGATE = '\uD83D';
+const LAST_MOMENT = 8_640_000_000_000_000;
+const LARGEST_COLUMN_INTEGER = 2_147_483_647;
 
 // Parsing a list as long as its limit is the work itself, and a busy machine slows it down.
 const LONGEST_LIST_TEST_MS = 60_000;
@@ -65,6 +67,7 @@ const FULL: LinesBundle = {
   scenes: [{ key: 'harbour', file: 'story/one.txt', title: '港の朝', givenTitle: 'Утро в порту' }],
   edges: [
     {
+      key: '7',
       from: 'harbour',
       to: 'harbour',
       kind: 'choice',
@@ -163,6 +166,7 @@ const KEYS: Path[] = [
   ['mark'],
   ['places', 0, 'name'],
   ['scenes', 0, 'key'],
+  ['edges', 0, 'key'],
   ['edges', 0, 'from'],
   ['edges', 0, 'to'],
   ['edges', 0, 'viaLineKey'],
@@ -199,6 +203,7 @@ const LONG_TEXTS: Path[] = [
 const TEXTS_THAT_MAY_BE_EMPTY: Path[] = [
   ['lines', 0, 'commandSignature'],
   ['places', 0, 'window', 'lineBreak'],
+  ['places', 0, 'window', 'font', 'family'],
 ];
 
 const named = (path: Path) => [path.join('.') || 'the bundle', path] as const;
@@ -269,9 +274,8 @@ describe('linesBundle', () => {
     expect(refusedAt(fullWith([...path, 'extra'], 1))).toEqual([path.join('.')]);
   });
 
-  test.each(textPaths(FULL).map(named))('refuses a null character at %s', (_, path) => {
-    const bundle = fullWith(path, NULL_CHARACTER);
-    expect(linesBundle.safeParse(bundle).success).toBe(false);
+  test.each(textPaths(FULL).map(named))('refuses a null character at %s', (at, path) => {
+    expect(refusedAt(fullWith(path, NULL_CHARACTER))).toEqual([at]);
   });
 
   test.each([
@@ -282,10 +286,18 @@ describe('linesBundle', () => {
     ['a language that is no tag', ['project', 'targetLanguage'], 'pt_BR'],
     ['a moment that is not whole', ['versions', 0, 'createdAt'], 1.5],
     ['a moment before 1970', ['project', 'createdAt'], -1],
+    ['a moment no date can hold', ['versions', 0, 'createdAt'], LAST_MOMENT + 1],
     ['a limit of no bytes', ['lines', 0, 'maxBytes'], 0],
+    ['more bytes than a column holds', ['lines', 0, 'maxBytes'], LARGEST_COLUMN_INTEGER + 1],
     ['a way between scenes of an unknown origin', ['edges', 0, 'origin'], 'model'],
   ] as const)('refuses %s', (_, path, value) => {
     expect(linesBundle.safeParse(fullWith(path, value)).success).toBe(false);
+  });
+
+  test('takes the last moment a date can hold, and the most bytes a column does', () => {
+    expect(new Date(LAST_MOMENT).getTime()).toBe(LAST_MOMENT);
+    expect(refusedAt(fullWith(['versions', 0, 'createdAt'], LAST_MOMENT))).toEqual([]);
+    expect(refusedAt(fullWith(['lines', 0, 'maxBytes'], LARGEST_COLUMN_INTEGER))).toEqual([]);
   });
 
   test("gives a language's tag back in its canonical form", () => {
@@ -341,11 +353,11 @@ describe('the bounds of linesBundle', () => {
 
   test.each(TEXTS_THAT_MAY_BE_EMPTY.map(named))(
     'the text at %s has a limit and may be empty',
-    (_, path) => {
+    (at, path) => {
       const longest = '字'.repeat(BUNDLE_TEXT_MAX_CHARACTERS);
       expect(refusedAt(fullWith(path, ''))).toEqual([]);
       expect(refusedAt(fullWith(path, longest))).toEqual([]);
-      expect(refusedAt(fullWith(path, `${longest}字`))).toHaveLength(1);
+      expect(refusedAt(fullWith(path, `${longest}字`))).toEqual([at]);
     },
   );
 
