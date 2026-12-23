@@ -9,17 +9,16 @@ import { languageName } from '@mythori/shared/writing/index.ts';
 import { z } from 'zod';
 import type { Database } from '../../database/index.ts';
 import { reasonOf } from '../../errors/index.ts';
-import { readFacts } from '../../facts/index.ts';
 import type { TranslationWritten } from '../../line-write/index.ts';
 import { writeTranslationIn } from '../../line-write/index.ts';
-import { readScene, readSceneLines, readSceneOrder } from '../../lines/index.ts';
+import { readScene, readSceneLines } from '../../lines/index.ts';
 import type { AttemptCalls } from '../../model-calls/index.ts';
 import { ANSWER_CLASSES } from '../../model-calls/index.ts';
 import type { ErrorClass } from '../../model-layer/index.ts';
 import { linesRead } from '../../model-layer/index.ts';
 import { readProject } from '../../projects/index.ts';
-import { readPromptNames } from '../../prompt-names/index.ts';
 import type { Job, JobContext, JobKind, JobOutcome } from '../../queue/index.ts';
+import { readToldFacts } from '../store/told-facts.ts';
 import type {
   MissedReason,
   SceneJobTools,
@@ -29,12 +28,11 @@ import type {
 import type {
   AskedLine,
   LineSpan,
-  PromptFacts,
   SceneRequest,
+  ToldFacts,
   TranslatedItem,
 } from '../types/translation.ts';
 import { answeredLines } from './answered-lines.ts';
-import { promptFacts } from './prompt-facts.ts';
 import { checkpointOf, NO_PROGRESS, progressAfter, progressOf } from './scene-progress.ts';
 import {
   CHUNK_LINES,
@@ -69,7 +67,7 @@ interface ScenePlace {
 }
 
 /** What every chunk of one attempt goes by. */
-interface Attempt extends ScenePlace, PromptFacts {
+interface Attempt extends ScenePlace, ToldFacts {
   tools: SceneJobTools;
   context: JobContext;
   calls: AttemptCalls;
@@ -77,8 +75,6 @@ interface Attempt extends ScenePlace, PromptFacts {
   workspaceId: string;
   /** How many lines the scene has. */
   lines: number;
-  /** The version of the project's facts every line of the attempt is written with. */
-  factsVersion: number;
   /** The rules, the same for every request. */
   system: string;
 }
@@ -173,7 +169,7 @@ async function translateScene(
 async function sceneOf(
   db: Database,
   { workspaceId, projectId, scope: sceneId, basis }: Job,
-): Promise<ScenePlace & PromptFacts & Pick<Attempt, 'lines' | 'factsVersion' | 'system'>> {
+): Promise<ScenePlace & ToldFacts & Pick<Attempt, 'lines' | 'system'>> {
   const { language } = jobBasis.parse(basis);
   if (projectId === null) {
     throw new Error('the job names no project');
@@ -183,13 +179,7 @@ async function sceneOf(
   if (project === null || scene === null) {
     throw new Error('the scene is no longer in the project');
   }
-  const facts = await readFacts(db, projectId, language);
-  const { version: factsVersion } = facts;
-  // A project that never had a fact is translated by the names it was imported with.
-  const told =
-    factsVersion > 0
-      ? promptFacts(facts, sceneId, await readSceneOrder(db, projectId))
-      : { names: await readPromptNames(db, projectId, language), unspoken: {} };
+  const told = await readToldFacts(db, projectId, sceneId, language);
   const system = translatorSystemPrompt({
     sourceLang: languageName(project.sourceLanguage),
     targetLang: languageName(language),
@@ -197,7 +187,7 @@ async function sceneOf(
     targetTag: language,
     styleGuide: '',
   });
-  return { projectId, sceneId, language, lines: scene.lines, factsVersion, ...told, system };
+  return { projectId, sceneId, language, lines: scene.lines, ...told, system };
 }
 
 /**

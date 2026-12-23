@@ -24,6 +24,20 @@ export interface PromptFacts {
   unspoken: Partial<Record<LineKind, string>>;
 }
 
+/** What the facts of a project tell the requests for the lines of one scene. */
+export interface ToldFacts extends PromptFacts {
+  /** The version of the facts it was read at: 0 for a project that never had one. */
+  factsVersion: number;
+}
+
+/** What a request for some lines tells of the game's facts, in the words of the translator's. */
+export interface SceneFacts {
+  /** The characters and the terms the lines hold, each with its heading. One with nothing to list is left out. */
+  sections: string[];
+  /** The speaker's name of each line as the prompt gives it, by the line's id; null for none. */
+  speakerOf: ReadonlyMap<string, string | null>;
+}
+
 /** What the rules for the translator depend on. */
 export interface PromptLanguages {
   /** The original's language by its English name, as the prompt names it. */

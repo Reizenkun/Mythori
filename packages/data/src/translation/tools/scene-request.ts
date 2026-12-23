@@ -76,7 +76,7 @@ const askedLine = (line: RequestLine, index: number): AskedLine => ({
  * The form of address of each kind of the lines nobody speaks, as a row after the characters. A
  * line whose speaker the files do not name is somebody's: it gets no such row.
  */
-function unspokenVoices(
+export function unspokenVoices(
   lines: readonly RequestLine[],
   forms: PromptFacts['unspoken'],
 ): ListedCharacter[] {
@@ -91,13 +91,13 @@ function unspokenVoices(
 }
 
 /** The agreed translation of each character's name, by the name the files give a speaker. */
-function characterTargets(names: readonly PromptName[]): ReadonlyMap<string, string | null> {
+export function characterTargets(names: readonly PromptName[]): ReadonlyMap<string, string | null> {
   const characters = names.filter(({ kind }) => kind === 'character');
   return new Map(characters.map(({ source, target }) => [source, target]));
 }
 
 /** The name the player sees, else the agreed translation of the files' name, else that name. */
-function speakerName(
+export function speakerName(
   { speaker, speakerDisplay }: RequestLine,
   targets: ReadonlyMap<string, string | null>,
 ): string | null {
