@@ -2,6 +2,7 @@ import {
   DICTIONARY_SCRIPTS,
   INDIC_BLOCKS,
   LANGUAGES,
+  LATIN_TABLE,
   type LanguageRules,
   type LineWrap,
   SCRIPT_DEFAULTS,
@@ -87,7 +88,8 @@ export function scriptOf(tag: string): string | null {
  * forms left out). Empty when the engine does not know the script.
  */
 function lettersFromUnicode(script: string): string {
-  if (unicodeLetters.has(script)) return unicodeLetters.get(script)!;
+  const known = unicodeLetters.get(script);
+  if (known !== undefined) return known;
   const base = INDIC_BLOCKS[script];
   const ranges: [number, number][] =
     base === undefined
@@ -139,7 +141,7 @@ export function writingOf(tag: string): Writing {
   let table = script ? tableFor(script) : null;
   if (!script || !table) {
     script = 'Latn';
-    table = SCRIPTS.Latn!;
+    table = LATIN_TABLE;
   }
   let language: string;
   try {

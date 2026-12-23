@@ -84,11 +84,6 @@
       // A test file moved in over the file limit; it leaves this entry when it is split.
       "includes": ["packages/data/src/model-layer/test/clients/model-list.test.ts"],
       "linter": { "rules": { "style": { "noExcessiveLinesPerFile": "off" } } }
-    },
-    {
-      // Moved in unchanged; the next commit fixes its two places and removes this entry.
-      "includes": ["packages/shared/src/writing/index.ts"],
-      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
     }
   ]
 }

@@ -56,8 +56,17 @@ const KANJI = '日本人大中小上下今何私彼女子行見言思来時間�
 const HANGUL =
   '가각간갈감갑강개거건걸것게겠겨결경계고공과관광교구국군굴권귀그근글금기길김까깨꼭꽃나날남내너널넣네녀년노놀누는늘니다단달담당대더던데도독돌동되된될두뒤드든들등디따때떠또라람랑래러럼렇레려력로록론료루류르를름리린림마막만많말맞매머먹면명모목몰못무문물미민바박반받발방배백버번벌법보본부분불비빠사산살삼상새생서석선설성세소속손수순술스습시식신실심싶아안않알앞애야약양어언얼엄업없었에여역연열영예오온올와완왜외요용우운울원월위유으은을음의이인일임입있자작잘잠장재저전점정제조좀종좋주죽준중지진질집짜째쪽차참찾처천철청체초최추축치친카커코크타터토트파퍼편평포표프피하학한할함합항해했행향허현형호화확환회후히';
 
+/** The Latin table by its own name: a tag no script can be found for is written with it. */
+export const LATIN_TABLE: ScriptTable = {
+  letters: LATIN,
+  punctuation: '—…',
+  quotes: ['“”', '‘’'],
+  em: 0.52,
+  wrap: 'spaces',
+};
+
 export const SCRIPTS: Record<string, ScriptTable> = {
-  Latn: { letters: LATIN, punctuation: '—…', quotes: ['“”', '‘’'], em: 0.52, wrap: 'spaces' },
+  Latn: LATIN_TABLE,
   Cyrl: { letters: CYRILLIC, punctuation: '—…', quotes: ['«»', '„“'], em: 0.58, wrap: 'spaces' },
   Grek: {
     letters: 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩΆΈΉΊΌΎΏΪΫαβγδεζηθικλμνξοπρσςτυφχψωάέήίόύώϊϋΐΰ',
