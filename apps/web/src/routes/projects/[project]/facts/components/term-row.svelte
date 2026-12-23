@@ -2,7 +2,12 @@
   import { formGender } from '@mythori/shared/schemas/project/facts.ts';
   import type { TermView } from '@mythori/shared/types/project/facts-api.ts';
   import { t } from 'yapyak';
-  import { factRowId, fieldText, termKindText } from '../../../../../lib/tools/fact-text/index.ts';
+  import {
+    factRowId,
+    fieldText,
+    noCharacterText,
+    termKindText,
+  } from '../../../../../lib/tools/fact-text/index.ts';
   import { bearerKey, bearersIn } from '../tools/form-values.ts';
   import type { FactField, Facts, FieldValue } from '../types/facts.ts';
   import BearerName from './bearers/bearer-name.svelte';
@@ -86,6 +91,7 @@
         onconfirm={confirming('bearers', bearers)}
         {isHeld}
         missing={t('Not said yet')}
+        emptied={noCharacterText()}
       >
         {#snippet shownAs()}
           <ul>

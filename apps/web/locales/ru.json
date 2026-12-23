@@ -8,7 +8,6 @@
   },
   "src/lib/components/facts/narrator-answer.svelte": {
     "Choose a character": "Выберите персонажа",
-    "Not one of the characters": "Никто из персонажей",
     "Not said": "Не указано",
     "Reading the characters": "Загружаем персонажей",
     "The characters did not load": "Не получилось загрузить персонажей"
@@ -65,7 +64,7 @@
     "Narration": "Повествование",
     "Narrator": "Рассказчик",
     "No": "Нет",
-    "None of the characters": "Никто из персонажей",
+    "Not one of the characters": "Никто из персонажей",
     "Note to the translator": "Заметка переводчику",
     "Organization": "Организация",
     "Other": "Другой",
@@ -215,7 +214,6 @@
   },
   "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
     "Mythori cannot add a character yet, so this question has no answer here.": "Добавлять персонажей Mythori пока не умеет, поэтому ответить на этот вопрос здесь нельзя.",
-    "Say on the facts page who it is said of": "Указать на странице фактов, кого так называют",
     "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}: переведено {translated}, изменено человеком или по его слову {byHuman}"
   },
   "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
@@ -225,6 +223,9 @@
   },
   "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
     "Not known": "Неизвестен"
+  },
+  "src/routes/projects/[project]/decisions/components/titles/bearer-answer.svelte": {
+    "Say on the facts page who it is said of": "Указать на странице фактов, кого так называют"
   },
   "src/routes/projects/[project]/decisions/components/titles/form-answer.svelte": {
     "Same as the translation": "Как в переводе",

@@ -3,7 +3,7 @@
   import type { FactsAnswer, NarratorAnswer } from '@mythori/shared/types/project/facts-api.ts';
   import { untrack } from 'svelte';
   import { t } from 'yapyak';
-  import { fieldText, personText } from '../../tools/fact-text/index.ts';
+  import { fieldText, noCharacterText, personText } from '../../tools/fact-text/index.ts';
   import { handOverFocus } from '../../tools/focus/index.ts';
   import { NO_CHARACTER } from '../../tools/narrator/index.ts';
   import type { NarratorChoice } from '../../types/fact-edits.ts';
@@ -91,7 +91,7 @@
         onchange={(event) => onchange({ ...choice, teller: event.currentTarget.value })}
       >
         <option value="">{t('Choose a character')}</option>
-        <option value={NO_CHARACTER}>{t('Not one of the characters')}</option>
+        <option value={NO_CHARACTER}>{noCharacterText()}</option>
         {#each characters as character (character.id)}
           <option value={character.id} lang={sourceLanguage}>{character.sourceName}</option>
         {/each}

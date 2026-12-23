@@ -218,7 +218,7 @@ describe('a correction', () => {
       said: 'none of the characters says it',
       before: { characterId: idOf(20) },
       after: { characterId: null },
-      told: ['Who says “I”', 'original name 20', 'None of the characters'],
+      told: ['Who says “I”', 'original name 20', 'Not one of the characters'],
       readings: 1,
     },
     {

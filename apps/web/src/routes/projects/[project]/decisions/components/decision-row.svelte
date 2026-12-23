@@ -3,7 +3,7 @@
   import type { FactsAnswer } from '@mythori/shared/types/project/facts-api.ts';
   import type { ProjectSummary } from '@mythori/shared/types/project/projects-api.ts';
   import { t } from 'yapyak';
-  import { factRowId, touchedText } from '../../../../../lib/tools/fact-text/index.ts';
+  import { touchedText } from '../../../../../lib/tools/fact-text/index.ts';
   import { languageName } from '../../../../../lib/tools/languages/index.ts';
   import { sceneName } from '../../../../../lib/tools/scenes/index.ts';
   import type { Reading } from '../../../../../lib/types/reading.ts';
@@ -12,6 +12,7 @@
   import GenderAnswer from './gender-answer.svelte';
   import NameAnswer from './name-answer.svelte';
   import NarratorAnswer from './narrator-answer.svelte';
+  import BearerAnswer from './titles/bearer-answer.svelte';
   import FormAnswer from './titles/form-answer.svelte';
 
   interface Props {
@@ -76,11 +77,13 @@
       {sourceLanguage}
     />
   {:else if row.question === 'term_bearer' && row.term !== undefined}
-    <p>
-      <a href="/projects/{project.id}/facts#{factRowId(row.term.id)}">
-        {t('Say on the facts page who it is said of')}
-      </a>
-    </p>
+    <BearerAnswer
+      {decisions}
+      {row}
+      term={row.term}
+      subjectid="{uid}-subject"
+      projectId={project.id}
+    />
   {:else if row.question === 'scene_narrator'}
     <NarratorAnswer {decisions} {row} subjectid="{uid}-subject" {cast} {sourceLanguage} />
   {:else if row.question === 'speaker_card'}

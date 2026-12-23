@@ -37,9 +37,10 @@ test('a character is told by the name of his card, once, and by its id when it h
   expect(valueText('characterId', 'a', names)).toBe('Name');
 });
 
-test('a human who names no character says that none of them narrates', () => {
+test('a human who names no character says that it is none of them', () => {
   expect(valueText('characterId', null)).toBe('Empty');
-  expect(afterText('characterId', null)).toBe('None of the characters');
+  expect(afterText('characterId', null)).toBe('Not one of the characters');
+  expect(afterText('bearers', [])).toBe('Not one of the characters');
   expect(afterText('note', null)).toBe('Empty');
 });
 

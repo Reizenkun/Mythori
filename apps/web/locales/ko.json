@@ -8,7 +8,6 @@
   },
   "src/lib/components/facts/narrator-answer.svelte": {
     "Choose a character": "등장인물을 선택하세요",
-    "Not one of the characters": "등장인물이 아님",
     "Not said": "정하지 않음",
     "Reading the characters": "등장인물을 불러오는 중입니다",
     "The characters did not load": "등장인물을 불러오지 못했습니다"
@@ -65,7 +64,7 @@
     "Narration": "내레이션",
     "Narrator": "내레이터",
     "No": "아니요",
-    "None of the characters": "등장인물이 아님",
+    "Not one of the characters": "등장인물이 아님",
     "Note to the translator": "번역 참고 사항",
     "Organization": "조직",
     "Other": "기타",
@@ -215,7 +214,6 @@
   },
   "src/routes/projects/[project]/decisions/components/decision-row.svelte": {
     "Mythori cannot add a character yet, so this question has no answer here.": "Mythori는 아직 등장인물을 추가할 수 없으므로 여기서는 이 질문에 답할 수 없습니다.",
-    "Say on the facts page who it is said of": "게임 정보 페이지에서 누구를 가리키는지 정하기",
     "{language}: {translated} translated, {byHuman} changed by a human or on his word": "{language}: 번역된 줄 {translated}, 사람이 직접 또는 사람의 지시로 바꾼 줄 {byHuman}"
   },
   "src/routes/projects/[project]/decisions/components/facts-check.svelte": {
@@ -225,6 +223,9 @@
   },
   "src/routes/projects/[project]/decisions/components/gender-answer.svelte": {
     "Not known": "알 수 없음"
+  },
+  "src/routes/projects/[project]/decisions/components/titles/bearer-answer.svelte": {
+    "Say on the facts page who it is said of": "게임 정보 페이지에서 누구를 가리키는지 정하기"
   },
   "src/routes/projects/[project]/decisions/components/titles/form-answer.svelte": {
     "Same as the translation": "번역문과 동일",

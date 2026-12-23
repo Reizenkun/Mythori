@@ -5,6 +5,7 @@ export {
   factRowId,
   fieldText,
   genderText,
+  noCharacterText,
   personText,
   termKindText,
   touchedText,

@@ -113,7 +113,7 @@ describe('a word for a person', () => {
     expect(rowOf(TITLE).querySelectorAll('dd [lang=ja]')).toHaveLength(2);
   });
 
-  test('says that nobody has said whom it is said of, or that a human named nobody', async () => {
+  test('says that nobody has said whom it is said of, or that a human named none of the characters', async () => {
     const made = await served();
     expect(values()[2]).toBe('Who it is said of: Not said yet');
     await takeAway();
@@ -123,7 +123,7 @@ describe('a word for a person', () => {
 
     await show();
 
-    expect(values()[2]).toBe('Who it is said of: Left empty: Set by a human');
+    expect(values()[2]).toBe('Who it is said of: Not one of the characters: Set by a human');
   });
 
   test('leads to the scenes between which a character is called so', async () => {
@@ -310,7 +310,17 @@ describe('whom a title is said of', () => {
     expect(document.activeElement).toBe(formFields(TITLE).find(({ name }) => name === 'bearers'));
     await press(TITLE, 'Save');
     expect(sent(made)).toEqual([{ bearers: [] }]);
-    expect(values()[2]).toBe('Who it is said of: Left empty: Set by a human');
+    expect(values()[2]).toBe('Who it is said of: Not one of the characters: Set by a human');
+  });
+
+  test('can be named after a human said that it is none of the characters', async () => {
+    await served({ humanFields: ['bearers'] });
+    await press(TITLE, 'Edit');
+    await type(TITLE, 'bearers', SECOND);
+
+    await press(TITLE, 'Save');
+
+    expect(values()[2]).toBe('Who it is said of: original name 2: Set by a human');
   });
 
   test('keeps the part of the game each was called so in when another is added', async () => {
@@ -443,7 +453,13 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
   'in %s every text is of its script',
   async (language) => {
     setLocale(language);
-    const none = { characters: [], terms: [termOf(9, { termKind: 'person' })] };
+    const none = {
+      characters: [],
+      terms: [
+        termOf(9, { termKind: 'person' }),
+        termOf(8, { termKind: 'person', humanFields: ['bearers'] }),
+      ],
+    };
     const made = await served({ bearers: [bearerOf(1, IN_PART)] });
     const row = rowOf(TITLE);
     const texts = [...row.querySelectorAll('dt, dd a')].map(words);
@@ -458,7 +474,9 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     texts.push(wordsOf('field-refused', row));
     await takeAway();
     await show();
-    texts.push(words(document.querySelector('[data-probe=term] dt:nth-of-type(3) + dd')));
+    const bearers = document.querySelectorAll('[data-probe=term] dt:nth-of-type(3) + dd');
+    expect(bearers).toHaveLength(2);
+    texts.push(...[...bearers].map(words));
 
     expect(texts.length).toBeGreaterThan(15);
     for (const text of texts) {

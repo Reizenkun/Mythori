@@ -17,6 +17,7 @@ import {
   press,
   rowAbout,
   save,
+  saveButton,
   statusLines,
   subjects,
   turn,
@@ -73,6 +74,74 @@ test('a title said of nobody is shown with its translation, and leads to its row
   expect([...row.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
     `/projects/${PROJECT_ID}/facts#fact-${idOf(1)}`,
   ]);
+});
+
+describe('"Not one of the characters" for whom a title is said of', () => {
+  test('is sent by one press in the first language, and the question leaves', async () => {
+    const { answers } = await opened('term_bearer', {
+      targetLanguages: ['pt-BR', 'ko'],
+      rows: [bearerRow(1), bearerRow(2)],
+    });
+
+    await save(ONE);
+
+    expect(answers()).toEqual([{ id: idOf(1), body: { language: 'pt-BR', set: { bearers: [] } } }]);
+    expect(subjects('term_bearer')).toEqual([TWO]);
+    expect(groups()[0]).toContain('Questions: 1');
+    expect(document.activeElement).toBe(saveButton(TWO));
+    expect(statusLines()).toEqual([
+      'Your answers are saved. Check again to see if they raise new questions.',
+    ]);
+  });
+
+  test('is named after its title', async () => {
+    await opened('term_bearer', { rows: [bearerRow(1)] });
+
+    const ids = saveButton(ONE)?.getAttribute('aria-labelledby')?.split(' ') ?? [];
+
+    expect(ids.map((id) => words(document.getElementById(id)))).toEqual([
+      ONE,
+      'Not one of the characters',
+    ]);
+  });
+
+  test('sends nothing about another title until the answer', async () => {
+    const { answers, routes, ownSave } = await opened('term_bearer', {
+      rows: [bearerRow(1), bearerRow(2)],
+    });
+    const { route, release } = heldBack(ownSave);
+    routes.save = route;
+    await save(ONE);
+    expect(wordsOf('answer-status', rowAbout(ONE))).toBe('Saving');
+
+    await save(TWO);
+
+    expect(answers()).toHaveLength(1);
+    release();
+    await settle();
+    expect(subjects('term_bearer')).toEqual([TWO]);
+  });
+
+  test.each([
+    {
+      name: 'was refused',
+      answer: () => refusal(500, 'server.unexpected'),
+      told: ['The change was not saved', 'The data service ran into an error'],
+    },
+    {
+      name: 'got no reply',
+      answer: () => Promise.reject(new TypeError('fetch failed')),
+      told: ['The change may not have been saved', 'No connection to the data service'],
+    },
+  ])('that $name keeps the question, with the reason', async ({ answer, told }) => {
+    const { routes } = await opened('term_bearer', { rows: [bearerRow(1)] });
+    routes.save = answer;
+
+    await save(ONE);
+
+    expect(subjects('term_bearer')).toEqual([ONE]);
+    expect(alertLines(rowAbout(ONE))).toEqual(told);
+  });
 });
 
 describe('the answer about the forms of a title', () => {
@@ -231,7 +300,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
 
     const texts = [
       ...groups().map(([question]) => question ?? null),
-      words(groupOf('term_bearer').querySelector('li a')),
+      ...[...groupOf('term_bearer').querySelectorAll('li a, li button')].map(words),
       ...[...groupOf('term_form').querySelectorAll('label, button, li li span + span')].map(words),
     ];
 

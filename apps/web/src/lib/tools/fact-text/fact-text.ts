@@ -149,11 +149,14 @@ export function valueText(field: string, value: unknown, names = NO_NAMES): stri
   }
 }
 
-/** What a changed field holds since: a human leaves no doubt whether a character says «I». */
+/** What a human says who names none of the characters. */
+export function noCharacterText(): string {
+  return t('Not one of the characters');
+}
+
+/** What a changed field holds since: a human who leaves out whom it is about says it is nobody. */
 export function afterText(field: string, value: unknown, names = NO_NAMES): string {
-  return field === 'characterId' && value === null
-    ? t('None of the characters')
-    : valueText(field, value, names);
+  return cardsIn(field, value)?.length === 0 ? noCharacterText() : valueText(field, value, names);
 }
 
 /** How many lines say or name the changed fact, or are narrated by the changed narrator. */

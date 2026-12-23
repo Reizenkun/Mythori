@@ -17,12 +17,25 @@
     /** The names of the fields of an answer that takes more than one. */
     names?: readonly string[];
     /** A field that takes the answer: whether that is being saved, and the field's name. */
-    field: Snippet<[boolean, string]>;
+    field?: Snippet<[boolean, string]>;
+    /** The words of the button, when it is the answer by itself. */
+    words?: string;
+    /** The id of the button, when no field stands before it. */
+    buttonid?: string;
   }
 
-  let { decisions, row, subjectid, set, names = ['answer'], field }: Props = $props();
-
   const uid = $props.id();
+
+  let {
+    decisions,
+    row,
+    subjectid,
+    set,
+    names = ['answer'],
+    field,
+    words = t('Save'),
+    buttonid = `${uid}-save`,
+  }: Props = $props();
 
   const answering = $derived(decisions.answering?.id === row.id ? decisions.answering : null);
   const note = $derived(answering?.note ?? null);
@@ -37,7 +50,7 @@
 
 <form data-probe="answer" onsubmit={save}>
   {#each names as name (name)}
-    {@render field(isSaving, name)}
+    {@render field?.(isSaving, name)}
     {#if refused.includes(name)}
       <FieldRefused field={name} />
     {/if}
@@ -60,10 +73,10 @@
     focus. -->
   <button
     type="submit"
-    id="{uid}-save"
-    aria-labelledby="{subjectid} {uid}-save"
+    id={buttonid}
+    aria-labelledby="{subjectid} {buttonid}"
     aria-disabled={decisions.isBusy ? 'true' : undefined}
   >
-    {t('Save')}
+    {words}
   </button>
 </form>
