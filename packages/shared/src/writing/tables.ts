@@ -14,6 +14,10 @@ export interface ScriptTable {
   /** Average advance of a letter in em, for a width estimate without a font file. */
   em: number;
   wrap: LineWrap;
+  /** The mark that ends a statement; absent, a full stop (.); empty, the writing ends a sentence with no mark. */
+  fullStop?: string;
+  /** Absent, a comma (,). */
+  comma?: string;
 }
 
 /** What a language does its own way, beyond its letters and quotes. A language the tables do not know does none of it. */
@@ -37,6 +41,9 @@ export interface LanguageTable extends LanguageRules {
   letters?: string;
   punctuation?: string;
   quotes?: [string, string];
+  /** The full stop and the comma, where the language writes others than its script. */
+  fullStop?: string;
+  comma?: string;
 }
 
 const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -81,6 +88,8 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['“”', '‘’'],
     em: 1,
     wrap: 'anywhere',
+    fullStop: '。',
+    comma: '，',
   },
   Hant: {
     letters: TRADITIONAL,
@@ -88,6 +97,8 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['「」', '『』'],
     em: 1,
     wrap: 'anywhere',
+    fullStop: '。',
+    comma: '，',
   },
   // The full-width tilde, as Shift_JIS stores the wave dash.
   Jpan: {
@@ -96,6 +107,8 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['「」', '『』'],
     em: 1,
     wrap: 'anywhere',
+    fullStop: '。',
+    comma: '、',
   },
   // Korean puts spaces between words, so a line breaks between them.
   Kore: { letters: HANGUL, punctuation: '…—', quotes: ['“”', '‘’'], em: 1, wrap: 'spaces' },
@@ -105,6 +118,7 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['«»', '“”'],
     em: 0.5,
     wrap: 'spaces',
+    comma: '،',
   },
   Hebr: {
     letters: 'אבגדהוזחטיכךלמםנןסעפףצץקרשת',
@@ -120,6 +134,7 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['“”', '‘’'],
     em: 0.55,
     wrap: 'words',
+    fullStop: '',
   },
   Deva: {
     letters: 'अआइईउऊऋएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहािीुूृेैोौंःँ्',
@@ -127,6 +142,7 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['“”', '‘’'],
     em: 0.6,
     wrap: 'spaces',
+    fullStop: '।',
   },
   Armn: {
     letters: 'ԱԲԳԴԵԶԷԸԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌՍՎՏՐՑՒՓՔՕՖաբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆև',
@@ -134,6 +150,7 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['«»', '“”'],
     em: 0.55,
     wrap: 'spaces',
+    fullStop: '։',
   },
   // Modern Georgian is written in Mkhedruli only; the older alphabets are rare in fonts.
   Geor: {
@@ -149,6 +166,7 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['“”', '‘’'],
     em: 0.55,
     wrap: 'words',
+    fullStop: '',
   },
   Mymr: {
     letters: 'ကခဂဃငစဆဇဈဉညဋဌဍဎဏတထဒဓနပဖဗဘမယရလဝသဟဠအဣဤဥဦဧဩဪါာိီုူေဲံ့း်ျြွှ',
@@ -156,6 +174,8 @@ export const SCRIPTS: Record<string, ScriptTable> = {
     quotes: ['“”', '‘’'],
     em: 0.6,
     wrap: 'words',
+    fullStop: '။',
+    comma: '၊',
   },
 };
 
@@ -265,7 +285,7 @@ export const LANGUAGES: Record<string, Record<string, LanguageTable>> = {
   },
   Arab: {
     fa: { letters: 'پچژگکی', punctuation: '٪' },
-    ur: { letters: 'ٹڈڑںھہۃےۓپچژگکی', punctuation: '۔' },
+    ur: { letters: 'ٹڈڑںھہۃےۓپچژگکی', punctuation: '۔', fullStop: '۔' },
   },
 };
 

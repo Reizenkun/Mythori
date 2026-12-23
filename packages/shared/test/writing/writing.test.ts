@@ -153,6 +153,43 @@ describe('quotes, letter width and line breaks', () => {
   });
 });
 
+describe('the mark that ends a statement, and the comma', () => {
+  test.each([
+    ['ru', '.', ','],
+    ['en', '.', ','],
+    ['ko', '.', ','],
+    ['el', '.', ','],
+    ['he', '.', ','],
+    ['ka', '.', ','],
+    ['zh-Hans', '。', '，'],
+    ['zh-Hant', '。', '，'],
+    ['ja', '。', '、'],
+    ['ar', '.', '،'],
+    // Urdu, written in the Arabic script, ends a sentence with a mark of its own.
+    ['ur', '۔', '،'],
+    ['hi', '।', ','],
+    ['hy', '։', ','],
+    ['my', '။', '၊'],
+    // Thai and Lao end a sentence with no mark.
+    ['th', '', ','],
+    ['lo', '', ','],
+    // Amharic: its script is not in the tables.
+    ['am', '.', ','],
+  ])('%s: "%s" and "%s"', (tag, fullStop, comma) => {
+    expect([writingOf(tag).fullStop, writingOf(tag).comma]).toEqual([fullStop, comma]);
+  });
+
+  test('a mark of its own is among the punctuation of the language, and is no rule of it', () => {
+    for (const tag of knownLanguages()) {
+      const { fullStop, comma, punctuation, rules } = writingOf(tag);
+      for (const mark of [fullStop, comma].filter((m) => m !== '' && m !== '.' && m !== ','))
+        expect([tag, punctuation]).toEqual([tag, expect.stringContaining(mark)]);
+      expect(Object.keys(rules)).not.toContain('fullStop');
+      expect(Object.keys(rules)).not.toContain('comma');
+    }
+  });
+});
+
 describe("a language's own ways", () => {
   test('only the languages that have them', () => {
     expect(writingOf('ru').rules).toMatchObject({ twoDotsAfterMark: true, questionFirst: true });

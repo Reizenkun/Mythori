@@ -20,12 +20,12 @@ import {
 // instead of assuming a language: this is the one place a language's ways live.
 //
 // Fallbacks: a script the tables do not list (Bengali, Tamil, Ethiopic, …)
-// takes its letters from Unicode, Latin quotes and an average letter of
-// 0.6 em. For a script outside the Indic block layout these are simply its
-// first letters in Unicode, which may include a rare one a font lacks. A tag
-// no script can be found for (not a language tag, or one Intl does not know)
-// is written like English. A language the tables do not know has no rules of
-// its own.
+// takes its letters from Unicode, Latin quotes, the full stop and the comma
+// of English, and an average letter of 0.6 em. For a script outside the Indic
+// block layout the letters are simply its first in Unicode, which may include
+// a rare one a font lacks. A tag no script can be found for (not a language
+// tag, or one Intl does not know) is written like English. A language the
+// tables do not know has no rules of its own.
 
 export type { LanguageRules, LineWrap } from './tables.ts';
 
@@ -48,6 +48,10 @@ export interface Writing {
   sample: string;
   /** Opening and closing outer quotes, then the inner ones: «» and „“ for Russian, “” and ‘’ for English. */
   quotes: { outer: [string, string]; inner: [string, string] };
+  /** The mark that ends a statement: . in Russian, 。 in Japanese; empty when the writing ends a sentence with no mark, as Thai. */
+  fullStop: string;
+  /** The comma: , in Russian, 、 in Japanese, ، in Arabic. */
+  comma: string;
   /** Average advance of a letter in em, for a width estimate without a font file. */
   em: number;
   /** Where a line may break: at spaces; between any two characters (CJK, keeping the line-start rules); at dictionary words (Thai). */
@@ -153,6 +157,8 @@ export function writingOf(tag: string): Writing {
     letters: ownLetters,
     punctuation: ownPunctuation,
     quotes: ownQuotes,
+    fullStop: ownFullStop,
+    comma: ownComma,
     ...rules
   } = LANGUAGES[script]?.[language] ?? SCRIPT_DEFAULTS[script] ?? {};
   const [outer, inner] = ownQuotes ?? table.quotes;
@@ -168,6 +174,8 @@ export function writingOf(tag: string): Writing {
     punctuation,
     sample: letters + punctuation,
     quotes: { outer: pair(outer), inner: pair(inner) },
+    fullStop: ownFullStop ?? table.fullStop ?? '.',
+    comma: ownComma ?? table.comma ?? ',',
     em: table.em,
     wrap: table.wrap,
     rules,
