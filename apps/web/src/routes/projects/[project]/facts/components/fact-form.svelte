@@ -2,8 +2,9 @@
   import { gender } from '@mythori/shared/schemas/project/facts.ts';
   import { t } from 'yapyak';
   import TechnicalDetails from '../../../../../lib/components/technical-details.svelte';
+  import { genderText } from '../../../../../lib/tools/fact-text/index.ts';
   import { troubleDetail, troubleText } from '../../../../../lib/tools/failure-text/index.ts';
-  import { formNoteText, genderText } from '../tools/fact-text.ts';
+  import { formNoteText } from '../tools/fact-text.ts';
   import type { FactField, FactForm, Facts } from '../types/facts.ts';
 
   interface Props {

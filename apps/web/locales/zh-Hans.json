@@ -29,6 +29,17 @@
   "src/lib/components/technical-details.svelte": {
     "Technical details": "技术详情"
   },
+  "src/lib/tools/fact-text/fact-text.ts": {
+    "Choices": "选项",
+    "Dialogue without a speaker": "没有说话人的对白",
+    "Female": "女",
+    "Male": "男",
+    "Names": "名字",
+    "Narration": "旁白",
+    "Other": "其他",
+    "System text": "系统文本",
+    "The game does not show it": "游戏中没有表明"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "无法连接到数据服务",
     "Something went wrong inside the program": "程序内部出现问题",
@@ -182,22 +193,13 @@
   "src/routes/projects/[project]/facts/tools/fact-text.ts": {
     "Ability": "能力",
     "Another change of the facts is being written. Try again.": "正在写入对游戏资料的另一处更改。请重试。",
-    "Choices": "选项",
-    "Dialogue without a speaker": "没有说话人的对白",
-    "Female": "女",
     "Item": "物品",
-    "Male": "男",
-    "Names": "名字",
-    "Narration": "旁白",
     "Organization": "组织",
-    "Other": "其他",
     "Person": "人物",
     "Place": "地点",
     "Something else": "其他",
-    "System text": "系统文本",
     "The change may not have been saved": "更改可能未保存",
     "The change was not saved": "更改未保存",
-    "The game does not show it": "游戏中没有表明",
     "This fact is no longer in the project": "此条目已不在项目中",
     "This form has changes. Save or cancel them first.": "此表单中有更改。请先保存或取消。"
   },

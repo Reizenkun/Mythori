@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { TermView } from '@mythori/shared/types/project/facts-api.ts';
   import { t } from 'yapyak';
-  import { factRowId, termKindText } from '../tools/fact-text.ts';
+  import { factRowId } from '../../../../../lib/tools/fact-text/index.ts';
+  import { termKindText } from '../tools/fact-text.ts';
   import type { FactField, Facts } from '../types/facts.ts';
   import FactEditor from './fact-editor.svelte';
   import FactValue from './fact-value.svelte';

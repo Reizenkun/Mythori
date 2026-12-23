@@ -29,6 +29,17 @@
   "src/lib/components/technical-details.svelte": {
     "Technical details": "Технические подробности"
   },
+  "src/lib/tools/fact-text/fact-text.ts": {
+    "Choices": "Варианты выбора",
+    "Dialogue without a speaker": "Диалог без говорящего",
+    "Female": "Женский",
+    "Male": "Мужской",
+    "Names": "Имена",
+    "Narration": "Повествование",
+    "Other": "Другой",
+    "System text": "Системный текст",
+    "The game does not show it": "Игра его не показывает"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "Нет связи со службой данных",
     "Something went wrong inside the program": "Внутри программы что-то пошло не так",
@@ -182,22 +193,13 @@
   "src/routes/projects/[project]/facts/tools/fact-text.ts": {
     "Ability": "Способность",
     "Another change of the facts is being written. Try again.": "Сейчас записывается другая правка фактов игры. Повторите попытку.",
-    "Choices": "Варианты выбора",
-    "Dialogue without a speaker": "Диалог без говорящего",
-    "Female": "Женский",
     "Item": "Предмет",
-    "Male": "Мужской",
-    "Names": "Имена",
-    "Narration": "Повествование",
     "Organization": "Организация",
-    "Other": "Другой",
     "Person": "Человек",
     "Place": "Место",
     "Something else": "Другое",
-    "System text": "Системный текст",
     "The change may not have been saved": "Возможно, правка не сохранена",
     "The change was not saved": "Правка не сохранена",
-    "The game does not show it": "Игра его не показывает",
     "This fact is no longer in the project": "Этого факта в проекте больше нет",
     "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их."
   },

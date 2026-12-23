@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AddressView } from '@mythori/shared/types/project/facts-api.ts';
   import { t } from 'yapyak';
-  import { factRowId, voiceText } from '../tools/fact-text.ts';
+  import { factRowId, voiceText } from '../../../../../lib/tools/fact-text/index.ts';
   import type { FactField, Facts } from '../types/facts.ts';
   import FactEditor from './fact-editor.svelte';
   import FactValue from './fact-value.svelte';
