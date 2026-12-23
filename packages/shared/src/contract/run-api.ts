@@ -83,8 +83,10 @@ export const runSnapshot = z.object({
    */
   jobsAtWork: z.array(jobIdentity).max(JOBS_AT_WORK_LIMIT),
   /**
-   * The model roles that wait, by the name of their field, one for a field at most. A role whose
-   * time to try again has come is listed until a call of it goes through.
+   * The model roles that wait, by the name of their field, one for a field at most. A role is
+   * listed until a call that tries it goes through, its settings are saved or a check of its
+   * service passes, whether or not its time to try again has come; a role with no model, until one
+   * is chosen for it.
    */
   holds: z.array(roleHoldView).max(modelField.options.length),
 });

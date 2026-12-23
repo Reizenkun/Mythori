@@ -130,7 +130,6 @@ function embeddedStatus(chain: ApiErrorLike[]): number | undefined {
   return undefined;
 }
 
-/** Whether an error holds the answer it could not read. */
 function holdsAnswer(link: ApiErrorLike): boolean {
   return link.value !== undefined || link.text !== undefined;
 }
@@ -187,14 +186,12 @@ function silenceDetail(outer: ApiErrorLike, silence: ApiErrorLike): string {
   return (detail || 'the connection timed out').slice(0, 300);
 }
 
-/** The most characters of a thrown failure's own words a detail keeps. */
 const SAID_MAX_CHARACTERS = 300;
 
-/** What one error of a chain says of itself: its message, or its code when it has no message; '' when neither is text. */
 function ownWords(link: ApiErrorLike): string {
   for (const field of ['message', 'code'] as const) {
     const said: unknown = link[field];
-    const words = typeof said === 'string' ? said.slice(0, SAID_MAX_CHARACTERS).trim() : '';
+    const words = typeof said === 'string' ? said.trim() : '';
     if (words !== '') return words;
   }
   return '';
@@ -204,15 +201,17 @@ function ownWords(link: ApiErrorLike): string {
  * The outer error's words, then each cause's own that is not said yet. The SDK says that an answer
  * failed, and only the runtime's errors under it say what became of the connection. The causes end
  * at the first error that holds the service's answer: a parse that failed, and what caused it,
- * quote that answer. A cause that names an address is left out: an address may carry a token.
+ * quote that answer. A cause that names an address is left out: an address may carry a token. It
+ * is looked for in the whole text, since what stands before it would hide the next cause.
  */
 function saidWithCauses(chain: ErrorChain): string {
   const answerAt = chain.findIndex(holdsAnswer);
   const causes = answerAt === -1 ? chain.slice(1) : chain.slice(1, answerAt);
-  let said = ownWords(chain[0]);
+  let said = ownWords(chain[0]).slice(0, SAID_MAX_CHARACTERS);
   for (const cause of causes) {
-    const words = ownWords(cause);
-    const isLeftOut = words === '' || words.includes('://') || said.includes(words);
+    const whole = ownWords(cause);
+    const words = whole.slice(0, SAID_MAX_CHARACTERS);
+    const isLeftOut = words === '' || whole.includes('://') || said.includes(words);
     if (isLeftOut) continue;
     if (said === '') said = words;
     else if (said.endsWith(':')) said += ` ${words}`;

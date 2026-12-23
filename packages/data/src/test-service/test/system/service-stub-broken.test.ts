@@ -11,11 +11,11 @@ const SERVICE_KEY = 'sk-test-0123456789abcdefghijkl';
 
 const CHAT_TEXT = JSON.stringify({
   model: 'model-a',
-  messages: [{ role: 'user', content: 'Say hello.' }],
+  messages: [{ role: 'user', content: '1' }],
   stream: true,
 });
 
-const CONTENT = 'a part\nof an answer';
+const CONTENT = '1\n2';
 const CUT_BODY = '{"id":"stub","object":"chat.completion","choices":[{"mess';
 
 // The request's own limit ends first, so a stub that holds a connection instead of breaking it
@@ -28,7 +28,6 @@ const EVENT_END = '\n\n';
 
 const started: ServiceStub[] = [];
 
-/** A chat request to a stub that gives the answer, under the time limit of the signal. */
 async function ask(
   chatAnswer: StubChatAnswer,
 ): Promise<{ answer: Promise<Response>; signal: AbortSignal; stub: ServiceStub }> {
@@ -44,7 +43,6 @@ async function ask(
   return { answer, signal, stub };
 }
 
-/** The text of a body up to the read that throws, and what it threw: nothing for a body that ends. */
 async function readUntilThrown(answer: Response): Promise<{ text: string; thrown?: unknown }> {
   if (answer.body === null) throw new Error('the answer has no body');
   const reader = answer.body.getReader();
