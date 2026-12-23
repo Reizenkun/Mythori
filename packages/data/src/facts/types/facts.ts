@@ -1,5 +1,13 @@
 import type { LineKind } from '@mythori/shared/schemas/project/normalized.ts';
-import type { Gender, TermKind } from '@mythori/shared/types/project/facts.ts';
+import type {
+  Bearer,
+  FactKind,
+  FormGender,
+  Gender,
+  NarratorPerson,
+  TermForms,
+  TermKind,
+} from '@mythori/shared/types/project/facts.ts';
 
 /**
  * A character's card to make, with what one language says of the character. In every new fact
@@ -77,6 +85,8 @@ export interface CharacterView {
   aliases: string[];
   /** Whether the card's name is one the project's files give a speaker. */
   isSpeaker: boolean;
+  /** Different people of one name stand behind the card, so it has no gender. */
+  isRole: boolean;
   gender: Gender | null;
   description: string | null;
   name: string | null;
@@ -85,11 +95,23 @@ export interface CharacterView {
   humanFields: string[];
 }
 
+/** A character a term is said of, as the project keeps it. */
+export interface TermBearer {
+  characterId: string;
+  /** From this scene to the last, both included; both empty for the whole game. */
+  firstSceneId: string | null;
+  lastSceneId: string | null;
+}
+
 export interface TermView {
   id: string;
   source: string;
   termKind: TermKind | null;
+  /** By the names of their cards, and a card's stretches in the order of the scenes. */
+  bearers: (TermBearer & { sourceName: string })[];
   target: string | null;
+  /** The translations by the gender of the bearer; for one that is not there the target stands. */
+  forms: Partial<Record<FormGender, string>>;
   note: string | null;
   humanFields: string[];
 }
@@ -102,6 +124,9 @@ export interface AddressView {
   humanFields: string[];
 }
 
+/** A form of a term's translation as a field of its own, in a change and among a human's marks. */
+export type FormField = `forms.${FormGender}`;
+
 /** A project's facts as one language of its translation has them. */
 export interface FactsView {
   /** Raised by one with every change; 0 while the project has never had a fact. */
@@ -109,6 +134,19 @@ export interface FactsView {
   characters: CharacterView[];
   terms: TermView[];
   addresses: AddressView[];
+}
+
+/** Who narrates a scene, as far as somebody has said it. */
+export interface NarratorView {
+  /** Empty too when a human said that he leaves it open: `humanFields` names it then. */
+  person: NarratorPerson | null;
+  /**
+   * The card of the one who says «I». Empty when he is none of the characters, and also when only
+   * the person was said and nobody has said who: `humanFields` names the field in the first case
+   * alone.
+   */
+  characterId: string | null;
+  humanFields: string[];
 }
 
 /** A human's change of one fact of the project. */
@@ -123,15 +161,25 @@ export interface FactChange {
 }
 
 /**
- * The fact, and what its fields are to hold: null empties one, and one left out stays as it is. A
- * card's gender and description are the same for every language. An emptied form of address says
- * that the voice keeps no fixed one.
+ * The fact, and what its fields are to hold: null empties one, and one left out stays as it is.
+ * Whether a card is a role, its gender and its description are the same for every language. A role
+ * has no gender, and none is emptied by itself: the change that makes a card with a gender a role is
+ * refused unless it sets `gender: null` too, and so is one that gives a role a gender. An emptied
+ * form of address says that the voice keeps no fixed one.
+ *
+ * What a term names and whom it is said of are the same for every language too. `bearers` takes the
+ * place of the whole list, whose order says nothing. Of `forms`, each gender is a field of its own,
+ * `forms.female` in a change and among a human's marks.
+ *
+ * Who narrates a scene is asked for by the scene: the first word about it makes the fact. Only the
+ * first person is a character's, so a change that would leave another one with a card is refused.
  */
 export type FactWrite =
   | {
       fact: 'character';
       id: string;
       set: {
+        isRole?: boolean;
         gender?: Gender | null;
         description?: string | null;
         name?: string | null;
@@ -139,8 +187,23 @@ export type FactWrite =
         note?: string | null;
       };
     }
-  | { fact: 'term'; id: string; set: { target?: string | null; note?: string | null } }
-  | { fact: 'address'; id: string; set: { form?: string | null } };
+  | {
+      fact: 'term';
+      id: string;
+      set: {
+        termKind?: TermKind | null;
+        bearers?: Bearer[];
+        target?: string | null;
+        forms?: TermForms;
+        note?: string | null;
+      };
+    }
+  | { fact: 'address'; id: string; set: { form?: string | null } }
+  | {
+      fact: 'narrator';
+      sceneId: string;
+      set: { person?: NarratorPerson | null; characterId?: string | null };
+    };
 
 /**
  * What was changed in one row of a fact: only the fields that hold another value since, or that
@@ -149,10 +212,10 @@ export type FactWrite =
 export interface AppliedChange {
   changeId: string;
   factId: string;
-  fact: FactWrite['fact'];
+  fact: FactKind;
   /** Null for what the original says of the fact. */
   language: string | null;
-  /** Null when the language said nothing of the fact yet. */
+  /** Null when the language said nothing of the fact yet, or the fact was not there. */
   before: Record<string, unknown> | null;
   after: Record<string, unknown>;
   /** The fields of the row a human had set before this change; none when the row was not there. */
@@ -163,13 +226,22 @@ export interface AppliedChange {
  * What became of a change. `changed` gives the version the project's facts have since, a change
  * for each row, the original's first, how many different lines they touch, whatever the number of
  * languages, and how many open questions about the facts they answered. `unchanged`: every field
- * sent holds the value and is the human's already, so nothing is written. `not_found`: the project
- * has no such fact of the kind. Nothing is written with a refusal.
+ * sent holds the value and is the human's already, so nothing is written. Nothing is written with a
+ * refusal either. `not_found`: the project has no such fact of the kind, or no such scene.
+ * `no_facts`: the project has never had a fact, and a narrator is none to begin with.
+ * `value_refused`: a value is none the program keeps, or none this project can: a bearer whose card
+ * or scenes are not its own, a role with a gender, a character who narrates in a person other than
+ * the first.
  */
 export type FactChanged =
   | { kind: 'changed'; version: number; changes: AppliedChange[]; lines: number; settled: number }
   | { kind: 'unchanged' }
   | {
       kind: 'refused';
-      reason: 'project_not_found' | 'not_found' | 'language_not_in_project' | 'value_refused';
+      reason:
+        | 'project_not_found'
+        | 'not_found'
+        | 'no_facts'
+        | 'language_not_in_project'
+        | 'value_refused';
     };

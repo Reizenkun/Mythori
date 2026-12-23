@@ -9,7 +9,7 @@ import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-databa
 import { changeFact, changeFactIn } from '../../store/change.ts';
 import type { FactChange, FactWrite } from '../../types/facts.ts';
 import { factRows } from '../fact-rows.ts';
-import { humanChange, projectWithFacts } from '../human-changes.ts';
+import { humanChange, idOf, projectWithFacts } from '../human-changes.ts';
 import { LANGUAGE, newProject, OTHER_LANGUAGE } from '../new-facts.ts';
 
 type Facts = Awaited<ReturnType<typeof projectWithFacts>>;
@@ -55,7 +55,8 @@ function changeOf(
 const isRowOf = (change: FactChange, table: FactTable) => (row: object) => {
   const values = Object.values(row);
   return (
-    values.includes(change.write.id) && (table === 'characters' || values.includes(change.language))
+    values.includes(idOf(change.write)) &&
+    (table === 'characters' || values.includes(change.language))
   );
 };
 
@@ -65,7 +66,7 @@ function changesOf(change: FactChange, held: Rows, rows: readonly RowChanged[]) 
   const version = (held.projects[0]?.version ?? 0) + 1;
   const told = rows.map(({ table, before, after }) => ({
     changeId: expect.any(String),
-    factId: write.id,
+    factId: idOf(change.write),
     fact: write.fact,
     language: table === 'characters' ? null : change.language,
     before,

@@ -6,7 +6,9 @@ import {
   factChangeLines,
   lines,
   projectLanguages,
+  sceneNarrators,
   speakers,
+  termBearers,
   terms,
 } from '../../database/index.ts';
 import { isTouched, touchesOf } from '../tools/touched.ts';
@@ -92,7 +94,10 @@ async function readChangedFact(
         .from(characters)
         .where(eq(characters.projectId, projectId));
       const others = cards.filter(({ id }) => id !== factId);
-      return { fact, card: present(cards.find(({ id }) => id === factId)), others };
+      const card = present(cards.find(({ id }) => id === factId));
+      const titles = await readTitles(transaction, projectId, factId);
+      const narrated = await readNarrated(transaction, projectId, factId);
+      return { fact, card, others, titles, narrated };
     }
     case 'term': {
       const [term] = await transaction
@@ -113,9 +118,51 @@ async function readChangedFact(
         .where(and(eq(addresses.projectId, projectId), eq(addresses.id, factId)));
       return { fact, voice: voiceOf(present(address)) };
     }
+    case 'narrator': {
+      const [narrator] = await transaction
+        .select({ sceneId: sceneNarrators.sceneId })
+        .from(sceneNarrators)
+        .where(and(eq(sceneNarrators.projectId, projectId), eq(sceneNarrators.id, factId)));
+      return { fact, ...present(narrator) };
+    }
     default:
       return fact satisfies never;
   }
+}
+
+/** The terms that name a person and are said of the card, in any scene, as the original writes them. */
+async function readTitles(
+  transaction: Transaction,
+  projectId: string,
+  characterId: string,
+): Promise<string[]> {
+  const titles = await transaction
+    .selectDistinct({ source: terms.source })
+    .from(termBearers)
+    .innerJoin(terms, eq(terms.id, termBearers.termId))
+    .where(
+      and(
+        eq(termBearers.projectId, projectId),
+        eq(termBearers.characterId, characterId),
+        eq(terms.termKind, 'person'),
+      ),
+    );
+  return titles.map(({ source }) => source);
+}
+
+/** The scenes whose narrator is the card. */
+async function readNarrated(
+  transaction: Transaction,
+  projectId: string,
+  characterId: string,
+): Promise<string[]> {
+  const narrated = await transaction
+    .select({ sceneId: sceneNarrators.sceneId })
+    .from(sceneNarrators)
+    .where(
+      and(eq(sceneNarrators.projectId, projectId), eq(sceneNarrators.characterId, characterId)),
+    );
+  return narrated.map(({ sceneId }) => sceneId);
 }
 
 function present<Row>(row: Row | undefined): Row {

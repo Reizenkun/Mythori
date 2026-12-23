@@ -15,7 +15,14 @@ interface Facts {
   ofNarration: AddressView;
 }
 
-const OF_NOBODY = { gender: null, description: null, manner: null, note: null, humanFields: [] };
+const OF_NOBODY = {
+  isRole: false,
+  gender: null,
+  description: null,
+  manner: null,
+  note: null,
+  humanFields: [],
+};
 const OTHERS = ['Mirabel', 'Oren'].map((sourceName) => {
   return { ...OF_NOBODY, id: sourceName, sourceName, aliases: [], isSpeaker: true, name: null };
 });
@@ -27,6 +34,7 @@ const FACTS: Facts = {
     sourceName: MIRA.source,
     aliases: MIRA.aliases,
     isSpeaker: true,
+    isRole: false,
     gender: 'female',
     description: 'd',
     name: 'M',
@@ -34,7 +42,16 @@ const FACTS: Facts = {
     note: 'n',
     humanFields: [],
   },
-  term: { id: 'term', source: 'Tower', termKind: null, target: 'T', note: 'n', humanFields: [] },
+  term: {
+    id: 'term',
+    source: 'Tower',
+    termKind: null,
+    bearers: [],
+    target: 'T',
+    forms: {},
+    note: 'n',
+    humanFields: [],
+  },
   ofCard: { id: 'of card', voice: VOICE, form: 'du', humanFields: [] },
   ofNarration: { id: 'of kind', voice: { lineKind: 'narration' }, form: 'Sie', humanFields: [] },
 };
@@ -43,6 +60,8 @@ const CHANGED: Record<keyof Facts, ChangedFact> = {
     fact: 'character',
     card: MIRA,
     others: OTHERS.map(({ sourceName: source, aliases }) => ({ source, aliases })),
+    titles: [],
+    narrated: [],
   },
   term: { fact: 'term', source: 'Tower' },
   ofCard: { fact: 'address', voice: VOICE },

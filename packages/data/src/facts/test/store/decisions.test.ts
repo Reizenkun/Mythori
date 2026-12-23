@@ -238,6 +238,7 @@ describe("a human's change of a fact", () => {
   test.each<[string, (asked: Asked) => FactChange, (keyof Asked['questions'])[]]>([
     ['a gender', card({ gender: 'female' }), ['gender']],
     ['a gender the game does not show', card({ gender: 'not_shown' }), ['gender']],
+    ['that the card is a role, not one person', card({ isRole: true }), ['gender']],
     ['a gender, sent with the second language', card({ gender: 'other' }, 'fr'), ['gender']],
     ['a name in the first language', card({ name: '미나' }), ['name']],
     ['a name in the second language', card({ name: 'Mina' }, OTHER_LANGUAGE), ['otherName']],

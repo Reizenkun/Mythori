@@ -6,11 +6,19 @@ import {
   characters,
   characterTranslations,
   projects,
+  sceneNarrators,
   speakers,
   terms,
   termTranslations,
 } from '../../database/index.ts';
-import type { AddressView, CharacterView, FactsView, TermView } from '../types/facts.ts';
+import type {
+  AddressView,
+  CharacterView,
+  FactsView,
+  NarratorView,
+  TermView,
+} from '../types/facts.ts';
+import { readBearers } from './bearers.ts';
 
 /**
  * The project's facts as the language has them, with their version: the cards by their names in
@@ -37,6 +45,20 @@ export function readFacts(db: Database, projectId: string, language: string): Pr
   );
 }
 
+/** Who narrates the scene; null while nobody has said anything of it, or it is not the project's. */
+export async function readNarrator(
+  db: Database,
+  projectId: string,
+  sceneId: string,
+): Promise<NarratorView | null> {
+  const { person, characterId, humanFields } = sceneNarrators;
+  const [narrator] = await db
+    .select({ person, characterId, humanFields })
+    .from(sceneNarrators)
+    .where(and(eq(sceneNarrators.projectId, projectId), eq(sceneNarrators.sceneId, sceneId)));
+  return narrator ?? null;
+}
+
 async function readCharacters(
   transaction: Transaction,
   projectId: string,
@@ -48,6 +70,7 @@ async function readCharacters(
       sourceName: characters.sourceName,
       aliases: characters.aliases,
       speakerId: speakers.id,
+      isRole: characters.isRole,
       gender: characters.gender,
       description: characters.description,
       name: characterTranslations.name,
@@ -91,6 +114,7 @@ async function readTerms(
       source: terms.source,
       termKind: terms.termKind,
       target: termTranslations.target,
+      forms: termTranslations.forms,
       note: termTranslations.note,
       ofOriginal: terms.humanFields,
       ofLanguage: termTranslations.humanFields,
@@ -102,8 +126,14 @@ async function readTerms(
     )
     .where(eq(terms.projectId, projectId))
     .orderBy(asc(terms.source), asc(terms.id));
-  return rows.map(({ ofOriginal, ofLanguage, ...term }) => ({
+  const ofTerms = Map.groupBy(
+    await readBearers(transaction, { projectId }),
+    ({ termId }) => termId,
+  );
+  return rows.map(({ ofOriginal, ofLanguage, forms, ...term }) => ({
     ...term,
+    bearers: (ofTerms.get(term.id) ?? []).map(({ termId: _, ...bearer }) => bearer),
+    forms: forms ?? {},
     humanFields: [...ofOriginal, ...(ofLanguage ?? [])],
   }));
 }
