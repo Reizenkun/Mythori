@@ -64,57 +64,63 @@ The repository holds npm workspaces and the shell's Rust crate:
 | `apps/shell` | the desktop shell, a Rust crate |
 | `tools/lint` | the project's own lint rules |
 | `tools/installer` | the build of the setup file |
+| `tools/project-import` | the tool that brings projects from an earlier project file into a data folder |
 
 A package is named `@mythori/<folder>`, for example `@mythori/data`.
 
 ## Status
 
-As of 24 December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the Foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen.
+As of 23 December 2026 Mythori is in early development. The work is planned in ten stages, and it is now in the Foundation stage. Its goal is a program that installs and starts, with the database, the job queue, model calls and the work's progress on screen. One step of the later stages is already here: the translation of a scene.
 
-Mythori is not usable yet: it translates nothing. What the program does today: it starts, asks where to keep its data, opens its database there, keeps the model services and the models the user picks, and shows the work's progress. It has no projects, and a game cannot be added.
+Mythori is not usable yet: a new game cannot be added, and no patch is built. What the program does today: it starts, asks where to keep its data, opens its database there, keeps the model services and the models the user picks, shows projects with their scenes and lines, translates a scene with a model, saves a person's edits, and shows the work's progress.
 
 This section and "To do" below describe the `main` branch on that day. A thing counts as done once it is in `main`; work in review is in the [open pull requests](https://github.com/Reizenkun/mythori/pulls).
 
 In `main`:
 
-- **Checks.** The TypeScript typecheck, Biome lint and format with the project's own rules, the tests of every package, and the cargo checks of the shell. The typecheck and the tests of six packages, all but the interface and the installer, also run on Linux, in WSL.
-- **Database.** A real PostgreSQL that comes with Mythori. The program creates its database in the data folder, starts and stops it, and brings its tables up to date; after a crash the database recovers at the next start. A start or a stop of the database's server that hangs is cut short. The database's folders are open only to their owner and, on Windows, to the system account. There are tables for users and workspaces, settings, model services and fields, waiting roles, runs and jobs, the log of model calls, and events.
-- **Job queue.** A job is done by one worker at a time. The job of a dead worker goes back to the queue, or is closed as failed after four such deaths in a row. A test kills the worker three times amid a thousand jobs, and each job ends exactly once. A job can be split in two, closed as out of date when what it was made from has changed, or closed as failed, with the class of the failure and, where the job gave one, the reason. A run of the work can be started, paused, resumed and stopped, and ends with a report. The backend works the queue while its database is open.
+- **Checks.** The TypeScript typecheck, Biome lint and format with the project's own rules, the tests of every package, and the cargo checks of the shell. The typecheck and the tests of six packages, all but the interface, the installer and the import tool, also run on Linux, in WSL.
+- **Database.** A real PostgreSQL that comes with Mythori. The program creates its database in the data folder, starts and stops it, and brings its tables up to date; after a crash the database recovers at the next start. A start or a stop of the database's server that hangs is cut short. The database's folders are open only to their owner and, on Windows, to the system account. There are tables for users and workspaces, settings, model services and fields, waiting roles, runs and jobs, the log of model calls, events, and projects with their scenes, lines, names and translations.
+- **Job queue.** A job is done by one worker at a time. The job of a dead worker goes back to the queue, or is closed as failed after four such deaths in a row. A test kills the worker three times amid a thousand jobs, and each job ends exactly once. A job can be split in two, closed as out of date when what it was made from has changed, or closed as failed, with the class of the failure and, where the job gave one, the reason. A run of the work can be started, paused, resumed and stopped, and ends with a report. The backend works the queue while its database is open. There is one kind of job so far: the translation of a scene.
 - **Model services.** Anthropic, OpenAI, Google, OpenRouter and any service that speaks OpenAI's protocol. Mythori checks a service and its key and gets the list of its models. There are five model fields: the three roles, the extraction agent and the "uncensored" model. Each field holds one model.
 - **Model calls.** A call asks a model for an answer of a given shape; one that cannot be read as asked is read line by line when the job gives a reader for its lines. The call keeps to the pace the service allows and names the cause of a failure. Each call is written to a log with its tokens, time, cost and outcome, and a failed or repaired one also with the text that came. Tests try the call against a stand-in service: unreadable answers, refusals, a rate limit, a time limit, broken connections.
 - **Waiting for a service.** When a model's service fails, the jobs of that role wait in the queue, and no other model takes them. After a pause one call tries the service again, and the pauses grow while the trouble lasts. The wait ends at once when the user saves another model or the service's new address or key, or when a check of the service passes. A job the service keeps refusing while it answers others is closed as failed, with the service's words.
-- **Keys.** A service's key is stored encrypted with a master key. The desktop shell keeps the master key, protected by Windows for the user's account, and hands it to the backend by neither the environment nor the command line. What a service says of a failure is stored without the key, unless the key is shorter than eight characters. A test takes made-up keys through every route of the backend and through one job that fails at a stand-in service, and finds no piece of a key in the answers, the journal, the output, or the database's rows and files. Of a run's commands it gives only the start, and one kind of service answers the job.
+- **Translation.** A job translates one scene with the junior model, part by part. Each part is saved as soon as it is translated, and an interrupted job goes on from the first part not saved. The model gets the lines with their speakers, a few lines around them, the characters and terms they name, and rules of style for the language. A part the model fails to answer is asked again in smaller ones; lines that still have no text are counted on the scene's page.
+- **Lines.** Apart from the import, a line's translation is written in one place. A model never replaces what a person changed last or accepted, and a person replaces only the text they saw. Every version is kept; no page shows the older ones yet.
+- **Import of projects.** `npm run import -w @mythori/project-import` brings projects from an earlier project file into a data folder, on Windows only and with Mythori closed: the lines with the history of their translation, the scenes and the steps between them, the speakers, the characters and the terms. It compares the numbers of the file with those of the database, and keeps no new project whose numbers differ for a reason it cannot name.
+- **Keys.** A service's key is stored encrypted with a master key. The desktop shell keeps the master key, protected by Windows for the user's account, and hands it to the backend by neither the environment nor the command line. What a service says of a failure is stored without the key, unless the key is shorter than eight characters; a key with special characters, written in a rare form, may be removed only in part. A test takes made-up keys through every route of the backend and through two jobs whose calls a stand-in service refuses, the translation of a scene among them, and finds no piece of a key in the answers, the journal, the output, or the database's rows and files. Of a run's commands it gives only the start, and one kind of service answers the jobs.
 - **Events.** The window learns of changes in the work from a stream of events, with no reload. After a break it connects again and gets the events it missed. Events older than seven days are removed each time the backend opens its database; the newest one always stays.
-- **Backend.** The desktop shell starts it; it listens on this machine only and refuses requests without that start's token. Until the database in the chosen folder is open, it refuses what needs it. It serves the choice of the data folder, the model services and fields, the control of a run and the events. The answer to a request refused for its form never repeats what was sent, and an unexpected error's text goes to the journal, not into the answer. At a stop it returns its jobs to the queue and closes the database, each under a time limit.
+- **Backend.** The desktop shell starts it; it listens on this machine only and refuses requests without that start's token. Until the database in the chosen folder is open, it refuses what needs it. It serves the choice of the data folder, the model services and fields, the projects with their scenes and lines, the translation of a scene, the control of a run and the events. The answer to a request refused for its form never repeats what was sent, and an unexpected error's text goes to the journal, not into the answer. At a stop it returns its jobs to the queue and closes the database, each under a time limit.
 - **Desktop shell.** One copy of the program runs at a time. Closing the window stops the backend and the database in order, or by force when they hang; if the shell itself is killed, everything it started ends with it. When the backend ends by itself, the shell notices it and clears away what it left running. Tests run the whole program with a real PostgreSQL, close its window and kill its backend. Through a development bridge an agent can drive the window; a build for users does not hold the bridge.
 - **Interface.** Four languages: English, Russian, Simplified Chinese and Korean; light or dark, as Windows is. The first screen asks for the data folder. "Work progress" shows the state and the counts of the newest run and why its jobs failed. It names the models that wait, with the reason, and the jobs in progress, and controls the run: start, pause, resume, stop. In "Settings" the user adds, checks and deletes model services, replaces a key and picks a model for each field. When the backend stops, the window says why and offers to start it again. The screens are plain; their design comes later.
+- **Pages of projects.** "Projects" lists the projects; a project's page lists its scenes, with how many lines of each are translated and how many a person changed or accepted. A scene's page shows its lines, up to 200 at once, with the speaker, the original and the translation. There the user edits a line, starts the translation of the scene and sees how far it is, why it failed or what it waits for.
 - **User machine.** The part that stays on the user's machine checks the chosen data folder and remembers it. When the program starts, this part greets the data part by a request and follows its stream, as it would over a network, and tries again after a break. The state of this link is written to the journal; no screen shows it.
 - **Processes.** Starting a program and stopping it with everything it started, in a package of its own. The database's server and the installer's build use it.
 - **Installer.** `npm run build:installer` makes one setup file with the program, Node, PostgreSQL and the Visual C++ libraries. By its settings it installs Mythori into `%LOCALAPPDATA%\Mythori` for the current user, asks for no administrator's rights and no answers, speaks the same four languages and does not put an older version over a newer one. The build reads back what it made and fails when something is wrong. The setup file itself has not been tried yet: see [To do](#to-do).
 
 What the program does not do yet:
 
-- there are no kinds of jobs, so the queue has nothing to do: a run that is started ends at once, with zeros in its counts;
-- it makes no model call: it asks a model service only to check it and to get the list of its models. The call, its log and the waiting for a service work in tests, for the jobs of the later stages;
+- it takes in no new game and builds no patch: projects come only from an earlier project file, on Windows;
+- of the facts of the game it has only the characters and terms of the import, with no versions and no page to see or change them;
+- nothing checks the translation, and no rules of typography or of the game's engine are applied to it;
+- it translates one scene at a request, not a whole project, and only with the junior model: nothing uses the other four model fields yet;
 - its user-machine part and its data part are linked, but no work goes over that link;
-- it sets no time limit on two steps of opening the database: creating its files, and waiting while another program updates its tables;
+- it sets no time limit on some steps of opening the database, such as creating its files and updating its tables;
 - a service's name and address cannot be changed in "Settings", though the backend can change them;
-- the limit of calls at once for a model field can be stored, but it has no place in "Settings" and no effect yet.
+- a model field's temperature, limit of the answer's length, reasoning effort, service tier and number of calls at once can be stored, but "Settings" has no place for them; the number of calls at once has no effect yet.
 
 ## To do
 
 The rest of the Foundation stage:
 
 - [ ] the setup file on a clean Windows: install it, start the program, write down the file's size and the time of the first start
-- [ ] one job with its attempts and model calls: the records are kept, but the backend does not serve them
 - [ ] a signature for the setup file, and updates of the program
 - [ ] before anyone gets a build: the project's licence, and in the setup file the notices of all the third-party code it carries (now only those of Node and PostgreSQL)
 
 The later stages:
 
 - [ ] data and import of projects: the versioned game facts
-- [ ] code over lines: line checks, typography, engine rules, one point where a line is written
-- [ ] the translation pipeline
+- [ ] code over lines: line checks, typography, engine rules
+- [ ] the translation pipeline: the steps before and after the translation of a scene
 - [ ] extraction and build
 - [ ] game watch
 - [ ] the assistant
