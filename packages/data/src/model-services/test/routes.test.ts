@@ -22,7 +22,11 @@ import { decryptServiceKey, encryptServiceKey, randomMasterKey } from '../../key
 import type { ModelInfo } from '../../model-layer/index.ts';
 import { MODEL_LIST_VERSION } from '../../model-layer/index.ts';
 import type { TestDatabase } from '../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../test-database/index.ts';
+import {
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../test-database/index.ts';
 import type { ServiceStub } from '../../test-service/index.ts';
 import { startServiceStub } from '../../test-service/index.ts';
 import { modelServicesRoutes } from '../routes.ts';
@@ -419,7 +423,7 @@ describe('the holds of the fields that chose the service', {
     await db.delete(roleHolds);
     await db.delete(modelChoices);
     lifted.splice(0);
-  });
+  }, TEST_ROWS_TIMEOUT_MS);
 
   /** Two fields that chose the service, each with a hold. */
   async function held({ id: serviceId }: ModelService): Promise<void> {

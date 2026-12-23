@@ -19,6 +19,11 @@
   const editing = $derived(choices.editing);
   const models = $derived(editing?.models ?? null);
   const isOut = $derived(editing !== null && editing.sending !== null);
+  // "Save" waits for the program: a choice is being sent, or the list that decides about the picked
+  // model is loading.
+  const isSaveBusy = $derived(
+    isOut || (editing !== null && editing.modelId !== null && models?.step === 'loading'),
+  );
   const stored = $derived.by(() => {
     const list = choices.state;
     const isReady = list.step === 'ready';
@@ -120,7 +125,8 @@
       {/each}
     </select>
   </label>
-  <!-- No button is disabled while a choice is sent: a disabled button loses the keyboard's focus. -->
+  <!-- No button is disabled while a choice is sent, and "Save" is not while the list for a picked
+    model loads: a disabled button loses the keyboard's focus. -->
   {#if models?.step === 'failed'}
     <div role="alert">
       <p>{t('The models of the service did not load')}</p>
@@ -140,8 +146,8 @@
   {/if}
   <button
     type="button"
-    aria-disabled={isOut ? 'true' : undefined}
-    disabled={!choices.canSave && !isOut}
+    aria-disabled={isSaveBusy ? 'true' : undefined}
+    disabled={!choices.canSave && !isSaveBusy}
     onclick={() => void choices.save()}
   >
     {t('Save')}

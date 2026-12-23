@@ -1,8 +1,13 @@
-import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { roleHolds } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
 import {
   extendTrial,
   holdOf,
@@ -17,7 +22,6 @@ import type { Role, RoleHold } from '../../types/role-holds.ts';
 import {
   allHolds,
   closeCallsDatabase,
-  HELD_TEST_TIMEOUT_MS,
   heldHold,
   openCallsDatabase,
   otherWorkspace,
@@ -28,9 +32,6 @@ const LOCK_NOT_AVAILABLE = '55P03';
 
 const SECOND_MS = 1_000;
 const MINUTE_MS = 60 * SECOND_MS;
-
-// How long a statement may take to come to wait for a lock, and how often the test looks.
-const LOCK_WAIT_SEEN = { timeout: 30 * SECOND_MS, interval: 5 };
 
 /** A moment that many milliseconds after the tests' base, which is no whole second. */
 function at(ms: number): Date {
@@ -67,7 +68,7 @@ afterAll(closeCallsDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await db.delete(roleHolds);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 /** The same field of the other workspace and another field of this one, both with that time. */
 function neighbours(retryAt = DUE): { elsewhere: RoleHold; another: RoleHold } {
@@ -84,30 +85,6 @@ async function trialTaken(now: Date): Promise<Date> {
     throw new Error('the trial of a due hold was not given');
   }
   return trialAt;
-}
-
-type Settled = { value: unknown } | { error: unknown };
-
-/** Notes at once how the call ends, both ways: gives undefined while it has not. */
-function settledOf(call: Promise<unknown>): () => Settled | undefined {
-  let settled: Settled | undefined;
-  void call.then(
-    (value) => {
-      settled = { value };
-    },
-    (error: unknown) => {
-      settled = { error };
-    },
-  );
-  return () => settled;
-}
-
-/** Why a test whose second call did not wait for the first proves nothing. */
-function endedEarly(settled: Settled): Error {
-  const words = 'the second call ended before the first let the row go';
-  return 'error' in settled
-    ? new Error(words, { cause: settled.error })
-    : new Error(`${words}: it gave ${settled.value}`);
 }
 
 describe('the trial of a hold', () => {
@@ -207,29 +184,19 @@ describe('the trial of a hold', () => {
     timeout: HELD_TEST_TIMEOUT_MS,
   }, async () => {
     await db.insert(roleHolds).values({ ...role, ...stored() });
-    const { second } = await db.transaction(async (transaction) => {
-      // The first call's trial, written and not committed yet: the second still sees the hold due.
-      await transaction.update(roleHolds).set({ retryAt: TRIAL_END });
-      // Two open connections are left in the pool, for the second call and for the look at the
-      // locks: no opening of one takes from the time the second call waits for the row.
-      await Promise.all([db.execute(sql`select 1`), db.execute(sql`select 1`)]);
-      const second = takeTrial(db, { ...role, now: DUE, forMs: TRIAL_MS });
-      const settledNow = settledOf(second);
-      await vi.waitFor(async () => {
-        if (settledNow() !== undefined) {
-          return;
-        }
-        const result = await db.execute<{ waiting: number }>(
-          sql`select count(*)::int as waiting from pg_locks where not granted`,
-        );
-        expect(result.rows[0]?.waiting).toBe(1);
-      }, LOCK_WAIT_SEEN);
-      const settled = settledNow();
-      if (settled !== undefined) {
-        throw endedEarly(settled);
-      }
-      return { second };
-    });
+    // The first call's trial, written and not committed yet: the second still sees the hold due.
+    const first = heldLock(db, (transaction) =>
+      transaction.update(roleHolds).set({ retryAt: TRIAL_END }),
+    );
+    let second: ReturnType<typeof takeTrial>;
+    try {
+      await first.locked;
+      second = takeTrial(db, { ...role, now: DUE, forMs: TRIAL_MS });
+      await untilWaiting(first, second);
+    } finally {
+      first.release();
+      await first.done;
+    }
     expect(await second).toBeNull();
     expect(await allHolds(db)).toEqual([{ ...role, ...stored({ retryAt: TRIAL_END }) }]);
   });

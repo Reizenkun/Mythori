@@ -3,7 +3,14 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import type { HeldLock } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
 import { standingJob } from '../../store/enqueue.ts';
 import { createQueue } from '../../store/queue.ts';
 import { MAX_WORKER_DEATHS } from '../../tools/dispatcher/run-job.ts';
@@ -16,14 +23,11 @@ import {
   LEASE_MS,
   openQueueDatabase,
   planOf,
-  untilLockWait,
 } from '../queue-database.ts';
 
 const NOW_MS = 1_000_000;
 const CLOSED_STATUSES = ['done', 'failed', 'cancelled'] as const;
 const ENQUEUES_AT_ONCE = 8;
-// Longer than the wait for a lock, so that a wait that never comes fails with its own reason.
-const HELD_TEST_TIMEOUT_MS = 15_000;
 
 let database: QueueDatabase;
 let db: Database;
@@ -39,7 +43,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 beforeEach(async () => {
   await emptyQueue(db);
   queue = createQueue(db, () => NOW_MS);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 async function setJob(id: number, status: JobStatus, more: Partial<Job> = {}): Promise<void> {
   await db
@@ -48,25 +52,15 @@ async function setJob(id: number, status: JobStatus, more: Partial<Job> = {}): P
     .where(eq(jobs.id, id));
 }
 
-/** A job row inserted by another connection and left uncommitted until released. */
-function heldJob(values: typeof jobs.$inferInsert): {
-  id: Promise<number>;
-  release: () => void;
-  done: Promise<void>;
-} {
-  const inserted = Promise.withResolvers<number>();
-  const released = Promise.withResolvers<void>();
-  const done = db.transaction(async (transaction) => {
+/** A job row inserted by another connection and left uncommitted until released: gives its id. */
+function heldJob(values: typeof jobs.$inferInsert): HeldLock<number> {
+  return heldLock(db, async (transaction) => {
     const [row] = await transaction.insert(jobs).values(values).returning({ id: jobs.id });
     if (row === undefined) {
       throw new Error('the held job was not inserted');
     }
-    inserted.resolve(row.id);
-    await released.promise;
+    return row.id;
   });
-  // A failed insert ends the wait for the id with its own error, not with the test's timeout.
-  done.catch((error: unknown) => inserted.reject(error));
-  return { id: inserted.promise, release: () => released.resolve(), done };
 }
 
 describe('enqueue', () => {
@@ -283,10 +277,11 @@ describe('requeue', () => {
       status: 'queued',
       basis: { card: '1' },
     });
+    let requeued: Promise<number> | undefined;
     try {
-      const heldId = await held.id;
-      const requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
-      await untilLockWait(db);
+      const heldId = await held.locked;
+      requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+      await untilWaiting(held, requeued);
       held.release();
       await held.done;
       expect(await requeued).toBe(heldId);
@@ -298,6 +293,8 @@ describe('requeue', () => {
       expect(await db.$count(jobs)).toBe(1);
     } finally {
       held.release();
+      await held.done;
+      await requeued?.catch(() => undefined);
     }
   });
 
@@ -313,10 +310,11 @@ describe('requeue', () => {
       leaseUntil: new Date(NOW_MS + LEASE_MS),
       attempts: 1,
     });
+    let requeued: Promise<number> | undefined;
     try {
-      const heldId = await held.id;
-      const requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
-      await untilLockWait(db);
+      const heldId = await held.locked;
+      requeued = queue.requeue(database.job('translate', 's', { basis: { card: '2' } }));
+      await untilWaiting(held, requeued);
       held.release();
       await held.done;
       expect(await requeued).toBe(heldId);
@@ -328,6 +326,8 @@ describe('requeue', () => {
       });
     } finally {
       held.release();
+      await held.done;
+      await requeued?.catch(() => undefined);
     }
   });
 });

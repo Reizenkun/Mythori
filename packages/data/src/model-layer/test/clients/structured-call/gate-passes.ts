@@ -11,6 +11,7 @@ export function between(at: readonly number[], later: number, earlier: number): 
  * the service, the SDK's work in between took up to 12 ms longer for one request than for the next on a busy
  * machine, and 488 ms of a 500 ms gap failed 2 runs of the gate's tests in 10. A first request's work took
  * 42 to 89 ms in a new process, and 187 and 188 ms of a 200 ms gap failed two runs.
+ * The times are read by the gate's clock, `performance.now()`.
  */
 export function passes(model: object): number[] {
   const gate = gateOf(model);
@@ -19,7 +20,7 @@ export function passes(model: object): number[] {
   const at: number[] = [];
   vi.spyOn(gate, 'pass').mockImplementation(async (signal?: AbortSignal) => {
     await pass(signal);
-    at.push(Date.now());
+    at.push(performance.now());
   });
   return at;
 }

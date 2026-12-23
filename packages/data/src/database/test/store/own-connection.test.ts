@@ -10,15 +10,18 @@ import type { Database } from '../../types/database.ts';
 import type { TestServer } from '../../types/test-server.ts';
 import { shortenWait } from '../pool-wait.ts';
 import { sqlState } from '../sql-state.ts';
-import { DATABASE_TEST_TIMEOUT_MS, removeTemporaryDataFolders } from '../temporary-data-folder.ts';
+import {
+  DATABASE_TEST_TIMEOUT_MS,
+  removeTemporaryDataFoldersAfter,
+} from '../temporary-data-folder.ts';
 import { startTestServer } from '../test-server.ts';
 
 // The pool's own wait for a free connection: short enough to keep the tests quick, long enough
 // that a query on a taken connection ends first.
 const WAIT_MS = 300;
 // Where a Node timer makes the wait and the code does not read its clock again, a test's bound
-// is the limit less this: a timer can fire early by Date.now(), and a 50 ms timer came out 48 ms
-// on Linux.
+// is the limit less this, read by performance.now(), the timer's own clock: by it a 50 ms timer
+// came out 49.2 ms on Linux. Date.now() can be set back by a correction of the machine's time.
 const EARLY_TIMER_MS = 5;
 const POLL_MS = 5;
 const POLL_LIMIT_MS = 2000;
@@ -96,8 +99,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await testServer?.stop();
-  await removeTemporaryDataFolders();
+  await removeTemporaryDataFoldersAfter(() => testServer?.stop());
 }, DATABASE_TEST_TIMEOUT_MS);
 
 describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
@@ -115,10 +117,10 @@ describe('ownConnection', { timeout: DATABASE_TEST_TIMEOUT_MS }, () => {
     const { db, pool } = await pooledDatabase();
     const size = await takeAll(pool);
     shortenWait(pool, WAIT_MS);
-    const before = Date.now();
+    const before = performance.now();
     const waiting = ownConnection(db);
     await expect(waiting).rejects.toThrow(`came free in ${WAIT_MS} ms`);
-    expect(Date.now() - before).toBeGreaterThanOrEqual(WAIT_MS - EARLY_TIMER_MS);
+    expect(performance.now() - before).toBeGreaterThanOrEqual(WAIT_MS - EARLY_TIMER_MS);
     await expect(waiting).rejects.toThrow(`${size} of ${size} taken`);
   });
 

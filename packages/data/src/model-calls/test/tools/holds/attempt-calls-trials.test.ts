@@ -9,7 +9,12 @@ import type {
 } from '../../../../model-layer/index.ts';
 import { KEY_MARK } from '../../../../model-layer/index.ts';
 import type { Claimed } from '../../../../queue/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import { placeHold } from '../../../store/role-holds.ts';
 import { DETAIL_MAX_CHARACTERS } from '../../../tools/call-row.ts';
@@ -18,7 +23,8 @@ import { CUT_MARK } from '../../../tools/logged-text.ts';
 import type { CallsBench } from '../../../types/calls-bench.ts';
 import type { AttemptCalls, RoleCall } from '../../../types/model-calls.ts';
 import { closeCallsBench, openCallsBench, CLOCK_START_MS as T } from '../../calls-bench.ts';
-import { HELD_TEST_TIMEOUT_MS, heldChoices, waitsOnLock } from '../../calls-database.ts';
+import { heldChoices } from '../../calls-database.ts';
+import { seen } from '../../seen.ts';
 
 // Which call tries a waiting role, and what becomes of its trial. A stand-in answers in place of
 // the call, so no request leaves, and a test decides when each call ends.
@@ -31,16 +37,12 @@ const ADDRESS = 'http://127.0.0.1:9/v1';
 const SECOND_MS = 1_000;
 /** How long the calls under way may take to reach the stand-in. */
 const STAND_IN_CALLED_LIMIT_MS = 20_000;
-/** How long a call may take to come to the reading of its field's model. */
-const READING_BEGUN_LIMIT_MS = 20_000;
 const TEST_TIMEOUT_MS = 60_000;
-/** The limit of the hook that clears the holds and the choices in the database. */
-const CLEARING_LIMIT_MS = 30_000;
 
 /** How much of the key stands before the cut of a long text: over the shortest piece taken out. */
 const KEY_HEAD_CHARACTERS = 12;
 
-const RAW = 'No JSON here, only words.';
+const RAW = '文 клм, δεζ. 字 αβγ, жзи.';
 const DETAIL = 'why it failed';
 const TRANSIENT = { kind: 'waits', reason: 'transient' };
 const OK = { kind: 'ok' };
@@ -65,9 +67,10 @@ beforeEach(async () => {
   await bench.clearChoices();
   claimed = await bench.claimNew();
   await bench.choose('strong', await bench.aServiceAt(ADDRESS, KEY), 'model-a');
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 afterEach(() => {
+  vi.useRealTimers();
   expect(bench.faults.splice(0)).toEqual([]);
 });
 
@@ -84,13 +87,12 @@ function standIn(answer: () => CallResult | Promise<CallResult> = read): {
   return { asked, point: bench.calls(call as typeof structuredCall).ofAttempt(claimed) };
 }
 
-/** Waits until the stand-in has been called that many times. */
 async function calledTimes(asked: CallOptions[], times: number): Promise<void> {
-  await vi.waitFor(() => expect(asked).toHaveLength(times), { timeout: STAND_IN_CALLED_LIMIT_MS });
+  await seen(() => expect(asked).toHaveLength(times), STAND_IN_CALLED_LIMIT_MS);
 }
 
 function read(): CallResult {
-  return { kind: 'ok', data: { items: [{ n: 1, text: 'first' }] }, usage: { ms: 1 } };
+  return { kind: 'ok', data: { items: [{ n: 1, text: '字 жзи αβγ' }] }, usage: { ms: 1 } };
 }
 
 function failed(
@@ -114,7 +116,7 @@ function aRequest(fields: Partial<Request> = {}): Request {
   return {
     field: 'strong',
     system: 'Translate each line.',
-    user: '1. one',
+    user: '1. αβγ жзи 字',
     schema: translationChunkOutput,
     ...fields,
   };
@@ -160,6 +162,9 @@ describe('two calls of one role', { timeout: TEST_TIMEOUT_MS }, () => {
   });
 
   test('one after the end of the other: only the later trial releases the hold', async () => {
+    // The clock goes past the first trial's end: a beat that came then, on a machine that stalls,
+    // would move that end on before the second call takes its trial.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     await dueHold();
     const first = Promise.withResolvers<CallResult>();
     const second = Promise.withResolvers<CallResult>();
@@ -215,6 +220,20 @@ describe('a hold', { timeout: TEST_TIMEOUT_MS }, () => {
       retryAt: at(11 * SECOND_MS),
     });
     expect(bench.events).toMatchObject([{ type: 'role.hold', payload: { reason } }]);
+  });
+
+  test('that stands makes no call wait that was stopped while it read the hold', async () => {
+    await dueHold();
+    const before = await bench.holdOfField('strong');
+    bench.clock.now = T - SECOND_MS;
+    const { asked, point } = standIn();
+    const stop = new AbortController();
+    const pending = point.call(aRequest({ signal: stop.signal }));
+    stop.abort();
+    expect(await pending).toEqual({ kind: 'aborted' });
+    expect(asked).toEqual([]);
+    expect(await bench.holdOfField('strong')).toEqual(before);
+    expect(bench.events).toEqual([]);
   });
 
   test.each([
@@ -332,7 +351,7 @@ describe('a trial', { timeout: TEST_TIMEOUT_MS }, () => {
       try {
         await reading.locked;
         pending = point.call(aRequest({ signal: stop.signal }));
-        await waitsOnLock(bench.db, 'select ', READING_BEGUN_LIMIT_MS);
+        await untilWaiting(reading, pending);
         stop.abort();
       } finally {
         reading.release();

@@ -397,7 +397,7 @@ describe('the close of the listener', { timeout: SOCKET_TEST_TIMEOUT_MS }, () =>
 
   beforeAll(async () => {
     backend = await liveBackend(database);
-  });
+  }, SOCKET_TEST_TIMEOUT_MS);
 
   afterAll(async () => {
     await backend?.close();

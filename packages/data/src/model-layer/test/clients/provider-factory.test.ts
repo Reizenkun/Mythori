@@ -256,7 +256,7 @@ describe('the key a call sends', () => {
     await structuredCall({
       model: createLanguageModel(randomUUID(), provider, MODELS[kind], fetch),
       system: 'Translate.',
-      user: '1. こんにちは',
+      user: '1. αβγ жзи 字',
       schema: z.object({ n: z.number() }),
       structured: 'prompt',
     });

@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../database/index.ts';
 import { jobs } from '../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { createQueue } from '../../store/queue.ts';
 import { StaleBasisError } from '../../tools/stale-basis.ts';
 import type {
@@ -71,7 +71,7 @@ beforeEach(async () => {
   clock = START_MS;
   queue = createQueue(db, () => clock);
   currentBasis = FIRST_BASIS;
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 const noWrite: JobWrite = async () => {};
 

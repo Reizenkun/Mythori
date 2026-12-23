@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { roleHolds } from '../../../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import type { QueueDatabase } from '../../../../types/queue-database.ts';
 import { closeQueueDatabase, openQueueDatabase } from '../../../queue-database.ts';
@@ -69,7 +72,7 @@ beforeEach(async () => {
   bench = undefined;
   openGate = () => {};
   await emptyWork(database.db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // The body is told first that the test has ended, and the bench's term is aborted, so that a pass
 // cut off at its limit claims nothing more; then the works at the gate are let go, and their ends

@@ -25,13 +25,13 @@ describe('a service that takes only so many requests a minute', () => {
   const answer = async (init?: RequestInit) =>
     chatAnswer(
       JSON.parse(String(init?.body)) as Record<string, unknown>,
-      '{"items":[{"n":1,"text":"Привет"}]}',
+      '{"items":[{"n":1,"text":"字 жзи αβγ"}]}',
     );
   const asker = (model: unknown) => (signal?: AbortSignal) =>
     structuredCall({
       model,
       system: 'Translate.',
-      user: '1. こんにちは',
+      user: '1. αβγ жзи 字',
       schema,
       structured: 'prompt',
       timeoutMs: 5000,
@@ -70,7 +70,7 @@ describe('a service that takes only so many requests a minute', () => {
     const sent: number[] = [];
     let refused = false;
     const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-      sent.push(Date.now());
+      sent.push(performance.now());
       if (!refused) {
         refused = true;
         // Nano GPT's answer to a burst: no rate named.
@@ -120,7 +120,7 @@ describe('a service that takes only so many requests a minute', () => {
   test('an answer that says its count is spent holds every request until the count fills again', async () => {
     const sent: number[] = [];
     const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-      sent.push(Date.now());
+      sent.push(performance.now());
       const remaining = sent.length === 1 ? '0' : '50';
       return said(await answer(init), {
         'x-ratelimit-remaining-requests': remaining,
@@ -156,7 +156,7 @@ describe('a service that takes only so many requests a minute', () => {
   test('a refusal that names its wait in milliseconds is waited that long, not the pause for one that names none', async () => {
     const sent: number[] = [];
     const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-      sent.push(Date.now());
+      sent.push(performance.now());
       if (sent.length > 1) return answer(init);
       return new Response('{"error":{"message":"Too many requests"}}', {
         status: 429,
@@ -173,7 +173,7 @@ describe('a service that takes only so many requests a minute', () => {
   test('the wait a failed answer asks for holds every request to the service, as a refusal over the rate does', async () => {
     const sent: number[] = [];
     const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-      sent.push(Date.now());
+      sent.push(performance.now());
       if (sent.length > 1) return answer(init);
       return new Response('{"error":{"message":"The service is overloaded"}}', {
         status: 503,
@@ -189,7 +189,7 @@ describe('a service that takes only so many requests a minute', () => {
   test('a failed answer that tells nothing of the limit leaves the gap the answers before it gave', async () => {
     const sent: number[] = [];
     const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-      sent.push(Date.now());
+      sent.push(performance.now());
       if (sent.length === 2) return new Response('Bad gateway', { status: 502 });
       return said(await answer(init), { 'x-ratelimit-remaining': '2', 'x-ratelimit-reset': '1' });
     }) as typeof globalThis.fetch;
@@ -221,27 +221,34 @@ describe("what a service's refusals and answers teach its gate", () => {
     return gate;
   };
 
+  /** Far more turns than a wait takes: the longest here takes two. */
+  const MOST_TURNS = 1_000;
+
   /** Lets one request through `gate`, the clock run on while it waits: how long it waited. */
   async function through(gate: Gate): Promise<number> {
-    const started = Date.now();
+    const started = performance.now();
     let isThrough = false;
     void gate.pass().then(() => (isThrough = true));
     await Promise.resolve();
-    while (!isThrough) {
+    // A wait the fake clock cannot finish (one of a third of a millisecond becomes a fake timer of
+    // 0 ms) would spin in microtasks, where no limit of the runner can end it.
+    for (let turns = 0; !isThrough; turns++) {
+      if (turns === MOST_TURNS)
+        throw new Error(`no way through in ${turns} turns, the clock at ${performance.now()} ms`);
       vi.advanceTimersToNextTimer();
       await Promise.resolve();
     }
-    return Date.now() - started;
+    return performance.now() - started;
   }
 
   /** How many requests the gate lets through in the minute that starts with the first one it lets go. */
   async function perMinute(gate: Gate): Promise<number> {
     await through(gate);
-    const first = Date.now();
+    const first = performance.now();
     let count = 1;
     for (;;) {
       await through(gate);
-      if (Date.now() - first >= 60_000) return count;
+      if (performance.now() - first >= 60_000) return count;
       count++;
     }
   }

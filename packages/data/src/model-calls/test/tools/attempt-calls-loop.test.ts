@@ -24,7 +24,7 @@ import type {
 } from '../../../queue/index.ts';
 import { createQueue, createRegistry, startLoop } from '../../../queue/index.ts';
 import { createRunControl } from '../../../runs/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import { TEST_DATABASE_TIMEOUT_MS, TEST_ROWS_TIMEOUT_MS } from '../../../test-database/index.ts';
 import { holdsPieceOf } from '../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer } from '../../../test-service/index.ts';
 import { startServiceStub } from '../../../test-service/index.ts';
@@ -44,7 +44,7 @@ const KEY = 'sk-test-0123456789abcdefghijkl';
 const MODEL_ID = 'model-a';
 const WORDS = 'The workers are resting.';
 const UNAVAILABLE: StubChatAnswer = { kind: 'error', status: 503, message: WORDS };
-const GOOD_DATA = { items: [{ n: 1, text: 'first' }] };
+const GOOD_DATA = { items: [{ n: 1, text: '字 жзи αβγ' }] };
 const GOOD: StubChatAnswer = { kind: 'text', content: JSON.stringify(GOOD_DATA) };
 
 type CallResult = StructuredCallResult<unknown>;
@@ -78,8 +78,6 @@ const STOP_TIMEOUT_MS = 70_000;
  * the steps between them: a wait that runs out says what for.
  */
 const TEST_TIMEOUT_MS = 8 * WAIT_MS + STOP_TIMEOUT_MS;
-/** The limit of the hook that empties the tables. */
-const CLEARING_LIMIT_MS = 30_000;
 
 /** More events than a test's one run stores. */
 const EVENTS_AT_MOST = 100;
@@ -101,7 +99,7 @@ beforeEach(async () => {
   await bench.db.execute(sql`truncate ${runs}, ${jobs}, ${events} restart identity cascade`);
   await bench.clearHolds();
   await bench.clearChoices();
-}, CLEARING_LIMIT_MS);
+}, TEST_ROWS_TIMEOUT_MS);
 
 // The loop first: its jobs in hand may still ask a service.
 afterEach(async () => {

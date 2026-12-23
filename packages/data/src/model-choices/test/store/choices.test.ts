@@ -1,32 +1,27 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import type {
   ModelChoiceInput,
   ModelChoiceParams,
   ModelField,
 } from '@mythori/shared/types/model-choices.ts';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import type { Database, Transaction } from '../../../database/index.ts';
+import type { Database } from '../../../database/index.ts';
 import { modelChoices, modelServices, roleHolds, workspaces } from '../../../database/index.ts';
 import { removeService } from '../../../model-services/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
-import { CHOICE_LOCK_WAIT_LIMIT_MS, listChoices, setChoice } from '../../store/choices.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
+import { listChoices, setChoice } from '../../store/choices.ts';
 
 /** PostgreSQL's code for a lock that could not be had within the time allowed. */
 const LOCK_NOT_AVAILABLE = '55P03';
-// The longest a held row's transaction waits for its own locks: the database ends the wait.
-const LOCK_TAKEN_LIMIT_MS = 20_000;
-// The longest a held row stays held, counted from its lock: past a choice's limit on its wait and
-// what the choice does before it comes to the row, so that the limit ends the wait first.
-const ROW_HOLD_LIMIT_MS = CHOICE_LOCK_WAIT_LIMIT_MS + 25_000;
-// Past both, so that each ends with its own reason instead of the test's timeout, and no row stays
-// held from the tests after it.
-const HELD_TEST_TIMEOUT_MS = LOCK_TAKEN_LIMIT_MS + ROW_HOLD_LIMIT_MS + 20_000;
-// How often the wait for a waiting statement looks, and how long it looks before it gives up.
-const LOCK_WAITER_POLL_MS = 5;
-const LOCK_WAITER_LIMIT_MS = 5000;
 const CLEARED: ModelChoiceInput = { serviceId: null, modelId: null, params: {} };
 const HOUR_MS = 3_600_000;
 
@@ -72,50 +67,6 @@ async function counts(): Promise<Record<string, number>> {
   return Object.fromEntries(rows.map((row) => [row.field, row.generation]));
 }
 
-/**
- * A transaction of another connection that runs `hold` and stays open until released, or for
- * ROW_HOLD_LIMIT_MS at most, counted from the end of `hold`: on a loaded machine the connection
- * and the taking of the lock can last seconds, which are not to shorten the time the row is held.
- * `locked` rejects when the transaction fails. Release it in a finally.
- */
-function holder(hold: (transaction: Transaction) => Promise<unknown>): {
-  locked: Promise<void>;
-  release: () => void;
-  done: Promise<void>;
-} {
-  const locked = Promise.withResolvers<void>();
-  const released = Promise.withResolvers<void>();
-  const done = db.transaction(async (transaction) => {
-    await transaction.execute(sql.raw(`set local lock_timeout = ${LOCK_TAKEN_LIMIT_MS}`));
-    await hold(transaction);
-    const holdLimit = setTimeout(() => released.resolve(), ROW_HOLD_LIMIT_MS);
-    try {
-      locked.resolve();
-      await released.promise;
-    } finally {
-      clearTimeout(holdLimit);
-    }
-  });
-  // A failed hold ends the wait for it with its own error, not with the test's timeout.
-  done.catch((error: unknown) => locked.reject(error));
-  return { locked: locked.promise, release: () => released.resolve(), done };
-}
-
-/** Resolves once a statement on the test's server waits for a lock; throws when none does in time. */
-async function untilLockWait(): Promise<void> {
-  const deadline = Date.now() + LOCK_WAITER_LIMIT_MS;
-  while (Date.now() < deadline) {
-    const result = await db.execute<{ waiting: number }>(
-      sql`select count(*)::int as waiting from pg_locks where not granted`,
-    );
-    if ((result.rows[0]?.waiting ?? 0) > 0) {
-      return;
-    }
-    await delay(LOCK_WAITER_POLL_MS);
-  }
-  throw new Error(`no statement came to wait for a lock within ${LOCK_WAITER_LIMIT_MS} ms`);
-}
-
 beforeAll(async () => {
   database = await openTestDatabase();
   db = database.db;
@@ -132,7 +83,7 @@ beforeEach(async () => {
   await db.delete(roleHolds);
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('listChoices and setChoice', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a workspace that has chosen nothing lists nothing', async () => {
@@ -298,7 +249,7 @@ describe('a choice beside another transaction', () => {
     timeout: HELD_TEST_TIMEOUT_MS,
   }, async () => {
     const serviceId = await aService();
-    const removal = holder((transaction) =>
+    const removal = heldLock(db, (transaction) =>
       transaction.delete(modelServices).where(eq(modelServices.id, serviceId)),
     );
     let choice: ReturnType<typeof setChoice> | undefined;
@@ -306,7 +257,7 @@ describe('a choice beside another transaction', () => {
       await removal.locked;
       choice = setChoice(db, workspaceId, 'middle', chosen(serviceId));
       // The removal ends only once the choice waits on the service's row.
-      await untilLockWait();
+      await untilWaiting(removal, choice);
       removal.release();
       await removal.done;
       expect(await choice).toEqual({ kind: 'service_not_found' });
@@ -324,7 +275,7 @@ describe('a choice beside another transaction', () => {
     timeout: HELD_TEST_TIMEOUT_MS,
   }, async () => {
     const serviceId = await aService();
-    const held = holder((transaction) =>
+    const held = heldLock(db, (transaction) =>
       transaction
         .select({ id: modelServices.id })
         .from(modelServices)
@@ -352,7 +303,7 @@ describe('a choice beside another transaction', () => {
     await aHold('middle', 'fatal_config');
     const choicesBefore = await listChoices(db, workspaceId);
     const holdsBefore = await storedHolds();
-    const held = holder((transaction) =>
+    const held = heldLock(db, (transaction) =>
       transaction
         .select({ field: roleHolds.field })
         .from(roleHolds)

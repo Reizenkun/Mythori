@@ -39,7 +39,7 @@ export function callingJob(): CallingJob {
       const result = await attempt.call({
         field: JOB_FIELD,
         system: 'Translate each line.',
-        user: '1. one',
+        user: '1. αβγ жзи 字',
         schema: translationChunkOutput,
         signal,
       });

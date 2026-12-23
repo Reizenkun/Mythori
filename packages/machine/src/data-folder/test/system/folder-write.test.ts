@@ -1,9 +1,9 @@
 import { type FileHandle, mkdir, open, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { removeTemporaryFolders, temporaryFolder } from '../../../test-temporary-folder/index.ts';
 import { makeFolder, removeMade, tryWrite } from '../../system/folder-write.ts';
 import { DENIED_CAUSE, IS_ROOT, ROOT_SKIP_NOTE, whileDenied } from '../denied-folder.ts';
-import { removeTemporaryFolders, temporaryFolder } from '../temporary-folder.ts';
 
 const IS_WINDOWS = process.platform === 'win32';
 

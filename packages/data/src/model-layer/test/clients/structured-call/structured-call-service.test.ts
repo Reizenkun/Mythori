@@ -36,22 +36,26 @@ const ARRIVAL_LIMIT_MS = 2000;
 
 const GOOD_DATA = {
   items: [
-    { n: 1, text: 'first' },
-    { n: 2, text: 'second' },
+    { n: 1, text: '字 жзи αβγ' },
+    { n: 2, text: '文 клм δεζ' },
   ],
 };
 const GOOD = JSON.stringify(GOOD_DATA);
 
 // The comma and the quote before `mergeWithNext` are lost: JSON cannot read it, a line at a
 // time can.
-const LOST_COMMA = '{"items":[{"n":1,"text":"first,"mergeWithNext":true},{"n":2,"text":"second"}]}';
+const LOST_COMMA =
+  '{"items":[{"n":1,"text":"字 жзи αβγ,"mergeWithNext":true},{"n":2,"text":"文 клм δεζ"}]}';
 
 const OTHER_SHAPE = JSON.stringify({ lines: GOOD_DATA.items });
 
-const PROSE = 'No JSON here, only words.';
+const PROSE = '文 клм, δεζ. 字 αβγ, жзи.';
 
 // An answer cut by the token limit in the middle of its second line.
-const CUT = '{"items":[{"n":1,"text":"first"},{"n":2,"te';
+const CUT = '{"items":[{"n":1,"text":"字 жзи αβγ"},{"n":2,"te';
+
+// An answer that is no stream, cut inside its first choice.
+const CUT_BODY = '{"id":"stub","object":"chat.completion","choices":[{"mess';
 
 // The tokens a stream of the stub counts, as the call reports them.
 const TOKENS = { inputTokens: STUB_TOKENS.input, outputTokens: STUB_TOKENS.output };
@@ -96,7 +100,7 @@ function translate(
   return structuredCall({
     model,
     system: 'Translate each line.',
-    user: '1. one\n2. two',
+    user: '1. αβγ жзи 字\n2. δεζ клм 文',
     schema: translationChunkOutput,
     structured: options.structured ?? 'prompt',
     timeoutMs: options.timeoutMs ?? CALL_LIMIT_MS,
@@ -154,8 +158,8 @@ describe('the call against a service over HTTP', () => {
     });
     expect(linesRead(rawOf(result))).toEqual({
       items: [
-        { n: 1, text: 'first,', mergeWithNext: true },
-        { n: 2, text: 'second' },
+        { n: 1, text: '字 жзи αβγ,', mergeWithNext: true },
+        { n: 2, text: '文 клм δεζ' },
       ],
     });
   });
@@ -280,6 +284,31 @@ describe('the call against a service over HTTP', () => {
     expect(holdsPieceOf(result, KEY)).toBe(false);
   });
 
+  test('keeps an error that came with status 200 and no stream, without the key it repeats', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: (request) => ({
+        kind: 'error',
+        status: 200,
+        message: `the provider gave up on ${request.authorization ?? 'NO KEY HEADER'}`,
+      }),
+    });
+    started.push(stub);
+    const result = await translate(modelAt(stub), { timeoutMs: PATIENT_CALL_LIMIT_MS });
+    const words = `the provider gave up on Bearer ${KEY_MARK}`;
+    expect(result).toEqual({
+      kind: 'failed',
+      classified: { errorClass: 'transient', detail: `HTTP 200 with an error: ${words}` },
+      usage: { ms: expect.any(Number) },
+      errorBody: errorBodyOf(words),
+    });
+    expect(holdsPieceOf(result, KEY)).toBe(false);
+    expect(stub.requests).toHaveLength(1);
+  });
+
   test('keeps the text of an answer that repeats the key as it came, and its detail without the key', {
     timeout: PATIENT_TEST_TIMEOUT_MS,
   }, async () => {
@@ -307,7 +336,7 @@ describe('the call against a service over HTTP', () => {
     timeout: PATIENT_TEST_TIMEOUT_MS,
   }, async () => {
     const answer =
-      '{"items":[{"n":1,"text":"A key is required,"mergeWithNext":true},{"n":2,"text":"second"}]}';
+      '{"items":[{"n":1,"text":"A key is required,"mergeWithNext":true},{"n":2,"text":"文 клм δεζ"}]}';
     const stub = await startServiceStub({
       apiKey: WORDY_KEY,
       models: [{ id: MODEL_ID }],
@@ -324,7 +353,7 @@ describe('the call against a service over HTTP', () => {
     expect(linesRead(rawOf(result))).toEqual({
       items: [
         { n: 1, text: 'A key is required,', mergeWithNext: true },
-        { n: 2, text: 'second' },
+        { n: 2, text: '文 клм δεζ' },
       ],
     });
     expect(withoutKeyOf(model, answer)).not.toBe(answer);
@@ -418,5 +447,62 @@ describe('the call against a service over HTTP', () => {
       usage: TOKENS,
     });
     expect(result).not.toHaveProperty('raw');
+  });
+});
+
+// The errors are the runtime's own, of a real socket. Whether it calls a destroyed connection closed
+// or reset is its choice.
+describe('a connection that fails over HTTP', { timeout: PATIENT_TEST_TIMEOUT_MS }, () => {
+  const patient = { timeoutMs: PATIENT_CALL_LIMIT_MS };
+
+  test('broken in a stream: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'broken', at: 'stream', content: CUT });
+    const result = await translate(modelAt(stub), patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: {
+        errorClass: 'transient',
+        detail: expect.stringMatching(/: terminated: (other side closed|read ECONNRESET)$/),
+      },
+    });
+    // How much of the text is kept depends on how far the reader had come: all of it or none.
+    expect([CUT, undefined]).toContain(rawOf(result));
+  });
+
+  test('broken in an answer that is no stream: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'broken', at: 'body', body: CUT_BODY });
+    const result = await translate(modelAt(stub), patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: {
+        errorClass: 'transient',
+        detail: expect.stringMatching(/: terminated: (other side closed|read ECONNRESET)$/),
+      },
+    });
+    expect(result).not.toHaveProperty('raw');
+  });
+
+  test('broken before any byte: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'broken', at: 'start' });
+    const result = await translate(modelAt(stub), patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: {
+        errorClass: 'transient',
+        detail: expect.stringMatching(/(other side closed|read ECONNRESET)$/),
+      },
+    });
+    expect(result).not.toHaveProperty('raw');
+  });
+
+  test('refused: the detail tells the cause', async () => {
+    const stub = await serviceThatPlays({ kind: 'text', content: GOOD });
+    const model = modelAt(stub);
+    await stub.close();
+    const result = await translate(model, patient);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      classified: { errorClass: 'transient', detail: expect.stringContaining('ECONNREFUSED') },
+    });
   });
 });

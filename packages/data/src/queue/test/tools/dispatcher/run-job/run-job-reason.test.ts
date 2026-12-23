@@ -2,7 +2,10 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Database } from '../../../../../database/index.ts';
 import { jobs } from '../../../../../database/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import { MAX_ATTEMPTS, runJob } from '../../../../tools/dispatcher/run-job.ts';
 import type { JobOutcome } from '../../../../types/kinds.ts';
@@ -30,7 +33,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await emptyQueue(db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 test.each<{ case: string; reason: unknown; why: string }>([
   { case: 'blank', reason: ' \n', why: 'it is blank' },

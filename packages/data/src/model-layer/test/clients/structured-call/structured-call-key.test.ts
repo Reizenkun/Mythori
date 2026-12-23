@@ -53,12 +53,17 @@ const overRate: Echo = (key) => errorAnswer(429, `too many requests for ${key}`)
 const unsent: Echo = (key) => {
   throw new TypeError(`proxy: bad header ${key}`);
 };
+// The SDK repeats the first cause in its own words: the key stands in the one below it.
+const unsentDeeper: Echo = (key) => {
+  const cause = new Error(`bad header ${key}`);
+  throw new TypeError('fetch failed', { cause: new Error('the request was not sent', { cause }) });
+};
 
 function callOptions(model: unknown): StructuredCallOptions<typeof translationChunkOutput> {
   return {
     model,
     system: 'Translate each line.',
-    user: '1. one',
+    user: '1. αβγ жзи 字',
     schema: translationChunkOutput,
     structured: 'prompt',
     timeoutMs: CALL_LIMIT_MS,
@@ -89,6 +94,7 @@ describe('a failed call leaves without the key', { timeout: TEST_TIMEOUT_MS }, (
     { name: 'an answer 400 cut inside it', answer: cutInsideKey, errorClass: 'fatal_config' },
     { name: 'a refusal by policy that repeats it', answer: refusedByPolicy, errorClass: 'refusal' },
     { name: 'an error of fetch that quotes it', answer: unsent, errorClass: 'transient' },
+    { name: 'a deeper cause that quotes it', answer: unsentDeeper, errorClass: 'transient' },
   ];
   const rows = serviceKind.options.flatMap((kind) => cases.map((row) => ({ kind, ...row })));
 
@@ -136,6 +142,10 @@ describe('without the key remembered', { timeout: TEST_TIMEOUT_MS }, () => {
 
   test('an answer that repeats the key leaves with the whole key', async () => {
     expect(await detailOf(refusedKey)).toContain(KEY);
+  });
+
+  test('a deeper cause that quotes the key leaves with the whole key', async () => {
+    expect(await detailOf(unsentDeeper)).toContain(KEY);
   });
 
   test('an answer cut inside the key leaves with a piece of it, not the whole', async () => {

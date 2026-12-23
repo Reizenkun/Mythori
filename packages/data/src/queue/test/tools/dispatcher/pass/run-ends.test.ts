@@ -4,7 +4,10 @@ import type { EventStore } from '../../../../../events/index.ts';
 import { EventHub } from '../../../../../events/index.ts';
 import type { Run } from '../../../../../runs/index.ts';
 import { createRunControl } from '../../../../../runs/index.ts';
-import { TEST_DATABASE_TIMEOUT_MS } from '../../../../../test-database/index.ts';
+import {
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+} from '../../../../../test-database/index.ts';
 import { createQueue } from '../../../../store/queue.ts';
 import { pass } from '../../../../tools/dispatcher/pass/pass.ts';
 import { endIfOver } from '../../../../tools/dispatcher/pass/run-ends.ts';
@@ -46,7 +49,7 @@ afterAll(closeQueueDatabase, TEST_DATABASE_TIMEOUT_MS);
 
 beforeEach(async () => {
   await emptyWork(db);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 // The works a test left at a gate are let go, and their ends waited for, before the next test
 // empties the tables.

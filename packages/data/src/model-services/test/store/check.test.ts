@@ -14,7 +14,14 @@ import type { HoldReason } from '../../../model-calls/index.ts';
 import type { ModelInfo } from '../../../model-layer/index.ts';
 import { MODEL_LIST_VERSION } from '../../../model-layer/index.ts';
 import type { TestDatabase } from '../../../test-database/index.ts';
-import { openTestDatabase, TEST_DATABASE_TIMEOUT_MS } from '../../../test-database/index.ts';
+import {
+  HELD_TEST_TIMEOUT_MS,
+  heldLock,
+  openTestDatabase,
+  TEST_DATABASE_TIMEOUT_MS,
+  TEST_ROWS_TIMEOUT_MS,
+  untilWaiting,
+} from '../../../test-database/index.ts';
 import { listStoredModels, saveCheck } from '../../store/check.ts';
 import { addService, changeService, findService, removeService } from '../../store/services.ts';
 import type {
@@ -23,14 +30,7 @@ import type {
   SaveCheckOutcome,
   ServiceRow,
 } from '../../types/model-services.ts';
-import {
-  counts,
-  HELD_TEST_TIMEOUT_MS,
-  heldNow,
-  holder,
-  openConnections,
-  waitForLockWaiter,
-} from '../services-database.ts';
+import { counts, heldNow } from '../services-database.ts';
 
 // More than two chunks of an insert, the last one short.
 const LONG_LIST_MODELS = 2_500;
@@ -122,7 +122,7 @@ async function givesUpBehind(
   service: ServiceRow,
   lock: (transaction: Transaction) => Promise<unknown[]>,
 ): Promise<void> {
-  const held = holder(db, async (transaction) => {
+  const held = heldLock(db, async (transaction) => {
     // A lock of no row would hold nothing back.
     expect(await lock(transaction)).toHaveLength(1);
   });
@@ -162,7 +162,7 @@ beforeEach(async () => {
   await db.delete(roleHolds);
   await db.delete(modelChoices);
   await db.delete(modelServices);
-});
+}, TEST_ROWS_TIMEOUT_MS);
 
 describe('saveCheck', { timeout: TEST_DATABASE_TIMEOUT_MS }, () => {
   test('a good check stores the list and marks the service ok', async () => {
@@ -397,7 +397,7 @@ describe('what a check does to the holds of the fields that chose the service', 
     await insertChoice('strong', service.id);
     await insertHold('junior');
     await insertHold('strong');
-    const moving = holder(db, async (transaction) => {
+    const moving = heldLock(db, async (transaction) => {
       const moved = await transaction
         .update(modelChoices)
         .set({ serviceId: other.id, generation: SAVES + 1 })
@@ -406,22 +406,17 @@ describe('what a check does to the holds of the fields that chose the service', 
       expect(moved).toHaveLength(1);
     });
     let checking: Promise<SaveCheckOutcome>;
-    let first: 'waits' | 'ended';
     try {
       await moving.locked;
-      await openConnections(db);
       checking = saveCheck(db, workspaceId, service, GOOD);
-      first = await Promise.race([
-        waitForLockWaiter(db).then(() => 'waits' as const),
-        checking.then(() => 'ended' as const),
-      ]);
+      // Rejects when the check ends without a wait for the save.
+      await untilWaiting(moving, checking);
     } finally {
       moving.release();
       await moving.done;
     }
     expect(await checking).toMatchObject({ kind: 'saved', lifted: ['strong'] });
     expect(await heldNow(db, workspaceId)).toEqual(['junior']);
-    expect(first).toBe('waits');
   });
 });
 
