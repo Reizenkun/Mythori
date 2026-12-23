@@ -1,46 +1,29 @@
 // @vitest-environment happy-dom
-import type { RunAction, RunState } from '@mythori/shared/types/runs.ts';
+import type { RunAction, RunReport, RunState } from '@mythori/shared/types/runs.ts';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { setLocale } from 'yapyak';
 import { isInScript } from '../../../../lib/test/languages/is-in-script.ts';
-import type { StreamBreak } from '../../../../lib/types/events.ts';
-import { breakDetail, controlsOf, runStateText } from '../../tools/work-text.ts';
+import { jobFailureText } from '../../../../lib/tools/failure-text/index.ts';
+import {
+  controlsOf,
+  isBareClass,
+  jobDetail,
+  reasonDetail,
+  reasonText,
+} from '../../tools/work-text.ts';
 
-const STATES: { state: RunState | null; text: string }[] = [
-  { state: null, text: 'Work has not started' },
-  { state: 'running', text: 'Work is running' },
-  { state: 'paused', text: 'Work is paused' },
-  { state: 'stopping', text: 'Work is stopping' },
-  { state: 'ended', text: 'Work has ended' },
-];
+const STALE_TEXT = 'The job was out of date when it finished';
 
-function stateTexts(): string[] {
-  return STATES.map(({ state }) => runStateText(state));
+function reasonOf(
+  of: 'failed' | 'stale',
+  errorClass: string | null,
+  reason: string | null = null,
+): RunReport['reasons'][number] {
+  return { of, errorClass, reason, count: 1 };
 }
 
 beforeEach(() => {
   setLocale('en');
-});
-
-describe('runStateText', () => {
-  test.each(STATES)('$state: $text', ({ state, text }) => {
-    expect(runStateText(state)).toBe(text);
-  });
-
-  test.each(['ru', 'zh-Hans', 'ko'] as const)(
-    'in %s the five states have five texts of its script',
-    (language) => {
-      const english = stateTexts();
-      setLocale(language);
-
-      const texts = stateTexts();
-
-      expect(new Set([...texts, ...english]).size).toBe(10);
-      for (const text of texts) {
-        expect(isInScript(language, text)).toBe(true);
-      }
-    },
-  );
 });
 
 describe('controlsOf', () => {
@@ -56,27 +39,66 @@ describe('controlsOf', () => {
   });
 });
 
-describe('breakDetail', () => {
-  test.each<{ reason: StreamBreak; detail: string }>([
-    {
-      reason: { kind: 'no_backend', failure: { code: 'backend.stopped', detail: 'C:\\x' } },
-      detail: 'no_backend backend.stopped',
+describe('reasonText', () => {
+  test.each([null, 'timeout', 'something_new'])(
+    'a job that failed by the class %j is told by that class',
+    (errorClass) => {
+      expect(reasonText(reasonOf('failed', errorClass))).toBe(jobFailureText(errorClass));
     },
-    { reason: { kind: 'unreachable' }, detail: 'unreachable' },
-    { reason: { kind: 'connect_timeout' }, detail: 'connect_timeout' },
-    { reason: { kind: 'refused', httpStatus: 502, code: null }, detail: 'refused 502' },
-    {
-      reason: { kind: 'refused', httpStatus: 503, code: 'data.not_open' },
-      detail: 'refused 503 data.not_open',
+  );
+
+  test.each([null, 'timeout'])(
+    'a stale job of the class %j is out of date [catches: its class is read first]',
+    (errorClass) => {
+      expect(reasonText(reasonOf('stale', errorClass))).toBe(STALE_TEXT);
     },
-    { reason: { kind: 'not_a_stream' }, detail: 'not_a_stream' },
-    { reason: { kind: 'ended' }, detail: 'ended' },
-    { reason: { kind: 'silent' }, detail: 'silent' },
-    { reason: { kind: 'broken' }, detail: 'broken' },
-    { reason: { kind: 'unreadable' }, detail: 'unreadable' },
-    { reason: { kind: 'handler', detail: 'the page failed' }, detail: 'handler the page failed' },
-    { reason: { kind: 'handler', detail: '' }, detail: 'handler' },
-  ])('$detail', ({ reason, detail }) => {
-    expect(breakDetail(reason)).toBe(detail);
+  );
+
+  test.each(['ru', 'zh-Hans', 'ko'] as const)(
+    'in %s a stale job has a text of its script, unlike that of a failure not known',
+    (language) => {
+      setLocale(language);
+
+      const text = reasonText(reasonOf('stale', null));
+
+      expect(isInScript(language, text)).toBe(true);
+      expect(text).not.toBe(jobFailureText(null));
+    },
+  );
+});
+
+describe('reasonDetail', () => {
+  test.each([
+    ['timeout', 'no answer', 'timeout: no answer'],
+    ['timeout', null, 'timeout'],
+    ['timeout', ' ', 'timeout'],
+    [null, 'no answer', 'no answer'],
+    ['', 'no answer', 'no answer'],
+    [null, null, null],
+    ['', ' \n', null],
+  ])('the class %j and the text %j give %j', (errorClass, reason, detail) => {
+    expect(reasonDetail(reasonOf('failed', errorClass, reason))).toBe(detail);
+  });
+});
+
+describe('isBareClass', () => {
+  test.each([
+    [null, true],
+    ['', true],
+    ['  ', true],
+    ['nowhere_to_split', false],
+  ])('a reason with the text %j: %j', (reason, isBare) => {
+    expect(isBareClass(reasonOf('failed', 'truncated', reason))).toBe(isBare);
+  });
+});
+
+describe('jobDetail', () => {
+  test.each([
+    ['translate', 'scene 4', 'translate: scene 4'],
+    ['translate', ' ', 'translate'],
+    ['', 'scene 4', 'scene 4'],
+    ['', ' \n', null],
+  ])('the kind %j and the scope %j give %j', (kind, scope, line) => {
+    expect(jobDetail({ id: 3, kind, scope })).toBe(line);
   });
 });

@@ -7,7 +7,7 @@ import { isInScript } from '../languages/is-in-script.ts';
 
 let mounted: Record<string, unknown> | null = null;
 
-function show(current: 'work' | 'settings'): void {
+function show(current: 'work' | 'projects' | 'settings'): void {
   mounted = mount(PageLinks, { target: document.body, props: { current } });
   flushSync();
 }
@@ -42,6 +42,7 @@ test('on the work page its own link is the current one', () => {
   expect(sectionsName()).toBe('Sections');
   expect(links()).toEqual([
     { address: '/work', words: 'Work progress', current: 'page' },
+    { address: '/projects', words: 'Projects', current: null },
     { address: '/settings', words: 'Settings', current: null },
   ]);
 });
@@ -51,7 +52,18 @@ test('on the settings page its own link is the current one', () => {
 
   expect(links()).toEqual([
     { address: '/work', words: 'Work progress', current: null },
+    { address: '/projects', words: 'Projects', current: null },
     { address: '/settings', words: 'Settings', current: 'page' },
+  ]);
+});
+
+test('on the page of the projects its own link is the current one', () => {
+  show('projects');
+
+  expect(links()).toEqual([
+    { address: '/work', words: 'Work progress', current: null },
+    { address: '/projects', words: 'Projects', current: 'page' },
+    { address: '/settings', words: 'Settings', current: null },
   ]);
 });
 
@@ -62,7 +74,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)('in %s every label is of its script'
   flushSync();
 
   const labels = [sectionsName(), ...links().map(({ words }) => words)];
-  expect(new Set(labels).size).toBe(3);
+  expect(new Set(labels).size).toBe(4);
   for (const label of labels) {
     expect(isInScript(language, label)).toBe(true);
   }

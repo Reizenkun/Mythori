@@ -6,14 +6,25 @@
     "The data service is stopped": "Служба данных остановлена",
     "The data service is stopping": "Служба данных останавливается"
   },
+  "src/lib/components/hold-advice.svelte": {
+    "Change the model, replace the key or check the service": "Измените модель, замените ключ или проверьте сервис",
+    "Open the settings": "Открыть настройки"
+  },
   "src/lib/components/language-select.svelte": {
     "Interface language": "Язык интерфейса",
     "The language will not be kept after a restart": "Язык не сохранится после перезапуска"
   },
   "src/lib/components/page-links.svelte": {
+    "Projects": "Проекты",
     "Sections": "Разделы",
     "Settings": "Настройки",
     "Work progress": "Ход работы"
+  },
+  "src/lib/components/reading-failure.svelte": {
+    "Try again": "Повторить"
+  },
+  "src/lib/components/stream-note.svelte": {
+    "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
   },
   "src/lib/components/technical-details.svelte": {
     "Technical details": "Технические подробности"
@@ -40,6 +51,18 @@
     "The program gave an unreadable answer": "Программа дала нечитаемый ответ",
     "The request to the program failed": "Запрос к программе не выполнен"
   },
+  "src/lib/tools/failure-text/job-failure.ts": {
+    "An error inside the program": "Ошибка внутри программы",
+    "The job was interrupted several times": "Задание несколько раз прерывалось",
+    "The model gave an answer that could not be read": "Модель дала ответ, который не удалось прочитать",
+    "The model refused to work with this text": "Модель отказалась работать с этим текстом",
+    "The request to the service failed": "Запрос к сервису не удался",
+    "The service asked to slow down": "Сервис попросил снизить темп",
+    "The service did not accept the request": "Сервис не принял запрос",
+    "The service did not answer in time": "Сервис не ответил вовремя",
+    "The text or the answer was too long": "Текст или ответ оказался слишком длинным",
+    "Unknown reason": "Неизвестная причина"
+  },
   "src/lib/tools/failure-text/refusal.ts": {
     "The data service ran into an error": "В службе данных произошла ошибка",
     "The data service refused the request": "Служба данных отклонила запрос"
@@ -54,6 +77,23 @@
     "Strong model": "Сильная модель",
     "Uncensored model": "Модель без цензуры"
   },
+  "src/lib/tools/role-holds/hold-text.ts": {
+    "Not chosen": "Не выбрана",
+    "The request to the service failed": "Запрос к сервису не удался",
+    "The saved key cannot be read": "Сохранённый ключ не читается",
+    "The service asked to slow down": "Сервис попросил снизить темп",
+    "The service did not accept the request": "Сервис не принял запрос",
+    "The service did not answer in time": "Сервис не ответил вовремя",
+    "Unknown reason": "Неизвестная причина",
+    "Waiting since {time}": "Ждёт с {time}"
+  },
+  "src/lib/tools/run-state/run-state-text.ts": {
+    "Work has ended": "Работа закончена",
+    "Work has not started": "Работа не начата",
+    "Work is paused": "Работа на паузе",
+    "Work is running": "Работа идёт",
+    "Work is stopping": "Работа останавливается"
+  },
   "src/routes/components/first-run.svelte": {
     "Check again": "Проверить снова",
     "Checking the data folder": "Проверяем папку данных",
@@ -65,6 +105,99 @@
     "Technical details": "Технические подробности",
     "Try again": "Повторить",
     "Use this folder": "Использовать эту папку"
+  },
+  "src/routes/projects/+page.svelte": {
+    "A project is brought in with the import tool while Mythori is closed.": "Закройте Mythori и перенесите проект программой импорта.",
+    "No projects yet": "Проектов пока нет",
+    "Projects": "Проекты",
+    "Projects in Mythori": "Проекты в Mythori",
+    "Reading the projects": "Загружаем проекты",
+    "The projects did not load": "Не получилось загрузить проекты",
+    "{source} into {target}": "Оригинал: {source}. Перевод: {target}"
+  },
+  "src/routes/projects/[project]/+page.svelte": {
+    "Back to projects": "К списку проектов",
+    "Changed by a human or on his word: {count}": "Изменено человеком или по его слову: {count}",
+    "Reading the scenes": "Загружаем сцены",
+    "Scenes": "Сцены",
+    "Scenes in Mythori": "Сцены в Mythori",
+    "The scenes did not load": "Не получилось загрузить сцены",
+    "This project has no scenes": "В этом проекте нет сцен",
+    "This project is not in the database": "Этого проекта нет в базе данных",
+    "{translated} of {lines} lines translated": "Переведено строк: {translated} из {lines}"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
+    "Back to the project": "К проекту",
+    "Open for editing on other lines: {numbers}": "Открыта правка в других строках: {numbers}",
+    "Reading the lines": "Загружаем строки",
+    "Scene": "Сцена",
+    "Scene in Mythori": "Сцена в Mythori",
+    "The lines did not load": "Не получилось загрузить строки",
+    "This scene has no lines": "В этой сцене нет строк",
+    "What is shown may be out of date": "Данные на экране могли устареть"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
+    "Cancel": "Отменить",
+    "Save": "Сохранить",
+    "Saving": "Сохраняем",
+    "Translation": "Перевод"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-row.svelte": {
+    "Closed for translation": "Закрыта для перевода",
+    "Edit": "Править",
+    "No translation yet": "Перевода пока нет"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/lines-pager.svelte": {
+    "Go to line": "Перейти к строке",
+    "Lines {from} to {to} of {total}": "Строки с {from} по {to} из {total}",
+    "Next lines": "Следующие строки",
+    "Previous lines": "Предыдущие строки",
+    "Show": "Показать",
+    "The lines did not load": "Не получилось загрузить строки"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-job.svelte": {
+    "Kept as a human left them: {kept}": "Оставлено, как сделал человек: {kept}",
+    "Not written, the model gave no text: {missed}": "Не записано, модель не дала текста: {missed}",
+    "The last try failed. The translation will be tried again.": "Последняя попытка не удалась. Перевод будет повторён.",
+    "The translation failed": "Перевод не удался"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-standstill.svelte": {
+    "Open the work progress": "Открыть ход работы",
+    "Start work": "Начать работу"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/translation-state.svelte": {
+    "Lines last changed or accepted by a human are kept. Lines written by a model are replaced.": "Строки, которые последним изменил или принял человек, останутся. Строки, которые написала модель, будут заменены.",
+    "The state of the translation did not load": "Не получилось загрузить состояние перевода",
+    "The state of the translation may be out of date": "Состояние перевода могло устареть",
+    "Translate again": "Перевести заново",
+    "Translate scene": "Перевести сцену"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
+    "Another change of this line is being written. Try again.": "Сейчас записывается другая правка этой строки. Повторите попытку.",
+    "Changed by a human": "Изменено человеком",
+    "Changed by a model": "Изменено моделью",
+    "Changed on a human's word": "Изменено по слову человека",
+    "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "Строка изменилась, пока вы её правили. Её новый текст показан выше. Сохраните ещё раз, чтобы заменить его.",
+    "The line changed while you were editing. Read the lines again.": "Строка изменилась, пока вы её правили. Загрузите строки заново.",
+    "The original of this line changed. Read the lines again.": "Оригинал этой строки изменился. Загрузите строки заново.",
+    "The original of this line changed. The new one is shown above. Save again if your text still fits it.": "Оригинал этой строки изменился. Новый показан выше. Если ваш текст ему подходит, сохраните ещё раз.",
+    "The text is empty": "Текст пустой",
+    "The text may not have been saved": "Возможно, текст не сохранён",
+    "The text was not saved": "Текст не сохранён",
+    "This line is closed and takes no translation": "Эта строка закрыта и не принимает перевод"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
+    "In the queue": "В очереди",
+    "Lines not written: {numbers}": "Не записаны строки: {numbers}",
+    "Reading the state of the translation": "Загружаем состояние перевода",
+    "Sending the command": "Отправляем команду",
+    "The command may not have gone through": "Команда могла не пройти",
+    "The first lines not written: {numbers}": "Первые из незаписанных строк: {numbers}",
+    "The translation may not have started": "Возможно, перевод не начался",
+    "The translation was stopped": "Перевод остановлен",
+    "This scene is already being translated": "Эта сцена уже переводится",
+    "Translated: {written, plural, one {# line written} other {# lines written}}": "Переведено: {written, plural, one {записана # строка} few {записаны # строки} many {записано # строк} other {записано # строки}}",
+    "Translating: line {next} of {total}": "Переводим: строка {next} из {total}"
   },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Настройки Mythori",
@@ -201,6 +334,15 @@
     "Work progress": "Ход работы",
     "Work progress in Mythori": "Ход работы в Mythori"
   },
+  "src/routes/work/components/failure-reasons.svelte": {
+    "Other reasons": "Другие причины",
+    "Why jobs were not done": "Почему задания не выполнены"
+  },
+  "src/routes/work/components/jobs-at-work.svelte": {
+    "Job {id}": "Задание {id}",
+    "Jobs in progress": "Задания в работе",
+    "There may be more jobs than the list shows": "Заданий может быть больше, чем в списке"
+  },
   "src/routes/work/components/run-controls.svelte": {
     "Pause": "Поставить на паузу",
     "Resume": "Продолжить",
@@ -210,14 +352,22 @@
     "The command was received": "Команда принята",
     "The work has already ended": "Работа уже закончилась"
   },
-  "src/routes/work/components/stream-note.svelte": {
-    "Progress is not updating. Reconnecting": "Ход работы не обновляется. Подключаемся снова"
+  "src/routes/work/components/run-counts.svelte": {
+    "Cancelled": "Отменено",
+    "Closed as out of date": "Устарели и закрыты",
+    "Counted when the run ended": "Подсчитано в конце запуска",
+    "Done": "Выполнено",
+    "Failed": "С ошибкой",
+    "In progress": "В работе",
+    "Jobs in this run": "Заданий в этом запуске",
+    "Other jobs waiting or in progress": "Другие задания, которые ждут или в работе",
+    "Split into parts": "Разделено на части",
+    "Waiting in the queue": "Ждут в очереди"
+  },
+  "src/routes/work/components/waiting-roles.svelte": {
+    "{count, plural, one {# model is waiting} other {# models are waiting}}": "{count, plural, one {# модель ждёт} few {# модели ждут} many {# моделей ждут} other {# модели ждут}}"
   },
   "src/routes/work/tools/work-text.ts": {
-    "Work has ended": "Работа закончена",
-    "Work has not started": "Работа не начата",
-    "Work is paused": "Работа на паузе",
-    "Work is running": "Работа идёт",
-    "Work is stopping": "Работа останавливается"
+    "The job was out of date when it finished": "Задание устарело, пока выполнялось"
   }
 }

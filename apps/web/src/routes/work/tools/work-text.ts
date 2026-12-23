@@ -1,24 +1,9 @@
-import type { RunAction, RunState } from '@mythori/shared/types/runs.ts';
+import type { RunAction, RunReport, RunSnapshot, RunState } from '@mythori/shared/types/runs.ts';
 import { t } from 'yapyak';
-import type { StreamBreak } from '../../../lib/types/events.ts';
+import { jobFailureText, joinedDetail } from '../../../lib/tools/failure-text/index.ts';
 
-/** Where the work stands; null when the workspace never had a run. */
-export function runStateText(state: RunState | null): string {
-  switch (state) {
-    case null:
-      return t('Work has not started');
-    case 'running':
-      return t('Work is running');
-    case 'paused':
-      return t('Work is paused');
-    case 'stopping':
-      return t('Work is stopping');
-    case 'ended':
-      return t('Work has ended');
-    default:
-      return state satisfies never;
-  }
-}
+type Reason = RunReport['reasons'][number];
+type Job = RunSnapshot['jobsAtWork'][number];
 
 /**
  * The commands that make sense in a state of the run, in the order of their buttons. Unknown: the
@@ -41,18 +26,25 @@ export function controlsOf(state: RunState | null | 'unknown'): RunAction[] {
   }
 }
 
-/** Why the stream broke, for the technical details: codes and the program's own words, in English. */
-export function breakDetail(reason: StreamBreak): string {
-  switch (reason.kind) {
-    case 'refused': {
-      const status = `${reason.kind} ${reason.httpStatus}`;
-      return reason.code === null ? status : `${status} ${reason.code}`;
-    }
-    case 'no_backend':
-      return `${reason.kind} ${reason.failure.code}`;
-    case 'handler':
-      return `${reason.kind} ${reason.detail}`.trimEnd();
-    default:
-      return reason.kind;
+/** Why these jobs failed or were closed. A stale job is out of date, whatever class it carries. */
+export function reasonText(reason: Reason): string {
+  if (reason.of === 'stale') {
+    return t('The job was out of date when it finished');
   }
+  return jobFailureText(reason.errorClass);
+}
+
+/** The class and the text of a reason as the backend stored them; null when it has neither. */
+export function reasonDetail({ errorClass, reason }: Reason): string | null {
+  return joinedDetail(errorClass, reason);
+}
+
+/** Whether the details of a reason are its class alone: a code in English, with no stored words. */
+export function isBareClass({ reason }: Reason): boolean {
+  return reason === null || reason.trim() === '';
+}
+
+/** The kind and the scope of a job as the backend stored them; null when it has neither. */
+export function jobDetail({ kind, scope }: Job): string | null {
+  return joinedDetail(kind, scope);
 }

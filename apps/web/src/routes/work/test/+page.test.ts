@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { RunState } from '@mythori/shared/types/runs.ts';
+import type { RunReport, RunState } from '@mythori/shared/types/runs.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../lib/test/fakes/fake-shell.ts';
@@ -7,11 +7,38 @@ import { isInScript } from '../../../lib/test/languages/is-in-script.ts';
 import { ANSWER_DEADLINE_MS } from '../../../lib/tools/api/request.ts';
 import { FIRST_RETRY_MS } from '../../../lib/tools/events/follow.ts';
 import { REREAD_GAP_MS } from '../../../lib/tools/events/index.ts';
-import { PING, pausedFrame } from './fakes/backend.ts';
+import { PAGE_HEAD } from '../../../lib/tools/focus/index.ts';
+import { PING, pausedFrame, reportFrame } from './fakes/backend.ts';
 import { pass } from './fakes/clock.ts';
-import { alertLines, commandButton, commandsShown, probe, words } from './fakes/on-screen.ts';
-import { snapshotOf } from './fakes/snapshot.ts';
+import {
+  alertLines,
+  commandButton,
+  commandsShown,
+  countsShown,
+  probe,
+  reasonsShown,
+  words,
+} from './fakes/on-screen.ts';
+import { runOf, snapshotOf } from './fakes/snapshot.ts';
 import { failing, heading, opened, press, retry, showing, takeAway } from './fakes/work-page.ts';
+
+// A run with something in every part of the page: counts, two reasons and jobs of no listed one.
+const REPORT: Partial<RunReport> = {
+  jobs: 30,
+  done: 11,
+  failed: 13,
+  stale: 6,
+  reasons: [
+    { of: 'failed', errorClass: 'timeout', reason: 'no answer', count: 10 },
+    { of: 'stale', errorClass: null, reason: 'the line was edited', count: 6 },
+  ],
+  unlisted: 3,
+};
+
+// The numbers on the page by the names of their fields.
+function numbers(): Record<string, string | null | undefined> {
+  return Object.fromEntries(countsShown().map(([field, , number]) => [field, number]));
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -51,6 +78,16 @@ describe('the page', () => {
       expect(probe(name)?.getAttribute('role')).toBe('status');
       expect(probe(name)?.hasAttribute('tabindex')).toBe(false);
     }
+  });
+
+  test('has one heading that can take the focus of what leaves above it [catches: the id on another element, or twice]', async () => {
+    const { good } = await opened();
+    await good(0, snapshotOf('running', 0, REPORT));
+
+    const named = document.querySelectorAll(`[id="${PAGE_HEAD}"]`);
+    expect(named).toHaveLength(1);
+    expect(named[0]).toBe(heading());
+    expect(heading()?.getAttribute('tabindex')).toBe('-1');
   });
 
   test.each(['ru', 'zh-Hans', 'ko'] as const)(
@@ -358,6 +395,98 @@ describe('a command', () => {
     expect(words(probe('work-status'))).toBe('Work has ended');
     expect(commandsShown()).toEqual(['Start work']);
     expect(document.activeElement).toBe(heading());
+  });
+});
+
+describe('what the run did', () => {
+  test('is told by its counts, its reasons and the jobs of no listed one', async () => {
+    const { good } = await opened();
+    expect(countsShown()).toEqual([]);
+
+    await good(0, snapshotOf('running', 0, REPORT));
+
+    expect(numbers()).toMatchObject({ jobs: '30', done: '11', failed: '13', stale: '6' });
+    expect(words(document.querySelector('h2'))).toBe('Why jobs were not done');
+    expect(reasonsShown()).toEqual([
+      ['The service did not answer in time', '10'],
+      ['The job was out of date when it finished', '6'],
+      ['Other reasons', '3'],
+    ]);
+  });
+
+  test('stands under the commands', async () => {
+    const { good } = await opened();
+
+    await good(0, snapshotOf('running', 0, REPORT));
+
+    const parts = [
+      commandButton('stop'),
+      ...document.querySelectorAll('dl'),
+      document.querySelector('h2'),
+    ];
+    const inOrder = [...document.querySelectorAll('button[data-value=stop], dl, h2')];
+    expect(inOrder).toEqual(parts);
+  });
+
+  test('is not read aloud at every change [catches: it stands in a status region]', async () => {
+    const { good } = await opened();
+
+    await good(0, snapshotOf('running', 0, REPORT));
+
+    for (const element of document.querySelectorAll('dl, h2, [data-probe^=reason]')) {
+      expect(element.closest('[role=status], [role=alert], [aria-live]')).toBeNull();
+    }
+    expect(document.querySelectorAll('dl, h2, [data-probe^=reason]')).toHaveLength(6);
+  });
+
+  test('is nothing in a workspace that never had a run', async () => {
+    const { good } = await opened();
+
+    await good(0, snapshotOf(null));
+
+    expect(words(probe('work-status'))).toBe('Work has not started');
+    expect(document.querySelector('dl')).toBeNull();
+    expect(document.querySelector('h2')).toBeNull();
+    expect(reasonsShown()).toEqual([]);
+  });
+
+  test('is read again when the run ends, and the numbers are those of that reading', async () => {
+    const { readings, good, send } = await showing('running');
+    expect(numbers()).toMatchObject({ jobs: '0', done: '0' });
+
+    await send(reportFrame(5, runOf('ended', { jobs: 99, done: 99 }).report));
+    expect(readings).toHaveLength(3);
+    expect(readings[2]?.call.method).toBe('GET');
+    expect(numbers()).toMatchObject({ jobs: '0', done: '0' });
+    await good(2, snapshotOf('ended', 5, { ...REPORT, left: 4 }));
+
+    expect(numbers()).toMatchObject({ jobs: '30', done: '11', other: '4' });
+    expect(reasonsShown()).toHaveLength(3);
+  });
+
+  test('counts a job no longer among the others once the run took it', async () => {
+    const { good, send } = await opened();
+    await good(0, snapshotOf('running', 0, { left: 1 }));
+    expect(numbers()).toMatchObject({ jobs: '0', running: '0', other: '1' });
+    await pass(REREAD_GAP_MS);
+
+    await send(PING);
+    await good(1, snapshotOf('running', 0, { jobs: 1, running: 1, left: 1 }));
+
+    expect(numbers()).toMatchObject({ jobs: '1', running: '1', other: '0' });
+  });
+
+  test('stays on the page while a later reading fails', async () => {
+    const { good, fail, send } = await opened();
+    await good(0, snapshotOf('running', 0, REPORT));
+    await pass(REREAD_GAP_MS);
+
+    await send(PING);
+    await fail(1);
+
+    expect(alertLines('snapshot-stale')[0]).toBe('What is shown may be out of date');
+    expect(numbers()).toMatchObject({ jobs: '30', done: '11' });
+    expect(reasonsShown()).toHaveLength(3);
   });
 });
 
