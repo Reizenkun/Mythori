@@ -207,8 +207,10 @@ mod tests {
     use super::*;
     use crate::system::journal::JOURNAL_FILE;
     use crate::system::master_key::load_or_create;
+    use crate::test::test_child::exit_within;
     use crate::test::test_folder::TestFolder;
     use crate::test::test_http::health_status;
+    use crate::test::test_stand_in::NODE_LIMIT;
     use crate::test::test_wait::holds_within;
     use crate::tools::program::development_program;
 
@@ -551,7 +553,7 @@ mod tests {
         let program = stand_in("process.exit(3)");
         let stderr = journal.stdio().expect("no stdio from the journal");
         let mut child = spawn(&program, stderr).expect("the stand-in did not start");
-        let status = child.wait().expect("the stand-in's exit could not be read");
+        let status = exit_within(&mut child, NODE_LIMIT).expect("the stand-in did not end");
         assert_eq!(status.code(), Some(3));
         let refusal = new_job().hold(child.as_handle());
         assert!(refusal.is_err(), "a job took a process that had exited");
