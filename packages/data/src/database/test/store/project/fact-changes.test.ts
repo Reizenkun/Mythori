@@ -30,7 +30,7 @@ const MISSING_UUID = randomUUIDv7();
 // A language of one project alone.
 const OTHER_LANGUAGE = 'fr';
 
-/** A project with a line, a fact and a change of the fact that touches the line. */
+/** A project with a line, a fact and a change of the fact, of version 1, that touches the line. */
 interface ChangedProject {
   projectId: string;
   lineId: string;
@@ -65,7 +65,7 @@ async function newChanged(): Promise<ChangedProject> {
   const factId = await newFact(db, projectId, 'character');
   const changeId = randomUUIDv7();
   const project = { projectId, lineId, factId, changeId };
-  await insertChange(project, { id: changeId });
+  await insertChange(project, { id: changeId, version: 1 });
   await insertChangeLine(project);
   return project;
 }
@@ -76,9 +76,10 @@ async function addOtherLanguage(projectId: string): Promise<void> {
     .values({ projectId, language: OTHER_LANGUAGE, addedBy: userId });
 }
 
-// Each insert below gives only the fields its table requires, and takes others to change.
+// Each insert below gives only the fields its table requires, and takes others to change. The
+// version is the one after that of the change a project has from the start.
 function insertChange({ projectId, factId }: ChangedProject, values: ChangeValues = {}) {
-  const required = { id: randomUUIDv7(), version: 1, after: {}, reason: 'reason' };
+  const required = { id: randomUUIDv7(), version: 2, after: {}, reason: 'reason' };
   const model = { changedBy: 'model' } as const;
   return db.insert(factChanges).values({ projectId, factId, ...required, ...model, ...values });
 }
@@ -94,6 +95,7 @@ function insertChangeLine(
 /** How many rows each table of this file holds of the project. */
 async function rowCounts(projectId: string): Promise<Record<string, number>> {
   return {
+    facts: await db.$count(facts, eq(facts.projectId, projectId)),
     changes: await db.$count(factChanges, eq(factChanges.projectId, projectId)),
     lines: await db.$count(factChangeLines, eq(factChangeLines.projectId, projectId)),
   };
@@ -105,7 +107,7 @@ describe('the smallest row of each table, and the defaults it gives back', () =>
     const row = {
       id: expect.any(String),
       projectId: project.projectId,
-      version: 1,
+      version: 2,
       factId: project.factId,
       language: null,
       before: null,
@@ -167,8 +169,26 @@ describe('a change', () => {
       { changedBy: 'human', authorId },
       { changedBy: 'on_human_word', authorId },
     ];
-    for (const values of taken) {
-      expect(await sqlState(insertChange(project, values))).toBe('ok');
+    for (const [n, values] of taken.entries()) {
+      expect(await sqlState(insertChange(project, { version: 2 + n, ...values }))).toBe('ok');
+    }
+  });
+
+  test('has one row for what the original says of a fact, and one for each language', async () => {
+    const project = await newChanged();
+    await addOtherLanguage(project.projectId);
+    const stateOf = (values: ChangeValues) => sqlState(insertChange(project, values));
+    // The original's row of version 1 is there from the start.
+    expect(await stateOf({ version: 1 })).toBe(UNIQUE_VIOLATION);
+    for (const language of [LANGUAGE, OTHER_LANGUAGE]) {
+      expect(await stateOf({ version: 1, language })).toBe('ok');
+      expect(await stateOf({ version: 1, language })).toBe(UNIQUE_VIOLATION);
+    }
+    // Another fact of the same change, and the same fact in the next one.
+    const factId = await newFact(db, project.projectId, 'term');
+    for (const values of [{ version: 1, factId }, { version: 2 }]) {
+      expect(await stateOf(values)).toBe('ok');
+      expect(await stateOf({ ...values, language: LANGUAGE })).toBe('ok');
     }
   });
 });
@@ -216,7 +236,7 @@ describe('deletes', () => {
     const keptId = randomUUIDv7();
     await insertChange(project, { id: keptId });
     await insertChangeLine(project, { changeId: keptId });
-    expect(await rowCounts(projectId)).toEqual({ changes: 2, lines: 2 });
+    expect(await rowCounts(projectId)).toEqual({ facts: 1, changes: 2, lines: 2 });
     const deletion = db.delete(factChanges).where(eq(factChanges.id, changeId));
     expect(await sqlState(deletion)).toBe('ok');
     const left = db
@@ -226,19 +246,19 @@ describe('deletes', () => {
     expect(await left).toEqual([{ changeId: keptId }]);
   });
 
-  test('a head row takes the changes of its fact with it', async () => {
+  test('a fact that has a change is not deleted', async () => {
     const project = await newChanged();
     const deletion = db.delete(facts).where(eq(facts.id, project.factId));
-    expect(await sqlState(deletion)).toBe('ok');
-    expect(await rowCounts(project.projectId)).toEqual({ changes: 0, lines: 0 });
+    expect(await sqlState(deletion)).toBe(FOREIGN_KEY_VIOLATION);
+    expect(await rowCounts(project.projectId)).toEqual({ facts: 1, changes: 1, lines: 1 });
   });
 
-  test('a project takes its changes with it, and leaves those of another', async () => {
+  test('a project takes its facts and their changes with it, and leaves those of another', async () => {
     const deleted = await newChanged();
     const kept = await newChanged();
     const deletion = db.delete(projects).where(eq(projects.id, deleted.projectId));
     expect(await sqlState(deletion)).toBe('ok');
-    expect(await rowCounts(deleted.projectId)).toEqual({ changes: 0, lines: 0 });
-    expect(await rowCounts(kept.projectId)).toEqual({ changes: 1, lines: 1 });
+    expect(await rowCounts(deleted.projectId)).toEqual({ facts: 0, changes: 0, lines: 0 });
+    expect(await rowCounts(kept.projectId)).toEqual({ facts: 1, changes: 1, lines: 1 });
   });
 });

@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from '../accounts.ts';
@@ -56,11 +57,20 @@ export const factChanges = pgTable(
     ),
     unique('fact_changes_project_id_id_unique').on(table.projectId, table.id),
     index('fact_changes_project_version').on(table.projectId, table.version),
+    // A change of a fact has one row for the original and one for each language. Two indexes: one
+    // over the language alone would take two empty languages for different ones.
+    uniqueIndex('fact_changes_version_fact_original')
+      .on(table.projectId, table.version, table.factId)
+      .where(sql`${table.language} is null`),
+    uniqueIndex('fact_changes_version_fact_language')
+      .on(table.projectId, table.version, table.factId, table.language)
+      .where(sql`${table.language} is not null`),
+    // Deletes nothing with it: a fact that has a history is not deleted under it.
     foreignKey({
       name: 'fact_changes_fact_fk',
       columns: [table.projectId, table.factId],
       foreignColumns: [facts.projectId, facts.id],
-    }).onDelete('cascade'),
+    }),
     foreignKey({
       name: 'fact_changes_language_fk',
       columns: [table.projectId, table.language],
