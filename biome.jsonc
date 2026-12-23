@@ -33,7 +33,9 @@
         "apps/web/src/routes/**/{components,tools,types,test}/**/types/**",
         "!packages/shared/src/schemas/api.ts",
         "!packages/shared/src/schemas/project/normalized.ts",
-        "!packages/shared/src/schemas/translation.ts"
+        "!packages/shared/src/schemas/translation.ts",
+        "!packages/shared/src/writing/index.ts",
+        "!packages/shared/src/writing/tables.ts"
       ]
     },
     { "path": "./tools/lint/plugins/type-reexport.grit", "includes": ["**"] }
