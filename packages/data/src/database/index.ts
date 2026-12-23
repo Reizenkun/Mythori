@@ -14,6 +14,15 @@ export {
   roleHolds,
 } from './store/schema/model-services.ts';
 export {
+  addresses,
+  addressTranslations,
+  characters,
+  characterTranslations,
+  facts,
+  terms,
+  termTranslations,
+} from './store/schema/project/facts.ts';
+export {
   lineSourceHistory,
   lines,
   outputPlaces,
