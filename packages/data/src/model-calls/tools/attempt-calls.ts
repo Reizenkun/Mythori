@@ -443,10 +443,11 @@ function endOf<S extends z.ZodType>(
   request: RoleCall<S>,
   result: StructuredCallResult<z.infer<S>>,
 ): End<z.infer<S>> {
+  const told = result.leftOut === undefined ? {} : { leftOut: result.leftOut };
   if (result.kind === 'ok') {
     return {
       facts: { outcome: OUTCOME_OK, isRepaired: false },
-      result: { kind: 'ok', data: result.data, isRepaired: false },
+      result: { kind: 'ok', data: result.data, isRepaired: false, ...told },
     };
   }
   const outcome = failureOutcome(result, request.signal);
@@ -457,13 +458,13 @@ function endOf<S extends z.ZodType>(
   if (reading.kind === 'read') {
     return {
       facts: { outcome: OUTCOME_OK, isRepaired: true, raw: result.raw },
-      result: { kind: 'ok', data: reading.data, isRepaired: true },
+      result: { kind: 'ok', data: reading.data, isRepaired: true, ...told },
     };
   }
   const { classified, raw, errorBody } = result;
   return {
     facts: { outcome, detail: classified.detail, raw, errorBody },
-    result: { kind: 'failed', classified },
+    result: { kind: 'failed', classified, ...told },
     ...(reading.kind === 'thrown' && { thrown: { error: reading.error } }),
   };
 }

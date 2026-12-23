@@ -302,6 +302,83 @@ test('a stop whose reason reads like a refused option turns no option down', {
   });
 });
 
+describe('the options a result names as left out', () => {
+  type Body = Record<string, unknown>;
+
+  /** The refusal of a request that sets `param`, null for one that does not. */
+  const refusedFor = (body: Body, param: string, status = 400) =>
+    body[param] === undefined
+      ? null
+      : refusalAnswer({ status, message: `No ${param} now.`, param }, 'by its status');
+  const reasoningRefused = (body: Body) => refusedFor(body, 'reasoning_effort');
+
+  /** Two calls of one model, whose service answers a request, counted from 1, by `refusal` or else as asked. */
+  async function twoCalls(
+    params: CallParams,
+    refusal: (body: Body, request: number) => Response | null,
+    finish = 'stop',
+  ) {
+    let requests = 0;
+    const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Body;
+      requests += 1;
+      return refusal(body, requests) ?? chatAnswer(body, TRANSLATED, finish);
+    }) as typeof globalThis.fetch;
+    const provider = { kind: 'openrouter' as const, name: 'stub', apiKey: 'k' };
+    const model = createLanguageModel(randomUUID(), provider, 'some/model', fetch);
+    const call = () =>
+      structuredCall({
+        model,
+        system: 'Translate.',
+        user: '1. αβγ жзи 字',
+        schema: z.object({ items: z.array(z.object({ n: z.number(), text: z.string() })) }),
+        structured: 'prompt',
+        providerOptions: providerOptionsFor(provider, 'some/model', params),
+      });
+    return { first: await call(), next: await call(), requests };
+  }
+
+  test('a model that refuses reasoning: the next call names it too, asked once', async () => {
+    const { first, next, requests } = await twoCalls({ reasoning: 'none' }, reasoningRefused);
+    const named = { kind: 'ok', leftOut: ['reasoning'] };
+    expect([first, next]).toMatchObject([named, named]);
+    expect(requests).toBe(3);
+  });
+
+  test('a model that refuses nothing: none', async () => {
+    const { first } = await twoCalls({ serviceTier: 'flex', reasoning: 'low' }, () => null);
+    expect(first).not.toHaveProperty('leftOut');
+  });
+
+  test('a model without Flex: the tier, in the next call too', async () => {
+    const params: CallParams = { serviceTier: 'flex' };
+    const { first, next } = await twoCalls(params, (body) => refusedFor(body, 'service_tier'));
+    expect([first, next]).toMatchObject([{ leftOut: ['tier'] }, { leftOut: ['tier'] }]);
+  });
+
+  test('Flex with no room for now: the tier, and none once Flex answers', async () => {
+    const { first, next } = await twoCalls({ serviceTier: 'flex' }, (body, request) =>
+      request === 1 ? refusedFor(body, 'service_tier', 429) : null,
+    );
+    expect(first).toMatchObject({ kind: 'ok', leftOut: ['tier'] });
+    expect(next).not.toHaveProperty('leftOut');
+  });
+
+  test('a model that refuses reasoning and then Flex: both, the tier first', async () => {
+    const params: CallParams = { serviceTier: 'flex', reasoning: 'none' };
+    const refusal = (body: Body) => reasoningRefused(body) ?? refusedFor(body, 'service_tier');
+    const named = { kind: 'ok', leftOut: ['tier', 'reasoning'] };
+    const { first, next } = await twoCalls(params, refusal);
+    expect([first, next]).toMatchObject([named, named]);
+  });
+
+  test('an answer cut off by its length after the refusal: the failure names it', async () => {
+    const { first } = await twoCalls({ reasoning: 'none' }, reasoningRefused, 'length');
+    const classified = { errorClass: 'truncated' };
+    expect(first).toMatchObject({ kind: 'failed', classified, leftOut: ['reasoning'] });
+  });
+});
+
 /** A Claude or Gemini endpoint that answers, and turns down a request that carries thinking with `refusal`. */
 function thinkingEndpoint(
   kind: 'anthropic' | 'google',

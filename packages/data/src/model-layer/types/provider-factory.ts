@@ -30,6 +30,19 @@ export interface ProviderConfig {
   structuredMode?: 'native' | 'prompt';
 }
 
+/** What the room for a model's thinking (thinkingRoom) depends on beside the options of the call. */
+export interface ThinkingCall {
+  /** The model asked: one of a service that counts thinking against the limit gets that service's room. */
+  model: unknown;
+  /** The service turned the model's reasoning option down, and the call goes without it. */
+  isReasoningRefused: boolean;
+  /**
+   * The answer's own limit, which the room is added to: the room never lifts the sum above the
+   * length the list gives for the model.
+   */
+  answerLimit: number;
+}
+
 /**
  * Processing tier. "flex" is roughly half price on OpenRouter and OpenAI but
  * slower and may run out of capacity (more 429s, which the caller backs off).

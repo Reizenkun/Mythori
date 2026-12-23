@@ -70,6 +70,18 @@ export function missedAtText({ missed, missedAt }: Progress): string | null {
 }
 
 /**
+ * That the model's service refused its reasoning setting, with the number of requests asked without
+ * it; null when there were none.
+ */
+export function reasoningLeftOutText({ reasoningLeftOut: count }: Progress): string | null {
+  return count > 0
+    ? t('The model did not take its reasoning setting. Requests asked without it: {count}', {
+        count,
+      })
+    : null;
+}
+
+/**
  * Where the translation stands, for the page's status region; null when there is nothing to tell
  * there. The line a job is at is not told there: it changes all the time, and would be read aloud
  * without end. Nor is a failure: it has an alert of its own.

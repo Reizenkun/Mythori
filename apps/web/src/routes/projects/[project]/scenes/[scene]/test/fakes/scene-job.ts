@@ -38,7 +38,7 @@ export function progressOf(
 ): NonNullable<SceneJob['progress']> {
   const missed = { missed: 0, refused: 0, cutOff: 0, unreadable: 0, missedAt: [] };
   const left = { outdated: 0, sourceLeft: 0, requestMark: 0 };
-  return { next, written: next, kept: 0, ...missed, ...left, ...counts };
+  return { next, written: next, kept: 0, ...missed, ...left, reasoningLeftOut: 0, ...counts };
 }
 
 /** The work of a workspace whose newest run is in this state; null: it never had a run. */

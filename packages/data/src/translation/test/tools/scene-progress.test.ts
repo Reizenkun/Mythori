@@ -66,6 +66,10 @@ test.each([
     'with lines the write left',
     { ...NO_PROGRESS, next: 40, written: 33, missed: 7, ...LEFT_BY_THE_WRITE, missedAt: [2] },
   ],
+  [
+    'with requests that went without the reasoning setting',
+    { ...NO_PROGRESS, next: 40, written: 40, reasoningLeftOut: 3 },
+  ],
   ['with none', { ...NO_PROGRESS }],
 ])('reads back from the checkpoint the progress written there: %s', (_, progress) => {
   expect(progressOf(checkpointOf(progress))).toEqual(progress);
@@ -74,6 +78,10 @@ test.each([
 test.each([
   ['the counts of the reasons', {}],
   ['the counts of what the write found', { refused: 1, cutOff: 0, unreadable: 1 }],
+  [
+    'the count of requests without the reasoning setting',
+    { refused: 0, cutOff: 0, unreadable: 0, outdated: 1, sourceLeft: 1, requestMark: 0 },
+  ],
 ])('a checkpoint without %s has them as zeros', (_, reasons) => {
   const counts = { next: 40, written: 38, kept: 0, missed: 2, ...reasons };
   const progress = { ...NO_PROGRESS, ...counts, missedAt: [1, 40] };

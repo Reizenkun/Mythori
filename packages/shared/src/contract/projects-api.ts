@@ -215,6 +215,8 @@ export const sceneProgress = z.object({
   sourceLeft: count,
   /** Given a text with a mark of the request. */
   requestMark: count,
+  /** Requests that went without the model's reasoning setting: its service turned the setting down. */
+  reasoningLeftOut: count,
   /** The numbers of the first missed lines as a page shows them, counted from 1. */
   missedAt: z.array(z.number().int().positive()).max(MISSED_AT_LIMIT),
 });

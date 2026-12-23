@@ -3,11 +3,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { holdsPieceOf } from '../../../../test-key-pieces/index.ts';
 import type { ServiceStub, StubChatAnswer } from '../../../../test-service/index.ts';
 import { STUB_TOKENS, startServiceStub } from '../../../../test-service/index.ts';
-import { createLanguageModel } from '../../../clients/provider-factory.ts';
+import {
+  createLanguageModel,
+  providerOptionsFor,
+  rememberListed,
+} from '../../../clients/provider-factory.ts';
 import { structuredCall } from '../../../clients/structured-call.ts';
 import { linesRead } from '../../../tools/answer-lines.ts';
 import { KEY_MARK, withoutKeyOf } from '../../../tools/key-free.ts';
 import { gateOf, resetGates } from '../../../tools/service-gate.ts';
+import type { CallParams } from '../../../types/provider-factory.ts';
 import type { StructuredCallResult } from '../../../types/structured-call.ts';
 import { between, passes } from './gate-passes.ts';
 
@@ -504,5 +509,88 @@ describe('a connection that fails over HTTP', { timeout: PATIENT_TEST_TIMEOUT_MS
       kind: 'failed',
       classified: { errorClass: 'transient', detail: expect.stringContaining('ECONNREFUSED') },
     });
+  });
+});
+
+describe('the limit of an answer whose model thinks', () => {
+  const MANDATORY = 'Reasoning is mandatory for this endpoint and cannot be disabled.';
+
+  interface Thinking {
+    kind: 'openrouter' | 'openai-compatible';
+    reasoning?: CallParams['reasoning'];
+    listed?: Parameters<typeof rememberListed>[1];
+  }
+
+  /**
+   * A model whose service refuses to turn its reasoning off: a call of it with the step's 8,000
+   * tokens, and the effort and the limit of each request it got so far.
+   */
+  async function thinkingModel({ kind, reasoning, listed = null }: Thinking) {
+    const stub = await startServiceStub({
+      apiKey: KEY,
+      models: [{ id: MODEL_ID }],
+      chat: ({ body }) =>
+        body?.reasoning_effort === 'none'
+          ? { kind: 'error', status: 400, message: MANDATORY }
+          : { kind: 'text', content: GOOD },
+    });
+    started.push(stub);
+    const provider = { kind, name: 'stub', baseUrl: stub.baseUrl, apiKey: KEY };
+    const model = createLanguageModel('service-a', provider, MODEL_ID);
+    rememberListed(model, listed);
+    const call = () =>
+      structuredCall({
+        model,
+        system: 'Translate each line.',
+        user: '1. αβγ жзи 字\n2. δεζ клм 文',
+        schema: translationChunkOutput,
+        structured: 'prompt',
+        maxOutputTokens: 8000,
+        providerOptions: providerOptionsFor(provider, MODEL_ID, { reasoning }),
+        timeoutMs: PATIENT_CALL_LIMIT_MS,
+      });
+    const asked = () =>
+      stub.requests.map(({ body }) => [body?.reasoning_effort ?? null, body?.max_tokens]);
+    return { call, asked };
+  }
+
+  const reasons = { reasons: true, maxOutputTokens: null };
+  const unknown = { kind: 'openai-compatible', reasoning: 'none' } as const;
+  test.each<[string, Thinking, [string | null, number][]]>([
+    ['an effort', { kind: 'openrouter', reasoning: 'medium' }, [['medium', 12_800]]],
+    ['a model listed as reasoning', { kind: 'openrouter', listed: reasons }, [[null, 20_000]]],
+    [
+      'a model listed with the length of its answer',
+      { kind: 'openrouter', listed: { ...reasons, maxOutputTokens: 16_384 } },
+      [[null, 16_384]],
+    ],
+    ['a model its list does not speak of', { kind: 'openrouter' }, [[null, 8000]]],
+    // The second request goes without the refused setting.
+    [
+      'a service that may not count it',
+      unknown,
+      [
+        ['none', 8000],
+        [null, 8000],
+      ],
+    ],
+  ])('fits %s', { timeout: PATIENT_TEST_TIMEOUT_MS }, async (_, thinking, requests) => {
+    const { call, asked } = await thinkingModel(thinking);
+    expect((await call()).kind).toBe('ok');
+    expect(asked()).toEqual(requests);
+  });
+
+  test('grows for a model of OpenRouter that would not go without reasoning, in its later calls too', {
+    timeout: PATIENT_TEST_TIMEOUT_MS,
+  }, async () => {
+    const { call, asked } = await thinkingModel({ kind: 'openrouter', reasoning: 'none' });
+    expect((await call()).kind).toBe('ok');
+    const first = [
+      ['none', 8000],
+      [null, 20_000],
+    ];
+    expect(asked()).toEqual(first);
+    expect((await call()).kind).toBe('ok');
+    expect(asked()).toEqual([...first, [null, 20_000]]);
   });
 });

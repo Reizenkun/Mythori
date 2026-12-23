@@ -7,7 +7,8 @@ import type { AskedLine } from '../types/translation.ts';
 /** What stands between the numbers of the missed lines: a checkpoint holds no list. */
 const SEPARATOR = ',';
 
-const { refused, cutOff, unreadable, outdated, sourceLeft, requestMark } = sceneProgress.shape;
+const { refused, cutOff, unreadable, outdated, sourceLeft, requestMark, reasoningLeftOut } =
+  sceneProgress.shape;
 const storedProgress = sceneProgress.extend({
   // A checkpoint written before these were counted has none of them.
   refused: refused.default(0),
@@ -16,6 +17,7 @@ const storedProgress = sceneProgress.extend({
   outdated: outdated.default(0),
   sourceLeft: sourceLeft.default(0),
   requestMark: requestMark.default(0),
+  reasoningLeftOut: reasoningLeftOut.default(0),
   missedAt: z
     .string()
     .transform((numbers) => numbers.split(SEPARATOR).filter(Boolean).map(Number))
@@ -34,6 +36,7 @@ export const NO_PROGRESS: Readonly<SceneProgress> = {
   outdated: 0,
   sourceLeft: 0,
   requestMark: 0,
+  reasoningLeftOut: 0,
   missedAt: [],
 };
 

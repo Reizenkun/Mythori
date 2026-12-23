@@ -4,7 +4,13 @@ import type { Database } from '../../database/index.ts';
 import type { EventHub } from '../../events/index.ts';
 import type { MasterKey } from '../../keys/index.ts';
 import type { ResolvedModel } from '../../model-choices/index.ts';
-import type { CallUsage, Classified, ErrorClass, structuredCall } from '../../model-layer/index.ts';
+import type {
+  CallUsage,
+  Classified,
+  ErrorClass,
+  RequestOption,
+  structuredCall,
+} from '../../model-layer/index.ts';
 import type { AttemptUsage, Claimed, Clock } from '../../queue/index.ts';
 
 /** How a call ended: its answer was read, its own caller stopped it, or the class it failed with. */
@@ -122,9 +128,12 @@ export interface RoleCall<S extends z.ZodType> {
 /**
  * How a job kind reads it: `waits` and `aborted` become a hand-back with `usage()`, `failed` a
  * failed outcome with the class, the reason and `usage()`.
+ *
+ * `leftOut`: the options the answered request went without, for the service turned them down; the
+ * key is absent when there are none. A failure with a service class does not tell them.
  */
 export type RoleCallResult<T> =
-  | { kind: 'ok'; data: T; isRepaired: boolean }
+  | { kind: 'ok'; data: T; isRepaired: boolean; leftOut?: RequestOption[] }
   /**
    * The failure is the job's own and costs it an attempt. With an answer class the service answered
    * and the answer could not be used. With a service class the log holds an answer the role's
@@ -133,7 +142,7 @@ export type RoleCallResult<T> =
    * as the hold keeps them. A job kind hands the class, the reason and `usage()` on in its failed
    * outcome; one that makes many requests may go on after an answer class (ANSWER_CLASSES).
    */
-  | { kind: 'failed'; classified: Classified; reason?: string }
+  | { kind: 'failed'; classified: Classified; reason?: string; leftOut?: RequestOption[] }
   /** The caller stopped it. */
   | { kind: 'aborted' }
   /**

@@ -450,6 +450,7 @@
     "Sending the command": "正在提交操作",
     "The command may not have gone through": "操作可能未成功",
     "The first lines not written: {numbers}": "未写入的行中最前面的行号：{numbers}",
+    "The model did not take its reasoning setting. Requests asked without it: {count}": "模型不接受推理设置。未带该设置发送的请求：{count}",
     "The translation may not have been cancelled": "翻译可能未取消",
     "The translation may not have started": "翻译可能未开始",
     "The translation was cancelled": "翻译已取消",

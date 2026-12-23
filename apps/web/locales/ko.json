@@ -450,6 +450,7 @@
     "Sending the command": "명령을 보내는 중입니다",
     "The command may not have gone through": "명령이 처리되지 않았을 수 있습니다",
     "The first lines not written: {numbers}": "저장하지 못한 줄 중 앞쪽 번호: {numbers}",
+    "The model did not take its reasoning setting. Requests asked without it: {count}": "모델이 추론 설정을 받아들이지 않았습니다. 이 설정 없이 보낸 요청: {count}",
     "The translation may not have been cancelled": "번역이 취소되지 않았을 수 있습니다",
     "The translation may not have started": "번역이 시작되지 않았을 수 있습니다",
     "The translation was cancelled": "번역이 취소되었습니다",
