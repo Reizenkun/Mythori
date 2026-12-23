@@ -1,0 +1,42 @@
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { stubFetch } from '../../../../../../../lib/test/fakes/fake-fetch.ts';
+import { fakeShell, removeFakeShell } from '../../../../../../../lib/test/fakes/fake-shell.ts';
+import { windowSceneDoors } from '../../tools/scene-doors.ts';
+import { answerOf, linesUpTo, newSceneId, PROJECT_ID } from '../fakes/scene-lines.ts';
+
+beforeEach(() => {
+  fakeShell(() => ({ port: 4100, token: '0123456789abcdef'.repeat(4) }));
+});
+
+afterEach(() => {
+  removeFakeShell();
+});
+
+test('the lines are asked by their window, with no language, and the answer is read', async () => {
+  const sceneId = newSceneId();
+  const answer = answerOf(sceneId, linesUpTo(3));
+  const calls = stubFetch(() => Response.json(answer));
+
+  const read = await windowSceneDoors(PROJECT_ID, sceneId).lines(
+    { from: 200, to: 400 },
+    new AbortController().signal,
+  );
+
+  expect(read).toEqual({ status: 'ok', value: answer });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({
+    method: 'GET',
+    url: `http://127.0.0.1:4100/api/projects/${PROJECT_ID}/scenes/${sceneId}/lines?from=200&to=400`,
+    body: null,
+  });
+});
+
+test('an id of the address that holds signs of its own stays one part of the path', async () => {
+  const calls = stubFetch(() => Response.json({}));
+
+  await windowSceneDoors('a/b', 'c?d').lines({ from: 0, to: 200 }, new AbortController().signal);
+
+  expect(calls[0]?.url).toBe(
+    'http://127.0.0.1:4100/api/projects/a%2Fb/scenes/c%3Fd/lines?from=0&to=200',
+  );
+});

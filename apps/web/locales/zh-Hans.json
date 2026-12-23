@@ -126,6 +126,32 @@
     "This project is not in the database": "数据库中没有此项目",
     "{translated} of {lines} lines translated": "共 {lines} 行，已翻译 {translated} 行"
   },
+  "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
+    "Back to the project": "返回项目",
+    "Reading the lines": "正在加载文本行",
+    "Scene": "场景",
+    "Scene in Mythori": "Mythori 场景",
+    "The lines did not load": "无法加载文本行",
+    "This scene has no lines": "此场景没有文本行",
+    "What is shown may be out of date": "显示的内容可能已过时"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-row.svelte": {
+    "Closed for translation": "已关闭，不可翻译",
+    "No translation yet": "尚无译文"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/lines-pager.svelte": {
+    "Go to line": "转到行",
+    "Lines {from} to {to} of {total}": "第 {from} 至 {to} 行，共 {total} 行",
+    "Next lines": "后面的行",
+    "Previous lines": "前面的行",
+    "Show": "显示",
+    "The lines did not load": "无法加载文本行"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
+    "Changed by a human": "由人修改",
+    "Changed by a model": "由模型修改",
+    "Changed on a human's word": "按人的要求修改"
+  },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Mythori 设置",
     "Settings": "设置"

@@ -126,6 +126,32 @@
     "This project is not in the database": "이 프로젝트는 데이터베이스에 없습니다",
     "{translated} of {lines} lines translated": "{lines}줄 중 {translated}줄 번역됨"
   },
+  "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
+    "Back to the project": "프로젝트로 돌아가기",
+    "Reading the lines": "줄을 불러오는 중입니다",
+    "Scene": "장면",
+    "Scene in Mythori": "Mythori 장면",
+    "The lines did not load": "줄을 불러오지 못했습니다",
+    "This scene has no lines": "이 장면에는 줄이 없습니다",
+    "What is shown may be out of date": "표시된 내용이 최신이 아닐 수 있습니다"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-row.svelte": {
+    "Closed for translation": "번역할 수 없게 닫힌 줄입니다",
+    "No translation yet": "아직 번역이 없습니다"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/lines-pager.svelte": {
+    "Go to line": "이동할 줄 번호",
+    "Lines {from} to {to} of {total}": "전체 {total}줄 중 {from}번째부터 {to}번째 줄까지",
+    "Next lines": "다음 줄",
+    "Previous lines": "이전 줄",
+    "Show": "보기",
+    "The lines did not load": "줄을 불러오지 못했습니다"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
+    "Changed by a human": "사람이 바꿈",
+    "Changed by a model": "모델이 바꿈",
+    "Changed on a human's word": "사람의 지시로 바꿈"
+  },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Mythori 설정",
     "Settings": "설정"

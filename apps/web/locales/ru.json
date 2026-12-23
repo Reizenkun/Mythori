@@ -126,6 +126,32 @@
     "This project is not in the database": "Этого проекта нет в базе данных",
     "{translated} of {lines} lines translated": "Переведено строк: {translated} из {lines}"
   },
+  "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
+    "Back to the project": "К проекту",
+    "Reading the lines": "Загружаем строки",
+    "Scene": "Сцена",
+    "Scene in Mythori": "Сцена в Mythori",
+    "The lines did not load": "Не получилось загрузить строки",
+    "This scene has no lines": "В этой сцене нет строк",
+    "What is shown may be out of date": "Данные на экране могли устареть"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/line-row.svelte": {
+    "Closed for translation": "Закрыта для перевода",
+    "No translation yet": "Перевода пока нет"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/components/lines-pager.svelte": {
+    "Go to line": "Перейти к строке",
+    "Lines {from} to {to} of {total}": "Строки с {from} по {to} из {total}",
+    "Next lines": "Следующие строки",
+    "Previous lines": "Предыдущие строки",
+    "Show": "Показать",
+    "The lines did not load": "Не получилось загрузить строки"
+  },
+  "src/routes/projects/[project]/scenes/[scene]/tools/scene-text.ts": {
+    "Changed by a human": "Изменено человеком",
+    "Changed by a model": "Изменено моделью",
+    "Changed on a human's word": "Изменено по слову человека"
+  },
   "src/routes/settings/+page.svelte": {
     "Mythori settings": "Настройки Mythori",
     "Settings": "Настройки"
