@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { format } from 'node:util';
 import { openLocalDatabase } from '@mythori/data/database/index.ts';
 import { masterKeyFromText } from '@mythori/data/keys/index.ts';
+import { startLoop } from '@mythori/data/queue/index.ts';
 import type { JournalWrite } from '@mythori/data/unexpected-error/index.ts';
 import {
   checkDataFolder,
@@ -99,7 +100,14 @@ export async function startRealProgram(traces: Traces): Promise<RealProgram> {
     serviceFolder,
     programFolder,
     journal: write,
-    open: dataOpener({ open: openLocalDatabase }),
+    open: dataOpener({
+      open: openLocalDatabase,
+      startLoop,
+      kinds: [],
+      limits: async () => ({}),
+      waiting: async () => [],
+      journal: write,
+    }),
     folders: { readRecord, lookAtFolder, checkDataFolder, recordChoice },
   });
   traces.closers.push(() => data.close());

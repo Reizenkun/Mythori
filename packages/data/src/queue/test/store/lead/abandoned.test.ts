@@ -31,6 +31,7 @@ import {
   emptyQueue,
   heldRow,
   jobRow,
+  LEASE_MS,
   LOCK_NOT_AVAILABLE,
   openQueueDatabase,
   returnedByLead,
@@ -140,6 +141,29 @@ describe('returnAbandoned', () => {
     expect(await returnedByLead(queue)).toBe(2);
     expect((await jobRow(db, live.job.id)).status).toBe('queued');
     expect((await jobRow(db, outId)).status).toBe('queued');
+  });
+
+  test('gives the jobs it returned with their workspace, kind and scope, the lowest id first', async () => {
+    const kept = await runningJob('kept');
+    const done = await runningJob('done');
+    expect(await queue.complete(done, noWrite)).toBe('done');
+    const first = await queue.enqueue(database.job('translate', 'first'));
+    const { otherWorkspaceId } = database;
+    const second = { ...database.job('check', 'second'), workspaceId: otherWorkspaceId };
+    const secondId = await queue.enqueue(second);
+    // Claimed in the other order, so that the table holds the second's row before the first's.
+    expect((await queue.claim('w', { kinds: ['check'] }, LEASE_MS))?.job.id).toBe(secondId);
+    expect((await queue.claim('w', { kinds: ['translate'] }, LEASE_MS))?.job.id).toBe(first);
+    await queue.requeue(second);
+    expect((await jobRow(db, secondId)).runAgain).toBe(true);
+    await queue.enqueue(database.job('translate', 'waiting'));
+
+    const returned = await returnAbandoned({ db, now: () => clock }, [kept.job.id]);
+
+    expect(returned).toEqual([
+      { id: first, workspaceId: database.workspaceId, kind: 'translate', scope: 'first' },
+      { id: secondId, workspaceId: otherWorkspaceId, kind: 'check', scope: 'second' },
+    ]);
   });
 
   test('leaves the jobs that are not running and the attempts that have ended as they are', async () => {
@@ -293,7 +317,7 @@ describe('returnAbandoned', () => {
     const returning = returnAbandoned({ db, now: () => clock }, leftOut);
     // Changed while the return waits for its transaction.
     leftOut.splice(0, 1, other.job.id);
-    expect(await returning).toBe(1);
+    expect((await returning).map((job) => job.id)).toEqual([other.job.id]);
     expect((await jobRow(db, kept.job.id)).status).toBe('running');
     expect((await jobRow(db, other.job.id)).status).toBe('queued');
   });
@@ -301,7 +325,7 @@ describe('returnAbandoned', () => {
   test('returns nothing when nothing runs', async () => {
     const id = await queue.enqueue(database.job('translate', 's'));
     const before = await jobRow(db, id);
-    expect(await returnedByLead(queue)).toBe(0);
+    expect(await returnAbandoned({ db, now: () => clock })).toEqual([]);
     expect(await jobRow(db, id)).toEqual(before);
   });
 

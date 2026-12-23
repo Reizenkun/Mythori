@@ -285,6 +285,7 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
         PASS_WAIT_MS,
       );
 
+      expect(loop.inHand()).toEqual([id]);
       const message = `1 jobs were still in hand ${SHORT_DRAIN_MS} ms after the lead was lost: ${id}`;
       expect(made.faults).toEqual([
         { where: 'lead', message: `the lead of the queue was lost: ${SERVER_ENDED}` },
@@ -305,6 +306,7 @@ describe('the lead of the loop', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
       // The return did not end the first attempt as discarded: its hand-back ended it.
       const attempts = (await attemptRows(db)).filter((attempt) => attempt.jobId === id);
       expect(attempts.map((attempt) => attempt.status)).toEqual(['ok', 'ok']);
+      await until(() => loop.inHand().length === 0, 'every run to end', PASS_WAIT_MS);
     } finally {
       handBack.open();
       held.open();

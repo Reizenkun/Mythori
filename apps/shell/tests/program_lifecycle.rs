@@ -27,7 +27,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mythori_launch::system::backend::{
-    Backend, LaunchParts, Limits, STOP_ASKED_NOTE, STOPPED_IN_ORDER_NOTE, StopOutcome,
+    Backend, LaunchParts, Limits, STOP_ASKED_NOTE, STOP_LIMIT, STOPPED_IN_ORDER_NOTE, StopOutcome,
 };
 use mythori_launch::system::job::KillOnCloseJob;
 use mythori_launch::system::journal::{
@@ -56,12 +56,14 @@ const LOOPBACK_HOST: &str = "127.0.0.1";
 const LISTENS_LIMIT: Duration = Duration::from_secs(60);
 const WINDOW_LIMIT: Duration = Duration::from_secs(30);
 // The waits before a second copy is handled, for the hidden window and for that copy, sum to 25 s:
-// inside the 30 s of the backend's stop, in which it must land.
+// inside STOP_LIMIT, in which it must land.
 const HIDE_LIMIT: Duration = Duration::from_secs(10);
 const SECOND_COPY_LIMIT: Duration = Duration::from_secs(15);
 const RESTORE_LIMIT: Duration = Duration::from_secs(5);
 const RESTART_LIMIT: Duration = Duration::from_secs(120);
-const EXIT_LIMIT: Duration = Duration::from_secs(80);
+// The shell's own waits before it exits, the backend's stop and then 20 s for its tree's end, and
+// 30 s more for a busy machine.
+const EXIT_LIMIT: Duration = STOP_LIMIT.saturating_add(Duration::from_secs(50));
 const TREE_END_LIMIT: Duration = Duration::from_secs(10);
 // The window's own processes leave by themselves after the program: in 0.15 s on an idle machine,
 // in up to 23 s beside one busy loop for each logical processor.

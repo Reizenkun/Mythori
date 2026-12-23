@@ -1,6 +1,6 @@
 /** One thing the backend closes when it stops. */
 export interface StopStep {
-  /** How the journal names it: "the listener", "the database". */
+  /** How the journal names it: "the listener", "the queue's loop", "the database". */
   name: string;
   /** How long the stop waits for it before it goes on to the next. */
   limitMs: number;

@@ -558,9 +558,8 @@ test('a publish that rejects is a fault, and the job stands as recorded', async 
     attempts: 1,
     errorClass: 'model_error',
   });
-  expect(faults).toEqual([
-    { where: 'event', message: expect.any(String), cause: refusal, jobId: claimed.job.id },
-  ]);
+  const message = expect.stringContaining(`job.failed was not published: ${refusal.message}`);
+  expect(faults).toEqual([{ where: 'event', message, cause: refusal, jobId: claimed.job.id }]);
   expect(heardTypes()).toEqual(['job.started', 'job.ended']);
 });
 

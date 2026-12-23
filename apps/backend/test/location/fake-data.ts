@@ -27,6 +27,7 @@ export function fakeData(answer: LocationAnswer, database: OpenData | null = nul
       chosen.push(folder);
       return outcome;
     },
+    stopLoop: async () => undefined,
     close: async () => undefined,
     show: (next) => {
       shown = next;

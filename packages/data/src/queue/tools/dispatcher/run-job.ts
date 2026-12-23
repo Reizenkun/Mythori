@@ -179,10 +179,10 @@ async function publish<T extends StoredEventType>(
     const end = await Promise.race([published.then(() => 'stored' as const), late.promise]);
     if (end === 'late') {
       const error = new Error('the store did not answer; the event may still be stored later');
-      fault(attempt, 'event', `${type} was not stored within ${EVENT_WAIT_MS} ms`, error);
+      fault(attempt, 'event', `${type} was not published within ${EVENT_WAIT_MS} ms`, error);
     }
   } catch (error) {
-    fault(attempt, 'event', `${type} was not stored`, error);
+    fault(attempt, 'event', `${type} was not published`, error);
   } finally {
     clearTimeout(timer);
   }

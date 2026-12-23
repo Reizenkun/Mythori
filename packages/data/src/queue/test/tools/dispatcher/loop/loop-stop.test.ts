@@ -107,6 +107,7 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
 
       await loop.stop();
 
+      expect(loop.inHand()).toEqual([]);
       for (const id of ids) {
         expect(await jobRow(db, id)).toMatchObject({ status: 'queued', attempts: 0 });
       }
@@ -137,7 +138,7 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     }
   });
 
-  test('a hand-back held past the drain limit is a fault of the stop, and the lead is free after it', async () => {
+  test('a hand-back held past the drain limit is a fault of the stop, the job stays in hand, and the lead is free after it', async () => {
     const held = gate();
     const { kind, entered } = gatedKind(KIND, held);
     const made = benchOf([kind], {
@@ -149,6 +150,7 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
     const loop = made.start();
     try {
       await until(() => entered() === 1, 'the job to start', PASS_WAIT_MS);
+      expect(loop.inHand()).toEqual([id]);
 
       const before = performance.now();
       await loop.stop();
@@ -156,12 +158,16 @@ describe('the loop stops', { timeout: LOOP_TEST_TIMEOUT_MS }, () => {
 
       expect(after - before).toBeGreaterThanOrEqual(SHORT_DRAIN_MS - TIMER_EARLY_MS);
       expect(handBack.isEntered()).toBe(true);
+      expect(loop.inHand()).toEqual([id]);
       const message = `1 jobs were still in hand ${SHORT_DRAIN_MS} ms after the stop: ${id}`;
       expect(made.faults.filter((fault) => fault.where === 'stop')).toEqual([
         { where: 'stop', message: expect.stringContaining(message) },
       ]);
       const lead = await takenLead(made.queue);
       await lead.release();
+
+      handBack.open();
+      await until(() => loop.inHand().length === 0, 'the held run to end', PASS_WAIT_MS);
     } finally {
       handBack.open();
       held.open();

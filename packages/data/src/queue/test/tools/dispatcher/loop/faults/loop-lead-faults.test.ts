@@ -4,8 +4,24 @@ import type { Run, RunControl } from '../../../../../../runs/index.ts';
 import { startLoop } from '../../../../../tools/dispatcher/loop.ts';
 import { createRegistry } from '../../../../../tools/registry.ts';
 import type { DispatcherTiming, FaultSink } from '../../../../../types/dispatcher.ts';
-import { advance, callsOf, faultList, recordingHub, standInQueue } from '../../work-bench.ts';
-import { leading, STAND_IN_TIMING, standInLock, standInLoop, stopOf } from './loop-stand-ins.ts';
+import type { ReturnedJob } from '../../../../../types/lead.ts';
+import {
+  advance,
+  callsOf,
+  endless,
+  faultList,
+  kindOf,
+  recordingHub,
+  standInQueue,
+} from '../../work-bench.ts';
+import {
+  leading,
+  RUN,
+  STAND_IN_TIMING,
+  standInLock,
+  standInLoop,
+  stopOf,
+} from './loop-stand-ins.ts';
 
 const { leadRetryMs, lookAgainMs } = STAND_IN_TIMING;
 
@@ -145,7 +161,7 @@ describe('the tries at the lead', () => {
 });
 
 describe('the return of the jobs left running', () => {
-  test('a return that rejects is told, the lead is given up, and the next try leads', async () => {
+  test('a return that rejects is told, the lead is given up, no job is told to have left work, and the next try leads', async () => {
     const failure = new Error('the return ran out of time');
     const first = standInLock({ returnAbandoned: () => Promise.reject(failure) });
     const made = standInLoop({ tries: [first, standInLock()] });
@@ -166,6 +182,50 @@ describe('the return of the jobs left running', () => {
     await advance(1);
     expect(made.takes()).toBe(2);
     expect(made.lives()).toBe(1);
+    expect(made.heard).toEqual([]);
+  });
+
+  test('while the return is out no job is told to have left work; once it answers its jobs are, in its order, before the first claim', async () => {
+    // Not in the order of their ids: the order told is the return's.
+    const jobs: ReturnedJob[] = [
+      { id: 5, workspaceId: 'workspace-b', kind: 'other', scope: 'scope-5' },
+      { id: 3, workspaceId: RUN.workspaceId, kind: 'check', scope: 'scope-3' },
+    ];
+    const returning = Promise.withResolvers<ReturnedJob[]>();
+    const held = standInLock({ returnAbandoned: () => returning.promise });
+    // How many events had been sent at each claim.
+    const heardAtClaims: number[] = [];
+    const made = standInLoop({
+      tries: [held],
+      kinds: [kindOf('check', endless)],
+      live: async () => [RUN],
+      queue: {
+        claim: async () => {
+          heardAtClaims.push(made.heard.length);
+          return null;
+        },
+        anyActive: async () => true,
+      },
+    });
+    await advance(lookAgainMs);
+    expect(held.returns).toEqual([[]]);
+    expect(made.heard).toEqual([]);
+
+    returning.resolve(jobs);
+    await advance(0);
+
+    expect(made.heard).toEqual(
+      jobs.map(({ workspaceId, ...payload }) => ({
+        id: null,
+        workspaceId,
+        channel: 'work',
+        type: 'job.ended',
+        payload,
+        createdAt: expect.any(Number),
+      })),
+    );
+    expect(heardAtClaims).toEqual([jobs.length]);
+    expect(made.faults).toEqual([]);
   });
 
   test("a release that rejects after a failed return is told after the return's fault", async () => {
@@ -196,7 +256,7 @@ describe('the return of the jobs left running', () => {
   });
 
   test('a lead lost during the return fails the return, is told with it, and is given up with no pass', async () => {
-    const returning = Promise.withResolvers<number>();
+    const returning = Promise.withResolvers<ReturnedJob[]>();
     const held = standInLock({ returnAbandoned: () => returning.promise });
     const made = standInLoop({ tries: [held] });
     await advance(0);
@@ -218,14 +278,14 @@ describe('the return of the jobs left running', () => {
     expect(made.lives()).toBe(0);
     await comesAfter(made.takes, leadRetryMs);
 
-    returning.resolve(0);
+    returning.resolve([]);
     await advance(0);
     expect(made.faults).toHaveLength(2);
     expect(held.releases()).toBe(1);
   });
 
   test('a stop asked while the return is out waits for it, and gives the lead up once it answers, with no pass', async () => {
-    const returning = Promise.withResolvers<number>();
+    const returning = Promise.withResolvers<ReturnedJob[]>();
     const held = standInLock({ returnAbandoned: () => returning.promise });
     const made = standInLoop({ tries: [held] });
     await advance(0);
@@ -236,7 +296,7 @@ describe('the return of the jobs left running', () => {
     expect(isStopped()).toBe(false);
     expect(held.releases()).toBe(0);
 
-    returning.resolve(0);
+    returning.resolve([]);
     await advance(0);
     expect(isStopped()).toBe(true);
     expect(held.releases()).toBe(1);

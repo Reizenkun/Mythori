@@ -18,9 +18,10 @@ use crate::tools::program::BackendProgram;
 
 // The backend's reader of its standard input knows this line.
 pub const STOP_LINE: &[u8] = b"stop\n";
-// The limits of the backend's own steps, 5 s and 20 s, the 2 s of its last line, and 3 s more. It
-// counts from the stop's call, so a stop that begins during a start leaves the backend less.
-pub const STOP_LIMIT: Duration = Duration::from_secs(30);
+// The limits of the backend's own steps, 5 s for its listener, 20 s for the queue's loop and 20 s
+// for its database, the 2 s of its last line, and 3 s more. It counts from the stop's call, so a
+// stop that begins during a start leaves the backend less.
+pub const STOP_LIMIT: Duration = Duration::from_secs(50);
 // A pipe that breaks means a backend that is ending: its exit shows a moment later.
 pub const EXIT_SEEN_LIMIT: Duration = Duration::from_secs(2);
 pub const LEFTOVER_GRACE: Duration = Duration::from_secs(5);

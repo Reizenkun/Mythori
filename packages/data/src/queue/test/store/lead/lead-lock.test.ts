@@ -14,7 +14,7 @@ import {
 import { RETURN_STATEMENT_LIMIT_MS } from '../../../store/lead/abandoned.ts';
 import { leadOn } from '../../../store/lead/lead-lock.ts';
 import { createQueue } from '../../../store/queue.ts';
-import type { LeadLock, Returning } from '../../../types/lead.ts';
+import type { LeadLock, ReturnedJob, Returning } from '../../../types/lead.ts';
 import type { Queue } from '../../../types/queue.ts';
 import type { QueueDatabase } from '../../../types/queue-database.ts';
 import {
@@ -114,11 +114,11 @@ function gatedReturning(jobId: number): {
   returning: Returning;
   entered: Promise<void>;
   open: () => void;
-  transactions: Promise<number>[];
+  transactions: Promise<ReturnedJob[]>[];
 } {
   const entered = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
-  const transactions: Promise<number>[] = [];
+  const transactions: Promise<ReturnedJob[]>[] = [];
   const returning: Returning = (client) => {
     const transaction = databaseOn(client).transaction(async (inTransaction) => {
       await inTransaction
@@ -127,7 +127,7 @@ function gatedReturning(jobId: number): {
         .where(eq(jobs.id, jobId));
       entered.resolve();
       await gate.promise;
-      return 1;
+      return [];
     });
     // A transaction that fails before the gate ends the wait for it with its own error.
     transaction.catch((error: unknown) => entered.reject(error));
@@ -150,9 +150,9 @@ async function leadWith(
   return lead;
 }
 
-/** How a return ended: its count or its error, and whether the lead was held when it was heard. */
+/** How a return ended: its jobs or its error, and whether the lead was held when it was heard. */
 interface ReturnEnd {
-  count?: number;
+  returned?: ReturnedJob[];
   error?: unknown;
   isHeld: boolean;
 }
@@ -161,7 +161,7 @@ interface ReturnEnd {
 const sleeping: Returning = (client) =>
   databaseOn(client).transaction(async (transaction) => {
     await transaction.execute(sql`select pg_sleep(600)`);
-    return 0;
+    return [];
   });
 
 /** The process id of the connection's session. */
@@ -187,7 +187,7 @@ async function untilSleeping(
   while (Date.now() < deadline) {
     const [end] = ends;
     if (end !== undefined) {
-      const how = 'error' in end ? reasonOf(end.error) : `it answered ${end.count}`;
+      const how = 'error' in end ? reasonOf(end.error) : `it returned ${end.returned?.length} jobs`;
       throw new Error(`the return ended before its statement was seen running: ${how}`);
     }
     const activity = await watcher.query<{ state: string | null; query: string }>(
@@ -328,11 +328,15 @@ describe('takeLead', { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
 });
 
 describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIMEOUT_MS }, () => {
-  test("runs in the lead's own session and keeps the lead", async () => {
+  test("runs in the lead's own session, gives the jobs returned and keeps the lead", async () => {
     const ids = [(await runningJob('a')).id, (await runningJob('b')).id];
+    const { workspaceId } = database;
     const lead = await heldLead();
     const session = await leadSession(db);
-    expect(await lead.returnAbandoned()).toBe(2);
+    expect(await lead.returnAbandoned()).toEqual([
+      { id: ids[0], workspaceId, kind: 'translate', scope: 'a' },
+      { id: ids[1], workspaceId, kind: 'translate', scope: 'b' },
+    ]);
     for (const id of ids) {
       expect((await jobRow(db, id)).status).toBe('queued');
     }
@@ -353,7 +357,7 @@ describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIME
     let texts: string[];
     let connections: number;
     try {
-      expect(await lead.returnAbandoned()).toBe(1);
+      expect(await lead.returnAbandoned()).toHaveLength(1);
       // Read before the restore, which clears what the spy kept.
       texts = query.mock.calls.map(([sent]) => textOf(sent));
       connections = new Set(query.mock.contexts).size;
@@ -446,8 +450,8 @@ describe("the lead's return of the jobs left running", { timeout: LEAD_TEST_TIME
       }
       leads.push(lead);
       returned = lead.returnAbandoned().then(
-        (count) => {
-          ends.push({ count, isHeld: lead.isHeld() });
+        (jobsReturned) => {
+          ends.push({ returned: jobsReturned, isHeld: lead.isHeld() });
         },
         (error: unknown) => {
           ends.push({ error, isHeld: lead.isHeld() });
