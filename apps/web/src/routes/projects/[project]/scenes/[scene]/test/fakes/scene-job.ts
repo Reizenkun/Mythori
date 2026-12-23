@@ -37,7 +37,8 @@ export function progressOf(
   counts: Partial<NonNullable<SceneJob['progress']>> = {},
 ): NonNullable<SceneJob['progress']> {
   const missed = { missed: 0, refused: 0, cutOff: 0, unreadable: 0, missedAt: [] };
-  return { next, written: next, kept: 0, ...missed, ...counts };
+  const left = { outdated: 0, sourceLeft: 0, requestMark: 0 };
+  return { next, written: next, kept: 0, ...missed, ...left, ...counts };
 }
 
 /** The work of a workspace whose newest run is in this state; null: it never had a run. */

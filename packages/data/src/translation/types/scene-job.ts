@@ -11,6 +11,9 @@ export type SceneProgress = NonNullable<SceneJob['progress']>;
 /** Why no line of a request was written: its count in the progress. */
 export type MissedReason = 'refused' | 'cutOff' | 'unreadable';
 
+/** Why the write itself left a line unwritten: its count in the progress. */
+export type UnwrittenReason = 'outdated' | 'sourceLeft' | 'requestMark';
+
 /** What the kind of job that translates a scene works with. */
 export interface SceneJobTools {
   db: Database;

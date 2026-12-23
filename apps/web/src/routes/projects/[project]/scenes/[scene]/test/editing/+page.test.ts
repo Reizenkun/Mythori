@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { LineIssue } from '@mythori/shared/types/project/projects-api.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setLocale } from 'yapyak';
 import { fakeShell, removeFakeShell } from '../../../../../../../lib/test/fakes/fake-shell.ts';
@@ -39,6 +40,13 @@ async function typing(lineCount = 3) {
   type(2, 'typed');
   await pass(0);
   return served;
+}
+
+// What each save of a text sent as the checks it is kept against: undefined where it named none.
+function keptAgainst(served: ReturnType<typeof backend>): unknown[] {
+  return served.calls
+    .filter(({ method }) => method === 'PUT')
+    .map(({ body }) => JSON.parse(body ?? '').keptAgainst);
 }
 
 beforeEach(() => {
@@ -295,6 +303,129 @@ describe('"Save"', () => {
   });
 });
 
+describe('a text the checks refuse', () => {
+  const LETTER: LineIssue = { code: 'line.source_left', found: 'ア' };
+  const MARK: LineIssue = { code: 'line.request_mark', found: '3. [dialogue]' };
+  const TOLD = 'The checks did not take this text';
+  const LETTER_TOLD = 'It holds a letter of the original: ア';
+  const MARK_TOLD = 'It holds a mark of the request: 3. [dialogue]';
+
+  // The page after "Save" of a text in which the checks find these.
+  async function refusedFor(...found: LineIssue[]) {
+    const served = await typing();
+    served.found.push(...found);
+    await press('Save', row(2));
+    return served;
+  }
+
+  test('says what they found, and "Save as it is" writes the text as it was typed', async () => {
+    const served = await refusedFor(LETTER);
+
+    expect(alertLines('editor-note')).toEqual([TOLD, LETTER_TOLD]);
+    expect(field(2)?.value).toBe('typed');
+    expect(document.activeElement).toBe(button('Save', row(2)));
+    expect(translation(2)).toBe('text 2');
+
+    await press('Save as it is', row(2));
+
+    expect(keptAgainst(served)).toEqual([undefined, ['line.source_left']]);
+    expect(served.lines[1]?.translation).toEqual({ text: 'typed', seq: 2, lastChangedBy: 'human' });
+    expect(translation(2)).toBe('typed');
+    expect(field(2)).toBeNull();
+    expect(document.activeElement).toBe(button('Edit', row(2)));
+  });
+
+  test('shows a piece of it as text, whatever signs it holds', async () => {
+    await refusedFor({ code: 'line.request_mark', found: '[narration, <b>{found}</b> & é]' });
+
+    expect(alertLines('editor-note')).toEqual([
+      TOLD,
+      'It holds a mark of the request: [narration, <b>{found}</b> & é]',
+    ]);
+    expect(probe('editor-note')?.querySelector('b')).toBeNull();
+  });
+
+  test('is kept against both checks when both are told', async () => {
+    const served = await refusedFor(LETTER, MARK);
+    expect(alertLines('editor-note')).toEqual([TOLD, LETTER_TOLD, MARK_TOLD]);
+
+    await press('Save as it is', row(2));
+
+    expect(keptAgainst(served)[1]).toEqual(['line.source_left', 'line.request_mark']);
+    expect(translation(2)).toBe('typed');
+  });
+
+  test('and that another check refuses after it: both are told before both are kept', async () => {
+    const served = await refusedFor(LETTER);
+    served.found.push(MARK);
+
+    await press('Save as it is', row(2));
+    expect(keptAgainst(served)).toEqual([undefined, ['line.source_left']]);
+    expect(alertLines('editor-note')).toEqual([TOLD, LETTER_TOLD, MARK_TOLD]);
+    expect(field(2)?.value).toBe('typed');
+    expect(document.activeElement).toBe(button('Save as it is', row(2)));
+
+    await press('Save as it is', row(2));
+    expect(keptAgainst(served)[2]).toEqual(['line.source_left', 'line.request_mark']);
+    expect(translation(2)).toBe('typed');
+  });
+
+  test('has neither the note nor the button once it is changed, and is checked anew', async () => {
+    const served = await refusedFor(LETTER);
+
+    type(2, 'typed anew');
+    await pass(0);
+    expect(probe('editor-note')).toBeNull();
+    expect(button('Save as it is', row(2))).toBeNull();
+    expect(document.activeElement).toBe(field(2));
+
+    await press('Save', row(2));
+    expect(keptAgainst(served)).toEqual([undefined, undefined]);
+    expect(alertLines('editor-note')).toEqual([TOLD, LETTER_TOLD]);
+  });
+
+  test('does not replace a line another changed meanwhile', async () => {
+    const served = await refusedFor(LETTER);
+    served.lines[1] = lineOf(2, {
+      translation: { text: 'by another', seq: 5, lastChangedBy: 'human' },
+    });
+
+    await press('Save as it is', row(2));
+    await pass(1_000);
+
+    expect(alertLines('editor-note')).toEqual([CHANGED]);
+    expect(button('Save as it is', row(2))).toBeNull();
+    expect(document.activeElement).toBe(field(2));
+    expect(field(2)?.value).toBe('typed');
+    expect(translation(2)).toBe('by another');
+    expect(served.lines[1]?.translation?.text).toBe('by another');
+  });
+
+  test('keeps the button, with the focus on it, while it is being saved', async () => {
+    const served = await refusedFor(LETTER);
+    const answer = Promise.withResolvers<Response>();
+    served.routes.save = () => answer.promise;
+
+    await press('Save as it is', row(2));
+    await press('Save as it is', row(2));
+
+    const kept = button('Save as it is', row(2));
+    expect(kept?.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(kept);
+    expect(words(probe('editor-status'))).toBe('Saving');
+    expect(keptAgainst(served)).toHaveLength(2);
+
+    answer.resolve(refusal(409, 'line.busy'));
+    await pass(0);
+    expect(alertLines('editor-note')).toEqual([
+      'Another change of this line is being written. Try again.',
+    ]);
+    expect(button('Save as it is', row(2))).toBeNull();
+    expect(document.activeElement).toBe(field(2));
+    expect(field(2)?.value).toBe('typed');
+  });
+});
+
 test.each(['ru', 'zh-Hans', 'ko'] as const)(
   'in %s every text of the editing is of its script',
   async (language) => {
@@ -330,6 +461,13 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     type(2, '');
     await note(() => refusal(500, 'server.unexpected'));
     type(2, 'typed');
+    const checks = [
+      { code: 'line.source_left', found: 'ß' },
+      { code: 'line.request_mark', found: '[choice]' },
+    ];
+    await note(() => refusal(422, 'line.refused', { checks }));
+    texts.push(...alertLines('editor-note').slice(1), words(save?.nextElementSibling ?? null));
+    type(2, 'typed');
     served.routes.save = () => new Promise(() => {});
     save?.click();
     await pass(0);
@@ -338,7 +476,7 @@ test.each(['ru', 'zh-Hans', 'ko'] as const)(
     await pass(1_000);
     texts.push(words(probe('open-elsewhere')));
 
-    expect(new Set(texts).size).toBe(15);
+    expect(new Set(texts).size).toBe(19);
     for (const text of texts) {
       expect(isInScript(language, text ?? '')).toBe(true);
     }

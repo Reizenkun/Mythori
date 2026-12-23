@@ -38,6 +38,8 @@ export const LINE_CHANGED = 'line.changed';
 export const LINE_ORIGINAL_CHANGED = 'line.original_changed';
 /** 409: the line is closed for translation. */
 export const LINE_CLOSED = 'line.closed';
+/** 422: the checks of the write do not take the text; the answer says what they found. */
+export const LINE_REFUSED = 'line.refused';
 /** 409: another write held the line for longer than the edit waits. */
 export const LINE_BUSY = 'line.busy';
 /** 409: a job that translates the scene is in the queue or at work. */
@@ -48,6 +50,9 @@ export const TRANSLATE_SCENE_KIND = 'translate-scene';
 
 /** The widest window of lines one request reads: `to - from`, in positions. */
 export const LINES_WINDOW_MAX = 500;
+
+/** The most characters of a text a check names, by code points. */
+export const LINE_ISSUE_FOUND_LIMIT = 60;
 
 /** The most line numbers a scene's job lists of those it did not write. */
 export const MISSED_AT_LIMIT = 20;
@@ -142,6 +147,25 @@ export const linesAnswer = z.object({
   lines: z.array(lineView),
 });
 
+/**
+ * What a write of a translation is refused for:
+ * - `line.source_left`: a letter of the original's own script;
+ * - `line.request_mark`: a mark of the request to the model, where a line of the text starts.
+ */
+export const lineIssueCode = z.enum(['line.source_left', 'line.request_mark']);
+
+export const lineIssue = z.object({
+  code: lineIssueCode,
+  /** The piece of the text the check names, its beginning when it is long. */
+  found: z
+    .string()
+    .max(LINE_ISSUE_FOUND_LIMIT * 2)
+    .refine((found) => [...found].length <= LINE_ISSUE_FOUND_LIMIT),
+});
+
+/** `error.checks` of the answer LINE_REFUSED. */
+export const lineRefusedChecks = z.array(lineIssue).min(1).max(8);
+
 export const lineEdit = z.object({
   language: languageTag,
   text: translationText,
@@ -149,6 +173,8 @@ export const lineEdit = z.object({
   expectedSeq: z.number().int().positive().nullable(),
   /** The `sourceRevision` of the original he saw. */
   sourceRevision: z.number().int().positive(),
+  /** The checks he saw refuse the text and saves it against; none when left out. */
+  keptAgainst: z.array(lineIssueCode).max(8).optional(),
 });
 
 export const lineEditAnswer = z.object({ translation: translationView });
@@ -171,8 +197,9 @@ export const sceneProgress = z.object({
   /** Left as they were: a human changed them last, or the program on his word. */
   kept: count,
   /**
-   * Asked for and not written. The three counts after it are parts of it, by the failure of the
-   * whole request; of the rest the model gave no text the program can keep.
+   * Asked for and not written. The six counts after it are parts of it: three by the failure of the
+   * whole request, three by what the write found; of the rest the model gave no text the program
+   * can keep.
    */
   missed: count,
   /** Asked for in a request the model refused. */
@@ -181,6 +208,12 @@ export const sceneProgress = z.object({
   cutOff: count,
   /** Asked for in a request whose answer could not be read. */
   unreadable: count,
+  /** Changed or closed while the model worked: no longer what the request was made from. */
+  outdated: count,
+  /** Given a text with letters of the original's own script. */
+  sourceLeft: count,
+  /** Given a text with a mark of the request. */
+  requestMark: count,
   /** The numbers of the first missed lines as a page shows them, counted from 1. */
   missedAt: z.array(z.number().int().positive()).max(MISSED_AT_LIMIT),
 });

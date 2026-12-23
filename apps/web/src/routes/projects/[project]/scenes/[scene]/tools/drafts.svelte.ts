@@ -1,4 +1,8 @@
-import type { LineEdit, LineView } from '@mythori/shared/types/project/projects-api.ts';
+import type {
+  LineEdit,
+  LineIssueCode,
+  LineView,
+} from '@mythori/shared/types/project/projects-api.ts';
 import type { DraftNote, Drafts, KeptDraft, LineDraft } from '../types/drafts.ts';
 import { dropStoredDraft, storeDraft, storedDrafts } from './draft-storage.ts';
 
@@ -21,6 +25,19 @@ function caughtUp(draft: LineDraft, line: LineView): LineDraft {
   const { sourceRevision } = line;
   const isOld = sourceRevision === draft.sourceRevision;
   return isOld ? draft : { ...draft, sourceRevision, note: { ...note, isShown: true } };
+}
+
+// What is left of the note once the text is another one: these two speak of the text itself.
+function withoutText(note: DraftNote | null): DraftNote | null {
+  return note?.kind === 'empty' || note?.kind === 'refused_by_checks' ? null : note;
+}
+
+// The write names only the checks the text was not kept against. The user has accepted the others
+// for this very text, so the next try has to name them too.
+function withAccepted(before: DraftNote | null, note: DraftNote): DraftNote {
+  return before?.kind === 'refused_by_checks' && note.kind === 'refused_by_checks'
+    ? { ...note, checks: [...before.checks, ...note.checks] }
+    : note;
 }
 
 function opened(draft: KeptDraft): LineDraft {
@@ -62,7 +79,7 @@ class SceneDrafts implements Drafts {
   edit(lineId: string, text: string): void {
     const draft = this.#idle(lineId);
     if (draft !== null) {
-      this.#put({ ...draft, text, note: draft.note?.kind === 'empty' ? null : draft.note });
+      this.#put({ ...draft, text, note: withoutText(draft.note) });
       storeDraft(this.#sceneId, { ...(this.#opened.get(lineId) ?? draft), text });
     }
   }
@@ -73,7 +90,7 @@ class SceneDrafts implements Drafts {
     }
   }
 
-  send(lineId: string): LineEdit | null {
+  send(lineId: string, keptAgainst?: readonly LineIssueCode[]): LineEdit | null {
     const draft = this.#idle(lineId);
     if (draft === null) {
       return null;
@@ -83,8 +100,13 @@ class SceneDrafts implements Drafts {
       this.#put({ ...draft, note: { kind: 'empty' } });
       return null;
     }
-    this.#put({ ...draft, isSaving: true, note: null });
-    return { language, text, expectedSeq, sourceRevision };
+    const edit = { language, text, expectedSeq, sourceRevision };
+    if (keptAgainst === undefined) {
+      this.#put({ ...draft, isSaving: true, note: null });
+      return edit;
+    }
+    this.#put({ ...draft, isSaving: true });
+    return { ...edit, keptAgainst: [...keptAgainst] };
   }
 
   saved(lineId: string): void {
@@ -94,7 +116,7 @@ class SceneDrafts implements Drafts {
   refused(lineId: string, note: DraftNote, shown: readonly LineView[]): void {
     const draft = this.byLine[lineId];
     if (draft !== undefined) {
-      this.#put({ ...draft, isSaving: false, note });
+      this.#put({ ...draft, isSaving: false, note: withAccepted(draft.note, note) });
       this.seen(shown);
     }
   }

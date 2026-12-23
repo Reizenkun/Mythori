@@ -29,6 +29,27 @@
   "src/lib/components/technical-details.svelte": {
     "Technical details": "Технические подробности"
   },
+  "src/lib/tools/fact-text/fact-text.ts": {
+    "Choices": "Варианты выбора",
+    "Description": "Описание",
+    "Dialogue without a speaker": "Диалог без говорящего",
+    "Empty": "Пусто",
+    "Female": "Женский",
+    "Form of address": "Обращение",
+    "Gender": "Пол",
+    "Male": "Мужской",
+    "Manner of speech": "Манера речи",
+    "Name": "Имя",
+    "Names": "Имена",
+    "Narration": "Повествование",
+    "Note to the translator": "Заметка переводчику",
+    "Other": "Другой",
+    "Still translated by the earlier facts: {count}": "Переведено ещё по прежним фактам игры: {count}",
+    "System text": "Системный текст",
+    "The game does not show it": "Игра его не показывает",
+    "Translation": "Перевод",
+    "{lines, plural, one {# line says or names it} other {# lines say or name it}}": "{lines, plural, one {Встречается в # строке} few {Встречается в # строках} many {Встречается в # строках} other {Встречается в # строки}}"
+  },
   "src/lib/tools/failure-text/api-failure.ts": {
     "No connection to the data service": "Нет связи со службой данных",
     "Something went wrong inside the program": "Внутри программы что-то пошло не так",
@@ -118,6 +139,7 @@
   "src/routes/projects/[project]/+page.svelte": {
     "Back to projects": "К списку проектов",
     "Changed by a human or on his word: {count}": "Изменено человеком или по его слову: {count}",
+    "Facts": "Факты игры",
     "Reading the scenes": "Загружаем сцены",
     "Scenes": "Сцены",
     "Scenes in Mythori": "Сцены в Mythori",
@@ -125,6 +147,108 @@
     "This project has no scenes": "В этом проекте нет сцен",
     "This project is not in the database": "Этого проекта нет в базе данных",
     "{translated} of {lines} lines translated": "Переведено строк: {translated} из {lines}"
+  },
+  "src/routes/projects/[project]/facts/+page.svelte": {
+    "Back to the project": "К проекту",
+    "Characters: {count}": "Персонажи: {count}",
+    "Corrections": "Правки",
+    "Facts": "Факты игры",
+    "Facts in Mythori": "Факты игры в Mythori",
+    "Forms of address: {count}": "Обращения: {count}",
+    "Reading the facts": "Загружаем факты игры",
+    "Terms: {count}": "Термины: {count}",
+    "The facts did not load": "Не получилось загрузить факты игры",
+    "This project has no facts yet": "В этом проекте пока нет фактов игры",
+    "This project is not in the database": "Этого проекта нет в базе данных",
+    "What is shown may be out of date": "Данные на экране могли устареть"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/+page.svelte": {
+    "Back to the facts": "К фактам игры",
+    "Correction": "Правка",
+    "Correction in Mythori": "Правка в Mythori",
+    "No line says or names it": "В строках не встречается",
+    "Of these, changed last by a human or on his word: {count}. A new translation keeps them.": "Из них последним изменил человек, сам или по его слову: {count}. Новый перевод их не тронет.",
+    "Reading the correction": "Загружаем правку",
+    "Reading the lines": "Загружаем строки",
+    "The correction did not load": "Не получилось загрузить правку",
+    "The lines did not load": "Не получилось загрузить строки",
+    "This correction is not in the project": "Этой правки нет в проекте",
+    "This project is not in the database": "Этого проекта нет в базе данных"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/components/changed-fact.svelte": {
+    "After": "Стало",
+    "Before": "Было"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/components/touched-line.svelte": {
+    "A new translation of the scene keeps this line": "Новый перевод сцены не изменит эту строку",
+    "No translation yet": "Перевода пока нет",
+    "Translated by the earlier facts": "Переведена по прежним фактам игры"
+  },
+  "src/routes/projects/[project]/facts/changes/[version]/components/touched-lines.svelte": {
+    "Lines without a scene": "Строки без сцены",
+    "Lines {from} to {to} of {total}": "Строки с {from} по {to} из {total}",
+    "Next lines": "Следующие строки",
+    "Previous lines": "Предыдущие строки"
+  },
+  "src/routes/projects/[project]/facts/components/address-row.svelte": {
+    "Form of address": "Обращение",
+    "No fixed form": "Постоянного обращения нет",
+    "Not set yet": "Пока не задано"
+  },
+  "src/routes/projects/[project]/facts/components/character-row.svelte": {
+    "Description": "Описание",
+    "Gender": "Пол",
+    "Manner of speech": "Манера речи",
+    "Name": "Имя",
+    "No translation yet": "Перевода пока нет",
+    "Not known": "Неизвестен",
+    "Note to the translator": "Заметка переводчику",
+    "Other names in the original: {names}": "Другие имена в оригинале: {names}",
+    "Speaks no line": "Реплик нет"
+  },
+  "src/routes/projects/[project]/facts/components/corrections.svelte": {
+    "Changed: {fields}": "Изменено: {fields}",
+    "Corrections": "Правки",
+    "No correction touches a line yet": "Пока ни одна правка не затрагивает строк",
+    "Reading the corrections": "Загружаем правки",
+    "The corrections did not load": "Не получилось загрузить правки"
+  },
+  "src/routes/projects/[project]/facts/components/fact-editor.svelte": {
+    "Edit": "Править",
+    "Nothing was changed": "Ничего не изменено",
+    "Saved": "Сохранено",
+    "Saving": "Сохраняем"
+  },
+  "src/routes/projects/[project]/facts/components/fact-form.svelte": {
+    "Cancel": "Отменить",
+    "Not known": "Неизвестен",
+    "Save": "Сохранить",
+    "This text is too long or holds a character Mythori cannot keep": "Текст слишком длинный, или в нём есть знак, который Mythori не может сохранить"
+  },
+  "src/routes/projects/[project]/facts/components/fact-value.svelte": {
+    "From a model": "От модели",
+    "Left empty": "Оставлено пустым",
+    "Set by a human": "Задано человеком",
+    "This is right": "Верно"
+  },
+  "src/routes/projects/[project]/facts/components/term-row.svelte": {
+    "Kind": "Вид",
+    "No translation yet": "Перевода пока нет",
+    "Note to the translator": "Заметка переводчику",
+    "Translation": "Перевод"
+  },
+  "src/routes/projects/[project]/facts/tools/fact-text.ts": {
+    "Ability": "Способность",
+    "Another change of the facts is being written. Try again.": "Сейчас записывается другая правка фактов игры. Повторите попытку.",
+    "Item": "Предмет",
+    "Organization": "Организация",
+    "Person": "Человек",
+    "Place": "Место",
+    "Something else": "Другое",
+    "The change may not have been saved": "Возможно, правка не сохранена",
+    "The change was not saved": "Правка не сохранена",
+    "This fact is no longer in the project": "Этого факта в проекте больше нет",
+    "This form has changes. Save or cancel them first.": "В этой форме есть правки. Сначала сохраните или отмените их."
   },
   "src/routes/projects/[project]/scenes/[scene]/+page.svelte": {
     "Back to the project": "К проекту",
@@ -139,6 +263,7 @@
   "src/routes/projects/[project]/scenes/[scene]/components/line-editor.svelte": {
     "Cancel": "Отменить",
     "Save": "Сохранить",
+    "Save as it is": "Сохранить как есть",
     "Saving": "Сохраняем",
     "Translation": "Перевод"
   },
@@ -177,6 +302,9 @@
     "Changed by a human": "Изменено человеком",
     "Changed by a model": "Изменено моделью",
     "Changed on a human's word": "Изменено по слову человека",
+    "It holds a letter of the original: {found}": "В нём есть буква оригинала: {found}",
+    "It holds a mark of the request: {found}": "В нём есть метка запроса: {found}",
+    "The checks did not take this text": "Проверки не приняли этот текст",
     "The line changed while you were editing. Its new text is shown above. Save again to replace it.": "Строка изменилась, пока вы её правили. Её новый текст показан выше. Сохраните ещё раз, чтобы заменить его.",
     "The line changed while you were editing. Read the lines again.": "Строка изменилась, пока вы её правили. Загрузите строки заново.",
     "The original of this line changed. Read the lines again.": "Оригинал этой строки изменился. Загрузите строки заново.",
@@ -189,8 +317,11 @@
   "src/routes/projects/[project]/scenes/[scene]/tools/translation-text.ts": {
     "In the queue": "В очереди",
     "Lines not written: {numbers}": "Не записаны строки: {numbers}",
+    "Not written, a mark of the request was left in the text: {count}": "Не записано, в тексте осталась метка запроса: {count}",
+    "Not written, letters of the original were left in the text: {count}": "Не записано, в тексте остались буквы оригинала: {count}",
     "Not written, the answer could not be read: {count}": "Не записано, ответ не удалось прочитать: {count}",
     "Not written, the answer was cut off: {count}": "Не записано, ответ оборвался: {count}",
+    "Not written, the line changed while it was being translated: {count}": "Не записано, строка изменилась, пока её переводили: {count}",
     "Not written, the model gave no text: {count}": "Не записано, модель не дала текста: {count}",
     "Not written, the model refused these lines: {count}": "Не записано, модель отказалась от этих строк: {count}",
     "Reading the state of the translation": "Загружаем состояние перевода",

@@ -5,6 +5,8 @@ import {
   LINE_CLOSED,
   LINE_NOT_FOUND,
   LINE_ORIGINAL_CHANGED,
+  LINE_REFUSED,
+  lineRefusedChecks,
   PROJECT_NOT_FOUND,
 } from '@mythori/shared/contract/projects-api.ts';
 import { LINES_CHANNEL } from '@mythori/shared/schemas/events.ts';
@@ -37,7 +39,7 @@ import {
 
 type Project = Awaited<ReturnType<typeof newLineProject>>;
 
-const TEXT = 'Повесть 物語 이야기 𠮷';
+const TEXT = 'Повесть 이야기 🎐';
 /** An edit of a line whose translation is its version 1. */
 const EDIT = { language: LANGUAGE, text: TEXT, expectedSeq: 1, sourceRevision: SOURCE_REVISION };
 
@@ -96,11 +98,12 @@ async function put(
 }
 
 /** Sends the edit and checks that it was saved as the human's and answered with what stands now. */
-async function saved(lineId: string): Promise<void> {
+async function saved(lineId: string, edit = EDIT): Promise<void> {
+  const { text } = edit;
   const before = await rowsOf(db, lineId);
-  const translation = { text: TEXT, seq: 2, lastChangedBy: 'human' };
-  expect(await put(lineId, EDIT)).toEqual({ status: 200, body: { translation } });
-  const write = humanWrite(project, userId, lineId, 1, { text: TEXT });
+  const translation = { text, seq: 2, lastChangedBy: 'human' };
+  expect(await put(lineId, edit)).toEqual({ status: 200, body: { translation } });
+  const write = humanWrite(project, userId, lineId, 1, { text });
   expectWritten(before, await rowsOf(db, lineId), write, 2);
 }
 
@@ -243,5 +246,34 @@ describe('an edit that is refused', () => {
   ])('%s, at the field', async (_, changes, path) => {
     const lineId = await translatedLine();
     expect(await refused(lineId, { ...EDIT, ...changes })).toEqual(invalidAt(path));
+  });
+});
+
+describe('an edit the checks of the write refuse', () => {
+  const text = '집에 帰る';
+  const checks = [{ code: 'line.source_left', found: '帰' }];
+
+  test('is answered with what they found', async () => {
+    const answer = await refused(await translatedLine(), { ...EDIT, text });
+    expect(answer).toEqual({ status: 422, body: { error: { code: LINE_REFUSED, checks } } });
+    expect(lineRefusedChecks.parse(checks)).toEqual(checks);
+  });
+
+  test('is saved as typed when the human keeps it against them', async () => {
+    const kept = { ...EDIT, text, keptAgainst: ['line.source_left'] };
+    await saved(await translatedLine(), kept);
+    expect(faults).toEqual([]);
+  });
+
+  test('is refused still when he keeps it against another check', async () => {
+    const other = { ...EDIT, text, keptAgainst: ['line.request_mark'] };
+    const answer = await refused(await translatedLine(), other);
+    expect(answer).toEqual({ status: 422, body: { error: { code: LINE_REFUSED, checks } } });
+  });
+
+  test('is no edit when it names a check there is none of', async () => {
+    const unknown = { ...EDIT, text, keptAgainst: ['line.unknown'] };
+    const answer = await refused(await translatedLine(), unknown);
+    expect(answer).toEqual(invalidAt('keptAgainst.0'));
   });
 });
