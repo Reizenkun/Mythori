@@ -2,7 +2,7 @@
 
 mythori translates games, visual novels first, with language models: it unpacks a game's text, translates it, checks it and builds a patch the player installs.
 
-State: early development; the Foundation stage is almost done: the program installs, starts, keeps its database, works the job queue, calls model services and shows its progress. There is no translation yet. What is in `main` and what is left are in `README.md`, sections "Status" and "To do".
+State: early development; the Foundation stage is almost done: the program installs, starts, keeps its database, works the job queue, calls model services and shows its progress. It translates one scene at a time; a new game cannot be added yet and no patch is built. What is in `main` and what is left are in `README.md`, sections "Status" and "To do".
 
 ## How the program works
 
