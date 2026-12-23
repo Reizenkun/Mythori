@@ -247,6 +247,8 @@ function tellChanged(attempt: Attempt): void {
     tools.hub.transient({ workspaceId, channel: LINES_CHANNEL, type: 'lines.changed', payload });
   } catch (error) {
     const reason = reasonOf(error);
-    tools.onFault({ message: `lines of a scene were written, but no page was told: ${reason}` });
+    tools.onFault({
+      message: `lines of a scene were written, but not every page was told: ${reason}`,
+    });
   }
 }

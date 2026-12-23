@@ -15,8 +15,8 @@ export interface SceneJobTools {
   /** Where the pages of the scene are told that its lines changed. */
   hub: Pick<EventHub, 'transient'>;
   /**
-   * Told of lines that were written and of which no page was told, and of an error that ended an
-   * attempt. Returns at once and never throws.
+   * Told of lines that were written and of which not every page was told, and of an error that
+   * ended an attempt. Returns at once and never throws.
    */
   onFault: (fault: { message: string }) => void;
 }

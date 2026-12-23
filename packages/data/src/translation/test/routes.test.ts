@@ -130,6 +130,19 @@ describe('POST the translation of a scene', () => {
     expect(rows).toMatchObject([{ id: job?.id, basis: { language: project.language } }]);
   });
 
+  test('knows the scene however the path spells the ids', async () => {
+    const { body } = await post();
+    const inCapitals = {
+      projectId: project.id.toUpperCase(),
+      sceneId: firstSceneOf(project).toUpperCase(),
+    };
+    expect(inCapitals.sceneId).not.toBe(firstSceneOf(project));
+    expect(await post(inCapitals)).toEqual(refused(409, TRANSLATION_IN_PROGRESS));
+    const { id } = (await standing()) ?? {};
+    expect(body).toMatchObject({ jobId: id });
+    expect(await get(inCapitals)).toMatchObject({ status: 200, body: { job: { id } } });
+  });
+
   test('tells that the run is paused, and leaves it so', async () => {
     const { workspaceId, userId } = database;
     await control.start({ workspaceId, startedBy: userId });

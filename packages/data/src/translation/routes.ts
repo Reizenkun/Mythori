@@ -22,7 +22,7 @@ import type { TranslationAccess } from './types/scene-job.ts';
 
 const LANGUAGE_MESSAGE = 'The project is not translated into this language.';
 
-/** The scene the path names. */
+/** The scene the path names, or the one the database keeps. */
 interface AskedScene {
   projectId: string;
   sceneId: string;
@@ -36,7 +36,11 @@ function sceneNotFound() {
   return status(404, { error: { code: SCENE_NOT_FOUND } });
 }
 
-/** What names the one job of the scene, whatever language it translates into. */
+/**
+ * What names the one job of the scene, whatever language it translates into. The ids are given as
+ * the database spells them: a job is found by the text of its scope, and a path may spell an id in
+ * capitals.
+ */
 function jobKeyOf({ workspaceId }: TranslationAccess, { projectId, sceneId }: AskedScene): JobKey {
   return { workspaceId, projectId, kind: TRANSLATE_SCENE_KIND, scope: sceneId };
 }
@@ -46,21 +50,22 @@ function sceneJobOf({ closedReason, checkpoint, ...job }: StandingJob): SceneJob
 }
 
 /** Puts the scene's job into the queue and starts the run that takes it. */
-async function answerTranslate(access: TranslationAccess, scene: AskedScene, language: string) {
+async function answerTranslate(access: TranslationAccess, asked: AskedScene, language: string) {
   const { db, queue, control, workspaceId, userId } = access;
-  const { projectId, sceneId } = scene;
-  const project = await readProject(db, workspaceId, projectId);
+  const project = await readProject(db, workspaceId, asked.projectId);
   if (project === null) {
     return projectNotFound();
   }
-  if ((await readScene(db, projectId, sceneId)) === null) {
+  const scene = await readScene(db, project.id, asked.sceneId);
+  if (scene === null) {
     return sceneNotFound();
   }
   if (!project.targetLanguages.includes(language)) {
     const issue = { path: 'language', message: LANGUAGE_MESSAGE };
     return status(422, invalidRequestBody('body', [issue]));
   }
-  const job = { ...jobKeyOf(access, scene), basis: { language } };
+  const key = jobKeyOf(access, { projectId: project.id, sceneId: scene.id });
+  const job = { ...key, basis: { language } };
   const end = await queue.requeueUnlessActive(job);
   if (end.kind === 'active') {
     return status(409, { error: { code: TRANSLATION_IN_PROGRESS } });
@@ -72,16 +77,17 @@ async function answerTranslate(access: TranslationAccess, scene: AskedScene, lan
   return answer;
 }
 
-async function answerJob(access: TranslationAccess, scene: AskedScene) {
+async function answerJob(access: TranslationAccess, asked: AskedScene) {
   const { db, queue, workspaceId } = access;
-  const { projectId, sceneId } = scene;
-  if ((await readProject(db, workspaceId, projectId)) === null) {
+  const project = await readProject(db, workspaceId, asked.projectId);
+  if (project === null) {
     return projectNotFound();
   }
-  if ((await readScene(db, projectId, sceneId)) === null) {
+  const scene = await readScene(db, project.id, asked.sceneId);
+  if (scene === null) {
     return sceneNotFound();
   }
-  const job = await queue.standing(jobKeyOf(access, scene));
+  const job = await queue.standing(jobKeyOf(access, { projectId: project.id, sceneId: scene.id }));
   const answer: SceneTranslationAnswer = { job: job === null ? null : sceneJobOf(job) };
   return answer;
 }
