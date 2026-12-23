@@ -180,7 +180,8 @@ function sourceColumns(source: VersionSource) {
  */
 export function expectWritten(before: Rows, after: Rows, write: TranslationWrite, seq: number) {
   const { projectId, lineId, language, text, source } = write;
-  const common = { projectId, lineId, language, text, sourceRevision: SOURCE_REVISION };
+  const original = { sourceRevision: SOURCE_REVISION, factsVersion: null };
+  const common = { projectId, lineId, language, text, ...original };
   const isEarlier = ({ id }: { id: string }) => before.versions.some((row) => row.id === id);
   const added = after.versions.filter((row) => !isEarlier(row));
   expect(added).toEqual([
