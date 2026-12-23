@@ -153,6 +153,66 @@ describe('quotes, letter width and line breaks', () => {
   });
 });
 
+describe('the mark that ends a statement, and the comma', () => {
+  test.each([
+    ['ru', '.', ','],
+    ['en', '.', ','],
+    ['ko', '.', ','],
+    ['el', '.', ','],
+    ['he', '.', ','],
+    ['ka', '.', ','],
+    ['zh-Hans', '。', '，'],
+    ['zh-Hant', '。', '，'],
+    ['ja', '。', '、'],
+    ['ar', '.', '،'],
+    // Urdu, written in the Arabic script, ends a sentence with a mark of its own.
+    ['ur', '۔', '،'],
+    ['hi', '।', ','],
+    ['hy', '։', ','],
+    ['my', '။', '၊'],
+    // Thai and Lao end a sentence with no mark.
+    ['th', '', ','],
+    ['lo', '', ','],
+    // Amharic: its script is not in the tables.
+    ['am', '.', ','],
+  ])('%s: "%s" and "%s"', (tag, fullStop, comma) => {
+    expect([writingOf(tag).fullStop, writingOf(tag).comma]).toEqual([fullStop, comma]);
+  });
+
+  test('every language offered to a project has the marks its writing uses', () => {
+    const all = (tags: string, fullStop: string, comma: string) =>
+      Object.fromEntries(tags.split(' ').map((tag) => [tag, [fullStop, comma]]));
+    const offered = knownLanguages().map((tag) => [
+      tag,
+      [writingOf(tag).fullStop, writingOf(tag).comma],
+    ]);
+    expect(Object.fromEntries(offered)).toEqual({
+      ...all('en de fr es pt it ca nl pl cs sk hu ro hr bs sr-Latn sl lt lv et fi sv', '.', ','),
+      ...all('da nb nn no is tr az vi eo ru uk be bg sr mk kk ky mn tg tt', '.', ','),
+      ...all('ko el he ka gu ta te kn ml', '.', ','),
+      ...all('zh-Hans zh-Hant', '。', '，'),
+      ...all('ja', '。', '、'),
+      ...all('hi bn pa or', '।', ','),
+      ...all('km', '។', ','),
+      ...all('my', '။', '၊'),
+      ...all('hy', '։', ','),
+      ...all('ar fa', '.', '،'),
+      ...all('ur', '۔', '،'),
+      ...all('th lo', '', ','),
+    });
+  });
+
+  test('a mark of its own is among the punctuation of the language, and is no rule of it', () => {
+    for (const tag of knownLanguages()) {
+      const { fullStop, comma, punctuation, rules } = writingOf(tag);
+      for (const mark of [fullStop, comma].filter((m) => m !== '' && m !== '.' && m !== ','))
+        expect([tag, punctuation]).toEqual([tag, expect.stringContaining(mark)]);
+      expect(Object.keys(rules)).not.toContain('fullStop');
+      expect(Object.keys(rules)).not.toContain('comma');
+    }
+  });
+});
+
 describe("a language's own ways", () => {
   test('only the languages that have them', () => {
     expect(writingOf('ru').rules).toMatchObject({ twoDotsAfterMark: true, questionFirst: true });
