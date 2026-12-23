@@ -1,7 +1,8 @@
 import type { LanguagePair } from '../types/typography/typography.ts';
 import type { Writing } from '../types/writing/writing.ts';
 import { isCjk, writingOf } from '../writing/index.ts';
-import { characterBefore, tagStart, WORD_CHARACTER } from './characters.ts';
+import { characterAt, characterBefore, tagEnd, tagStart, WORD_CHARACTER } from './characters.ts';
+import { isApostrophe, quoteRoles } from './quote-marks.ts';
 
 // Marks of the original's writing that a model carried into the translation:
 // 。 and 、 from Japanese, । from Hindi. The full stop and the comma become the
@@ -41,32 +42,82 @@ function textEnd(text: string, end: number, from: number): number {
   return at;
 }
 
+/** What starts a piece of text besides a word and a quote: an opening bracket, a dash, ¿ and ¡. */
+const STARTS_TEXT = /[\p{Ps}\p{Pd}¿¡]/u;
+/** A tag that ends the row, by the names engines give it: a space before it would hang at the row's end. */
+const ROW_BREAK = /^.(?:br|nl?|np|p|r)\s*\/?.$/iu;
+
+/** Whether the language opens a quotation with the mark and never closes one with it. */
+function onlyOpens(mark: string, writing: Writing): boolean {
+  const { outer, inner } = writing.quotes;
+  return [outer, inner].some(([open]) => open === mark) && outer[1] !== mark && inner[1] !== mark;
+}
+
+type Roles = ReturnType<typeof quoteRoles>;
+
+/** Whether a piece of text starts at `at`, which a mark before it is parted from by a space. */
+function startsText(text: string, at: number, roles: Roles, into: Writing): boolean {
+  const end = tagEnd(text, at);
+  if (end !== null) return !ROW_BREAK.test(text.slice(at, end));
+  const first = characterAt(text, at);
+  const role = roles.get(at);
+  if (role === undefined) return WORD_CHARACTER.test(first) || STARTS_TEXT.test(first);
+  // A quote the line has not opened yet opens here when text follows it.
+  return role !== 'closes' && (onlyOpens(first, into) || /\S/u.test(text[at + 1] ?? ''));
+}
+
+type Gap = (next: number) => number | null;
+
+/**
+ * Tells where the space goes after a mark that ends at `next`; null when none
+ * does. A closing tag keeps the mark, and the space stands after the tag:
+ * «<b>Да,</b> дождь». Chinese and Japanese put none.
+ */
+function gapsOf(text: string, into: Writing): Gap {
+  if (isCjk(into)) return () => null;
+  let roles: Roles | undefined;
+  return (next) => {
+    let at = next;
+    for (let end = tagEnd(text, at); end !== null && text[at + 1] === '/'; end = tagEnd(text, at))
+      at = end;
+    roles ??= quoteRoles(text);
+    return startsText(text, at, roles, into) ? at : null;
+  };
+}
+
 /**
  * Puts another text in place of each `mark` and of the spaces before it. `put`
- * is given the character before them, tags passed over, and the one after the
- * mark ('' at an end of the text), and answers null where the mark stays. No
- * regular expression looks for the spaces: the line is read by index, and never
- * back past the mark before.
+ * is given the character before them, tags passed over ('' at the start of the
+ * text), and answers null where the mark stays; `gap` tells where a space goes
+ * after it. No regular expression looks for the spaces: the line is read by
+ * index, and never back past the mark before.
  */
 function replaceMark(
   text: string,
   mark: string,
-  put: (before: string, after: string) => string | null,
+  put: (before: string) => string | null,
+  gap: (next: number, before: string) => number | null,
 ): string {
   let out = '';
   let done = 0;
   for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + mark.length)) {
     let start = at;
     while (start > done && isBlank(text[start - 1])) start--;
-    const next = at + mark.length;
     const before = characterBefore(text, textEnd(text, start, done));
-    const own = put(before, [...text.slice(next, next + 2)][0] ?? '');
+    const own = put(before);
     if (own === null) continue;
+    const next = at + mark.length;
+    const space = gap(next, before);
     out += text.slice(done, start) + own;
-    done = next;
+    if (space !== null) out += `${text.slice(next, space)} `;
+    done = space ?? next;
   }
   return out + text.slice(done);
 }
+
+/** The comma Japanese parts the things of a list with; any other may stand between the digits of a number (1，000). */
+const LIST_COMMA = '、';
+const DIGIT = /\p{Nd}/u;
 
 /**
  * The translation with its own full stop and comma in place of the original's.
@@ -79,29 +130,48 @@ export function withoutSourceMarks(text: string, pair: LanguagePair): string {
   const into = writingOf(pair.target);
   const letters = originalsLetters(from, into);
   const isKept = (before: string) => WORD_CHARACTER.test(before) && letters?.test(before) === true;
-  const gap = (after: string) => (WORD_CHARACTER.test(after) && !isCjk(into) ? ' ' : '');
-  // An ellipsis right after a full stop would join it: one run of dots on the next pass.
-  const gapAfterStop = (after: string) =>
-    (after === '.' || after === '…') && !isCjk(into) ? ' ' : gap(after);
   let own = text;
   // A writing that ends a sentence with no mark has nothing to put in its place.
-  if (isOriginalsOwn(from.fullStop, into) && into.fullStop !== '')
-    own = replaceMark(own, from.fullStop, (before, after) => {
-      if (isKept(before)) return null;
-      return (HAS_ITS_END.test(before) ? '' : into.fullStop) + gapAfterStop(after);
-    });
-  if (isOriginalsOwn(from.comma, into))
-    own = replaceMark(own, from.comma, (before, after) =>
-      isKept(before) ? null : into.comma + gap(after),
+  if (isOriginalsOwn(from.fullStop, into) && into.fullStop !== '') {
+    const line = own;
+    const gap = gapsOf(line, into);
+    // An ellipsis right after a full stop would join it: one run of dots on the next pass.
+    const startsEllipsis = (next: number) => /[.…]/u.test(line[next] ?? '') && !isCjk(into);
+    own = replaceMark(
+      line,
+      from.fullStop,
+      (before) => (isKept(before) ? null : HAS_ITS_END.test(before) ? '' : into.fullStop),
+      (next) => (startsEllipsis(next) ? next : gap(next)),
     );
+  }
+  if (isOriginalsOwn(from.comma, into)) {
+    const line = own;
+    const gap = gapsOf(line, into);
+    const isInNumber = (before: string, next: number) =>
+      from.comma !== LIST_COMMA && DIGIT.test(before) && DIGIT.test(characterAt(line, next));
+    own = replaceMark(
+      line,
+      from.comma,
+      (before) => (isKept(before) ? null : into.comma),
+      (next, before) => (isInNumber(before, next) ? null : gap(next)),
+    );
+  }
   return own;
 }
 
-/** The marks of the original's writing the text holds, each once; '' when it holds none. */
+/** The marks of the original's writing the text holds, each once; '' when it holds none. An apostrophe is none of them. */
 export function sourceMarksLeft(text: string, pair: LanguagePair): string {
   const { punctuation } = writingOf(pair.source);
   const into = writingOf(pair.target);
-  return [...new Set(text)]
-    .filter((ch) => punctuation.includes(ch) && isOriginalsOwn(ch, into))
-    .join('');
+  const isQuoted = text.includes('‘');
+  // ’ after a word closes a quotation only in a line that opened one: Italian writes «un po’».
+  const isWordsOwn = (at: number) =>
+    isApostrophe(text, at) ||
+    (text[at] === '’' && !isQuoted && WORD_CHARACTER.test(characterBefore(text, at)));
+  const left = new Set<string>();
+  for (let at = 0; at < text.length; at++) {
+    const mark = text[at] ?? '';
+    if (punctuation.includes(mark) && isOriginalsOwn(mark, into) && !isWordsOwn(at)) left.add(mark);
+  }
+  return [...left].join('');
 }

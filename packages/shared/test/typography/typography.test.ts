@@ -410,6 +410,15 @@ describe("marks of the original's language", () => {
     expect(t(once, 'narration', options)).toBe(once);
   });
 
+  test('a Chinese comma gets its space too, but not inside a number', () => {
+    const options = { target: 'ru', sourceLanguage: 'zh-Hans' };
+    expect(t('Да，дождь。«Потом» он ушёл', 'narration', options)).toBe(
+      'Да, дождь. «Потом» он ушёл',
+    );
+    expect(t('Зонт стоит 1，000', 'narration', options)).toBe('Зонт стоит 1,000');
+    expect(t('Зонт стоит 1，000', 'narration')).toBe('Зонт стоит 1,000');
+  });
+
   test("stay without the original's language", () => {
     expect(applyTypography('«Да»。', 'dialogue', { target: 'ru' })).toEqual({
       text: '«Да»。',

@@ -20,6 +20,9 @@ export const WORD_CHARACTER = /(?![\ufe0e\ufe0f])[\p{L}\p{M}\p{N}\p{Sc}%‰٪％
 export const characterBefore = (text: string, end: number) =>
   [...text.slice(Math.max(0, end - 2), end)].at(-1) ?? '';
 
+/** The character that starts at `at`, read whole; '' at the end of the text. */
+export const characterAt = (text: string, at: number) => [...text.slice(at, at + 2)][0] ?? '';
+
 /**
  * Where the tag that ends at `end` starts: <…>, […], ⟦…⟧ or {…} with none of
  * its own brackets inside; null when no tag ends there. The nearest of the two
@@ -32,6 +35,18 @@ export function tagStart(text: string, end: number): number | null {
   for (let at = end - 2; at >= 0; at--) {
     if (text[at] === open) return at;
     if (text[at] === close) return null;
+  }
+  return null;
+}
+
+/** Where the tag that starts at `start` ends, told as tagStart tells it; null when none starts there. */
+export function tagEnd(text: string, start: number): number | null {
+  const brackets = TAG_BRACKETS.find(([open]) => open === text[start]);
+  if (brackets === undefined) return null;
+  const [open, close] = brackets;
+  for (let at = start + 1; at < text.length; at++) {
+    if (text[at] === close) return at + 1;
+    if (text[at] === open) return null;
   }
   return null;
 }

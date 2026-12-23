@@ -58,8 +58,50 @@ describe('the full stop and the comma of Japanese in a translation into Russian'
   });
 });
 
+describe('the space after a mark put in place of a Japanese one', () => {
+  test.each([
+    // Before what starts: a quotation, a bracket, a dash, a tag.
+    ['Он сказал、«да»', 'Он сказал, «да»'],
+    ['Он сказал、„да“', 'Он сказал, „да“'],
+    ['Он сказал、"да"', 'Он сказал, "да"'],
+    ['Он сказал、“да”', 'Он сказал, “да”'],
+    ['«Да», сказал он、«нет»', '«Да», сказал он, «нет»'],
+    ['Дождь。«Потом» он ушёл', 'Дождь. «Потом» он ушёл'],
+    ['Дождь。(Смеётся)', 'Дождь. (Смеётся)'],
+    ['Дождь。— Потом', 'Дождь. — Потом'],
+    ['Да、<b>дождь</b>', 'Да, <b>дождь</b>'],
+    ['Да、<player>', 'Да, <player>'],
+    ['Через 3、4 дня', 'Через 3, 4 дня'],
+    // A closing tag keeps the mark; the space stands after the tag.
+    ['<b>Да、</b>дождь', '<b>Да,</b> дождь'],
+    ['<b>Дождь。</b>«Потом»', '<b>Дождь.</b> «Потом»'],
+    // None before what closes, another mark, the end of the row or of the line.
+    ['«Да。»Потом', '«Да.»Потом'],
+    ['"Да、" сказал он', '"Да," сказал он'],
+    ['и ушёл。»', 'и ушёл.»'],
+    ['(Дождь。)', '(Дождь.)'],
+    ['Да、!', 'Да,!'],
+    ['Да、...', 'Да,...'],
+    ['<b>Дождь。</b>', '<b>Дождь.</b>'],
+    ['Дождь。[n]Потом', 'Дождь.[n]Потом'],
+    ['Да、<br/>дождь', 'Да,<br/>дождь'],
+    ['Дождь。\nПотом', 'Дождь.\nПотом'],
+  ])('%j', (text, expected) => {
+    expect(replaced(text, 'ja', 'ru')).toBe(expected);
+  });
+});
+
 describe('other pairs of languages', () => {
   test.each([
+    ['ja', 'es', 'Sí、¿llueve?', 'Sí, ¿llueve?'],
+    ['ja', 'fr', 'Il a dit、« oui »', 'Il a dit, « oui »'],
+    ['ja', 'da', 'Han sagde、»ja«', 'Han sagde, »ja«'],
+    ['ja', 'da', '»Ja。«', '»Ja.«'],
+    ['ja', 'sv', 'Han sade、”ja”', 'Han sade, ”ja”'],
+    ['zh-Hans', 'ru', 'Да，дождь。Потом', 'Да, дождь. Потом'],
+    ['zh-Hans', 'ru', 'Он сказал，“да”', 'Он сказал, “да”'],
+    // The comma of Chinese also parts the digits of a number.
+    ['zh-Hans', 'ru', 'Зонт стоит 1，000', 'Зонт стоит 1,000'],
     ['hi', 'ru', 'Дождь кончился।', 'Дождь кончился.'],
     // Kept Hindi: its last word ends in a vowel sign.
     ['hi', 'ru', 'На вывеске बारिश का।', 'На вывеске बारिश का।'],
@@ -96,6 +138,11 @@ test.each([
   ['ja', 'zh-Hans', '带了伞、帽子。', ''],
   ['ru', 'en', 'The «rain» stopped', '«»'],
   ['en', 'ru', 'На вывеске あめ。', ''],
+  // An apostrophe is no quote left from the original.
+  ['en', 'fr', 'C’est l’homme qu’il faut.', ''],
+  ['en', 'it', 'L’uomo ha un po’ di sonno', ''],
+  ['en', 'ru', 'О’Нил', ''],
+  ['en', 'ru', 'Он сказал ‘да’', '‘’'],
 ])('marks of %s left in %s: %s', (source, target, text, marks) => {
   expect(sourceMarksLeft(text, { source, target })).toBe(marks);
 });
@@ -111,7 +158,15 @@ describe('a very long run', () => {
     ['spaces before a mark', `Да${' '.repeat(TIMES)}。`, 'Да.'],
     ['spaces before a mark that stays', `あめ${' '.repeat(TIMES)}。`, `あめ${' '.repeat(TIMES)}。`],
     ['tags before a mark', `${'<a>'.repeat(TIMES)}。`, `${'<a>'.repeat(TIMES)}.`],
-    ['tags and marks', '<a>。'.repeat(TIMES / 2), `<a>.${'<a>'.repeat(TIMES / 2 - 1)}`],
+    ['tags and marks', '<a>。'.repeat(TIMES / 2), `<a>.${' <a>'.repeat(TIMES / 2 - 1)}`],
+    ['marks and closing tags', '、</a>'.repeat(TIMES / 2), ',</a>'.repeat(TIMES / 2)],
+    ['marks and open brackets', '、<'.repeat(TIMES / 2), ',<'.repeat(TIMES / 2)],
+    ['marks and quotes', '、«'.repeat(TIMES / 2), ', «'.repeat(TIMES / 2)],
+    [
+      'marks before many closing tags',
+      `Да、${'</a>'.repeat(TIMES)}да`,
+      `Да,${'</a>'.repeat(TIMES)} да`,
+    ],
   ])('of %s', (_name, text, expected) => {
     expect(replaced(text, 'ja', 'ru') === expected).toBe(true);
   });

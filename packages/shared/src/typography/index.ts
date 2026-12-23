@@ -246,10 +246,16 @@ function spaces(text: string, opts: TypographyOptions, writing: Writing): string
 
 const RULES: Rule[] = [
   {
-    // Chinese and Japanese keep their full-width punctuation.
+    // Chinese and Japanese keep their full-width punctuation. The comma of a Chinese
+    // original waits for source-marks, which knows where a space follows it.
     id: 'fullwidth',
-    apply: (text, _kind, _opts, writing) =>
-      isCjk(writing) ? text : text.replace(/[！？，：；（）\u3000．／]/g, (c) => FULLWIDTH[c] ?? c),
+    apply: (text, _kind, opts, writing) => {
+      if (isCjk(writing)) return text;
+      const comma = opts.sourceLanguage === undefined ? null : writingOf(opts.sourceLanguage).comma;
+      return text.replace(/[！？，：；（）\u3000．／]/g, (c) =>
+        c === comma ? c : (FULLWIDTH[c] ?? c),
+      );
+    },
   },
   {
     // Chinese and Japanese keep their full-width tilde.
